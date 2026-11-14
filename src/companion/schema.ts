@@ -16,6 +16,24 @@ const TaskRequest = Type.Union([
     Type.Object({ type: Type.Literal('goto'), place: Type.String() }, strict),
     Type.Object({ type: Type.Literal('mark'), place: Type.String() }, strict),
     Type.Object({ type: Type.Literal('explore') }, strict),
+    Type.Object(
+        {
+            type: Type.Literal('dig'),
+            width: Type.Integer(),
+            length: Type.Integer(),
+            height: Type.Integer(),
+            depth: Count,
+            at: Type.Union([Type.String(), Type.Null()]),
+            direction: Type.Union([
+                Type.Literal('north'),
+                Type.Literal('south'),
+                Type.Literal('east'),
+                Type.Literal('west'),
+                Type.Null(),
+            ]),
+        },
+        strict,
+    ),
 ]);
 
 // Decisions come before the reply so the model commits to what it does before describing it.

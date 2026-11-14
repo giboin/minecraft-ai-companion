@@ -160,6 +160,7 @@ export class Agent {
             ...(this.profile.progress_lines ? { progressLines: this.profile.progress_lines } : {}),
             say: message => void this.openChat(message),
             logPrompt: (system, turns, answer) => void this.prompter.saveLog(system, turns, answer, 'companion'),
+            observe: event => serverProxy.getSocket()?.emit('companion-event', this.name, event),
         });
     }
 

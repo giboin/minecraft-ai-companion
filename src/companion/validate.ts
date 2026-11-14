@@ -1,7 +1,8 @@
 import { resolveItem } from './items.ts';
 import { plan } from './planner.ts';
+import { roomProblem } from './room.ts';
 import type { TaskRequest, Turn } from './schema.ts';
-import type { GameData, ItemName, Stance, Task, WorldView } from './types.ts';
+import type { DigLocation, GameData, ItemName, Stance, Task, WorldView } from './types.ts';
 
 export interface ValidationContext {
     readonly data: GameData;
@@ -29,6 +30,26 @@ const unknownItem = (name: string, suggestions: readonly string[]): string =>
     suggestions.length > 0
         ? `"${name}" is not an item. Closest names: ${suggestions.join(', ')}.`
         : `"${name}" is not an item. Use the English Minecraft item id, like "stone_pickaxe".`;
+
+const HERE = new Set(['', 'here', 'ici', 'la', 'there']);
+const AT_PLAYER = new Set(['player', 'me', 'moi', 'you', 'toi', 'your_feet', 'my_feet']);
+
+/** Where to dig: here, at the player, at a named place, or next to the nearest block of a kind. */
+function resolveDigLocation(at: string | null, context: ValidationContext): DigLocation | string {
+    const name = (at ?? '').trim().toLowerCase().replace(/\s+/g, '_');
+    if (HERE.has(name)) return { kind: 'here' };
+    if (AT_PLAYER.has(name) || name === context.player?.toLowerCase()) {
+        return context.player
+            ? { kind: 'player', player: context.player }
+            : 'digging at the player needs a player, and nobody is talking to me.';
+    }
+    if (context.knownPlaces.includes(name)) return { kind: 'place', place: name };
+    const resolved = resolveItem(name, context.data);
+    const blocks = resolved.ok ? resolved.items.filter(item => context.data.isBlock(item)) : [];
+    if (blocks.length > 0) return { kind: 'block', blocks };
+    const known = context.knownPlaces.length > 0 ? context.knownPlaces.join(', ') : 'none yet';
+    return `I do not know where "${at}" is. "at" can be null (where I stand), "player", a named place (${known}), or a block to dig next to, like "spruce_log" or "chest".`;
+}
 
 function resolveTask(request: TaskRequest, context: ValidationContext): Task | string {
     const { data, world, player } = context;
@@ -79,6 +100,14 @@ function resolveTask(request: TaskRequest, context: ValidationContext): Task | s
         }
         case 'explore':
             return { type: 'explore' };
+        case 'dig': {
+            const room = { width: request.width, length: request.length, height: request.height, depth: request.depth ?? 0 };
+            const problem = roomProblem(room);
+            if (problem) return problem;
+            const where = resolveDigLocation(request.at, context);
+            if (typeof where === 'string') return where;
+            return { type: 'dig', room, where, direction: request.direction, site: null };
+        }
     }
 }
 

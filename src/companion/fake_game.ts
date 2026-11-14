@@ -26,6 +26,15 @@ export class FakeGame implements Skills, WorldView {
     broken = new Set<string>();
     /** When false, tossed items are left on the ground: the player does not pick them up. */
     playerCatches = true;
+    /** Blocks already dug out; everything else is solid rock. */
+    dug = new Set<string>();
+    /** How many blocks one dig gesture clears, and whether lava is in the way. */
+    digPerGesture = Infinity;
+    lavaAhead = false;
+    way: 'north' | 'south' | 'east' | 'west' = 'north';
+    /** Where the player stands, and where the nearest block asked for is. */
+    playerAt: Position = { x: 30, y: 64, z: 30 };
+    blockAt: Position = { x: -20, y: 66, z: 12 };
     private releaseStance: (() => void) | null = null;
 
     private attempt(name: string, effect: () => void): Promise<SkillOutcome> {
@@ -80,6 +89,23 @@ export class FakeGame implements Skills, WorldView {
             this.hops++;
             for (const [block, after] of this.hidden) if (this.hops >= after) this.visible.add(block);
             for (const [mob, after] of this.hiddenMobs) if (this.hops >= after) this.mobs.add(mob);
+        });
+    }
+
+    dig(cells: readonly Position[]) {
+        if (this.lavaAhead) {
+            this.calls.push('dig');
+            return Promise.resolve({ interrupted: false, log: 'lava', code: 'hazard' as const });
+        }
+        return this.attempt('dig', () => {
+            if (!Object.keys(this.inv).some(item => item.endsWith('_pickaxe'))) return;
+            let left = this.digPerGesture;
+            for (const cell of cells) {
+                const key = `${cell.x},${cell.y},${cell.z}`;
+                if (this.dug.has(key)) continue;
+                if (left-- <= 0) break;
+                this.dug.add(key);
+            }
         });
     }
 
@@ -153,6 +179,18 @@ export class FakeGame implements Skills, WorldView {
     }
     distanceToPlayer(player: string) {
         return this.player?.name === player ? this.player.distance : null;
+    }
+    facing() {
+        return this.way;
+    }
+    playerPosition(player: string) {
+        return this.player?.name === player ? this.playerAt : null;
+    }
+    nearestBlock(blocks: readonly BlockName[]) {
+        return blocks.some(block => this.visible.has(block)) ? this.blockAt : null;
+    }
+    solidCount(cells: readonly Position[]) {
+        return cells.filter(cell => !this.dug.has(`${cell.x},${cell.y},${cell.z}`)).length;
     }
     chestNearby() {
         return this.chest !== null;

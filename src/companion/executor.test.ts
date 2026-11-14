@@ -152,6 +152,91 @@ test('hunting explores until an animal shows up, then gives the meat', async () 
     assert.deepEqual(reports().map(r => r.outcome), ['done', 'done']);
 });
 
+const room = { width: 3, length: 4, height: 2, depth: 2 };
+
+test('digging a room gets a pickaxe first, then digs in rounds until nothing is left', async () => {
+    const { game, executor, reports, events } = setup();
+    game.visible.add('oak_log').add('stone');
+    game.digPerGesture = 10;
+    await executor.submit('replace', [{ type: 'dig', room, where: { kind: 'here' }, direction: null, site: null }]);
+    await executor.settled();
+    assert.equal(game.inv.stone_pickaxe, 1);
+    assert.equal(game.dug.size, 2 * 4 + 3 * 4 * 2);
+    assert.equal(game.calls.filter(call => call === 'dig').length, 4);
+    assert.deepEqual(reports().map(r => r.outcome), ['done']);
+    assert.ok(events.some(event => event.type === 'digging' && event.remaining === 32));
+});
+
+test('the dig site is fixed when the task starts and survives a restart', async () => {
+    const first = setup();
+    first.game.inv.stone_pickaxe = 1;
+    first.game.here = { x: 7, y: 70, z: -3 };
+    first.game.way = 'west';
+    first.game.digPerGesture = 5;
+    first.game.broken.add('dig');
+    await first.executor.submit('replace', [{ type: 'dig', room, where: { kind: 'here' }, direction: null, site: null }]);
+    const saved = first.saved();
+    await first.executor.submit('replace', []);
+    assert.deepEqual(saved.queue, [
+        { type: 'dig', room, where: { kind: 'here' }, direction: null, site: { origin: { x: 7, y: 70, z: -3 }, facing: 'west' } },
+    ]);
+
+    // The bot restarts somewhere else: it still digs the room it started.
+    const second = setup();
+    second.game.inv.stone_pickaxe = 1;
+    second.game.here = { x: 50, y: 64, z: 50 };
+    second.executor.restore(saved);
+    await second.executor.settled();
+    assert.ok(second.game.dug.has('6,71,-3') && !second.game.dug.has('50,65,49'));
+});
+
+test('a room can be dug where the player stands, in a given direction', async () => {
+    const { game, executor, reports } = setup();
+    game.inv.stone_pickaxe = 1;
+    game.way = 'north';
+    await executor.submit('replace', [
+        { type: 'dig', room: { width: 1, length: 2, height: 2, depth: 0 }, where: { kind: 'player', player: 'louis' }, direction: 'east', site: null },
+    ]);
+    await executor.settled();
+    assert.deepEqual(reports().map(r => r.outcome), ['done']);
+    assert.deepEqual(game.here, game.playerAt);
+    // From the player's spot (30, 64, 30), two blocks towards the east, two high.
+    assert.deepEqual([...game.dug].sort(), ['31,64,30', '31,65,30', '32,64,30', '32,65,30']);
+});
+
+test('a room next to the nearest tree, and the cases where the spot cannot be found', async () => {
+    const { game, executor, reports } = setup();
+    game.inv.stone_pickaxe = 1;
+    game.visible.add('spruce_log');
+    const small = { width: 1, length: 1, height: 2, depth: 0 };
+    await executor.submit('replace', [{ type: 'dig', room: small, where: { kind: 'block', blocks: ['spruce_log'] }, direction: null, site: null }]);
+    await executor.settled();
+    assert.deepEqual(game.here, game.blockAt);
+    for (const where of [
+        { kind: 'block', blocks: ['cherry_log'] },
+        { kind: 'player', player: 'nobody' },
+        { kind: 'place', place: 'nowhere' },
+    ] as const) {
+        await executor.submit('replace', [{ type: 'dig', room: small, where, direction: null, site: null }]);
+        await executor.settled();
+    }
+    assert.deepEqual(
+        reports().map(r => (r.outcome === 'blocked' ? r.reason : r.outcome)),
+        ['done', 'not_found', 'player_not_found', 'unknown_place'],
+    );
+});
+
+test('lava in the way stops the digging', async () => {
+    const { game, executor, reports } = setup();
+    game.inv.stone_pickaxe = 1;
+    game.lavaAhead = true;
+    await executor.submit('replace', [{ type: 'dig', room, where: { kind: 'here' }, direction: null, site: null }]);
+    await executor.settled();
+    const [report] = reports();
+    assert.ok(report?.outcome === 'blocked' && report.reason === 'hazard');
+    assert.equal(game.calls.length, 1);
+});
+
 test('store puts items in the chest', async () => {
     const { game, executor } = setup();
     game.inv = { oak_log: 7, stick: 2 };

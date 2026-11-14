@@ -3,12 +3,12 @@
 import type { Bot } from 'mineflayer';
 import type { Block } from 'prismarine-block';
 import type { Entity } from 'prismarine-entity';
-import type { Vec3 } from 'vec3';
+import { type Vec3, Vec3 as Vec3Class } from 'vec3';
 import pathfinder from 'mineflayer-pathfinder';
 import * as skills from '../agent/library/skills.js';
 import * as world from '../agent/library/world.js';
 import { isHostile, mustCollectManually } from '../utils/mcdata.js';
-import type { BlockName, FailureCode, ItemName, MobName } from './types.ts';
+import type { BlockName, FailureCode, ItemName, MobName, Position } from './types.ts';
 
 /** The mineflayer bot plus what Mindcraft bolts onto it. */
 export type CompanionBot = Bot & {
@@ -126,6 +126,46 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
         }
     }
     skills.log(bot, `Collected ${held(bot, item) - start} ${item}.`);
+}
+
+// ---- dig -------------------------------------------------------------------------
+
+const NEIGHBOURS: readonly (readonly [number, number, number])[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+const isLiquid = (block: Block | null) => block?.name === 'water' || block?.name === 'lava';
+
+/** True for a block that still has to be dug out: solid, and not something that cannot be broken. */
+export function isDiggable(bot: CompanionBot, cell: Position): boolean {
+    const block = bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z));
+    return block !== null && block.boundingBox === 'block' && block.name !== 'bedrock';
+}
+
+/**
+ * Clear blocks in the given order. Stops at once when water or lava touches the next block:
+ * breaking it would flood the room or worse.
+ */
+export async function dig(bot: CompanionBot, cells: readonly Position[]): Promise<FailureCode | undefined> {
+    let dug = 0;
+    for (const cell of cells) {
+        if (bot.interrupt_code) break;
+        if (!isDiggable(bot, cell)) continue;
+        const position = new Vec3Class(cell.x, cell.y, cell.z);
+        const liquid = NEIGHBOURS.map(([dx, dy, dz]) => bot.blockAt(position.offset(dx, dy, dz))).find(isLiquid);
+        if (liquid) {
+            skills.log(bot, `Stopped digging: ${liquid.name} next to x:${cell.x} y:${cell.y} z:${cell.z}.`);
+            return 'hazard';
+        }
+        let broken = false;
+        try {
+            broken = await skills.breakBlockAt(bot, cell.x, cell.y, cell.z);
+        } catch (err) {
+            skills.log(bot, `Could not dig at x:${cell.x} y:${cell.y} z:${cell.z}: ${err instanceof Error ? err.message : String(err)}.`);
+        }
+        // No tool for this block, or out of reach: leave it to the next round.
+        if (!broken) break;
+        dug++;
+    }
+    console.log(`[dig] ${dug} blocks dug`);
+    return undefined;
 }
 
 // ---- hunt ------------------------------------------------------------------------

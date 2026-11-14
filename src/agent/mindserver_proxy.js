@@ -59,6 +59,11 @@ class MindServerProxy {
             }
         });
 
+        // lets a tool know whether the agent is ready to take a message (scripts/ask.ts)
+        this.socket.on('companion-ping', (callback) => {
+            callback({ ready: !!this.agent?.companion });
+        });
+
         this.socket.on('get-full-state', (callback) => {
             try {
                 const state = getFullState(this.agent);

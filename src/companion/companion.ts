@@ -31,11 +31,21 @@ export interface CompanionOptions {
     readonly progressLines?: ProgressLines;
     readonly say: (message: string) => void;
     readonly logPrompt?: (system: string, turns: readonly ChatTurn[], answer: string) => void;
+    /** Everything the companion does, for tools that watch it from outside (scripts/ask.ts). */
+    readonly observe?: (event: ObserverEvent) => void;
     /** How long a report may wait for the LLM before a canned line is said instead. */
     readonly reportTimeoutMs?: number;
     /** Pause function of the executor, replaced in tests. */
     readonly sleep?: (ms: number) => Promise<void>;
 }
+
+export type ObserverEvent =
+    | ExecutorEvent
+    | { readonly type: 'turn'; readonly trigger: 'player' | 'report'; readonly turn: Turn }
+    | { readonly type: 'rejected'; readonly errors: readonly string[] }
+    | { readonly type: 'said'; readonly text: string }
+    /** Nothing left to do or to say: no LLM call pending, queue empty, everything reported. */
+    | { readonly type: 'settled' };
 
 type Trigger = { readonly kind: 'player' | 'report'; readonly retried: boolean };
 
@@ -88,7 +98,10 @@ export class Companion {
             ...(options.logPrompt ? { log: options.logPrompt } : {}),
         });
         this.progress = new Progress({
-            say: options.say,
+            say: message => {
+                options.observe?.({ type: 'said', text: message });
+                options.say(message);
+            },
             ...(options.progressLines ? { lines: options.progressLines } : {}),
         });
         this.executor = new Executor({
@@ -132,14 +145,16 @@ export class Companion {
     }
 
     private onExecutorEvent(event: ExecutorEvent): void {
+        this.options.observe?.(event);
         this.progress.onEvent(event);
         if (event.type === 'task_finished') {
             const text = describeReport(event.report, event.dropped);
             this.options.memory.log(text);
             this.unreported.push(event.report);
             void this.options.history.add('system', text);
-        } else if (event.type === 'queue_empty' && this.unreported.length > 0) {
-            if (this.debugOrigin) this.sayCannedReports();
+        } else if (event.type === 'queue_empty') {
+            if (this.unreported.length === 0) this.checkSettled();
+            else if (this.debugOrigin) this.sayCannedReports();
             else this.request('report');
         }
     }
@@ -182,6 +197,13 @@ export class Companion {
             this.looping = false;
         }
         await this.consolidateFacts();
+        this.checkSettled();
+    }
+
+    private checkSettled(): void {
+        if (this.looping || this.wanted || this.unreported.length > 0) return;
+        if (this.executor.state().queue.length > 0) return;
+        this.options.observe?.({ type: 'settled' });
     }
 
     private onReportTimeout(): void {
@@ -201,6 +223,7 @@ export class Companion {
         const lines = blocked.length > 0 ? blocked : reports.slice(-1);
         for (const report of lines) this.say(this.progress.reportLine(report));
         void this.options.history.add('system', 'The player has been told about the tasks above.');
+        this.checkSettled();
     }
 
     private clearReports(): void {
@@ -210,6 +233,7 @@ export class Companion {
     }
 
     private say(message: string): void {
+        this.options.observe?.({ type: 'said', text: message });
         this.progress.touch();
         this.options.say(message);
     }
@@ -260,7 +284,9 @@ export class Companion {
             knownPlaces: memory.placeNames(),
         });
 
+        this.options.observe?.({ type: 'turn', trigger: trigger.kind, turn });
         if (!validation.ok) {
+            this.options.observe?.({ type: 'rejected', errors: validation.errors });
             await history.add(name, JSON.stringify(turn));
             if (!trigger.retried) {
                 await history.add(
@@ -324,6 +350,15 @@ export class Companion {
     // ---- debug commands, typed by the player, no LLM involved ----------------------------
 
     private async debugCommand(player: string, text: string): Promise<void> {
+        try {
+            await this.runDebugCommand(player, text);
+        } finally {
+            // Commands that only print something (plan, state, usage) are done at once.
+            this.checkSettled();
+        }
+    }
+
+    private async runDebugCommand(player: string, text: string): Promise<void> {
         const match = /^!(\w+)\s*(?:\((.*)\)|(.*))$/.exec(text);
         const command = match?.[1]?.toLowerCase();
         const args = (match?.[2] ?? match?.[3] ?? '')
@@ -352,6 +387,20 @@ export class Companion {
             case 'explore':
                 tasks.push({ type: command });
                 break;
+            case 'dig': {
+                const [width, length, height, depth = 0] = args.slice(0, 4).map(Number);
+                // What follows the numbers: a direction and/or a location, in any order.
+                const directions = ['north', 'south', 'east', 'west'] as const;
+                const rest = args.slice(4);
+                const direction = directions.find(name => rest.includes(name)) ?? null;
+                const at = rest.find(word => !directions.some(name => name === word)) ?? null;
+                if (width === undefined || length === undefined || height === undefined || args.length < 3) {
+                    this.say('Usage: !dig <width> <length> <height> [depth] [player|place|block] [north|south|east|west]');
+                    return;
+                }
+                tasks.push({ type: 'dig', width, length, height, depth, at, direction });
+                break;
+            }
             case 'stance':
                 if (first !== 'free' && first !== 'follow' && first !== 'guard' && first !== 'stay') {
                     this.say('Usage: !stance free|follow|guard|stay');
@@ -380,7 +429,7 @@ export class Companion {
                 this.say(this.stateText().replaceAll('\n', ' '));
                 return;
             default:
-                this.say('Commands: !obtain !give !store !come !goto !mark !explore !stance !stop !plan !state');
+                this.say('Commands: !obtain !give !store !come !goto !mark !explore !dig !stance !stop !plan !state');
                 return;
         }
 

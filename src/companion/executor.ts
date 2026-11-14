@@ -1,10 +1,12 @@
 import { plan } from './planner.ts';
+import { roomCells } from './room.ts';
 import type {
     ExecutorEvent,
     ExecutorState,
     GameData,
     ItemName,
     Places,
+    Position,
     SkillOutcome,
     Skills,
     Stance,
@@ -257,6 +259,8 @@ export class Executor {
                 return this.gesture(run, () => this.deps.skills.explore([], 'blocks')).then(outcome =>
                     outcome ? 'done' : 'cancelled',
                 );
+            case 'dig':
+                return this.dig(task, run);
         }
     }
 
@@ -306,6 +310,78 @@ export class Executor {
                 await this.sleep(FAILURE_PAUSE_MS * (failed + 1));
             }
         }
+    }
+
+    private async dig(task: Extract<Task, { type: 'dig' }>, run: Run): Promise<Verdict> {
+        const { data, world, skills, emit } = this.deps;
+        // The site is fixed when the task starts, and saved: a restarted process digs the same room.
+        let site = task.site;
+        if (!site) {
+            const arrival = await this.goToDigLocation(task, run);
+            if (arrival !== 'done') return arrival;
+            site = { origin: world.position(), facing: task.direction ?? world.facing() };
+            this.queue[0] = { ...task, site };
+            this.deps.persist(this.state());
+        }
+        const { stairs, room } = roomCells(task.room, site);
+        const cells = [...stairs, ...room];
+        // A stone pickaxe at least: a wooden one wears out long before the room is done.
+        const pickaxes = data.itemNames().filter(name => /^(stone|copper|iron|diamond|netherite)_pickaxe$/.test(name));
+        let failed = 0;
+
+        while (true) {
+            if (!(await this.waitIdle(run))) return 'cancelled';
+            const remaining = world.solidCount(cells);
+            if (remaining === 0) return 'done';
+            // Pickaxes break on the way: make sure there is one before each round.
+            const tool = await this.obtain(pickaxes, 1, run);
+            if (tool !== 'done') return tool;
+            emit({ type: 'digging', remaining });
+            const outcome = await this.gesture(run, () => skills.dig(cells));
+            if (!outcome) return 'cancelled';
+            if (outcome.code) return blocked(outcome.code, 'room', outcome.log);
+            if (world.solidCount(cells) < remaining) {
+                failed = 0;
+                await this.sleep(STEP_PAUSE_MS);
+            } else if (outcome.interrupted) {
+                await this.sleep(STEP_PAUSE_MS);
+            } else {
+                if (++failed >= MAX_STEP_FAILURES) return blocked('step_failed', 'room', outcome.log);
+                await this.sleep(FAILURE_PAUSE_MS * failed);
+            }
+        }
+    }
+
+    /** Walk to where the room is wanted. The spot is looked up now, not when the task was queued. */
+    private async goToDigLocation(task: Extract<Task, { type: 'dig' }>, run: Run): Promise<Verdict> {
+        const { world, places, skills } = this.deps;
+        const { where } = task;
+        let target: Position | null | undefined;
+        let subject: string;
+        switch (where.kind) {
+            case 'here':
+                return 'done';
+            case 'player':
+                subject = where.player;
+                target = world.playerPosition(where.player);
+                if (!target) return blocked('player_not_found', subject);
+                break;
+            case 'place':
+                subject = where.place;
+                target = places.get(where.place);
+                if (!target) return blocked('unknown_place', subject);
+                break;
+            case 'block':
+                subject = where.blocks[0] ?? 'block';
+                target = world.nearestBlock(where.blocks);
+                if (!target) return blocked('not_found', subject);
+                break;
+        }
+        const spot = target;
+        return this.travel(run, subject, () => skills.goTo(spot), () => {
+            const here = world.position();
+            return Math.hypot(here.x - spot.x, here.y - spot.y, here.z - spot.z);
+        });
     }
 
     private perform(step: Step): Promise<SkillOutcome> {

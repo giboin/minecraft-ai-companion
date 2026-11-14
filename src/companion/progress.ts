@@ -7,6 +7,7 @@ export const DEFAULT_LINES = {
     craft: 'Crafting {item}.',
     smelt: 'Smelting {item}.',
     exploring: 'Nothing around here, I am looking further.',
+    digging: 'Digging, {count} blocks to go.',
     interrupted: 'Hold on, something came up.',
     resumed: 'Back to it.',
     done: 'Done: {task}.',
@@ -25,6 +26,7 @@ const REASONS: Readonly<Record<TaskBlockReason, string>> = {
     no_chest: 'there is no chest nearby',
     chest_full: 'the nearby chests are full',
     player_not_found: '{subject} is not in sight',
+    hazard: 'I hit water or lava and stopped digging',
     not_received: 'I tossed the {subject} on the ground near you but you did not pick it up',
     unreachable: 'could not reach {subject}',
     nothing_to_give: 'no {subject} in the inventory',
@@ -60,6 +62,20 @@ export function describeTask(task: Task): string {
             return `remember this place as ${task.place}`;
         case 'explore':
             return 'explore';
+        case 'dig': {
+            const { width, length, height, depth } = task.room;
+            const { where } = task;
+            const spot =
+                where.kind === 'here'
+                    ? ''
+                    : where.kind === 'player'
+                      ? ` where ${where.player} stands`
+                      : where.kind === 'place'
+                        ? ` at ${where.place}`
+                        : ` next to the nearest ${itemsLabel(where.blocks)}`;
+            const heading = task.direction ? `, heading ${task.direction}` : '';
+            return `dig a ${width}x${length}x${height} room${depth > 0 ? ` ${depth} blocks down` : ''}${spot}${heading}`;
+        }
     }
 }
 
@@ -129,6 +145,9 @@ export class Progress {
                 break;
             case 'exploring':
                 message = this.line('exploring');
+                break;
+            case 'digging':
+                message = this.line('digging', { count: String(event.remaining) });
                 break;
             case 'interrupted':
                 message = this.line('interrupted');

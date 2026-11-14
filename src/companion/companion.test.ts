@@ -71,12 +71,12 @@ function setup(reportTimeoutMs = 10_000) {
     return { game, model, history, said, memory, companion, path };
 }
 
-async function until(condition: () => boolean, label: string): Promise<void> {
+async function until(condition: () => boolean, label: string, debug?: () => string): Promise<void> {
     for (let i = 0; i < 400; i++) {
         if (condition()) return;
         await new Promise(resolve => setTimeout(resolve, 5));
     }
-    assert.fail(`timed out waiting for: ${label}`);
+    assert.fail(`timed out waiting for: ${label}${debug ? ` | ${debug()}` : ''}`);
 }
 
 test('one call for the order, one for the report, nothing in between', async () => {
@@ -137,9 +137,10 @@ test('chatting during a task does not interrupt it', async () => {
     await companion.onPlayerMessage('louis', 'get some wood');
     await until(() => said.includes('Looking for trees.'), 'first reply');
     await companion.onPlayerMessage('louis', 'how is it going?');
-    await until(() => said.includes('Got the wood.'), 'the report');
-    assert.equal(game.inv.oak_log, 3);
-    assert.ok(said.includes('Still looking!'));
+    // The question may land while the task runs or just as it ends; either way it is answered
+    // and the task is carried through rather than dropped.
+    await until(() => game.inv.oak_log === 3 && said.includes('Still looking!'), 'the answer and the wood');
+    assert.equal(game.hops, 6);
 });
 
 test('a new message aborts the answer being generated', async () => {

@@ -35,7 +35,7 @@ export interface AgentHandle {
 }
 
 const NO_PICKUP_AFTER_GIVE_MS = 60_000;
-const MINUTES = { short: 3, long: 10, endless: -1 } as const;
+const MINUTES = { short: 3, long: 10, dig: 30, endless: -1 } as const;
 
 export function createSkills(agent: AgentHandle): Skills {
     const { bot } = agent;
@@ -73,6 +73,7 @@ export function createSkills(agent: AgentHandle): Skills {
         smelt: (input, count) => act('smelt', MINUTES.long, () => skills.smeltItem(bot, input, count)),
         hunt: (mobs, item, count) => act('hunt', MINUTES.long, () => gestures.hunt(bot, mobs, item, count)),
         explore: (searchFor, kind) => act('explore', MINUTES.short, () => gestures.explore(bot, searchFor, kind)),
+        dig: cells => act('dig', MINUTES.dig, () => gestures.dig(bot, cells)),
         give: (player, item, count) =>
             act('give', MINUTES.short, async () => {
                 if (playerMissing(player)) return 'player_not_found';
@@ -134,14 +135,34 @@ export function createWorldView(agent: AgentHandle): WorldView {
             };
         },
         position(): Position {
+            // The block the bot's feet are in.
             const { x, y, z } = bot.entity.position;
-            return { x: Math.round(x), y: Math.round(y), z: Math.round(z) };
+            return { x: Math.floor(x), y: Math.floor(y + 0.5), z: Math.floor(z) };
         },
         distanceToPlayer(player) {
             const entity = bot.players[player]?.entity;
             return entity ? entity.position.distanceTo(bot.entity.position) : null;
         },
+        playerPosition(player) {
+            const entity = bot.players[player]?.entity;
+            if (!entity) return null;
+            const { x, y, z } = entity.position;
+            return { x: Math.floor(x), y: Math.floor(y + 0.5), z: Math.floor(z) };
+        },
+        nearestBlock(blocks) {
+            const ids = blocks.flatMap(name => bot.registry.blocksByName[name]?.id ?? []);
+            const [nearest] = bot.findBlocks({ matching: ids, maxDistance: gestures.SCAN_RANGE, count: 1 });
+            return nearest ? { x: nearest.x, y: nearest.y, z: nearest.z } : null;
+        },
         chestNearby: () => gestures.containersInRange(bot).length > 0,
+        facing() {
+            // mineflayer: yaw 0 looks north (-z) and grows counter-clockwise.
+            const dx = -Math.sin(bot.entity.yaw);
+            const dz = -Math.cos(bot.entity.yaw);
+            if (Math.abs(dx) > Math.abs(dz)) return dx > 0 ? 'east' : 'west';
+            return dz > 0 ? 'south' : 'north';
+        },
+        solidCount: cells => cells.filter(cell => gestures.isDiggable(bot, cell)).length,
         vitals: () => ({
             health: Math.round(bot.health),
             food: Math.round(bot.food),

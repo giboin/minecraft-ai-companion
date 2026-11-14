@@ -20,6 +20,7 @@
     },
     "include": [
         "src/companion/**/*.ts",
-        "src/agent/**/*.ts"
+        "src/agent/**/*.ts",
+        "scripts/**/*.ts"
     ]
 }

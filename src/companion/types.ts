@@ -1,4 +1,5 @@
 // Shared vocabulary of the companion loop. Nothing here depends on mineflayer.
+import type { Facing, RoomSpec, Site } from './room.ts';
 
 export type ItemName = string;
 export type BlockName = string;
@@ -129,7 +130,26 @@ export type Task =
     | { readonly type: 'come'; readonly player: string }
     | { readonly type: 'goto'; readonly place: string }
     | { readonly type: 'mark'; readonly place: string }
-    | { readonly type: 'explore' };
+    | { readonly type: 'explore' }
+    /**
+     * `site` is null until the task starts: the bot first goes `where` asked, then the room
+     * is dug from where it stands, towards `direction` (the way it faces when null).
+     */
+    | {
+          readonly type: 'dig';
+          readonly room: RoomSpec;
+          readonly where: DigLocation;
+          readonly direction: Facing | null;
+          readonly site: Site | null;
+      };
+
+/** Where a room is to be dug. */
+export type DigLocation =
+    | { readonly kind: 'here' }
+    | { readonly kind: 'player'; readonly player: string }
+    | { readonly kind: 'place'; readonly place: string }
+    /** Next to the nearest block among these (a tree, a chest…). */
+    | { readonly kind: 'block'; readonly blocks: readonly BlockName[] };
 
 /** What the bot does when it has no task. */
 export type Stance =
@@ -144,7 +164,9 @@ export type FailureCode =
     | 'player_not_found'
     | 'unreachable'
     /** Items were tossed towards the player, who did not pick them up. */
-    | 'not_received';
+    | 'not_received'
+    /** Water or lava next to a block to dig. */
+    | 'hazard';
 
 export type TaskBlockReason =
     | BlockedReason
@@ -173,6 +195,7 @@ export type ExecutorEvent =
     | { readonly type: 'step_started'; readonly step: Step }
     | { readonly type: 'progress'; readonly item: ItemName; readonly have: number }
     | { readonly type: 'exploring'; readonly searchFor: readonly string[] }
+    | { readonly type: 'digging'; readonly remaining: number }
     | { readonly type: 'interrupted' }
     | { readonly type: 'resumed' }
     /** `dropped` lists the queued tasks abandoned along with a blocked one. */
@@ -203,6 +226,8 @@ export interface Skills {
     hunt(mobs: readonly MobName[], item: ItemName, count: number): Promise<SkillOutcome>;
     /** One exploration hop, stopping early when one of the blocks (or animals) comes in sight. */
     explore(searchFor: readonly string[], kind: 'blocks' | 'mobs'): Promise<SkillOutcome>;
+    /** Clear the given blocks, in order, skipping those already open. */
+    dig(cells: readonly Position[]): Promise<SkillOutcome>;
     give(player: string, item: ItemName, count: number): Promise<SkillOutcome>;
     store(item: ItemName, count: number): Promise<SkillOutcome>;
     goToPlayer(player: string): Promise<SkillOutcome>;
@@ -223,8 +248,15 @@ export interface WorldView {
     position(): Position;
     /** Distance to a player in sight, null when the player is not around. */
     distanceToPlayer(player: string): number | null;
+    /** Where a player in sight stands, null when the player is not around. */
+    playerPosition(player: string): Position | null;
+    /** Nearest block among these within scan range, null when there is none. */
+    nearestBlock(blocks: readonly BlockName[]): Position | null;
     chestNearby(): boolean;
     vitals(): Vitals;
+    facing(): Facing;
+    /** How many of these blocks are still solid. */
+    solidCount(cells: readonly Position[]): number;
 }
 
 export interface Vitals {

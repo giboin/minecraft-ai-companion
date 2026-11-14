@@ -271,6 +271,16 @@ export function createMindServer(host_public = false, port = 8080) {
             io.emit('bot-output', agentName, message);
         });
 
+        // companion events and readiness, relayed for tools that drive a bot from outside (scripts/ask.ts)
+        socket.on('companion-event', (agentName, event) => {
+            io.emit('companion-event', agentName, event);
+        });
+        socket.on('companion-ping', (agentName, callback) => {
+            const agentSocket = agent_connections[agentName]?.socket;
+            if (!agentSocket) return callback({ ready: false });
+            agentSocket.timeout(2000).emit('companion-ping', (err, status) => callback(err ? { ready: false } : status));
+        });
+
         socket.on('listen-to-agents', () => {
             addListener(socket);
         });
