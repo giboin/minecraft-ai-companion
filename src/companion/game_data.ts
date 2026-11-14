@@ -1,5 +1,5 @@
 import minecraftData from 'minecraft-data';
-import type { BlockSource, GameData, ItemName, Recipe } from './types.ts';
+import type { BlockSource, GameData, ItemName, MobSource, Recipe } from './types.ts';
 
 // minecraft-data has no furnace recipes, so the useful ones are listed here.
 const SMELTING: Readonly<Record<ItemName, readonly ItemName[]>> = {
@@ -24,6 +24,11 @@ const SMELTING: Readonly<Record<ItemName, readonly ItemName[]>> = {
     baked_potato: ['potato'],
     dried_kelp: ['kelp'],
 };
+
+// Animals the bot is allowed to kill for their drops. Nothing tamed, ridden or hostile.
+const HUNTABLE_MOBS = ['cow', 'pig', 'sheep', 'chicken', 'rabbit', 'mooshroom'];
+// Drops too rare to plan on.
+const MIN_DROP_CHANCE = 0.5;
 
 // Blocks whose drop is real but that must never be broken to get it:
 // they are placed by players or are not found lying around.
@@ -102,6 +107,17 @@ export function createGameData(version: string): GameData {
         }
     }
 
+    const mobsByItem = new Map<ItemName, MobSource[]>();
+    for (const mob of HUNTABLE_MOBS) {
+        for (const drop of (data.entityLoot?.[mob]?.drops ?? []) as any[]) {
+            if (!data.itemsByName[drop.item] || (drop.dropChance ?? 1) < MIN_DROP_CHANCE) continue;
+            const source: MobSource = { mob, yield: Math.max(1, drop.stackSizeRange?.[0] ?? 1) };
+            const list = mobsByItem.get(drop.item);
+            if (list) list.push(source);
+            else mobsByItem.set(drop.item, [source]);
+        }
+    }
+
     const names = data.itemsArray.map(item => item.name);
     const none: readonly never[] = [];
 
@@ -112,6 +128,7 @@ export function createGameData(version: string): GameData {
         isBlock: item => data.blocksByName[item] !== undefined,
         recipes: item => recipesByItem.get(item) ?? none,
         blockSources: item => sourcesByItem.get(item) ?? none,
+        mobSources: item => mobsByItem.get(item) ?? none,
         smeltInputs: item => (data.itemsByName[item] ? SMELTING[item] ?? none : none),
     };
 }

@@ -71,7 +71,8 @@ export function createSkills(agent: AgentHandle): Skills {
         mine: (blocks, item, count) => act('mine', MINUTES.long, () => gestures.mine(bot, blocks, item, count)),
         craft: (item, times) => act('craft', MINUTES.short, () => skills.craftRecipe(bot, item, times)),
         smelt: (input, count) => act('smelt', MINUTES.long, () => skills.smeltItem(bot, input, count)),
-        explore: searchFor => act('explore', MINUTES.short, () => gestures.explore(bot, searchFor)),
+        hunt: (mobs, item, count) => act('hunt', MINUTES.long, () => gestures.hunt(bot, mobs, item, count)),
+        explore: (searchFor, kind) => act('explore', MINUTES.short, () => gestures.explore(bot, searchFor, kind)),
         give: (player, item, count) =>
             act('give', MINUTES.short, async () => {
                 if (playerMissing(player)) return 'player_not_found';
@@ -129,6 +130,7 @@ export function createWorldView(agent: AgentHandle): WorldView {
             return {
                 nearbyBlocks: cachedLookup(bot, gestures.SCAN_RANGE),
                 stations: cachedLookup(bot, gestures.STATION_RANGE),
+                nearbyMobs: { has: mob => gestures.nearestMob(bot, [mob], gestures.HUNT_RANGE) !== undefined },
             };
         },
         position(): Position {

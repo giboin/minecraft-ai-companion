@@ -254,7 +254,7 @@ export class Executor {
                 this.deps.places.set(task.place, this.deps.world.position());
                 return Promise.resolve('done');
             case 'explore':
-                return this.gesture(run, () => this.deps.skills.explore([])).then(outcome =>
+                return this.gesture(run, () => this.deps.skills.explore([], 'blocks')).then(outcome =>
                     outcome ? 'done' : 'cancelled',
                 );
         }
@@ -275,11 +275,12 @@ export class Executor {
             const key = stepKey(step);
             const failed = failures.get(key) ?? 0;
             // Out of sight, or in sight but out of reach twice: look somewhere else.
-            if (step.kind === 'mine' && (!step.visible || failed === MAX_STEP_FAILURES - 1)) {
+            if ((step.kind === 'mine' || step.kind === 'hunt') && (!step.visible || failed === MAX_STEP_FAILURES - 1)) {
                 if (hops >= MAX_EXPLORE_HOPS) return blocked('not_found', step.item);
                 hops++;
                 emit({ type: 'exploring', searchFor: step.searchFor });
-                const outcome = await this.gesture(run, () => skills.explore(step.searchFor));
+                const lookFor = step.kind === 'hunt' ? 'mobs' : 'blocks';
+                const outcome = await this.gesture(run, () => skills.explore(step.searchFor, lookFor));
                 if (!outcome) return 'cancelled';
                 if (step.visible) failures.set(key, 0);
                 await this.sleep(STEP_PAUSE_MS);
@@ -312,6 +313,8 @@ export class Executor {
         switch (step.kind) {
             case 'mine':
                 return skills.mine(step.blocks, step.item, step.count);
+            case 'hunt':
+                return skills.hunt(step.mobs, step.item, step.count);
             case 'craft':
                 return skills.craft(step.item, step.times);
             case 'smelt':

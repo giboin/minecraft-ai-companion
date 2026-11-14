@@ -2,12 +2,13 @@
 // stop as soon as `bot.interrupt_code` is set, and report through `skills.log`.
 import type { Bot } from 'mineflayer';
 import type { Block } from 'prismarine-block';
+import type { Entity } from 'prismarine-entity';
 import type { Vec3 } from 'vec3';
 import pathfinder from 'mineflayer-pathfinder';
 import * as skills from '../agent/library/skills.js';
 import * as world from '../agent/library/world.js';
 import { isHostile, mustCollectManually } from '../utils/mcdata.js';
-import type { BlockName, FailureCode, ItemName } from './types.ts';
+import type { BlockName, FailureCode, ItemName, MobName } from './types.ts';
 
 /** The mineflayer bot plus what Mindcraft bolts onto it. */
 export type CompanionBot = Bot & {
@@ -127,6 +128,83 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
     skills.log(bot, `Collected ${held(bot, item) - start} ${item}.`);
 }
 
+// ---- hunt ------------------------------------------------------------------------
+
+export const HUNT_RANGE = 48;
+const MAX_HUNT_FAILURES = 3;
+
+/** Nearest adult animal among `mobs`, or undefined. Babies drop nothing and are left alone. */
+export function nearestMob(bot: CompanionBot, mobs: readonly MobName[], range: number, skip?: ReadonlySet<number>) {
+    const here = bot.entity.position;
+    let best: { entity: Entity; distance: number } | undefined;
+    for (const entity of Object.values(bot.entities)) {
+        if (!entity.name || !mobs.includes(entity.name) || skip?.has(entity.id)) continue;
+        if (entity.metadata[16]) continue; // baby
+        const distance = entity.position.distanceTo(here);
+        if (distance <= range && (!best || distance < best.distance)) best = { entity, distance };
+    }
+    return best?.entity;
+}
+
+/** How close to get before attacking: the attack skill only tracks its target within 24 blocks. */
+const HUNT_APPROACH = 3;
+const APPROACH_TIMEOUT_MS = 30_000;
+
+const isAlive = (bot: CompanionBot, entity: Entity) => bot.entities[entity.id] !== undefined;
+
+/** Walk up to an animal, following it as it wanders. False when it could not be reached. */
+async function approach(bot: CompanionBot, prey: Entity): Promise<boolean> {
+    const started = Date.now();
+    const giveUp = setInterval(() => {
+        if (Date.now() - started > APPROACH_TIMEOUT_MS || !isAlive(bot, prey)) bot.pathfinder.stop();
+    }, 1000);
+    try {
+        await skills.goToGoal(bot, new goals.GoalFollow(prey, HUNT_APPROACH));
+    } catch {
+        // Stopped, or no path: the distance check below decides.
+    } finally {
+        clearInterval(giveUp);
+    }
+    return isAlive(bot, prey) && prey.position.distanceTo(bot.entity.position) <= HUNT_APPROACH + 3;
+}
+
+/** Kill animals and pick up what they drop until `count` more of `item` are held, or none is left around. */
+export async function hunt(bot: CompanionBot, mobs: readonly MobName[], item: ItemName, count: number): Promise<void> {
+    const start = held(bot, item);
+    const skipped = new Set<number>();
+    let kills = 0;
+    let failures = 0;
+    while (held(bot, item) - start < count && !bot.interrupt_code && failures < MAX_HUNT_FAILURES) {
+        const prey = nearestMob(bot, mobs, HUNT_RANGE, skipped);
+        if (!prey) {
+            skills.log(bot, `No ${mobs.join('/')} left nearby.`);
+            break;
+        }
+        console.log(`[hunt] ${prey.name} at ${prey.position.floored()}, have ${held(bot, item) - start}/${count}`);
+        let killed = false;
+        try {
+            if (await approach(bot, prey)) {
+                // Kills the animal, then walks over its drops.
+                await skills.attackEntity(bot, prey, true);
+                killed = !isAlive(bot, prey);
+            }
+        } catch (err) {
+            console.log(`[hunt] failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        if (bot.interrupt_code) break;
+        if (killed) {
+            kills++;
+            failures = 0;
+        } else {
+            // Out of reach or it got away: try another one, and never spin on the same animal.
+            skipped.add(prey.id);
+            failures++;
+        }
+        await wait(250);
+    }
+    skills.log(bot, `Killed ${kills} animal(s), collected ${held(bot, item) - start} ${item}.`);
+}
+
 // ---- explore ---------------------------------------------------------------------
 
 const HOP = 40;
@@ -174,9 +252,12 @@ function isUnderground(bot: CompanionBot): boolean {
     return false;
 }
 
-/** One hop of an outward spiral, cut short as soon as one of the blocks is in range. */
-export async function explore(bot: CompanionBot, searchFor: readonly BlockName[]): Promise<void> {
-    const found = () => searchFor.find(block => blockInRange(bot, block, SCAN_RANGE));
+/** One hop of an outward spiral, cut short as soon as one of the blocks or animals is in range. */
+export async function explore(bot: CompanionBot, searchFor: readonly string[], kind: 'blocks' | 'mobs'): Promise<void> {
+    const found = () =>
+        kind === 'mobs'
+            ? nearestMob(bot, searchFor, HUNT_RANGE)?.name
+            : searchFor.find(block => blockInRange(bot, block, SCAN_RANGE));
     if (isUnderground(bot)) {
         await skills.goToSurface(bot);
         if (bot.interrupt_code || found()) return;
@@ -192,7 +273,7 @@ export async function explore(bot: CompanionBot, searchFor: readonly BlockName[]
     spiral.lastHopAt = Date.now();
     const target = { x: spiral.origin.x + cell.x * HOP, z: spiral.origin.z + cell.z * HOP };
 
-    let sighted: BlockName | undefined;
+    let sighted: string | undefined;
     const started = Date.now();
     const watcher = setInterval(() => {
         sighted = found();

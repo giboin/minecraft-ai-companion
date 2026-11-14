@@ -12,6 +12,9 @@ export class FakeGame implements Skills, WorldView {
     /** Blocks that come in sight after that many exploration hops. */
     hidden = new Map<BlockName, number>();
     hops = 0;
+    /** Animals in sight, and those that come in sight after that many exploration hops. */
+    mobs = new Set<string>();
+    hiddenMobs = new Map<string, number>();
     player: { name: string; distance: number } | null = { name: 'louis', distance: 30 };
     chest: Record<ItemName, number> | null = null;
     given: Record<ItemName, number> = {};
@@ -45,6 +48,12 @@ export class FakeGame implements Skills, WorldView {
         });
     }
 
+    hunt(mobs: readonly string[], item: ItemName, count: number) {
+        return this.attempt(`hunt ${item}`, () => {
+            if (mobs.some(mob => this.mobs.has(mob))) this.add(item, count);
+        });
+    }
+
     craft(item: ItemName, times: number) {
         return this.attempt(`craft ${item}`, () => {
             const recipe = data
@@ -70,6 +79,7 @@ export class FakeGame implements Skills, WorldView {
         return this.attempt('explore', () => {
             this.hops++;
             for (const [block, after] of this.hidden) if (this.hops >= after) this.visible.add(block);
+            for (const [mob, after] of this.hiddenMobs) if (this.hops >= after) this.mobs.add(mob);
         });
     }
 
@@ -136,7 +146,7 @@ export class FakeGame implements Skills, WorldView {
         return { ...this.inv };
     }
     surroundings() {
-        return { nearbyBlocks: this.visible, stations: this.visible };
+        return { nearbyBlocks: this.visible, stations: this.visible, nearbyMobs: this.mobs };
     }
     position() {
         return this.here;

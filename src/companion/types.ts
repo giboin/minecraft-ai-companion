@@ -2,6 +2,7 @@
 
 export type ItemName = string;
 export type BlockName = string;
+export type MobName = string;
 
 /** Item counts, absent key = 0. */
 export type Inventory = Readonly<Record<ItemName, number>>;
@@ -23,6 +24,12 @@ export interface BlockSource {
     readonly yield: number;
 }
 
+export interface MobSource {
+    readonly mob: MobName;
+    /** Minimum number of items dropped per kill. */
+    readonly yield: number;
+}
+
 /** Static knowledge about the game version: recipes, drops, tools. */
 export interface GameData {
     hasItem(name: string): boolean;
@@ -32,6 +39,8 @@ export interface GameData {
     isBlock(item: ItemName): boolean;
     recipes(item: ItemName): readonly Recipe[];
     blockSources(item: ItemName): readonly BlockSource[];
+    /** Farm animals that drop the item when killed. */
+    mobSources(item: ItemName): readonly MobSource[];
     /** Alternatives that smelt into the item, empty when it is not smeltable. */
     smeltInputs(item: ItemName): readonly ItemName[];
 }
@@ -46,6 +55,8 @@ export interface Surroundings {
     readonly nearbyBlocks: BlockLookup;
     /** Crafting table / furnace close enough for the crafting and smelting skills to use. */
     readonly stations: BlockLookup;
+    /** Adult farm animals within hunting distance, by mob name. */
+    readonly nearbyMobs: BlockLookup;
 }
 
 /** "Have `count` items among `items`" — several names when any variant will do. */
@@ -65,6 +76,18 @@ export type Step =
           /** `blocks` plus those of interchangeable variants, to look for while exploring. */
           readonly searchFor: readonly BlockName[];
           /** False when none of the blocks is in sight: explore first. */
+          readonly visible: boolean;
+      }
+    | {
+          readonly kind: 'hunt';
+          readonly item: ItemName;
+          /** Number of items still to collect. */
+          readonly count: number;
+          /** Animals that drop the item. */
+          readonly mobs: readonly MobName[];
+          /** `mobs` plus those of interchangeable variants (any meat), to look for while exploring. */
+          readonly searchFor: readonly MobName[];
+          /** False when none of the animals is in sight: explore first. */
           readonly visible: boolean;
       }
     | {
@@ -149,7 +172,7 @@ export type ExecutorEvent =
     | { readonly type: 'task_started'; readonly task: Task }
     | { readonly type: 'step_started'; readonly step: Step }
     | { readonly type: 'progress'; readonly item: ItemName; readonly have: number }
-    | { readonly type: 'exploring'; readonly searchFor: readonly BlockName[] }
+    | { readonly type: 'exploring'; readonly searchFor: readonly string[] }
     | { readonly type: 'interrupted' }
     | { readonly type: 'resumed' }
     /** `dropped` lists the queued tasks abandoned along with a blocked one. */
@@ -176,8 +199,10 @@ export interface Skills {
     mine(blocks: readonly BlockName[], item: ItemName, count: number): Promise<SkillOutcome>;
     craft(item: ItemName, times: number): Promise<SkillOutcome>;
     smelt(input: ItemName, count: number): Promise<SkillOutcome>;
-    /** One exploration hop, stopping early when one of the blocks comes in sight. */
-    explore(searchFor: readonly BlockName[]): Promise<SkillOutcome>;
+    /** Kill animals among `mobs` and pick up their drops until `count` more of `item` are held. */
+    hunt(mobs: readonly MobName[], item: ItemName, count: number): Promise<SkillOutcome>;
+    /** One exploration hop, stopping early when one of the blocks (or animals) comes in sight. */
+    explore(searchFor: readonly string[], kind: 'blocks' | 'mobs'): Promise<SkillOutcome>;
     give(player: string, item: ItemName, count: number): Promise<SkillOutcome>;
     store(item: ItemName, count: number): Promise<SkillOutcome>;
     goToPlayer(player: string): Promise<SkillOutcome>;

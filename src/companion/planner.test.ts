@@ -13,7 +13,11 @@ function run(goals: Goal[], inventory: Inventory = {}, nearby: string[] = []): S
     return [...result.steps];
 }
 
-const around = (blocks: string[]) => ({ nearbyBlocks: new Set(blocks), stations: new Set(blocks) });
+const around = (blocks: string[], mobs: string[] = []) => ({
+    nearbyBlocks: new Set(blocks),
+    stations: new Set(blocks),
+    nearbyMobs: new Set(mobs),
+});
 const one = (item: ItemName, count = 1): Goal => ({ items: [item], count });
 const summary = (steps: Step[]) =>
     steps.map(step => `${step.kind} ${step.item} x${step.kind === 'craft' ? step.times : step.count}`);
@@ -22,7 +26,7 @@ const summary = (steps: Step[]) =>
 function execute(steps: Step[], start: Inventory = {}): Record<ItemName, number> {
     const inv: Record<ItemName, number> = { ...start };
     for (const step of steps) {
-        if (step.kind === 'mine') {
+        if (step.kind === 'mine' || step.kind === 'hunt') {
             inv[step.item] = (inv[step.item] ?? 0) + step.count;
         } else if (step.kind === 'craft') {
             const recipe = data
@@ -131,7 +135,7 @@ test('unknown item', () => {
 });
 
 test('items without a supported source are refused', () => {
-    for (const item of ['ender_pearl', 'blaze_rod', 'leather']) {
+    for (const item of ['ender_pearl', 'blaze_rod', 'gunpowder']) {
         const result = plan([one(item)], {}, around([]), data);
         assert.deepEqual(result, { ok: false, reason: 'unsupported', item }, item);
     }
@@ -157,4 +161,41 @@ test('item names', () => {
     assert.ok(!resolveItemOk('wood').includes('stripped_oak_log'));
     const typo = resolveItem('stone_pikaxe', data);
     assert.ok(!typo.ok && typo.suggestions[0] === 'stone_pickaxe');
+});
+
+test('meat comes from the animal in sight', () => {
+    const meat = resolveItemOk('food');
+    assert.deepEqual([...meat].sort(), ['beef', 'chicken', 'mutton', 'porkchop', 'rabbit']);
+    const result = plan([{ items: meat, count: 3 }], {}, around([], ['pig']), data);
+    assert.ok(result.ok);
+    const [step] = result.steps;
+    assert.ok(step?.kind === 'hunt' && step.item === 'porkchop' && step.count === 3 && step.visible);
+    assert.deepEqual(step.mobs, ['pig']);
+});
+
+test('no animal in sight: explore for any of them', () => {
+    const result = plan([{ items: ['beef'], count: 2 }], {}, around([]), data);
+    assert.ok(result.ok);
+    const [step] = result.steps;
+    assert.ok(step?.kind === 'hunt' && !step.visible);
+    assert.deepEqual(step.mobs.slice().sort(), ['cow', 'mooshroom']);
+    assert.ok(step.searchFor.includes('pig') && step.searchFor.includes('chicken'));
+});
+
+test('cooked food is hunted then smelted', () => {
+    const result = plan([{ items: ['cooked_beef'], count: 2 }], {}, around(['oak_log', 'stone'], ['cow']), data);
+    assert.ok(result.ok);
+    const kinds = result.steps.map(step => `${step.kind} ${step.item}`);
+    assert.ok(kinds.includes('hunt beef') && kinds.includes('craft furnace'));
+    assert.equal(kinds.at(-1), 'smelt cooked_beef');
+});
+
+test('leather and feathers are hunted, rare drops are not', () => {
+    assert.ok(plan([{ items: ['leather'], count: 1 }], {}, around([], ['cow']), data).ok);
+    assert.ok(plan([{ items: ['feather'], count: 1 }], {}, around([], ['chicken']), data).ok);
+    assert.deepEqual(plan([{ items: ['rabbit_foot'], count: 1 }], {}, around([], ['rabbit']), data), {
+        ok: false,
+        reason: 'unsupported',
+        item: 'rabbit_foot',
+    });
 });

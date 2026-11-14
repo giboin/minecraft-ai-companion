@@ -3,6 +3,7 @@ import type { ExecutorEvent, Stance, Step, Task, TaskBlockReason, TaskReport } f
 /** Chat lines said without the LLM. Each can be overridden in the profile under `progress_lines`. */
 export const DEFAULT_LINES = {
     mine: 'Getting {item}.',
+    hunt: 'Hunting for {item}.',
     craft: 'Crafting {item}.',
     smelt: 'Smelting {item}.',
     exploring: 'Nothing around here, I am looking further.',
@@ -17,7 +18,7 @@ export type LineKey = keyof typeof DEFAULT_LINES;
 export type ProgressLines = Partial<Record<LineKey, string>>;
 
 const REASONS: Readonly<Record<TaskBlockReason, string>> = {
-    unsupported: 'there is no way to craft, mine or smelt {subject}',
+    unsupported: 'there is no way to craft, mine, hunt or smelt {subject}',
     unknown_item: '{subject} is not an item',
     not_found: 'no {subject} found after exploring around',
     step_failed: 'getting {subject} kept failing',

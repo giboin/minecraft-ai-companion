@@ -4,11 +4,13 @@ export type ItemResolution =
     | { readonly ok: true; readonly items: readonly ItemName[] }
     | { readonly ok: false; readonly suggestions: readonly ItemName[] };
 
-type Group = 'logs' | 'planks';
+type Group = 'logs' | 'planks' | 'meat';
 
 const GROUP_PATTERNS: Readonly<Record<Group, RegExp>> = {
     logs: /^(?!stripped_)[a-z_]+_log$/,
     planks: /^[a-z_]+_planks$/,
+    // Raw meat of the animals the bot hunts.
+    meat: /^(beef|porkchop|mutton|chicken|rabbit)$/,
 };
 
 // Free-form words a player or a model uses for something that is not an item id.
@@ -21,6 +23,10 @@ const GROUP_ALIASES: Readonly<Record<string, Group>> = {
     lumber: 'logs',
     plank: 'planks',
     planks: 'planks',
+    meat: 'meat',
+    food: 'meat',
+    viande: 'meat',
+    nourriture: 'meat',
 };
 
 const ITEM_ALIASES: Readonly<Record<string, ItemName>> = {
@@ -30,6 +36,15 @@ const ITEM_ALIASES: Readonly<Record<string, ItemName>> = {
     workbench: 'crafting_table',
     table: 'crafting_table',
     pickaxe: 'wooden_pickaxe',
+    // Names from older versions and everyday speech.
+    raw_beef: 'beef',
+    raw_porkchop: 'porkchop',
+    raw_pork: 'porkchop',
+    pork: 'porkchop',
+    raw_mutton: 'mutton',
+    raw_chicken: 'chicken',
+    raw_rabbit: 'rabbit',
+    steak: 'cooked_beef',
 };
 
 const groupCache = new WeakMap<GameData, Record<Group, readonly ItemName[]>>();
@@ -41,6 +56,7 @@ function groups(data: GameData): Record<Group, readonly ItemName[]> {
         cached = {
             logs: names.filter(name => GROUP_PATTERNS.logs.test(name)),
             planks: names.filter(name => GROUP_PATTERNS.planks.test(name)),
+            meat: names.filter(name => GROUP_PATTERNS.meat.test(name)),
         };
         groupCache.set(data, cached);
     }

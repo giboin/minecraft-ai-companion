@@ -18,7 +18,7 @@ export type Validation =
 const MAX_TASKS = 6;
 const EVERYTHING = new Set(['all', 'everything', 'tout', 'inventory']);
 
-const DEFAULT_COUNT = { unstackable: 1, block: 16, other: 8 } as const;
+const DEFAULT_COUNT = { unstackable: 1, block: 16, other: 4 } as const;
 
 function defaultCount(item: ItemName, data: GameData): number {
     if (data.stackSize(item) === 1) return DEFAULT_COUNT.unstackable;
@@ -45,8 +45,8 @@ function resolveTask(request: TaskRequest, context: ValidationContext): Task | s
             const dryRun = plan([{ items: resolved.items, count }], world.inventory(), world.surroundings(), data);
             if (!dryRun.ok) {
                 return dryRun.item === first
-                    ? `I have no way to obtain "${first}" (it does not come from crafting, mining or smelting).`
-                    : `I have no way to obtain "${first}": it needs "${dryRun.item}", which does not come from crafting, mining or smelting.`;
+                    ? `I have no way to obtain "${first}" (it does not come from crafting, mining, hunting or smelting).`
+                    : `I have no way to obtain "${first}": it needs "${dryRun.item}", which does not come from crafting, mining, hunting or smelting.`;
             }
             return { type: 'obtain', items: resolved.items, count };
         }

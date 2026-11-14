@@ -6,6 +6,7 @@ import type {
     Goal,
     Inventory,
     ItemName,
+    MobSource,
     PlanResult,
     Recipe,
     Step,
@@ -19,6 +20,8 @@ const COST_CRAFT = 1;
 const COST_MINE_VISIBLE = 1;
 const COST_MINE_UNSEEN = 6;
 const COST_SMELT = 3;
+const COST_HUNT_VISIBLE = 2;
+const COST_HUNT_UNSEEN = 7;
 const PARTIAL_STOCK_BONUS = 0.5;
 
 // What the smelting skill accepts as fuel, with the number of items one unit smelts.
@@ -30,6 +33,7 @@ const FUEL_OUTPUT: readonly { readonly match: (item: ItemName) => boolean; reado
 type Method =
     | { readonly kind: 'craft'; readonly recipe: Recipe; readonly cost: number }
     | { readonly kind: 'mine'; readonly source: BlockSource; readonly cost: number }
+    | { readonly kind: 'hunt'; readonly source: MobSource; readonly cost: number }
     | { readonly kind: 'smelt'; readonly input: ItemName; readonly cost: number };
 
 class Simulation {
@@ -40,12 +44,14 @@ class Simulation {
     private cycleCuts = 0;
     private readonly near: BlockLookup;
     private readonly stations: BlockLookup;
+    private readonly mobs: BlockLookup;
     private readonly data: GameData;
     readonly steps: Step[] = [];
 
     constructor(inventory: Inventory, surroundings: Surroundings, data: GameData) {
         this.near = surroundings.nearbyBlocks;
         this.stations = surroundings.stations;
+        this.mobs = surroundings.nearbyMobs;
         this.data = data;
         for (const [item, count] of Object.entries(inventory)) {
             if (count > 0) this.inv.set(item, count);
@@ -98,6 +104,10 @@ class Simulation {
                 cost += this.cost(firstTool, 1, inner);
             }
             methods.push({ kind: 'mine', source, cost });
+        }
+
+        for (const source of this.data.mobSources(item)) {
+            methods.push({ kind: 'hunt', source, cost: this.mobs.has(source.mob) ? COST_HUNT_VISIBLE : COST_HUNT_UNSEEN });
         }
 
         for (const input of this.data.smeltInputs(item)) {
@@ -191,6 +201,8 @@ class Simulation {
                     return this.produceByCraft(item, missing, chosen.recipe);
                 case 'mine':
                     return this.produceByMining(item, missing, chosen.source);
+                case 'hunt':
+                    return this.produceByHunting(item, missing);
                 case 'smelt':
                     return this.produceBySmelting(item, missing, chosen.input);
             }
@@ -240,6 +252,25 @@ class Simulation {
             blocks,
             searchFor: [...searchFor],
             visible: blocks.some(block => this.near.has(block)),
+        });
+        this.add(item, missing);
+        return null;
+    }
+
+    private produceByHunting(item: ItemName, missing: number): Blocked | null {
+        const mobs = this.data.mobSources(item).map(source => source.mob);
+        // While no animal is in sight, any interchangeable variant (any meat) found on the way will do.
+        const searchFor = new Set(mobs);
+        for (const variant of variantsOf(item, this.data)) {
+            for (const source of this.data.mobSources(variant)) searchFor.add(source.mob);
+        }
+        this.steps.push({
+            kind: 'hunt',
+            item,
+            count: missing,
+            mobs,
+            searchFor: [...searchFor],
+            visible: mobs.some(mob => this.mobs.has(mob)),
         });
         this.add(item, missing);
         return null;
@@ -302,6 +333,8 @@ function mergeSteps(steps: readonly Step[]): Step[] {
         if (!existing) {
             merged.push(step);
         } else if (existing.kind === 'mine' && step.kind === 'mine') {
+            merged[index] = { ...existing, count: existing.count + step.count };
+        } else if (existing.kind === 'hunt' && step.kind === 'hunt') {
             merged[index] = { ...existing, count: existing.count + step.count };
         } else if (existing.kind === 'craft' && step.kind === 'craft') {
             merged[index] = { ...existing, times: existing.times + step.times };

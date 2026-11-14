@@ -138,6 +138,20 @@ test('a toss the player did not catch is not reported as given', async () => {
     assert.equal(game.calls.length, 1);
 });
 
+test('hunting explores until an animal shows up, then gives the meat', async () => {
+    const { game, executor, reports } = setup();
+    game.hiddenMobs.set('sheep', 3);
+    const meat = ['beef', 'porkchop', 'mutton', 'chicken', 'rabbit'];
+    await executor.submit('replace', [
+        { type: 'obtain', items: meat, count: 4 },
+        { type: 'give', items: meat, count: null, player: 'louis' },
+    ]);
+    await executor.settled();
+    assert.equal(game.hops, 3);
+    assert.deepEqual(game.given, { mutton: 4 });
+    assert.deepEqual(reports().map(r => r.outcome), ['done', 'done']);
+});
+
 test('store puts items in the chest', async () => {
     const { game, executor } = setup();
     game.inv = { oak_log: 7, stick: 2 };
