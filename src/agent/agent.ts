@@ -1,0 +1,312 @@
+import type { EventEmitter } from 'node:events';
+import { createSkills, createWorldView, type AgentHandle } from '../companion/adapter.ts';
+import type { ChatModel } from '../companion/brain.ts';
+import { Companion } from '../companion/companion.ts';
+import { createGameData } from '../companion/game_data.ts';
+import type { CompanionBot } from '../companion/gestures.ts';
+import { Memory } from '../companion/memory.ts';
+import type { ProgressLines } from '../companion/progress.ts';
+import { Prompter } from '../models/prompter.js';
+import { initBot } from '../utils/mcdata.js';
+import { handleEnglishTranslation, handleTranslation } from '../utils/translator.js';
+import { ActionManager } from './action_manager.js';
+import { handleDisconnection, log, validateNameFormat } from './connection_handler.js';
+import { History } from './history.js';
+import { sendOutputToServer, serverProxy } from './mindserver_proxy.js';
+import { initModes } from './modes.js';
+import rawSettings from './settings.js';
+import { speak } from './speak.js';
+
+// settings.js is filled at runtime from the MindServer: its shape is not known statically.
+const settings = rawSettings as Record<string, any>;
+
+/** The mineflayer bot with the plugins and fields Mindcraft adds to it. */
+type MindcraftBot = CompanionBot & {
+    modes: { update(): Promise<void>; unPauseAll(): void; flushBehaviorLog(): string };
+    autoEat: { options: object };
+    collectBlock: { cancelTask(): void };
+    pvp: { stop(): void };
+    lastDamageTime: number;
+    lastDamageTaken: number;
+};
+
+interface Profile {
+    companion: string;
+    persona: string;
+    progress_lines?: ProgressLines;
+    speak_model?: string;
+    skin?: { model: string; path: string };
+}
+
+const UPDATE_INTERVAL_MS = 300;
+const IGNORED_MESSAGES = [
+    'Set own game mode to',
+    'Set the time to',
+    'Set the difficulty to',
+    'Teleported ',
+    'Set the weather to',
+    'Gamerule ',
+];
+
+const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
+export class Agent {
+    name = '';
+    count_id = 0;
+    shut_up = false;
+    bot!: MindcraftBot;
+    actions!: ActionManager;
+    prompter!: Prompter;
+    history!: History;
+    companion: Companion | null = null;
+    private disconnectHandled = false;
+
+    async start(load_mem = false, init_message: string | null = null, count_id = 0): Promise<void> {
+        this.count_id = count_id;
+        this.actions = new ActionManager(this);
+        this.prompter = new Prompter(this, settings.profile);
+        this.name = String(this.prompter.getName() ?? '').trim();
+        console.log(`Initializing agent ${this.name}...`);
+
+        const nameCheck = validateNameFormat(this.name);
+        if (!nameCheck.success) {
+            log(this.name, nameCheck.msg);
+            process.exit(1);
+        }
+
+        this.history = new History(this);
+        if (load_mem) this.history.load();
+
+        console.log(this.name, 'logging into minecraft...');
+        this.bot = initBot(this.name) as unknown as MindcraftBot;
+        const events = this.bot as unknown as EventEmitter;
+
+        const onDisconnect = (reason: unknown) => {
+            if (this.disconnectHandled) return;
+            this.disconnectHandled = true;
+            handleDisconnection(this.name, reason);
+            process.exit(1);
+        };
+        events.once('kicked', onDisconnect);
+        events.once('end', onDisconnect);
+        events.on('error', (err: unknown) => {
+            if (String(err).includes('Duplicate') || String(err).includes('ECONNREFUSED')) onDisconnect(err);
+            else log(this.name, `[LoginGuard] Connection Error: ${String(err)}`);
+        });
+
+        initModes(this);
+
+        events.on('login', () => {
+            console.log(this.name, 'logged in!');
+            serverProxy.login();
+            // Set skin for profile, requires Fabric Tailor. (https://modrinth.com/mod/fabrictailor)
+            const skin = this.profile.skin;
+            this.bot.chat(skin ? `/skin set URL ${skin.model} ${skin.path}` : '/skin clear');
+        });
+
+        const spawnTimeout = setTimeout(() => {
+            log(this.name, `Bot has not spawned after ${settings.spawn_timeout} seconds. Exiting.`);
+            process.exit(1);
+        }, settings.spawn_timeout * 1000);
+
+        events.once('spawn', async () => {
+            try {
+                clearTimeout(spawnTimeout);
+                if (settings.render_bot_view) {
+                    // Loaded on demand: the viewer needs native modules that are not always built.
+                    const { addBrowserViewer } = await import('./vision/browser_viewer.js');
+                    addBrowserViewer(this.bot, count_id);
+                }
+                // wait for a bit so stats are not undefined
+                await sleep(1000);
+                console.log(`${this.name} spawned.`);
+                this.clearBotLogs();
+
+                this.companion = this.createCompanion();
+                this.listenToChat();
+                this.startEvents();
+                this.companion.start(load_mem);
+
+                if (load_mem) console.log(`${this.name} resumed after a restart.`);
+                else if (init_message) await this.companion.onGameEvent(init_message);
+                else this.openChat(`Hello world! I am ${this.name}`);
+            } catch (error) {
+                console.error('Error in spawn event:', error);
+                process.exit(0);
+            }
+        });
+    }
+
+    private get profile(): Profile {
+        return this.prompter.profile as Profile;
+    }
+
+    private createCompanion(): Companion {
+        const handle: AgentHandle = {
+            bot: this.bot,
+            actions: this.actions as unknown as AgentHandle['actions'],
+            isIdle: () => this.isIdle(),
+        };
+        return new Companion({
+            name: this.name,
+            data: createGameData(this.bot.version),
+            world: createWorldView(handle),
+            skills: createSkills(handle),
+            memory: new Memory(`./bots/${this.name}/companion.json`),
+            history: this.history,
+            model: this.prompter.chat_model as ChatModel,
+            template: this.profile.companion,
+            persona: this.profile.persona,
+            ...(this.profile.progress_lines ? { progressLines: this.profile.progress_lines } : {}),
+            say: message => void this.openChat(message),
+            logPrompt: (system, turns, answer) => void this.prompter.saveLog(system, turns, answer, 'companion'),
+        });
+    }
+
+    // ---- chat --------------------------------------------------------------------
+
+    /** Entry point for a message from a player, in game or from the MindServer UI. */
+    respondFunc = async (username: string, message: string): Promise<void> => {
+        if (message === '' || username === this.name) return;
+        if (settings.only_chat_with.length > 0 && !settings.only_chat_with.includes(username)) return;
+        if (IGNORED_MESSAGES.some(prefix => message.startsWith(prefix))) return;
+        // Feedback of a command run by a player, echoed as "[player: Set … to …]".
+        if (message.endsWith(']') && !message.includes('[')) return;
+        try {
+            this.shut_up = false;
+            console.log(this.name, 'received message from', username, ':', message);
+            await this.handleMessage(username, message);
+        } catch (error) {
+            console.error('Error handling message:', error);
+        }
+    };
+
+    private listenToChat(): void {
+        const events = this.bot as unknown as EventEmitter;
+        events.on('whisper', this.respondFunc);
+        events.on('chat', (username: string, message: string) => {
+            // only respond to open chat messages when there are no other agents
+            if (serverProxy.getNumOtherAgents() > 0) return;
+            void this.respondFunc(username, message);
+        });
+
+        Object.assign(this.bot.autoEat.options, {
+            priority: 'foodPoints',
+            startAt: 14,
+            bannedFood: ['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish', 'chicken'],
+        });
+    }
+
+    /** Everything a player says goes to the companion loop; it decides what to answer and do. */
+    async handleMessage(source: string, message: string): Promise<void> {
+        if (!this.companion || !source || !message) return;
+        // Debug commands (!obtain…) carry item ids: they must not go through the translator.
+        const text = message.trim().startsWith('!') ? message : await handleEnglishTranslation(message);
+        await this.companion.onPlayerMessage(source, text);
+    }
+
+    async openChat(message: string): Promise<void> {
+        if (this.shut_up) return;
+        // newlines are interpreted as separate chats, which triggers spam filters. replace them with spaces
+        const translated = (await handleTranslation(message)).trim().replaceAll('\n', ' ');
+        if (settings.only_chat_with.length > 0) {
+            for (const username of settings.only_chat_with) this.bot.whisper(username, translated);
+            return;
+        }
+        if (settings.speak) speak(message, this.profile.speak_model);
+        if (settings.chat_ingame) this.bot.chat(translated);
+        sendOutputToServer(this.name, translated);
+    }
+
+    // ---- actions -----------------------------------------------------------------
+
+    requestInterrupt(): void {
+        this.bot.interrupt_code = true;
+        this.bot.stopDigging();
+        this.bot.collectBlock.cancelTask();
+        this.bot.pathfinder.stop();
+        this.bot.pvp.stop();
+    }
+
+    clearBotLogs(): void {
+        this.bot.output = '';
+        this.bot.interrupt_code = false;
+    }
+
+    isIdle(): boolean {
+        return !this.actions.executing;
+    }
+
+    // ---- game events -------------------------------------------------------------
+
+    private startEvents(): void {
+        const bot = this.bot;
+        const events = bot as unknown as EventEmitter;
+
+        let prevHealth = bot.health;
+        bot.lastDamageTime = 0;
+        bot.lastDamageTaken = 0;
+        events.on('health', () => {
+            if (bot.health < prevHealth) {
+                bot.lastDamageTime = Date.now();
+                bot.lastDamageTaken = prevHealth - bot.health;
+            }
+            prevHealth = bot.health;
+        });
+
+        events.on('error', (err: unknown) => console.error('Error event!', err));
+        const onRuntimeDisconnect = (reason: unknown) => {
+            if (this.disconnectHandled) return;
+            const { msg } = handleDisconnection(this.name, reason);
+            this.cleanKill(msg);
+        };
+        events.on('end', onRuntimeDisconnect);
+        events.on('kicked', onRuntimeDisconnect);
+
+        events.on('death', () => {
+            this.actions.cancelResume();
+            void this.actions.stop();
+        });
+        events.on('messagestr', (message: string, _position: unknown, jsonMsg: { translate?: string }) => {
+            if (!jsonMsg.translate?.startsWith('death') || !message.startsWith(this.name)) return;
+            console.log('Agent died: ', message);
+            const { x, y, z } = bot.entity.position;
+            const dimension = bot.game.dimension;
+            void this.companion?.onGameEvent(
+                `You died at x: ${x.toFixed(0)}, y: ${y.toFixed(0)}, z: ${z.toFixed(0)} in the ${dimension} with the final message: '${message}'. ` +
+                    'You have respawned and what you carried was dropped where you died. Any task in progress continues from scratch.',
+            );
+        });
+        events.on('idle', () => {
+            bot.clearControlStates();
+            bot.pathfinder.stop(); // clear any lingering pathfinder
+            bot.modes.unPauseAll();
+        });
+
+        // This update loop ensures that each update() is called one at a time, even if it takes longer than the interval
+        void (async () => {
+            await sleep(UPDATE_INTERVAL_MS);
+            while (true) {
+                const start = Date.now();
+                await this.update();
+                const remaining = UPDATE_INTERVAL_MS - (Date.now() - start);
+                if (remaining > 0) await sleep(remaining);
+            }
+        })();
+
+        events.emit('idle');
+    }
+
+    private async update(): Promise<void> {
+        await this.bot.modes.update();
+        // The reflexes narrate in chat already; their log has no other reader.
+        this.bot.modes.flushBehaviorLog();
+    }
+
+    cleanKill(msg = 'Killing agent process...', code = 1): void {
+        void this.history.add('system', msg);
+        this.bot.chat(code > 1 ? 'Restarting.' : 'Exiting.');
+        void this.history.save();
+        process.exit(code);
+    }
+}

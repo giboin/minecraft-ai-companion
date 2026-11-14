@@ -7,7 +7,6 @@ import {
     getBlockAtPosition,
     getFirstBlockAboveHead
 } from "./world.js";
-import convoManager from '../conversation.js';
 
 export function getFullState(agent) {
     const bot = agent.bot;
@@ -32,31 +31,16 @@ export function getFullState(agent) {
     const head = getBlockAtPosition(bot, 0, 1, 0).name;
 
     let players = getNearbyPlayerNames(bot);
-    let bots = convoManager.getInGameAgents().filter(b => b !== agent.name);
-    players = players.filter(p => !bots.includes(p));
+    const bots = [];
 
     const helmet = bot.inventory.slots[5];
     const chestplate = bot.inventory.slots[6];
     const leggings = bot.inventory.slots[7];
     const boots = bot.inventory.slots[8];
 
-    // Richer activity than a bare "Idle": a bot counts as idle (no action executing) even while
-    // chatting, deciding its next move, or stopped. Surface those so the dashboard is meaningful.
-    let activity;
-    if (!agent.isIdle()) {
-        activity = { current: agent.actions.currentActionLabel || 'Acting', kind: 'acting' };
-    } else if (convoManager.inConversation()) {
-        const who = convoManager.activeConversation?.name;
-        activity = { current: who ? `Chatting with ${who}` : 'Chatting', kind: 'chatting' };
-    } else if (agent.self_prompter.isStopped()) {
-        activity = { current: 'Stopped', kind: 'stopped' };   // self-prompter OFF: won't act on its own
-    } else if (agent.self_prompter.isPaused()) {
-        activity = { current: 'Chatting', kind: 'chatting' };
-    } else if (agent.self_prompter.isActive()) {
-        activity = { current: 'Thinking', kind: 'thinking' }; // self-prompting between actions
-    } else {
-        activity = { current: 'Idle', kind: 'idle' };
-    }
+    const activity = agent.isIdle()
+        ? { current: 'Idle', kind: 'idle' }
+        : { current: agent.actions.currentActionLabel || 'Acting', kind: 'acting' };
 
     const state = {
         name: agent.name,

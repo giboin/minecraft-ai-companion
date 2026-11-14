@@ -1,0 +1,153 @@
+// Test double for the game: no Minecraft server, just the state the companion observes.
+import { createGameData } from './game_data.ts';
+import type { BlockName, ItemName, Position, SkillOutcome, Skills, WorldView } from './types.ts';
+
+export const data = createGameData('1.21.1');
+const ok: SkillOutcome = { interrupted: false, log: '' };
+
+/** A world reduced to what the executor can observe: an inventory, blocks in sight, a player, a chest. */
+export class FakeGame implements Skills, WorldView {
+    inv: Record<ItemName, number> = {};
+    visible = new Set<BlockName>();
+    /** Blocks that come in sight after that many exploration hops. */
+    hidden = new Map<BlockName, number>();
+    hops = 0;
+    player: { name: string; distance: number } | null = { name: 'louis', distance: 30 };
+    chest: Record<ItemName, number> | null = null;
+    given: Record<ItemName, number> = {};
+    here: Position = { x: 0, y: 64, z: 0 };
+    calls: string[] = [];
+    /** Gestures listed here are interrupted once, as a fight would do. */
+    interruptOnce = new Set<string>();
+    /** Gestures listed here do nothing. */
+    broken = new Set<string>();
+    /** When false, tossed items are left on the ground: the player does not pick them up. */
+    playerCatches = true;
+    private releaseStance: (() => void) | null = null;
+
+    private attempt(name: string, effect: () => void): Promise<SkillOutcome> {
+        this.calls.push(name);
+        if (this.interruptOnce.delete(name)) return Promise.resolve({ interrupted: true, log: '' });
+        if (!this.broken.has(name)) effect();
+        return Promise.resolve(ok);
+    }
+
+    private add(item: ItemName, count: number): void {
+        this.inv[item] = (this.inv[item] ?? 0) + count;
+        if (this.inv[item] === 0) delete this.inv[item];
+    }
+
+    mine(blocks: readonly BlockName[], _item: ItemName, count: number) {
+        const block = blocks.find(b => this.visible.has(b));
+        const drop = data.itemNames().find(item => data.blockSources(item).some(s => s.block === block));
+        return this.attempt(`mine ${drop}`, () => {
+            if (drop) this.add(drop, count);
+        });
+    }
+
+    craft(item: ItemName, times: number) {
+        return this.attempt(`craft ${item}`, () => {
+            const recipe = data
+                .recipes(item)
+                .find(r => Object.entries(r.ingredients).every(([name, n]) => (this.inv[name] ?? 0) >= n * times));
+            if (!recipe) return;
+            if (recipe.needsTable && !this.inv.crafting_table && !this.visible.has('crafting_table')) return;
+            for (const [name, n] of Object.entries(recipe.ingredients)) this.add(name, -n * times);
+            this.add(item, recipe.resultCount * times);
+        });
+    }
+
+    smelt(input: ItemName, count: number) {
+        const output = data.itemNames().find(item => data.smeltInputs(item).includes(input));
+        return this.attempt(`smelt ${input}`, () => {
+            if (!output || (this.inv[input] ?? 0) < count) return;
+            this.add(input, -count);
+            this.add(output, count);
+        });
+    }
+
+    explore() {
+        return this.attempt('explore', () => {
+            this.hops++;
+            for (const [block, after] of this.hidden) if (this.hops >= after) this.visible.add(block);
+        });
+    }
+
+    give(player: string, item: ItemName, count: number) {
+        if (!this.playerCatches) {
+            this.calls.push(`give ${item}`);
+            this.add(item, -count);
+            return Promise.resolve({ interrupted: false, log: 'never received', code: 'not_received' as const });
+        }
+        return this.attempt(`give ${item}`, () => {
+            this.add(item, -count);
+            this.given[item] = (this.given[item] ?? 0) + count;
+        });
+    }
+
+    store(item: ItemName, count: number) {
+        return this.attempt(`store ${item}`, () => {
+            if (!this.chest) return;
+            this.add(item, -count);
+            this.chest[item] = (this.chest[item] ?? 0) + count;
+        });
+    }
+
+    goToPlayer() {
+        return this.attempt('goToPlayer', () => {
+            if (this.player) this.player.distance = 2;
+        });
+    }
+
+    goTo(position: Position) {
+        return this.attempt('goTo', () => {
+            this.here = position;
+        });
+    }
+
+    private hold(name: string): Promise<SkillOutcome> {
+        this.calls.push(name);
+        return new Promise(resolve => {
+            this.releaseStance = () => resolve({ interrupted: true, log: '' });
+        });
+    }
+
+    follow() {
+        return this.hold('follow');
+    }
+    guard() {
+        return this.hold('guard');
+    }
+    stay() {
+        return this.hold('stay');
+    }
+
+    stop() {
+        this.releaseStance?.();
+        this.releaseStance = null;
+        return Promise.resolve();
+    }
+
+    isIdle() {
+        return true;
+    }
+
+    inventory() {
+        return { ...this.inv };
+    }
+    surroundings() {
+        return { nearbyBlocks: this.visible, stations: this.visible };
+    }
+    position() {
+        return this.here;
+    }
+    distanceToPlayer(player: string) {
+        return this.player?.name === player ? this.player.distance : null;
+    }
+    chestNearby() {
+        return this.chest !== null;
+    }
+    vitals() {
+        return { health: 20, food: 20, night: false };
+    }
+}

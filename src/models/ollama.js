@@ -1,4 +1,5 @@
 import { strictFormat } from '../utils/text.js';
+import { stripThinking } from './structured.js';
 
 export class Ollama {
     static prefix = 'ollama';
@@ -66,6 +67,36 @@ export class Ollama {
             finalRes = 'I thought too hard, sorry, try again.';
         }
         return finalRes;
+    }
+
+    /**
+     * Schema-constrained answer: Ollama takes the JSON schema in `format`. Streamed, so that
+     * aborting `signal` closes the connection and stops the generation.
+     */
+    async sendStructured(turns, systemMessage, schema, signal) {
+        const model = this.model_name || 'sweaterdog/andy-4:micro-q8_0';
+        const messages = strictFormat(turns);
+        messages.unshift({ role: 'system', content: systemMessage });
+        console.log(`Awaiting local structured response... (model: ${model})`);
+        const res = await fetch(new URL(this.chat_endpoint, this.url), {
+            method: 'POST',
+            body: JSON.stringify({ model, messages, format: schema, stream: true, ...(this.params || {}) }),
+            signal,
+        });
+        if (!res.ok) throw new Error(`Ollama Status: ${res.status}`);
+        let text = '';
+        let buffered = '';
+        const decoder = new TextDecoder();
+        for await (const chunk of res.body) {
+            buffered += decoder.decode(chunk, { stream: true });
+            const lines = buffered.split('\n');
+            buffered = lines.pop();
+            for (const line of lines) {
+                if (line.trim()) text += JSON.parse(line).message?.content ?? '';
+            }
+        }
+        if (buffered.trim()) text += JSON.parse(buffered).message?.content ?? '';
+        return stripThinking(text);
     }
 
     async embed(text) {

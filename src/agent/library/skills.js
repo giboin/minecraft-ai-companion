@@ -418,7 +418,7 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
     /**
      * Collect one of the given block type.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
-     * @param {string} blockType, the type of block to collect.
+     * @param {string|string[]} blockType, the type of block to collect, or a list of equivalent types.
      * @param {number} num, the number of blocks to collect. Defaults to 1.
      * @param {list} exclude, a list of positions to exclude from the search. Defaults to null.
      * @returns {Promise<boolean>} true if the block was collected, false if the block type was not found.
@@ -429,15 +429,19 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
         log(bot, `Invalid number of blocks to collect: ${num}.`);
         return false;
     }
-    let blocktypes = [blockType];
-    if (blockType === 'coal' || blockType === 'diamond' || blockType === 'emerald' || blockType === 'iron' || blockType === 'gold' || blockType === 'lapis_lazuli' || blockType === 'redstone')
+    let blocktypes = Array.isArray(blockType) ? [...blockType] : [blockType];
+    if (Array.isArray(blockType))
+        blockType = blockType.join('/');
+    else if (blockType === 'coal' || blockType === 'diamond' || blockType === 'emerald' || blockType === 'iron' || blockType === 'gold' || blockType === 'lapis_lazuli' || blockType === 'redstone')
         blocktypes.push(blockType+'_ore');
-    if (blockType.endsWith('ore'))
-        blocktypes.push('deepslate_'+blockType);
-    if (blockType === 'dirt')
-        blocktypes.push('grass_block');
-    if (blockType === 'cobblestone')
-        blocktypes.push('stone');
+    if (blocktypes.length === 1) {
+        if (blockType.endsWith('ore'))
+            blocktypes.push('deepslate_'+blockType);
+        if (blockType === 'dirt')
+            blocktypes.push('grass_block');
+        if (blockType === 'cobblestone')
+            blocktypes.push('stone');
+    }
     const isLiquid = blockType === 'lava' || blockType === 'water';
 
     let collected = 0;
@@ -496,7 +500,7 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
             if (isLiquid) {
                 success = await useToolOnBlock(bot, 'bucket', block);
             }
-            else if (mc.mustCollectManually(blockType)) {
+            else if (mc.mustCollectManually(block.name)) {
                 await goToPosition(bot, block.position.x, block.position.y, block.position.z, 2);
                 await bot.dig(block);
                 await pickupNearbyItems(bot);
@@ -1010,7 +1014,7 @@ export async function giveToPlayer(bot, itemType, username, num=1) {
         log(bot, `You cannot give items to yourself.`);
         return false;
     }
-    let player = bot.players[username].entity
+    let player = bot.players[username]?.entity
     if (!player) {
         log(bot, `Could not find ${username}.`);
         return false;
@@ -1058,7 +1062,7 @@ export async function giveToPlayer(bot, itemType, username, num=1) {
             if (given) {
                 return true;
             }
-            if (Date.now() - start > 3000) {
+            if (Date.now() - start > 10000) { // leave the player time to walk over the item
                 break;
             }
         }
@@ -1313,7 +1317,7 @@ export async function goToPlayer(bot, username, distance=3) {
 
     bot.modes.pause('self_defense');
     bot.modes.pause('cowardice');
-    let player = bot.players[username].entity
+    let player = bot.players[username]?.entity
     if (!player) {
         log(bot, `Could not find ${username}.`);
         return false;
@@ -1337,7 +1341,7 @@ export async function followPlayer(bot, username, distance=4) {
      * @example
      * await skills.followPlayer(bot, "player");
      **/
-    let player = bot.players[username].entity
+    let player = bot.players[username]?.entity
     if (!player)
         return false;
 

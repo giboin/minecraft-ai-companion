@@ -1,0 +1,149 @@
+// The only place where the companion touches Mindcraft's JavaScript: everything the
+// rest of the companion sees of the game goes through the typed ports implemented here.
+import * as skills from '../agent/library/skills.js';
+import * as gestures from './gestures.ts';
+import type { CompanionBot } from './gestures.ts';
+import type {
+    BlockLookup,
+    BlockName,
+    FailureCode,
+    Inventory,
+    ItemName,
+    Position,
+    SkillOutcome,
+    Skills,
+    Surroundings,
+    WorldView,
+} from './types.ts';
+
+interface ActionResult {
+    success: boolean;
+    message: string | null;
+    interrupted: boolean;
+    timedout: boolean;
+}
+
+/** What the adapter needs from Mindcraft's Agent. */
+export interface AgentHandle {
+    readonly bot: CompanionBot;
+    readonly actions: {
+        timedout: boolean;
+        runAction(label: string, fn: () => Promise<void>, options?: { timeout?: number }): Promise<ActionResult>;
+        stop(): Promise<void>;
+    };
+    isIdle(): boolean;
+}
+
+const NO_PICKUP_AFTER_GIVE_MS = 60_000;
+const MINUTES = { short: 3, long: 10, endless: -1 } as const;
+
+export function createSkills(agent: AgentHandle): Skills {
+    const { bot } = agent;
+
+    /** Run a gesture as a Mindcraft action, so that reflexes (modes) can interrupt it. */
+    async function act(
+        label: string,
+        timeout: number,
+        gesture: () => Promise<FailureCode | undefined | void | boolean>,
+    ): Promise<SkillOutcome> {
+        let code: FailureCode | undefined;
+        agent.actions.timedout = false;
+        const result = await agent.actions.runAction(
+            `companion:${label}`,
+            async () => {
+                const returned = await gesture();
+                if (typeof returned === 'string') code = returned;
+            },
+            { timeout },
+        );
+        console.log(`[companion] ${label}${result.interrupted ? ' (interrupted)' : ''}: ${(result.message ?? '').trim().replaceAll('\n', ' | ')}`);
+        return {
+            // A timeout also sets the interrupt flag, but it is a failure, not a reflex taking over.
+            interrupted: result.interrupted && !result.timedout,
+            log: result.message ?? '',
+            ...(code ? { code } : {}),
+        };
+    }
+
+    const playerMissing = (player: string): boolean => !bot.players[player]?.entity;
+
+    return {
+        mine: (blocks, item, count) => act('mine', MINUTES.long, () => gestures.mine(bot, blocks, item, count)),
+        craft: (item, times) => act('craft', MINUTES.short, () => skills.craftRecipe(bot, item, times)),
+        smelt: (input, count) => act('smelt', MINUTES.long, () => skills.smeltItem(bot, input, count)),
+        explore: searchFor => act('explore', MINUTES.short, () => gestures.explore(bot, searchFor)),
+        give: (player, item, count) =>
+            act('give', MINUTES.short, async () => {
+                if (playerMissing(player)) return 'player_not_found';
+                const received = await skills.giveToPlayer(bot, item, player, count);
+                // Leave what was tossed alone: the item-collecting reflex would take it right back.
+                bot.no_pickup_until = Date.now() + NO_PICKUP_AFTER_GIVE_MS;
+                return received || bot.interrupt_code ? undefined : 'not_received';
+            }),
+        store: (item, count) => act('store', MINUTES.short, () => gestures.store(bot, item, count)),
+        goToPlayer: player =>
+            act('come', MINUTES.short, async () => {
+                if (playerMissing(player)) return 'player_not_found';
+                await skills.goToPlayer(bot, player, 3);
+                return undefined;
+            }),
+        goTo: position => act('goto', MINUTES.long, () => skills.goToPosition(bot, position.x, position.y, position.z, 2)),
+        follow: player =>
+            act('follow', MINUTES.endless, async () => {
+                if (playerMissing(player)) return 'player_not_found';
+                await skills.followPlayer(bot, player, 4);
+                return undefined;
+            }),
+        guard: player => act('guard', MINUTES.endless, () => gestures.guard(bot, player)),
+        stay: () => act('stay', MINUTES.endless, () => gestures.stay(bot)),
+        stop: () => agent.actions.stop(),
+        isIdle: () => agent.isIdle(),
+    };
+}
+
+/** Lookup that asks the world once per block type, then remembers the answer. */
+function cachedLookup(bot: CompanionBot, range: number): BlockLookup {
+    const known = new Map<BlockName, boolean>();
+    return {
+        has(block) {
+            let present = known.get(block);
+            if (present === undefined) {
+                present = gestures.blockInRange(bot, block, range);
+                known.set(block, present);
+            }
+            return present;
+        },
+    };
+}
+
+export function createWorldView(agent: AgentHandle): WorldView {
+    const { bot } = agent;
+    return {
+        // Main inventory and hotbar only: worn armor is not something to craft with or hand over.
+        inventory(): Inventory {
+            const counts: Record<ItemName, number> = {};
+            for (const stack of bot.inventory.items()) counts[stack.name] = (counts[stack.name] ?? 0) + stack.count;
+            return counts;
+        },
+        surroundings(): Surroundings {
+            return {
+                nearbyBlocks: cachedLookup(bot, gestures.SCAN_RANGE),
+                stations: cachedLookup(bot, gestures.STATION_RANGE),
+            };
+        },
+        position(): Position {
+            const { x, y, z } = bot.entity.position;
+            return { x: Math.round(x), y: Math.round(y), z: Math.round(z) };
+        },
+        distanceToPlayer(player) {
+            const entity = bot.players[player]?.entity;
+            return entity ? entity.position.distanceTo(bot.entity.position) : null;
+        },
+        chestNearby: () => gestures.containersInRange(bot).length > 0,
+        vitals: () => ({
+            health: Math.round(bot.health),
+            food: Math.round(bot.food),
+            night: bot.time.timeOfDay >= 13000,
+        }),
+    };
+}

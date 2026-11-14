@@ -1,0 +1,106 @@
+import type { Static, TSchema } from '@sinclair/typebox';
+import { FactsSchema, parseAs, type Turn, TurnSchema } from './schema.ts';
+
+export interface ChatTurn {
+    role: 'user' | 'assistant' | 'system';
+    content: string;
+}
+
+/** A model wrapper from src/models. `sendStructured` is the schema-constrained, streaming, abortable call. */
+export interface ChatModel {
+    sendRequest(turns: ChatTurn[], system: string): Promise<string>;
+    sendStructured?(turns: ChatTurn[], system: string, schema: object, signal?: AbortSignal): Promise<string>;
+}
+
+export interface BrainOptions {
+    readonly model: ChatModel;
+    readonly name: string;
+    /** The `companion` prompt template of the profile. */
+    readonly template: string;
+    readonly persona: string;
+    readonly log?: (system: string, turns: readonly ChatTurn[], answer: string) => void;
+}
+
+export interface ThinkInput {
+    /** Conversation so far, oldest first. */
+    readonly turns: readonly ChatTurn[];
+    /** Summary of older conversation. */
+    readonly summary: string;
+    readonly facts: readonly string[];
+    readonly places: readonly string[];
+    /** Volatile state, placed last so the stable part of the prompt stays cached. */
+    readonly state: string;
+}
+
+export class AbortedError extends Error {}
+
+const list = (values: readonly string[], none: string) => (values.length > 0 ? values.join('; ') : none);
+
+/** The only component that talks to the LLM: one structured answer per call. */
+export class Brain {
+    private readonly options: BrainOptions;
+
+    constructor(options: BrainOptions) {
+        this.options = options;
+    }
+
+    /** Stable first, volatile last: an inference server reuses its cache for the unchanged prefix. */
+    private system(input: Pick<ThinkInput, 'summary' | 'facts' | 'places'>): string {
+        return this.options.template
+            .replaceAll('$NAME', this.options.name)
+            .replaceAll('$PERSONA', this.options.persona)
+            .replaceAll('$FACTS', list(input.facts, 'nothing yet'))
+            .replaceAll('$PLACES', list(input.places, 'none yet'))
+            .replaceAll('$SUMMARY', input.summary || 'nothing yet');
+    }
+
+    private async ask<S extends TSchema>(
+        schema: S,
+        system: string,
+        turns: readonly ChatTurn[],
+        signal?: AbortSignal,
+    ): Promise<Static<S>> {
+        const { model, log } = this.options;
+        let conversation: ChatTurn[] = turns.map(turn => ({ ...turn }));
+        let lastError = '';
+        for (let attempt = 0; attempt < 2; attempt++) {
+            if (signal?.aborted) throw new AbortedError();
+            let answer: string;
+            try {
+                answer = model.sendStructured
+                    ? await model.sendStructured(conversation.map(turn => ({ ...turn })), system, schema, signal)
+                    : // Unconstrained model: describe the schema and hope, the parser below checks.
+                      await model.sendRequest(
+                          conversation.map(turn => ({ ...turn })),
+                          `${system}\n\nAnswer with one JSON object and nothing else, matching this JSON schema:\n${JSON.stringify(schema)}`,
+                      );
+            } catch (err) {
+                if (signal?.aborted) throw new AbortedError();
+                throw err;
+            }
+            if (signal?.aborted) throw new AbortedError();
+            log?.(system, conversation, answer);
+            const parsed = parseAs(schema, answer);
+            if (parsed.ok) return parsed.value;
+            lastError = parsed.error;
+            conversation = [
+                ...conversation,
+                { role: 'assistant', content: answer },
+                { role: 'system', content: `Your answer was rejected (${parsed.error}). Answer again with one valid JSON object.` },
+            ];
+        }
+        throw new Error(`The model did not produce a valid answer: ${lastError}`);
+    }
+
+    think(input: ThinkInput, signal?: AbortSignal): Promise<Turn> {
+        const turns: ChatTurn[] = [...input.turns, { role: 'system', content: input.state }];
+        return this.ask(TurnSchema, this.system(input), turns, signal);
+    }
+
+    /** Merge a long list of facts about a player into a shorter one. */
+    async consolidate(player: string, facts: readonly string[], target: number): Promise<readonly string[]> {
+        const system = `You maintain the memory of ${this.options.name}, a Minecraft companion. Merge the facts below about the player ${player} into at most ${target} short facts. Keep names, preferences and anything the player asked to remember; drop duplicates and anything that is no longer true.`;
+        const answer = await this.ask(FactsSchema, system, [{ role: 'user', content: facts.map(fact => `- ${fact}`).join('\n') }]);
+        return answer.facts.slice(0, target);
+    }
+}

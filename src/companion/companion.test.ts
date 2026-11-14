@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { ChatModel, ChatTurn } from './brain.ts';
+import { Companion, type ConversationLog } from './companion.ts';
+import { data, FakeGame } from './fake_game.ts';
+import { Memory } from './memory.ts';
+import type { Turn } from './schema.ts';
+
+const turn = (partial: Partial<Turn>): Turn => ({ queue: 'keep', tasks: [], stance: 'keep', remember: [], reply: '', ...partial });
+
+class FakeHistory implements ConversationLog {
+    memory = '';
+    turns: ChatTurn[] = [];
+    async add(name: string, content: string) {
+        if (name === 'system') this.turns.push({ role: 'system', content });
+        else if (name === 'andy') this.turns.push({ role: 'assistant', content });
+        else this.turns.push({ role: 'user', content: `${name}: ${content}` });
+    }
+    getHistory() {
+        return this.turns.map(t => ({ ...t }));
+    }
+    save() {}
+}
+
+/** A model that plays a script: each call consumes the next answer. */
+class ScriptedModel implements ChatModel {
+    calls: { system: string; turns: ChatTurn[] }[] = [];
+    script: (Turn | string | (() => Promise<string>))[] = [];
+    sendRequest(): Promise<string> {
+        throw new Error('the structured call should be used');
+    }
+    async sendStructured(turns: ChatTurn[], system: string, _schema: object, signal?: AbortSignal): Promise<string> {
+        this.calls.push({ system, turns });
+        const next = this.script.shift();
+        assert.ok(next !== undefined, 'the model was called more often than scripted');
+        if (typeof next === 'function') {
+            return Promise.race([
+                next(),
+                new Promise<string>((_, reject) => signal?.addEventListener('abort', () => reject(new Error('aborted')))),
+            ]);
+        }
+        return typeof next === 'string' ? next : JSON.stringify(next);
+    }
+}
+
+function setup(reportTimeoutMs = 10_000) {
+    const game = new FakeGame();
+    const model = new ScriptedModel();
+    const history = new FakeHistory();
+    const said: string[] = [];
+    const path = join(mkdtempSync(join(tmpdir(), 'companion-')), 'companion.json');
+    const memory = new Memory(path);
+    const companion = new Companion({
+        name: 'andy',
+        data,
+        world: game,
+        skills: game,
+        memory,
+        history,
+        model,
+        template: 'You are $NAME. $PERSONA Facts: $FACTS Places: $PLACES Summary: $SUMMARY',
+        persona: 'Grumpy but loyal.',
+        say: message => said.push(message),
+        reportTimeoutMs,
+        sleep: () => new Promise(resolve => setImmediate(resolve)),
+    });
+    companion.start(false);
+    return { game, model, history, said, memory, companion, path };
+}
+
+async function until(condition: () => boolean, label: string): Promise<void> {
+    for (let i = 0; i < 400; i++) {
+        if (condition()) return;
+        await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    assert.fail(`timed out waiting for: ${label}`);
+}
+
+test('one call for the order, one for the report, nothing in between', async () => {
+    const { game, model, said, companion } = setup();
+    game.visible.add('oak_log').add('stone');
+    game.player!.distance = 3;
+    model.script = [
+        turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'stone pickaxe', count: null }, { type: 'give', item: 'stone_pickaxe', count: null }], reply: 'On it.' }),
+        turn({ reply: 'Here is your pickaxe.' }),
+    ];
+    await companion.onPlayerMessage('louis', 'make me a stone pickaxe and give it to me');
+    await until(() => said.includes('Here is your pickaxe.'), 'the report');
+    assert.equal(model.calls.length, 2);
+    assert.equal(game.given.stone_pickaxe, 1);
+    assert.equal(said[0], 'On it.');
+    const reportCall = model.calls[1]!;
+    assert.ok(reportCall.turns.some(t => t.content.includes('TASK DONE: give all stone_pickaxe to louis')));
+    assert.ok(reportCall.turns.at(-1)!.content.startsWith('[STATE]'));
+    assert.ok(model.calls[0]!.system.includes('Grumpy but loyal.'));
+});
+
+test('an invalid turn is retried once with the error, and nothing is said meanwhile', async () => {
+    const { game, model, said, companion } = setup();
+    game.visible.add('oak_log').add('stone');
+    model.script = [
+        turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'stone_pikaxe', count: 1 }], reply: 'Sure!' }),
+        turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'stone_pickaxe', count: 1 }], reply: 'Going.' }),
+        turn({ reply: 'Done.' }),
+    ];
+    await companion.onPlayerMessage('louis', 'stone pikaxe please');
+    await until(() => said.includes('Done.'), 'the report');
+    assert.ok(!said.includes('Sure!'));
+    assert.ok(model.calls[1]!.turns.some(t => t.content.includes('Closest names: stone_pickaxe')));
+    assert.equal(game.inv.stone_pickaxe, 1);
+});
+
+test('an item with no known source is refused instead of promised', async () => {
+    const { model, said, companion, game } = setup();
+    model.script = [
+        turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'ender_pearl', count: 1 }], reply: 'I will find one!' }),
+        turn({ reply: 'I cannot get ender pearls, sorry.' }),
+    ];
+    await companion.onPlayerMessage('louis', 'find me an ender pearl');
+    await until(() => said.length > 0, 'a reply');
+    assert.deepEqual(said, ['I cannot get ender pearls, sorry.']);
+    assert.deepEqual(game.calls, []);
+});
+
+test('chatting during a task does not interrupt it', async () => {
+    const { game, model, said, companion } = setup();
+    // No tree in sight: the task keeps exploring while the player chats.
+    game.hidden.set('oak_log', 6);
+    model.script = [
+        turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'wood', count: 3 }], reply: 'Looking for trees.' }),
+        turn({ reply: 'Still looking!' }),
+        turn({ reply: 'Got the wood.' }),
+    ];
+    await companion.onPlayerMessage('louis', 'get some wood');
+    await until(() => said.includes('Looking for trees.'), 'first reply');
+    await companion.onPlayerMessage('louis', 'how is it going?');
+    await until(() => said.includes('Got the wood.'), 'the report');
+    assert.equal(game.inv.oak_log, 3);
+    assert.ok(said.includes('Still looking!'));
+});
+
+test('a new message aborts the answer being generated', async () => {
+    const { model, said, companion, history } = setup();
+    model.script = [() => new Promise<string>(() => {}), turn({ reply: 'Hello twice.' })];
+    await companion.onPlayerMessage('louis', 'hello');
+    await until(() => model.calls.length === 1, 'first call');
+    await companion.onPlayerMessage('louis', 'are you there?');
+    await until(() => said.length === 1, 'the reply');
+    assert.deepEqual(said, ['Hello twice.']);
+    assert.equal(model.calls.length, 2);
+    assert.equal(history.turns.filter(t => t.role === 'user').length, 2);
+});
+
+test('facts and places survive a restart', async () => {
+    const first = setup();
+    first.model.script = [turn({ tasks: [{ type: 'mark', place: 'Base' }], queue: 'append', remember: ['Their name is Louis'], reply: 'Noted.' }), turn({ reply: 'Marked.' })];
+    first.game.here = { x: 5, y: 70, z: 9 };
+    await first.companion.onPlayerMessage('louis', 'my name is Louis, my base is here');
+    await until(() => first.said.includes('Marked.'), 'the report');
+
+    const memory = new Memory(first.path);
+    assert.deepEqual(memory.facts('louis'), ['Their name is Louis']);
+    assert.deepEqual(memory.get('base'), { x: 5, y: 70, z: 9 });
+    assert.deepEqual(memory.placeNames(), ['base']);
+});
+
+test('a slow LLM does not hold back the report', async () => {
+    const { game, model, said, companion } = setup(30);
+    game.inv.oak_log = 2;
+    model.script = [turn({ queue: 'replace', tasks: [{ type: 'store', item: 'oak_log', count: null }], reply: 'Storing.' }), () => new Promise<string>(() => {})];
+    await companion.onPlayerMessage('louis', 'store the logs');
+    await until(() => said.length === 2, 'the canned report');
+    assert.match(said[1]!, /there is no chest nearby/);
+});
+
+test('debug commands run without the LLM', async () => {
+    const { game, model, said, companion } = setup();
+    game.visible.add('oak_log');
+    await companion.onPlayerMessage('louis', '!obtain("oak_log", 4)');
+    await until(() => said.some(line => line.startsWith('Done:')), 'the canned report');
+    assert.equal(game.inv.oak_log, 4);
+    assert.equal(model.calls.length, 0);
+    await companion.onPlayerMessage('louis', '!plan stone_pickaxe');
+    assert.match(said.at(-1)!, /^Plan: craft oak_planks/);
+    await companion.onPlayerMessage('louis', '!obtain nonsense');
+    assert.match(said.at(-1)!, /is not an item/);
+});
+
+test('a finished task does not let the model start something nobody asked for', async () => {
+    const { game, model, said, companion } = setup();
+    game.visible.add('oak_log').add('iron_ore').add('stone');
+    model.script = [
+        turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'oak_log', count: 2 }], reply: 'Getting wood.' }),
+        turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'raw_iron', count: 3 }], stance: 'follow', reply: 'Wood is here.' }),
+    ];
+    await companion.onPlayerMessage('louis', 'get me two logs');
+    await until(() => said.includes('Wood is here.'), 'the report');
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(model.calls.length, 2);
+    assert.equal(game.inv.raw_iron, undefined);
+    assert.ok(!game.calls.includes('follow'));
+});

@@ -1,6 +1,7 @@
 import OpenAIApi from 'openai';
 import { getKey, hasKey } from '../utils/keys.js';
 import { strictFormat } from '../utils/text.js';
+import { streamStructured } from './structured.js';
 
 export class GPT {
     static prefix = 'openai';
@@ -85,6 +86,12 @@ export class GPT {
             }
         }
         return res;
+    }
+
+    async sendStructured(turns, systemMessage, schema, signal) {
+        const model = this.model_name || "gpt-5.4-mini";
+        console.log('Awaiting openai structured response from model', model);
+        return streamStructured(this.openai, model, turns, systemMessage, schema, this.params, signal);
     }
 
     async sendVisionRequest(messages, systemMessage, imageBuffer) {
