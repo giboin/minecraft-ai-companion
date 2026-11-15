@@ -32,7 +32,7 @@ const MIN_DROP_CHANCE = 0.5;
 
 // Blocks whose drop is real but that must never be broken to get it:
 // they are placed by players or are not found lying around.
-const EXCLUDED_SOURCE_BLOCKS = new Set(['ender_chest', 'redstone_wire', 'tripwire', 'farmland', 'dirt_path']);
+const EXCLUDED_SOURCE_BLOCKS = new Set(['campfire', 'soul_campfire', 'ender_chest', 'redstone_wire', 'tripwire', 'farmland', 'dirt_path']);
 const EXCLUDED_SOURCE_PREFIXES = ['potted_', 'wall_', 'infested_'];
 
 type RecipeCell = number | null | { id: number };

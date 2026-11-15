@@ -158,6 +158,16 @@ export function createWorldView(agent: AgentHandle): WorldView {
             const [nearest] = bot.findBlocks({ matching: ids, maxDistance: gestures.SCAN_RANGE, count: 1 });
             return nearest ? { x: nearest.x, y: nearest.y, z: nearest.z } : null;
         },
+        nearbyMobs(kinds) {
+            const here = bot.entity.position;
+            return Object.values(bot.entities)
+                .filter(entity => entity.name !== undefined && kinds.includes(entity.name) && !entity.metadata[16])
+                .filter(entity => entity.position.distanceTo(here) <= gestures.HUNT_RANGE)
+                .map(entity => {
+                    const { x, y, z } = entity.position;
+                    return { id: entity.id, kind: entity.name ?? "", position: { x: Math.floor(x), y: Math.floor(y + 0.5), z: Math.floor(z) } };
+                });
+        },
         chestNearby: () => gestures.containersInRange(bot).length > 0,
         facing() {
             // mineflayer: yaw 0 looks north (-z) and grows counter-clockwise.

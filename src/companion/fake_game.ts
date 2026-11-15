@@ -242,6 +242,9 @@ export class FakeGame implements Skills, WorldView {
     playerPosition(player: string) {
         return this.player?.name === player ? this.playerAt : null;
     }
+    nearbyMobs() {
+        return [];
+    }
     nearestBlock(blocks: readonly BlockName[]) {
         return blocks.some(block => this.visible.has(block)) ? this.nearestBlockAt : null;
     }

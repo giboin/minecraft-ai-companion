@@ -2,6 +2,10 @@ import { AbortedError, Brain, type ChatModel, type ChatTurn } from './brain.ts';
 import { Executor } from './executor.ts';
 import { resolveItem } from './items.ts';
 import { CONSOLIDATED_FACTS, MAX_FACTS, type Memory } from './memory.ts';
+import { describe as describeModelAction, describeAtom, liveKnowledge, perceive, runLive } from './model/live.ts';
+import { shelter } from './model/methods/shelter.ts';
+import type { Condition, Knowledge } from './model/model.ts';
+import { plan as modelPlan } from './model/planner.ts';
 import { plan } from './planner.ts';
 import { describeReport, describeStance, describeTask, Progress, type ProgressLines } from './progress.ts';
 import type { TaskRequest, Turn } from './schema.ts';
@@ -87,6 +91,10 @@ export class Companion {
     private reportTimer: ReturnType<typeof setTimeout> | null = null;
     private unpromptedTaskTurns = 0;
     private factsToConsolidate: string | null = null;
+    /** Prototype model (`!model`): its knowledge, and whether one of its runs is going on or was told to stop. */
+    private modelKnowledge: Knowledge | null = null;
+    private modelRunning = false;
+    private modelStopped = false;
 
     constructor(options: CompanionOptions) {
         this.options = options;
@@ -202,7 +210,7 @@ export class Companion {
     }
 
     private checkSettled(): void {
-        if (this.looping || this.wanted || this.unreported.length > 0) return;
+        if (this.looping || this.wanted || this.unreported.length > 0 || this.modelRunning) return;
         if (this.executor.state().queue.length > 0) return;
         this.options.observe?.({ type: 'settled' });
     }
@@ -351,6 +359,50 @@ export class Companion {
         }
     }
 
+    // ---- prototype of the single model, see model/ ----------------------------------------
+
+    /** !model [plan] has <item> [count]  |  !model [plan] shelter <width> <length> <height> <block> */
+    private startModel(player: string, args: readonly string[]): void {
+        const { data, world, skills } = this.options;
+        const know = (this.modelKnowledge ??= liveKnowledge(data));
+        const planOnly = args[0] === 'plan';
+        const [kind, ...rest] = planOnly ? args.slice(1) : args;
+        let goal: Condition;
+        if (kind === 'has' && rest[0] && data.hasItem(rest[0])) {
+            goal = { kind: 'has', item: rest[0], count: Number(rest[1] ?? 1) };
+        } else if (kind === 'shelter' && rest.length === 4 && data.isBlock(rest[3] ?? '')) {
+            const [width = 4, length = 4, height = 4] = rest.slice(0, 3).map(Number);
+            goal = shelter.expand({ frame: { origin: world.position(), facing: world.facing() }, width, length, height, block: rest[3] ?? '' });
+        } else {
+            this.say('Usage: !model [plan] has <item> [count] | !model [plan] shelter <width> <length> <height> <block>');
+            return;
+        }
+        if (planOnly) {
+            const planned = modelPlan(goal, perceive(goal, know, world, player), know);
+            this.say(
+                planned.ok
+                    ? `[model] ${planned.actions.length} action(s): ${planned.actions.slice(0, 14).map(action => describeModelAction(action, know)).join(' > ')}`
+                    : `[model] blocked: no way to get ${describeAtom(planned.stuck)}.`,
+            );
+            return;
+        }
+        if (this.modelRunning) {
+            this.say('[model] already running, !stop first.');
+            return;
+        }
+        this.modelRunning = true;
+        this.modelStopped = false;
+        // A stance (follow, guard) would fight the run for the bot's legs.
+        void this.executor
+            .setStance({ kind: 'free' })
+            .then(() => runLive(goal, { know, world, skills, player, say: message => this.say(message), stopped: () => this.modelStopped }))
+            .catch(err => this.say(`[model] crashed: ${err instanceof Error ? err.message : String(err)}`))
+            .finally(() => {
+                this.modelRunning = false;
+                this.checkSettled();
+            });
+    }
+
     // ---- debug commands, typed by the player, no LLM involved ----------------------------
 
     private async debugCommand(player: string, text: string): Promise<void> {
@@ -440,6 +492,10 @@ export class Companion {
                 break;
             case 'stop':
                 queue = 'replace';
+                if (this.modelRunning) {
+                    this.modelStopped = true;
+                    await this.options.skills.stop();
+                }
                 break;
             case 'plan': {
                 const resolved = resolveItem(first, data);
@@ -455,6 +511,9 @@ export class Companion {
                 );
                 return;
             }
+            case 'model':
+                this.startModel(player, args);
+                return;
             case 'state':
                 this.say(this.stateText().replaceAll('\n', ' '));
                 return;

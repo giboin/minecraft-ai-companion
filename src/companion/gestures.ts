@@ -420,6 +420,20 @@ function isUnderground(bot: CompanionBot): boolean {
     return false;
 }
 
+const MAX_WATER_SKIPS = 8;
+
+/** True when the ground at this spot is water, as far as the loaded world tells. */
+function isWater(bot: CompanionBot, spot: { x: number; z: number }): boolean {
+    const top = Math.floor(bot.entity.position.y) + 24;
+    for (let y = top; y > top - 64; y--) {
+        const block = bot.blockAt(new Vec3Class(Math.floor(spot.x), y, Math.floor(spot.z)));
+        if (!block) return false; // not loaded: no reason to rule it out
+        if (block.name === 'water' || block.name === 'seagrass' || block.name === 'kelp') return true;
+        if (block.boundingBox === 'block' && !block.name.endsWith('_leaves')) return false;
+    }
+    return false;
+}
+
 /** One hop of an outward spiral, cut short as soon as one of the blocks or animals is in range. */
 export async function explore(bot: CompanionBot, searchFor: readonly string[], kind: 'blocks' | 'mobs'): Promise<void> {
     const found = () =>
@@ -437,9 +451,15 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
         spiral = { origin: { x: here.x, z: here.z }, hop: 0, lastHopAt: 0 };
         spirals.set(bot, spiral);
     }
-    const cell = spiralCell(spiral.hop++);
+    // Nothing to find out at sea: skip the hops that would end in water.
+    let target = { x: here.x, z: here.z };
+    for (let tries = 0; tries < MAX_WATER_SKIPS; tries++) {
+        const cell = spiralCell(spiral.hop++);
+        target = { x: spiral.origin.x + cell.x * HOP, z: spiral.origin.z + cell.z * HOP };
+        if (!isWater(bot, target)) break;
+        console.log(`[explore] x:${Math.round(target.x)} z:${Math.round(target.z)} is water, skipped`);
+    }
     spiral.lastHopAt = Date.now();
-    const target = { x: spiral.origin.x + cell.x * HOP, z: spiral.origin.z + cell.z * HOP };
 
     let sighted: string | undefined;
     const started = Date.now();
@@ -448,9 +468,17 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
         if (sighted || Date.now() - started > HOP_TIMEOUT_MS) bot.pathfinder.stop();
     }, 1000);
     try {
-        await skills.goToGoal(bot, new goals.GoalXZ(target.x, target.z));
+        // Looking around leaves no trace: no block broken, none placed to bridge or climb, and no swimming across.
+        const movements = new pathfinder.Movements(bot);
+        movements.canDig = false;
+        movements.allow1by1towers = false;
+        movements.scafoldingBlocks = [];
+        // In the library, missing from its type declarations.
+        (movements as unknown as { liquidCost: number }).liquidCost = 20;
+        bot.pathfinder.setMovements(movements);
+        await bot.pathfinder.goto(new goals.GoalXZ(target.x, target.z));
     } catch {
-        // The pathfinder rejects when stopped, which is how a hop normally ends early.
+        // The pathfinder rejects when stopped or when there is no way: the next hop goes elsewhere.
     } finally {
         clearInterval(watcher);
     }

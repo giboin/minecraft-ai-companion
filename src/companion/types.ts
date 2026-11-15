@@ -306,6 +306,8 @@ export interface WorldView {
     playerPosition(player: string): Position | null;
     /** Nearest block among these within scan range, null when there is none. */
     nearestBlock(blocks: readonly BlockName[]): Position | null;
+    /** Adult mobs of these kinds within hunting distance. */
+    nearbyMobs(kinds: readonly MobName[]): { readonly id: number; readonly kind: MobName; readonly position: Position }[];
     chestNearby(): boolean;
     vitals(): Vitals;
     facing(): Facing;
