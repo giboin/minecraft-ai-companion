@@ -73,7 +73,7 @@ test('gives up when the resource is nowhere to be found', async () => {
     await executor.settled();
     const [report] = reports();
     assert.ok(report?.outcome === 'blocked' && report.reason === 'not_found' && report.subject === 'oak_log');
-    assert.equal(game.hops, 8);
+    assert.equal(game.hops, 12);
 });
 
 test('a step that keeps failing blocks the task and drops what depended on it', async () => {
@@ -629,17 +629,18 @@ test('armor put on as soon as it is made is not made again', async () => {
     assert.deepEqual(reports().map(r => r.outcome), ['done']);
 });
 
-test('a nether portal: twelve obsidian in a frame, then the fire', async () => {
+test('a nether portal out of two bricks: an obsidian frame, then a fire lit at its foot', async () => {
     const { game, executor, reports } = setup();
-    game.inv = { obsidian: 12, flint_and_steel: 1, stone_pickaxe: 1, stick: 2, crafting_table: 1 };
+    game.inv = { obsidian: 14, flint_and_steel: 1, stone_pickaxe: 1, stick: 2, crafting_table: 1 };
     game.groundLevel = 64;
-    await executor.submit('replace', [build({ kind: 'portal' }, 'obsidian')]);
+    // Two bricks: a frame, then a fire. In an obsidian frame the fire becomes a portal.
+    await executor.submit('replace', [build({ kind: 'frame', width: 4, height: 5 }, 'obsidian'), build({ kind: 'single' }, 'fire')]);
     await executor.settled();
-    assert.deepEqual(reports().map(r => r.outcome), ['done']);
+    assert.deepEqual(reports().map(r => r.outcome), ['done', 'done']);
     const placed = [...game.placed.values()];
-    assert.equal(placed.filter(block => block === 'obsidian').length, 12);
+    assert.equal(placed.filter(block => block === 'obsidian').length, 14);
     assert.equal(placed.filter(block => block === 'nether_portal').length, 1);
-    assert.equal(game.calls.at(-1), 'ignite');
+    assert.equal(game.calls.at(-1), 'use flint_and_steel');
     assert.equal(game.inv.obsidian, undefined);
 });
 
@@ -652,4 +653,35 @@ test('a hungry bot eats before going on with its task', async () => {
     await executor.settled();
     assert.deepEqual(game.calls, ['eat cooked_beef', 'mine oak_log']);
     assert.equal(game.inv.cooked_beef, 1);
+});
+
+test('a wheat field: earth brought in where there is rock, tilled around a block of water, then sown', async () => {
+    const { game, executor, reports } = setup();
+    game.inv = { stone_pickaxe: 1, stick: 2, crafting_table: 1, wooden_hoe: 1, wheat_seeds: 24, water_bucket: 1, dirt: 24 };
+    game.groundLevel = 64;
+    await executor.submit('replace', [build({ kind: 'floor', width: 5, length: 5 }, 'wheat')]);
+    await executor.settled();
+    assert.deepEqual(reports().map(r => r.outcome), ['done']);
+    const placed = [...game.placed.values()];
+    assert.equal(placed.filter(block => block === 'farmland').length, 24);
+    assert.equal(placed.filter(block => block === 'wheat').length, 24);
+    assert.equal(placed.filter(block => block === 'water').length, 1);
+    assert.equal(game.inv.bucket, 1);
+    assert.equal(game.inv.wheat_seeds, undefined);
+});
+
+test('a crafting table that is both workbench and furniture is not picked up and put down for ever', async () => {
+    const { game, executor, reports } = setup();
+    game.groundLevel = 64;
+    game.inv = { oak_planks: 12, stick: 4, cobblestone: 11, stone_pickaxe: 1 };
+    // One table to craft the furnace on, and one cell of the plan that must hold a table.
+    const spot = { x: 3, y: 64, z: 3 };
+    await executor.submit('replace', [
+        build({ kind: 'boxes', boxes: [{ block: 'crafting_table', from: [3, 0, 3], to: [3, 0, 3] }, { block: 'furnace', from: [4, 0, 3], to: [4, 0, 3] }] }, 'air'),
+    ]);
+    await executor.settled();
+    assert.deepEqual(reports().map(r => r.outcome), ['done']);
+    assert.ok(game.calls.filter(call => call === 'collect crafting_table').length <= 2, game.calls.join(', '));
+    assert.ok([...game.placed.values()].includes('furnace') && [...game.placed.values()].includes('crafting_table'));
+    void spot;
 });

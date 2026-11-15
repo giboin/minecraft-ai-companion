@@ -7,6 +7,8 @@ import type { BlockName, Position } from './types.ts';
 export interface PlannedCell extends Position {
     /** Block the cell must hold in the end; "air" means dug out. */
     readonly block: BlockName;
+    /** The item to put it down with, when it is not the block itself (wheat is sown with seeds). */
+    readonly with?: string;
 }
 
 /** Where a shape is laid out: a starting block and the way "forward" points. */
@@ -34,12 +36,15 @@ export type Shape =
     | { readonly kind: 'hole'; readonly width: number; readonly length: number; readonly depth: number }
     /** A block of blocks in front of the spot; hollow keeps only walls, floor and roof. */
     | { readonly kind: 'box'; readonly width: number; readonly length: number; readonly height: number; readonly hollow: boolean }
-    /** A nether portal right in front of the spot: an obsidian frame four wide and five high, sunk one block, then lit. */
-    | { readonly kind: 'portal' }
+    /** An upright rectangle in front of the spot, of which only the outline is built: a doorway, a window, a portal frame. */
+    | { readonly kind: 'frame'; readonly width: number; readonly height: number }
     /** Free-form: boxes written by the model itself. */
     | { readonly kind: 'boxes'; readonly boxes: readonly Box[] }
     /** The enclosed space the bot perceives around the spot, filled in or lit. */
     | { readonly kind: 'space'; readonly mode: 'fill' | 'light' };
+
+/** What is sown rather than placed. */
+export const CROPS: ReadonlySet<BlockName> = new Set(['wheat']);
 
 export const BUILD_LIMITS = { size: 16, cells: 600 } as const;
 
@@ -92,6 +97,8 @@ export function shapeProblem(shape: Shape): string | null {
                   ? [shape.width, shape.length, shape.depth]
                   : shape.kind === 'box'
                     ? [shape.width, shape.length, shape.height]
+                    : shape.kind === 'frame'
+                      ? [shape.width, shape.height]
                     : [];
     if (sizes.some(size => !Number.isInteger(size) || size < 1 || size > BUILD_LIMITS.size)) {
         return `every dimension of a ${shape.kind} must be a whole number between 1 and ${BUILD_LIMITS.size}.`;
@@ -120,8 +127,35 @@ export function shapeCells(shape: Exclude<Shape, { kind: 'space' }>, frame: Fram
         }
         case 'floor': {
             const left = leftOf(shape.width);
+            // A floor of a crop is a field: it grows on tilled earth, which needs water within four blocks.
+            if (CROPS.has(block)) {
+                // One block of water every nine, in the middle when the field is small.
+                const wet = (size: number) => (index: number) => (size <= 9 ? index === Math.floor((size - 1) / 2) : index % 9 === 4);
+                const [wetAcross, wetAlong] = [wet(shape.width), wet(shape.length)];
+                const cells: PlannedCell[] = [];
+                for (let across = 0; across < shape.width; across++) {
+                    for (let along = 0; along < shape.length; along++) {
+                        const water = wetAcross(across) && wetAlong(along);
+                        cells.push({ ...toWorld(frame, left + across, -1, 1 + along), block: water ? 'water' : 'farmland' });
+                        if (!water) cells.push({ ...toWorld(frame, left + across, 0, 1 + along), block });
+                    }
+                }
+                return cells;
+            }
             const back = leftOf(shape.length);
             return box([left, -1, back], [left + shape.width - 1, -1, back + shape.length - 1]);
+        }
+        case 'frame': {
+            const left = leftOf(shape.width);
+            const [right, top] = [left + shape.width - 1, shape.height - 1];
+            const cells: PlannedCell[] = [];
+            for (let across = left; across <= right; across++) {
+                for (let up = 0; up <= top; up++) {
+                    const edge = across === left || across === right || up === 0 || up === top;
+                    cells.push({ ...toWorld(frame, across, up, 1), block: edge ? block : 'air' });
+                }
+            }
+            return cells;
         }
         case 'pillar':
             return box([0, 0, 1], [0, shape.height - 1, 1]);
@@ -139,18 +173,13 @@ export function shapeCells(shape: Exclude<Shape, { kind: 'space' }>, frame: Fram
                     .filter(() => shape.width > 2 && shape.height > 2 && shape.length > 2)
                     .map(cell => `${cell.x},${cell.y},${cell.z}`),
             );
-            return cells.filter(cell => !inner.has(`${cell.x},${cell.y},${cell.z}`));
-        }
-        case 'portal': {
-            const cells: PlannedCell[] = [];
-            // The inside is two wide and three high. The bottom corners are left out; the top ones
-            // are kept, as the top row has nothing else to rest against.
-            for (const right of [0, 1]) {
-                cells.push({ ...toWorld(frame, right, -1, 1), block: 'obsidian' }, { ...toWorld(frame, right, 3, 1), block: 'obsidian' });
-                for (const up of [0, 1, 2]) cells.push({ ...toWorld(frame, right, up, 1), block: 'air' });
-            }
-            for (const right of [-1, 2]) for (const up of [0, 1, 2, 3]) cells.push({ ...toWorld(frame, right, up, 1), block: 'obsidian' });
-            return cells;
+            // A shelter one can walk into: a doorway two blocks high in the middle of the wall facing the builder.
+            const door = new Set(
+                (shape.width >= 3 && shape.height >= 4 ? [toWorld(frame, 0, 1, 1), toWorld(frame, 0, 2, 1)] : []).map(cell => `${cell.x},${cell.y},${cell.z}`),
+            );
+            return cells
+                .filter(cell => !inner.has(`${cell.x},${cell.y},${cell.z}`))
+                .map(cell => (door.has(`${cell.x},${cell.y},${cell.z}`) ? { ...cell, block: 'air' } : cell));
         }
         case 'boxes': {
             // A later box overrides an earlier one on the cells they share.
@@ -198,11 +227,6 @@ export function spaceCells(space: readonly Position[], mode: 'fill' | 'light', b
  * Placing goes from the bottom up, so every block has something to rest on, and from the
  * far side towards the bot, so it backs away from what it builds instead of being walled in.
  */
-/** The cell inside a portal frame where the fire is lit: the first empty one above the sunk bottom row. */
-export function portalHeart(frame: Frame): PlannedCell {
-    return { ...toWorld(frame, 0, 0, 1), block: 'nether_portal' };
-}
-
 export function orderCells(cells: readonly PlannedCell[], from: Position): PlannedCell[] {
     const distance = (cell: Position) => Math.hypot(cell.x - from.x, cell.z - from.z);
     const digs = cells.filter(cell => cell.block === 'air').sort((a, b) => b.y - a.y || distance(a) - distance(b));

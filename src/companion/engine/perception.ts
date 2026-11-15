@@ -5,6 +5,7 @@ import { indexOf, sturdyTools } from './knowledge.ts';
 import { AIR, type Atom, atoms, type Condition, key, type Knowledge, neighbours, type Pos, type State } from './model.ts';
 
 const THREAT_RANGE = 16;
+const SHORING_DEPTH = 6;
 const STATIONS = ['crafting_table', 'furnace'] as const;
 
 export interface Relevant {
@@ -76,6 +77,8 @@ export interface PerceptionDeps {
     readonly ledger: Readonly<Record<string, number>>;
     /** Stations the bot put down and has not taken back. */
     readonly placed?: readonly string[];
+    /** True when putting a station down by hand failed here: the crafting gestures then do it from the bags. */
+    readonly stationsFromBags?: boolean;
 }
 
 /** What the planner works from, for the conditions at hand. */
@@ -104,7 +107,14 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         look(atom.at, atom.blocks);
         if (atom.blocks.includes(cells[key(atom.at)] ?? AIR)) continue;
         // What a block to place could rest against.
-        if (!atom.blocks.includes(AIR)) for (const p of neighbours(atom.at)) if (cells[key(p)] === undefined) look(p);
+        if (!atom.blocks.includes(AIR)) {
+            for (const p of neighbours(atom.at)) if (cells[key(p)] === undefined) look(p);
+            // Over a drop: how far down the ground is, in case the block has to be shored up from it.
+            for (let depth = 1; depth <= SHORING_DEPTH && cells[key({ ...atom.at, y: atom.at.y - depth })] === AIR; depth++) {
+                const below = { ...atom.at, y: atom.at.y - depth - 1 };
+                if (cells[key(below)] === undefined) look(below);
+            }
+        }
     }
     // Around the bot: where it could step out of a cell it must fill, or put a crafting table down.
     if (all.some(atom => atom.kind === 'block' && !atom.blocks.includes(AIR))) {
@@ -125,7 +135,9 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         }
         for (const mob of relevant.mobs) if (surroundings.nearbyMobs.has(mob)) visible[mob] = 0;
     }
-    const stations = all.some(needsStation) ? STATIONS.filter(station => surroundings.stations.has(station)) : [];
+    const stations = all.some(needsStation)
+        ? STATIONS.filter(station => surroundings.stations.has(station) || (deps.stationsFromBags === true && (inventory[station] ?? 0) > 0))
+        : [];
 
     const players: State['players'] = {};
     for (const atom of all) {
@@ -155,6 +167,7 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         players,
         chest: all.some(atom => atom.kind === 'delivered' && atom.to === 'chest') && world.chestNearby(),
         ledger: { ...deps.ledger },
+        lastResort: false,
         assumed: [],
     };
 }

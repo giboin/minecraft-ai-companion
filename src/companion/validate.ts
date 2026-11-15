@@ -4,7 +4,7 @@ import { has } from './engine/model.ts';
 import { roomProblem } from './room.ts';
 import { type Box, type Shape, shapeProblem } from './shapes.ts';
 import type { TaskRequest, Turn } from './schema.ts';
-import type { BlockName, BuildLocation, DigLocation, GameData, ItemName, Stance, Task, WorldView } from './types.ts';
+import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type DigLocation, type GameData, type ItemName, type Stance, type Task, type WorldView } from './types.ts';
 
 export interface ValidationContext {
     readonly data: GameData;
@@ -20,7 +20,7 @@ export type Validation =
     | { readonly ok: true; readonly tasks: readonly Task[]; readonly stance: Stance | null }
     | { readonly ok: false; readonly errors: readonly string[] };
 
-const MAX_TASKS = 6;
+const MAX_TASKS = 10;
 const EVERYTHING = new Set(['all', 'everything', 'tout', 'inventory']);
 
 const DEFAULT_COUNT = { unstackable: 1, block: 16, other: 4 } as const;
@@ -60,6 +60,8 @@ const AT_ROOM = new Set(['room', 'the_room', 'piece', 'la_piece', 'salle']);
 /** A block name as the model wrote it, turned into a block of this game version. */
 function resolveBlock(name: string, context: ValidationContext): BlockName | string {
     if (name.trim().toLowerCase() === 'air') return 'air';
+    // Not an item, yet something one can ask for: it is lit with flint and steel.
+    if (name.trim().toLowerCase() === 'fire') return 'fire';
     const resolved = resolveItem(name, context.data);
     if (!resolved.ok) return unknownItem(name, resolved.suggestions);
     const blocks = resolved.items.filter(item => context.data.isBlock(item));
@@ -121,10 +123,12 @@ function resolveBuild(request: Extract<TaskRequest, { type: 'build' }>, context:
             shape = { kind: 'box', width: dims[0]!, length: dims[1]!, height: dims[2]!, hollow: request.shape === 'hollow_box' };
             break;
         }
-        case 'portal':
-            shape = { kind: 'portal' };
-            block = 'obsidian';
+        case 'frame': {
+            const dims = sizes('width', 'height');
+            if (typeof dims === 'string') return dims;
+            shape = { kind: 'frame', width: dims[0]!, height: dims[1]! };
             break;
+        }
         case 'fill_space':
             shape = { kind: 'space', mode: 'fill' };
             break;
@@ -147,7 +151,7 @@ function resolveBuild(request: Extract<TaskRequest, { type: 'build' }>, context:
             break;
         }
     }
-    if (typeof block === 'string' && block !== 'air' && !context.data.isBlock(block)) return block;
+    if (typeof block === 'string' && block !== 'air' && block !== 'fire' && !context.data.isBlock(block)) return block;
     if (block === null && shape.kind !== 'space') return `a ${request.shape} needs a "block".`;
     if (block === 'air' && shape.kind !== 'hole' && shape.kind !== 'boxes') return 'use the "hole" shape to dig, "air" is not a building block.';
     const problem = shapeProblem(shape);
@@ -252,6 +256,8 @@ export function validateTurn(turn: Turn, context: ValidationContext): Validation
         else {
             tasks.push(task);
             if (task.type === 'mark') knownPlaces.push(task.place);
+            // A shelter built earlier in the same turn has an inside the next tasks can be sent to.
+            if (task.type === 'build' && task.shape.kind === 'box' && task.shape.hollow && !knownPlaces.includes(INSIDE)) knownPlaces.push(INSIDE, OUTSIDE);
         }
     }
     const stance = resolveStance(turn.stance, context.player);

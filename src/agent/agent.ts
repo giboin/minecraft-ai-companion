@@ -3,7 +3,7 @@ import { createSkills, createWorldView, type AgentHandle } from '../companion/ad
 import type { ChatModel } from '../companion/brain.ts';
 import { Companion } from '../companion/companion.ts';
 import { createGameData } from '../companion/game_data.ts';
-import type { CompanionBot } from '../companion/gestures.ts';
+import type { CompanionBot } from '../companion/compositions.ts';
 import { Memory } from '../companion/memory.ts';
 import type { ProgressLines } from '../companion/progress.ts';
 import { Prompter } from '../models/prompter.js';

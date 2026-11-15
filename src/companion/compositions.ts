@@ -1,6 +1,11 @@
-// Gestures the original skill library does not have. They follow its conventions:
-// stop as soon as `bot.interrupt_code` is set, and report through `skills.log`.
-import type { Bot } from 'mineflayer';
+// Compositions: bricks strung together into the gestures the engine asks for (mine a vein,
+// hunt, dig a gallery, explore, build a list of cells, guard). A composition walks to its
+// target, picks the tool, tries again, and knows when to stop: everything a brick does not do.
+//
+// The newer ones are written with the bricks of ./bricks. The older ones still lean on the
+// skill library Mindcraft came with (path-finding with door opening, the block-collecting
+// plugin, its combat loop); they follow its conventions: stop as soon as
+// `bot.interrupt_code` is set, and report through `skills.log`.
 import type { Block } from 'prismarine-block';
 import type { Entity } from 'prismarine-entity';
 import { type Vec3, Vec3 as Vec3Class } from 'vec3';
@@ -9,17 +14,11 @@ import * as skills from '../agent/library/skills.js';
 import * as world from '../agent/library/world.js';
 import { isHostile, mustCollectManually } from '../utils/mcdata.js';
 import type { PlannedCell } from './shapes.ts';
+import * as bricks from './bricks/index.ts';
+import type { BrickBot } from './bricks/types.ts';
 import type { BlockName, FailureCode, ItemName, MobName, Position } from './types.ts';
 
-/** The mineflayer bot plus what Mindcraft bolts onto it. */
-export type CompanionBot = Bot & {
-    interrupt_code: boolean;
-    output: string;
-    /** Until this time, the item-collecting reflex leaves items on the ground alone. */
-    no_pickup_until?: number;
-    /** mineflayer-tool, loaded by the collectblock plugin. */
-    tool: { equipForBlock(block: Block): Promise<void> };
-};
+export type CompanionBot = BrickBot;
 
 const { goals } = pathfinder;
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -87,6 +86,7 @@ export function containersInRange(bot: CompanionBot) {
 // ---- mine ------------------------------------------------------------------------
 
 const MINE_CANDIDATES = 128;
+const MAX_PICKING_ROUNDS = 12;
 const MAX_MINE_FAILURES = 5;
 /** Extra "distance" given to a block buried in rock, and to each level of height difference. */
 const BURIED_PENALTY = 4;
@@ -116,8 +116,12 @@ function isExposed(bot: CompanionBot, position: Vec3): boolean {
 export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item: ItemName, count: number): Promise<void> {
     const first = blocks[0];
     if (first !== undefined && mustCollectManually(first)) {
-        // Crops, torches and the like need the hand-picking of the original skill.
-        await skills.collectBlock(bot, [...blocks], count);
+        // Crops, torches and the like need the hand-picking of the original skill. What they give
+        // may be a matter of luck (seeds from grass): keep picking until there is enough.
+        const before = held(bot, item);
+        for (let round = 0; round < MAX_PICKING_ROUNDS && held(bot, item) - before < count && !bot.interrupt_code; round++) {
+            if (!(await skills.collectBlock(bot, [...blocks], Math.max(4, count)))) break;
+        }
         return;
     }
     const ids = blocks.flatMap(name => bot.registry.blocksByName[name]?.id ?? []);
@@ -250,9 +254,16 @@ export async function build(bot: CompanionBot, cells: readonly PlannedCell[]): P
             continue;
         }
         if (present?.name === cell.block) continue;
-        if (held(bot, cell.block) === 0) {
-            skills.log(bot, `Out of ${cell.block}.`);
+        if (held(bot, cell.with ?? cell.block) === 0) {
+            skills.log(bot, `Out of ${cell.with ?? cell.block}.`);
             break;
+        }
+        if (cell.with !== undefined) {
+            // Put down with an item of another name (seeds for wheat): the brick does it, once within reach.
+            await bricks.goTo(bot, { cell, within: 3 });
+            if (present && present.name !== 'air' && present.boundingBox === 'empty' && !isLiquid(present)) await bricks.breakBlock(bot, cell);
+            if ((await bricks.placeBlock(bot, cell.with, cell)).ok) placed++;
+            continue;
         }
         try {
             if (await skills.placeBlock(bot, cell.block, cell.x, cell.y, cell.z, 'bottom')) placed++;
@@ -345,6 +356,8 @@ export async function hunt(bot: CompanionBot, mobs: readonly MobName[], item: It
 
 const HOP = 40;
 const HOP_TIMEOUT_MS = 45_000;
+/** Having moved less than this, a hop went nowhere. */
+const STUCK_DISTANCE = 4;
 /** After this long without exploring, the next search starts a fresh spiral from where the bot stands. */
 const SPIRAL_RESET_MS = 120_000;
 
@@ -483,6 +496,7 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
         sighted = found();
         if (sighted || Date.now() - started > HOP_TIMEOUT_MS) bot.pathfinder.stop();
     }, 1000);
+    const from = bot.entity.position.clone();
     try {
         // Looking around leaves no trace: no block broken, none placed to bridge or climb, and no swimming across.
         const movements = new pathfinder.Movements(bot);
@@ -495,9 +509,17 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
         await bot.pathfinder.goto(new goals.GoalXZ(target.x, target.z));
     } catch {
         // The pathfinder rejects when stopped or when there is no way: the next hop goes elsewhere.
-    } finally {
-        clearInterval(watcher);
     }
+    // Hemmed in (down the pit it has just mined, say): this once, dig or build the way out.
+    const stuck = bot.entity.position.distanceTo(from) < STUCK_DISTANCE;
+    if (stuck && !sighted && !bot.interrupt_code && Date.now() - started < HOP_TIMEOUT_MS) {
+        try {
+            await skills.goToGoal(bot, new goals.GoalXZ(target.x, target.z));
+        } catch {
+            // Stopped by the watcher, or truly no way.
+        }
+    }
+    clearInterval(watcher);
     sighted ??= found();
     skills.log(bot, sighted ? `Explored and found ${sighted}.` : `Explored to x:${Math.round(bot.entity.position.x)} z:${Math.round(bot.entity.position.z)}, nothing found yet.`);
 }
@@ -516,42 +538,54 @@ export function inLineOfSight(bot: CompanionBot, target: Vec3): boolean {
     return true;
 }
 
-// ---- buckets and fire -------------------------------------------------------------
+// ---- using what is in hand: bricks 4, 7 and 9, with the walk that brings them within reach ----
 
-/** Use a tool (a bucket, mostly) on the nearest block of a kind in sight. */
-export async function useOnNearest(bot: CompanionBot, tool: ItemName, block: BlockName): Promise<void> {
-    const target = nearestInSight(bot, block, SCAN_RANGE);
-    const found = target ? bot.blockAt(target) : null;
-    if (!found) {
-        skills.log(bot, `No ${block} in sight.`);
+const at3 = (cell: Position) => new Vec3Class(cell.x, cell.y, cell.z);
+
+/** Use an item on a block: the one in a cell, or the nearest in sight among some kinds. */
+export async function useOnBlock(bot: CompanionBot, tool: ItemName, target: { readonly at: Position } | { readonly kinds: readonly BlockName[] }): Promise<void> {
+    let cell: Position | undefined;
+    if ('at' in target) cell = target.at;
+    else cell = target.kinds.map(kind => nearestInSight(bot, kind, SCAN_RANGE)).find(found => found !== undefined);
+    if (!cell) {
+        skills.log(bot, 'Nothing in sight to use it on.');
         return;
     }
-    await skills.useToolOnBlock(bot, tool, found);
+    const walked = await bricks.goTo(bot, { cell, within: 3 });
+    if (!walked.ok && bot.interrupt_code) return;
+    // What grows on a block is in the way of working it: grass on the earth to till.
+    const above = bot.blockAt(at3(cell).offset(0, 1, 0));
+    if (above && above.name !== 'air' && above.boundingBox === 'empty' && !isLiquid(above)) await bricks.breakBlock(bot, { ...cell, y: cell.y + 1 });
+    const used = await bricks.useOnBlock(bot, tool, cell);
     // Water takes a moment to spread and do its work.
-    await wait(2000);
+    await bricks.wait(bot, tool.endsWith('bucket') ? 1500 : 250);
+    skills.log(bot, used.ok ? `Used ${tool} on ${bot.blockAt(at3(cell))?.name ?? 'it'}.` : `Could not use ${tool}: ${used.why} ${used.detail}`);
 }
 
-/** Light a portal: flint and steel on the frame block under the cell. */
-export async function ignite(bot: CompanionBot, at: Position): Promise<void> {
-    const base = bot.blockAt(new Vec3Class(at.x, at.y - 1, at.z));
-    if (!base) return;
-    await skills.useToolOnBlock(bot, 'flint_and_steel', base);
-    await wait(1000);
-    const lit = bot.blockAt(new Vec3Class(at.x, at.y, at.z))?.name === 'nether_portal';
-    skills.log(bot, lit ? 'The portal is lit.' : 'The portal did not light.');
-}
-
-/** Eat one item of a food, wherever it is kept: the bags or the other hand. */
-export async function eat(bot: CompanionBot, food: ItemName): Promise<void> {
-    const offHand = bot.inventory.slots[45];
-    const stack = bot.inventory.items().find(item => item.name === food) ?? (offHand?.name === food ? offHand : null);
-    if (!stack) {
-        skills.log(bot, `No ${food} to eat.`);
-        return;
+/** Use an item on the creatures of a kind around, one after the other, until `count` more of `item` is held. */
+export async function useOnEntity(bot: CompanionBot, tool: ItemName, kind: MobName, item: ItemName, count: number): Promise<void> {
+    const start = held(bot, item);
+    const tried = new Set<number>();
+    while (held(bot, item) - start < count && !bot.interrupt_code) {
+        const target = nearestMob(bot, [kind], HUNT_RANGE, tried);
+        if (!target) break;
+        tried.add(target.id);
+        const walked = await bricks.goTo(bot, { entity: target, within: 2 });
+        if (!walked.ok) continue;
+        const used = await bricks.useOnEntity(bot, tool, target);
+        if (!used.ok) continue;
+        // What it gave fell on the ground.
+        await bricks.wait(bot, 600);
+        for (let picked = await bricks.pickUp(bot, 6); picked.ok; picked = await bricks.pickUp(bot, 6));
     }
-    await bot.equip(stack, 'hand');
-    await bot.consume();
-    skills.log(bot, `Ate ${food}.`);
+    skills.log(bot, `Used ${tool} on ${tried.size} ${kind}, got ${held(bot, item) - start} ${item}.`);
+}
+
+/** Eat or drink one of an item, wherever it is kept. */
+export async function consume(bot: CompanionBot, item: ItemName): Promise<void> {
+    const taken = await bricks.hold(bot, item);
+    const eaten = taken.ok ? await bricks.useItem(bot, 'eat') : taken;
+    skills.log(bot, eaten.ok ? `Ate ${item}.` : `Could not eat ${item}: ${eaten.why} ${eaten.detail}`);
 }
 
 // ---- surface ---------------------------------------------------------------------

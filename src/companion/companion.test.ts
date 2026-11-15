@@ -207,10 +207,15 @@ test('a finished task does not let the model start something nobody asked for', 
 
 test('after a death the bot goes back to where it died, and the player hears about it', async () => {
     const { game, model, history, said, companion } = setup();
-    model.script = [turn({ reply: 'I died, going back for my things.' }), turn({ reply: 'Got them.' })];
+    model.script = [turn({ reply: 'I died, going back for my things.' }), turn({ reply: 'Got them.' }), turn({ reply: 'Got them.' })];
+    // It was carrying something the last time it worked: that is what there is to go back for.
+    game.inv = { oak_log: 3 };
+    await companion.onPlayerMessage('louis', '!mark camp');
+    await until(() => said.some(line => line.startsWith('Done:')), 'the first task');
+    game.inv = {};
     const grave = { x: 40, y: 30, z: -12 };
     await companion.onDeath(grave, 'You died.');
-    await until(() => said.includes('Got them.'), 'the report');
+    await until(() => history.turns.some(t => t.content.startsWith('TASK DONE: go back for what was dropped')), 'the walk back');
     assert.deepEqual(game.here, grave);
     assert.ok(history.turns.some(t => t.content.includes('on your way back to pick your things up')));
     assert.ok(history.turns.some(t => t.content.startsWith('TASK DONE: go back for what was dropped')));
@@ -222,4 +227,13 @@ test('dying on the way back to its things, the bot leaves them there', () => {
     assert.deepEqual(queueAfterDeath([wood], grave), [{ type: 'recover', at: grave }, wood]);
     assert.deepEqual(queueAfterDeath([{ type: 'recover', at: grave }, wood], { x: 41, y: 30, z: -12 }), [wood]);
     assert.deepEqual(queueAfterDeath([], grave), [{ type: 'recover', at: grave }]);
+});
+
+test('a death with empty bags, or far from where the bot respawns, is not worth a trip back', async () => {
+    const { game, model, history, companion } = setup();
+    model.script = [turn({ reply: 'Ouch.' })];
+    await companion.onDeath({ x: 40, y: 30, z: -12 }, 'You died.');
+    await until(() => model.calls.length === 1, 'the report');
+    assert.ok(!game.calls.includes('goTo'));
+    assert.ok(history.turns.some(t => t.content.includes('not worth the trip back')));
 });

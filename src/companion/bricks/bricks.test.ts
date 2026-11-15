@@ -1,0 +1,137 @@
+// The bricks against a stub of the game: enough to check what each refuses and what it asks
+// the game to do. What the game then really does is only seen in a live world.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Vec3 } from 'vec3';
+import { activateBlock, breakBlock, placeBlock, useOnBlock } from './blocks.ts';
+import { hold, toss, transform, useItem } from './items.ts';
+import { look, say, wait } from './senses.ts';
+import type { BrickBot } from './types.ts';
+
+interface Stub {
+    bot: BrickBot;
+    calls: string[];
+    blocks: Map<string, string>;
+    items: { name: string; count: number; type: number }[];
+}
+
+function stub(): Stub {
+    const calls: string[] = [];
+    const blocks = new Map<string, string>();
+    const items: Stub['items'] = [];
+    const keyOf = (p: Vec3) => `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`;
+    const blockAt = (p: Vec3) => {
+        const name = blocks.get(keyOf(p)) ?? 'air';
+        return { name, position: p.floored(), boundingBox: name === 'air' || name === 'water' ? 'empty' : 'block', light: 7, skyLight: 0 };
+    };
+    const bot = {
+        interrupt_code: false,
+        output: '',
+        entity: { position: new Vec3(0.5, 64, 0.5), height: 1.8 },
+        health: 20,
+        food: 18,
+        oxygenLevel: 20,
+        time: { timeOfDay: 1000 },
+        heldItem: null as { name: string } | null,
+        registry: { itemsByName: { stick: { id: 1 }, cobblestone: { id: 2 } } },
+        inventory: { items: () => items, slots: [] as unknown[] },
+        entities: {},
+        blockAt,
+        tool: { equipForBlock: async () => void calls.push('equip best tool') },
+        dig: async (block: { position: Vec3 }) => void calls.push(`dig ${keyOf(block.position)}`),
+        equip: async (item: { name: string }, where: string) => {
+            calls.push(`equip ${item.name} ${where}`);
+            bot.heldItem = item;
+        },
+        unequip: async () => void calls.push('unequip'),
+        lookAt: async () => {},
+        placeBlock: async (against: { position: Vec3 }, face: Vec3) => {
+            calls.push(`place against ${keyOf(against.position)} face ${face.x},${face.y},${face.z}`);
+            blocks.set(keyOf(against.position.plus(face)), bot.heldItem?.name ?? '?');
+        },
+        activateBlock: async (block: { position: Vec3 }) => void calls.push(`activate ${keyOf(block.position)}`),
+        activateItem: () => void calls.push('activate item'),
+        deactivateItem: () => void calls.push('release item'),
+        consume: async () => void calls.push('consume'),
+        recipesFor: () => [],
+        toss: async (type: number, _meta: null, count: number) => void calls.push(`toss ${type} x${count}`),
+        chat: (text: string) => void calls.push(`chat ${text}`),
+    };
+    return { bot: bot as unknown as BrickBot, calls, blocks, items };
+}
+
+test('break: the best tool, then the block; nothing to break, bedrock and what is out of reach are refused', async () => {
+    const { bot, calls, blocks } = stub();
+    blocks.set('1,64,0', 'stone').set('2,64,0', 'bedrock').set('30,64,0', 'stone');
+    assert.deepEqual(await breakBlock(bot, { x: 1, y: 64, z: 0 }), { ok: true });
+    assert.deepEqual(calls, ['equip best tool', 'dig 1,64,0']);
+    assert.equal((await breakBlock(bot, { x: 1, y: 65, z: 0 })).ok, false);
+    const bedrock = await breakBlock(bot, { x: 2, y: 64, z: 0 });
+    assert.ok(!bedrock.ok && bedrock.why === 'refused');
+    const far = await breakBlock(bot, { x: 30, y: 64, z: 0 });
+    assert.ok(!far.ok && far.why === 'out_of_reach');
+});
+
+test('place: against the solid block that touches the cell, on the face that looks at it', async () => {
+    const { bot, calls, blocks, items } = stub();
+    items.push({ name: 'cobblestone', count: 3, type: 2 });
+    blocks.set('1,63,0', 'dirt');
+    assert.deepEqual(await placeBlock(bot, 'cobblestone', { x: 1, y: 64, z: 0 }), { ok: true });
+    assert.deepEqual(calls, ['equip cobblestone hand', 'place against 1,63,0 face 0,1,0']);
+    assert.equal(blocks.get('1,64,0'), 'cobblestone');
+    // In mid-air there is nothing to place it against; without the item there is nothing to place.
+    const floating = await placeBlock(bot, 'cobblestone', { x: 1, y: 67, z: 2 });
+    assert.ok(!floating.ok && floating.why === 'refused');
+    const missing = await placeBlock(bot, 'stick', { x: 1, y: 65, z: 0 });
+    assert.ok(!missing.ok && missing.why === 'no_item');
+});
+
+test('use on a block: a bucket is emptied where the bot looks, anything else is applied to the block', async () => {
+    const { bot, calls, blocks, items } = stub();
+    items.push({ name: 'wooden_hoe', count: 1, type: 3 }, { name: 'water_bucket', count: 1, type: 4 });
+    blocks.set('1,63,0', 'dirt');
+    assert.deepEqual(await useOnBlock(bot, 'wooden_hoe', { x: 1, y: 63, z: 0 }), { ok: true });
+    assert.deepEqual(await useOnBlock(bot, 'water_bucket', { x: 1, y: 63, z: 0 }), { ok: true });
+    assert.deepEqual(calls, ['equip wooden_hoe hand', 'activate 1,63,0', 'equip water_bucket hand', 'activate item', 'release item']);
+    const none = await useOnBlock(bot, 'shears', { x: 1, y: 63, z: 0 });
+    assert.ok(!none.ok && none.why === 'no_item');
+});
+
+test('activate: an empty hand on the block, and nothing on thin air', async () => {
+    const { bot, calls, blocks } = stub();
+    blocks.set('1,64,0', 'oak_door');
+    assert.deepEqual(await activateBlock(bot, { x: 1, y: 64, z: 0 }), { ok: true });
+    assert.deepEqual(calls, ['unequip', 'activate 1,64,0']);
+    assert.equal((await activateBlock(bot, { x: 1, y: 66, z: 0 })).ok, false);
+});
+
+test('items: hold, eat, press, toss and craft say what is missing', async () => {
+    const { bot, calls, items } = stub();
+    items.push({ name: 'stick', count: 5, type: 1 });
+    assert.equal((await useItem(bot, 'eat')).ok, false);
+    assert.deepEqual(await hold(bot, 'stick'), { ok: true });
+    assert.deepEqual(await useItem(bot, 'eat'), { ok: true });
+    assert.deepEqual(await useItem(bot, 'press', 1), { ok: true });
+    assert.deepEqual(await toss(bot, 'stick', 9), { ok: true });
+    assert.deepEqual(calls, ['equip stick hand', 'consume', 'activate item', 'release item', 'toss 1 x5']);
+    const absent = await hold(bot, 'cobblestone');
+    assert.ok(!absent.ok && absent.why === 'no_item');
+    const noRecipe = await transform(bot, 'cobblestone', 1);
+    assert.ok(!noRecipe.ok && noRecipe.why === 'no_item');
+    const unknown = await transform(bot, 'nonsense', 1);
+    assert.ok(!unknown.ok && unknown.why === 'no_target');
+});
+
+test('senses: a glance at oneself, a word in the chat, a wait that can be cut short', async () => {
+    const { bot, calls } = stub();
+    assert.deepEqual(look(bot), { at: { x: 0, y: 64, z: 0 }, health: 20, food: 18, air: 20, light: 7, night: false, inHand: null });
+    assert.deepEqual(say(bot, 'hello\nthere'), { ok: true });
+    assert.deepEqual(calls, ['chat hello there']);
+    assert.deepEqual(await wait(bot, 5), { ok: true });
+    let ready = false;
+    setTimeout(() => (ready = true), 20);
+    assert.deepEqual(await wait(bot, () => ready, 2000), { ok: true });
+    bot.interrupt_code = true;
+    const cut = await wait(bot, () => false, 2000);
+    assert.ok(!cut.ok && cut.why === 'interrupted');
+});

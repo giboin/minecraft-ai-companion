@@ -14,6 +14,7 @@ import {
     has,
     held,
     key,
+    hungerTarget,
     type Knowledge,
     type Pos,
     type State,
@@ -46,6 +47,7 @@ const NOTHING: Needs = { requires: [], consumes: {} };
 const AVOIDED = new Set(['creeper']);
 const FIGHT_RANGE = 8;
 const TORCHES_FOR_A_GALLERY = 4;
+const FILLERS = ['dirt', 'cobblestone'];
 /** Blocks that only exist where someone left them, or in another dimension. */
 const LEFT_BY_SOMEONE: ReadonlySet<string> = new Set(['cobblestone', 'cobbled_deepslate', 'blackstone', 'obsidian']);
 export const STATIONS: ReadonlySet<string> = new Set(['crafting_table', 'furnace']);
@@ -143,8 +145,11 @@ const mine: Operator<Of<'mine'>> = {
  * Fuels worth weighing: what is carried, coal and charcoal, and the wood in sight.
  * With no wood around every log costs the same trip, so one stands for all.
  */
+const fuelLists = new WeakMap<Knowledge, [string, number][]>();
+
 function fuelChoices(s: State, know: Knowledge): [string, number][] {
-    const fuels = Object.entries(know.fuels);
+    let fuels = fuelLists.get(know);
+    if (!fuels) fuelLists.set(know, (fuels = Object.entries(know.fuels)));
     const chosen = fuels.filter(([fuel]) => count(s, fuel) > 0 || fuel === 'coal' || fuel === 'charcoal' || s.visible[fuel] !== undefined);
     if (!chosen.some(([fuel]) => fuel.endsWith('_log'))) {
         const anyLog = fuels.find(([fuel]) => fuel.endsWith('_log'));
@@ -275,12 +280,17 @@ const prospect: Operator<Of<'prospect'>> = {
 };
 
 const place: Operator<Of<'place'>> = {
-    propose(need, s) {
+    propose(need, s, know) {
+        // Nothing to rest a block on, and no neighbour to come: shore it up from below, down to the ground.
+        if (need.kind === 'support' && s.lastResort) {
+            const below = { ...need.cell, y: need.cell.y - 1 };
+            return cellAt(s, below) === AIR ? FILLERS.map(block => ({ op: 'place' as const, block, at: below })) : [];
+        }
         // Lighting a spot is putting a torch down where one stands.
         if (need.kind === 'lit') return [{ op: 'place', block: 'torch', at: s.at }];
         if (need.kind !== 'block' || need.blocks.includes(cellAt(s, need.at))) return [];
-        // A portal is lit, not placed.
-        return need.blocks.filter(block => block !== AIR && block !== 'nether_portal').map(block => ({ op: 'place' as const, block, at: need.at }));
+        // Some blocks come about otherwise than by being put down: a portal is lit, earth is tilled.
+        return need.blocks.filter(block => block !== AIR && !isMadeByUse(block, know)).map(block => ({ op: 'place' as const, block, at: need.at }));
     },
     needs(action, s, know) {
         const requires: Condition[] = [];
@@ -291,7 +301,11 @@ const place: Operator<Of<'place'>> = {
         requires.push({ kind: 'support', cell: action.at });
         // Never wall oneself in: step out of a cell before filling it. A torch can go at one's feet.
         if (!know.passable.has(action.block)) requires.push({ kind: 'off', cell: action.at });
-        return { requires, consumes: { [action.block]: 1 } };
+        // What grows needs its ground: wheat goes on farmland.
+        const ground = know.growsOn[action.block];
+        if (ground) requires.push({ kind: 'block', at: { ...action.at, y: action.at.y - 1 }, blocks: ground });
+        // Some blocks are put down with an item of another name: wheat, with seeds.
+        return { requires, consumes: { [know.placedWith[action.block] ?? action.block]: 1 } };
     },
     cost: () => 1,
     apply(action, s) {
@@ -401,50 +415,93 @@ const store: Operator<Of<'store'>> = {
     },
 };
 
-const fill: Operator<Of<'fill'>> = {
-    propose: need => (need.kind === 'has' && need.items.includes('water_bucket') ? [{ op: 'fill' }] : []),
-    needs: () => ({ requires: [{ kind: 'sees', what: ['water'] }], consumes: { bucket: 1 } }),
-    cost: () => 2,
-    apply(_action, s) {
-        add(s, 'bucket', -1);
-        add(s, 'water_bucket', 1);
+// ---- bricks 4, 7 and 9: using what is in hand ------------------------------------
+// One operator per brick, whatever the item: what a hoe, a bucket or flint and steel does is
+// a line of the knowledge table.
+
+const use: Operator<Of<'use'>> = {
+    propose(need, s, know) {
+        const found: Of<'use'>[] = [];
+        know.uses.forEach((entry, index) => {
+            // A cell that must hold what this use makes.
+            if (need.kind === 'block' && entry.change && !need.blocks.includes(cellAt(s, need.at)) && entry.change.into.some(block => need.blocks.includes(block))) {
+                found.push({ op: 'use', use: index, at: need.at });
+            }
+            // An item it gives, or a kind of block it brings about, from the nearest block of the right kind.
+            const gives = need.kind === 'has' && need.items.some(item => (entry.gives[item] ?? 0) > 0);
+            const reveals = need.kind === 'sees' && entry.reveals !== null && need.what.includes(entry.reveals);
+            if (!entry.change && (gives || reveals)) found.push({ op: 'use', use: index, at: null });
+        });
+        return found;
+    },
+    needs(action, s, know) {
+        const entry = know.uses[action.use]!;
+        const requires: Condition[] = [];
+        // The item is needed in hand, unless it is used up, in which case it is counted with what the use takes.
+        const usedUp = entry.tools.some(tool => (entry.takes[tool] ?? 0) > 0);
+        if (!usedUp && held(s, entry.tools) === 0) requires.push(has(entry.tools, 1));
+        if (action.at === null) {
+            if (entry.on !== 'any') requires.push({ kind: 'sees', what: entry.on });
+        } else if (entry.change?.cell === 'itself') {
+            // Only the right ground can be worked: anything else there is replaced first.
+            if (entry.on !== 'any' && !entry.on.includes(cellAt(s, action.at))) requires.push({ kind: 'block', at: action.at, blocks: entry.on });
+        } else if (cellAt(s, action.at) !== AIR) {
+            requires.push({ kind: 'block', at: action.at, blocks: [AIR] });
+        }
+        return { requires, consumes: entry.takes };
+    },
+    cost: action => (action.at === null ? 2 : 1),
+    apply(action, s, know) {
+        const entry = know.uses[action.use]!;
+        for (const [item, n] of Object.entries(entry.takes)) add(s, item, -n);
+        for (const [item, n] of Object.entries(entry.gives)) add(s, item, n);
+        if (action.at !== null && entry.change) s.cells[key(action.at)] = entry.change.into[0]!;
+        if (entry.reveals !== null) s.assumed.push(entry.reveals);
     },
 };
 
-// Obsidian is not found, it is made: water poured over a lake of lava.
-const quench: Operator<Of<'quench'>> = {
-    propose: need => (need.kind === 'sees' && need.what.includes('obsidian') ? [{ op: 'quench' }] : []),
-    needs: () => ({ requires: [{ kind: 'sees', what: ['lava'] }], consumes: { water_bucket: 1 } }),
-    cost: () => 3,
-    apply(_action, s) {
-        add(s, 'water_bucket', -1);
-        s.assumed.push('obsidian');
+const useOnEntity: Operator<Of<'useOnEntity'>> = {
+    propose(need, s, know) {
+        if (need.kind !== 'has') return [];
+        const gap = missing(need, s);
+        return know.entityUses.flatMap((entry, index) =>
+            need.items.filter(item => (entry.gives[item] ?? 0) > 0).map(item => ({ op: 'useOnEntity' as const, use: index, item, count: gap })),
+        );
     },
-};
-
-const ignite: Operator<Of<'ignite'>> = {
-    propose: (need, s) =>
-        need.kind === 'block' && need.blocks.includes('nether_portal') && cellAt(s, need.at) !== 'nether_portal' ? [{ op: 'ignite', at: need.at }] : [],
-    needs: () => ({ requires: [has(['flint_and_steel'], 1)], consumes: {} }),
-    cost: () => 1,
+    needs(action, s, know) {
+        const entry = know.entityUses[action.use]!;
+        const requires: Condition[] = held(s, entry.tools) === 0 ? [has(entry.tools, 1)] : [];
+        requires.push({ kind: 'sees', what: [entry.on] });
+        return { requires, consumes: {} };
+    },
+    cost: () => 1.5,
     apply(action, s) {
-        s.cells[key(action.at)] = 'nether_portal';
+        add(s, action.item, action.count);
     },
+    merge: (a, b) => (a.use === b.use && a.item === b.item ? { ...a, count: a.count + b.count } : null),
 };
 
-const eat: Operator<Of<'eat'>> = {
+const consume: Operator<Of<'consume'>> = {
     propose(need, s, know) {
         if (need.kind !== 'fed') return [];
-        const gap = need.min - s.food;
-        return Object.entries(know.foods).map(([food, value]) => ({ op: 'eat' as const, food, times: Math.ceil(gap / value) }));
+        const gap = hungerTarget(need.min, s) - s.food;
+        return Object.entries(know.foods).map(([item, value]) => ({ op: 'consume' as const, item, times: Math.ceil(gap / value) }));
     },
-    needs: action => ({ requires: [], consumes: { [action.food]: action.times } }),
+    needs: action => ({ requires: [], consumes: { [action.item]: action.times } }),
     cost: action => action.times,
     apply(action, s, know) {
-        add(s, action.food, -action.times);
-        s.food = Math.min(20, s.food + (know.foods[action.food] ?? 0) * action.times);
+        add(s, action.item, -action.times);
+        s.food = Math.min(20, s.food + (know.foods[action.item] ?? 0) * action.times);
     },
 };
+
+/** The blocks that come from using an item, not from being put down. */
+const madeByUse = new WeakMap<Knowledge, Set<string>>();
+function isMadeByUse(block: string, know: Knowledge): boolean {
+    let made = madeByUse.get(know);
+    if (!made) madeByUse.set(know, (made = new Set(know.uses.flatMap(entry => entry.change?.into ?? []))));
+    return made.has(block);
+}
 
 const surface: Operator<Of<'surface'>> = {
     propose: need => (need.kind === 'breath' ? [{ op: 'surface' }] : []),
@@ -501,10 +558,9 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     move,
     give,
     store,
-    fill,
-    quench,
-    ignite,
-    eat,
+    use,
+    useOnEntity,
+    consume,
     surface,
     fight,
     flee,
@@ -512,4 +568,5 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
 
 /** The operator of an action, typed loosely: the action's own tag guarantees the match. */
 export const operatorOf = (action: Action): Operator<Action> => OPERATORS[action.op] as unknown as Operator<Action>;
-export const allOperators = (): Operator<Action>[] => Object.values(OPERATORS) as unknown as Operator<Action>[];
+const EVERY_OPERATOR = Object.values(OPERATORS) as unknown as Operator<Action>[];
+export const allOperators = (): Operator<Action>[] => EVERY_OPERATOR;

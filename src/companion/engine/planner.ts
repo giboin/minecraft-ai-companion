@@ -15,7 +15,23 @@ const MAX_REPEATS = 64;
 const MAX_ROUNDS = 16;
 
 // "has 3 planks" and "has 4 planks" are the same pursuit as far as cycles go.
-const pursuit = (atom: Atom): string => (atom.kind === 'has' ? `has:${atom.items.join('|')}` : JSON.stringify(atom));
+function pursuit(atom: Atom): string {
+    switch (atom.kind) {
+        case 'has':
+            return `has:${atom.items.join('|')}`;
+        case 'block':
+            return `block:${atom.at.x},${atom.at.y},${atom.at.z}:${atom.blocks.join('|')}`;
+        case 'support':
+        case 'off':
+            return `${atom.kind}:${atom.cell.x},${atom.cell.y},${atom.cell.z}`;
+        case 'sees':
+            return `sees:${atom.what.join('|')}`;
+        case 'station':
+            return `station:${atom.block}`;
+        default:
+            return JSON.stringify(atom);
+    }
+}
 
 const prerequisites = (action: Action, s: State, know: Knowledge): Condition[] => {
     const needs = operatorOf(action).needs(action, s, know);
@@ -54,7 +70,7 @@ class Estimator {
             this.cycleCuts++;
             return Infinity;
         }
-        const memoKey = JSON.stringify(c);
+        const memoKey = c.kind === 'has' ? `${name}:${c.count}` : name;
         const known = this.memo.get(memoKey);
         if (known !== undefined) return known;
 
@@ -64,8 +80,9 @@ class Estimator {
         for (const operator of allOperators()) {
             for (const action of operator.propose(c, this.s, this.know)) best = Math.min(best, this.action(action, inner));
         }
-        // A result obtained while cutting a cycle depends on the path taken: do not reuse it.
-        if (this.cycleCuts === cutsBefore) this.memo.set(memoKey, best);
+        // "No way" found while cutting a cycle depends on the path taken: do not reuse it. A way
+        // that was found stands, even if a cut hid a cheaper one: this is an estimate.
+        if (best !== Infinity || this.cycleCuts === cutsBefore) this.memo.set(memoKey, best);
         return best;
     }
 
@@ -145,6 +162,11 @@ export function plan(goal: Condition, state: State, know: Knowledge): PlanResult
                 }
                 if (actions.length === before) break;
             }
+            // What is left hangs in mid-air and no neighbour will come: go round again, shoring up from the ground.
+            if (!holds(c, sim, know) && firstStuck?.kind === 'support' && !sim.lastResort) {
+                sim.lastResort = true;
+                return achieve(c);
+            }
             return holds(c, sim, know) ? null : (firstStuck ?? atoms(c).find(atom => !holds(atom, sim, know)) ?? null);
         }
 
@@ -154,14 +176,16 @@ export function plan(goal: Condition, state: State, know: Knowledge): PlanResult
         try {
             for (let repeat = 0; !holds(c, sim, know); repeat++) {
                 if (repeat >= MAX_REPEATS) return c;
-                const estimator = new Estimator(sim, know);
-                let chosen: Action | undefined;
-                let hopeless: Action | undefined;
-                let cheapest = Infinity;
-                for (const operator of allOperators()) {
-                    for (const action of operator.propose(c, sim, know)) {
+                const proposals = allOperators().flatMap(operator => operator.propose(c, sim, know));
+                let chosen: Action | undefined = proposals[0];
+                const hopeless = proposals[0];
+                // One way only (a cell to dig, a field to till): nothing to weigh.
+                if (proposals.length > 1) {
+                    const estimator = new Estimator(sim, know);
+                    chosen = undefined;
+                    let cheapest = Infinity;
+                    for (const action of proposals) {
                         const cost = estimator.action(action, pursued);
-                        hopeless ??= action;
                         if (cost < cheapest) {
                             chosen = action;
                             cheapest = cost;

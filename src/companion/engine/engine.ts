@@ -3,7 +3,8 @@
 // between two turns but the queue, so an interruption, a failed gesture or a restart need
 // no special handling. No LLM in here.
 import { fillColumns, roomCells, roomFrame, torchSpots } from '../room.ts';
-import { BUILD_LIMITS, type Frame, orderCells, type PlannedCell, portalHeart, shapeCells, spaceCells } from '../shapes.ts';
+import { BUILD_LIMITS, type Frame, orderCells, type PlannedCell, shapeCells, spaceCells, toWorld } from '../shapes.ts';
+import { INSIDE, OUTSIDE } from '../types.ts';
 import type {
     DigLocation,
     ExecutorEvent,
@@ -50,7 +51,10 @@ const SETTLE_MS = 2500;
 const HALT_RETRY_MS = 200;
 const MAX_STEP_FAILURES = 3;
 const PICKUP_MS = 3000;
-const MAX_EXPLORE_HOPS = 8;
+/** How far from a shelter its "outside" spot is: room for a field or a pen. */
+const CLEARANCE = 12;
+const HEARTH_REACH = 6;
+const MAX_EXPLORE_HOPS = 12;
 const MAX_TUNNEL_STRETCHES = 48;
 const ARRIVAL_DISTANCE = 4;
 /** What digging leaves in the bags and that fills a hole without falling or flowing. */
@@ -103,8 +107,28 @@ function actionKey(action: Action): string {
         case 'place':
         case 'dig':
             return 'cells';
+        case 'use':
+            return action.at === null ? `use:${action.use}` : 'cells';
         default:
             return action.op;
+    }
+}
+
+const STAYS_PUT = new Set<Action['op']>(['craft', 'smelt', 'put', 'collect']);
+
+/**
+ * A station taken back only to be put down again before the bot goes anywhere stays where it
+ * is. The plan is right on paper (the table is counted in the bags, then used), but carried
+ * out one action at a time it would pick the table up and put it down for ever.
+ */
+export function withoutChurn(actions: readonly Action[]): readonly Action[] {
+    let plan = actions;
+    for (;;) {
+        const first = plan[0];
+        if (first?.op !== 'collect') return plan;
+        const again = plan.findIndex((action, index) => index > 0 && action.op === 'put' && action.block === first.block);
+        if (again < 0 || !plan.slice(1, again).every(action => STAYS_PUT.has(action.op))) return plan;
+        plan = plan.filter((_, index) => index !== 0 && index !== again);
     }
 }
 
@@ -127,14 +151,17 @@ export function describeAction(action: Action, know: Knowledge): string {
             return `place ${action.block}`;
         case 'collect':
             return `take back ${action.block}`;
-        case 'fill':
-            return 'fill a bucket with water';
-        case 'quench':
-            return 'pour water over lava';
-        case 'ignite':
-            return 'light the portal';
-        case 'eat':
-            return `eat ${action.food}`;
+        case 'use': {
+            const entry = know.uses[action.use];
+            const tool = entry?.tools[0] ?? '?';
+            return action.at === null && entry && entry.on !== 'any' ? `use ${tool} on ${entry.on[0]}` : `use ${tool}`;
+        }
+        case 'useOnEntity': {
+            const entry = know.entityUses[action.use];
+            return `use ${entry?.tools[0] ?? '?'} on ${entry?.on ?? '?'}`;
+        }
+        case 'consume':
+            return `eat ${action.item}`;
         case 'give':
         case 'store':
             return `${action.op} ${action.item} x${action.count}`;
@@ -166,6 +193,9 @@ export class Engine {
     private entries = 0;
     /** Crafting tables and furnaces the bot put down and has not taken back yet. */
     private stations: { block: string; at: Position }[] = [];
+    /** Set when a station could not be put down where the bot stands (up a tree, on a ledge). */
+    private clumsy = false;
+    private puts = 0;
     private struggles = 0;
     private calmUntil = 0;
     private readonly idleWatch: ReturnType<typeof setInterval>;
@@ -394,7 +424,7 @@ export class Engine {
     // ---- tasks: what was asked, as a condition -----------------------------------
 
     private perceive(conditions: readonly Condition[]): State {
-        return perceive(conditions, { world: this.deps.world, know: this.know, ledger: this.ledger, placed: this.stations.map(station => station.block) });
+        return perceive(conditions, { world: this.deps.world, know: this.know, ledger: this.ledger, placed: this.stations.map(station => station.block), stationsFromBags: this.clumsy });
     }
 
     /** A fresh counter in the ledger. */
@@ -521,12 +551,14 @@ export class Engine {
             cells = spaceCells(space, task.shape.mode, block, frame.origin);
         } else {
             const block = task.block ?? AIR;
-            cells = shapeCells(task.shape, frame, block, data.isWalkThrough(block));
+            const passable = data.isWalkThrough(block);
+            cells = shapeCells(task.shape, frame, block, passable);
+            // One thing to put down goes where there is room for it: next to what is already there.
+            if (task.shape.kind === 'single' && block === 'fire') cells = [{ ...this.hearth(frame), block }];
+            else if (task.shape.kind === 'single' && !passable) cells = [{ ...this.freeSpot(frame, block.endsWith('_bed')), block }];
         }
         if (cells.length > BUILD_LIMITS.cells) return blocked('too_big', String(cells.length));
-        const ordered = orderCells(cells, world.position());
-        // A portal is lit once its frame stands: the fire comes last.
-        return task.shape.kind === 'portal' ? [...ordered, portalHeart(frame)] : ordered;
+        return orderCells(cells, world.position());
     }
 
     private async build(task: Extract<Task, { type: 'build' }>, run: Run): Promise<Verdict> {
@@ -539,9 +571,22 @@ export class Engine {
             this.deps.persist(this.state());
         }
         const work: CellWork = task.shape.kind !== 'space' ? 'building' : task.shape.mode === 'light' ? 'lighting' : 'filling';
-        // Inside a portal the cells are empty until the fire fills them: both are fine.
-        const inside = task.shape.kind === 'portal' ? [AIR, 'nether_portal'] : [AIR];
-        return this.pursue(all(cells.map(planned => cell(planned, planned.block === AIR ? inside : [planned.block]))), run, { work, subject: 'build' });
+        // Inside a frame the cells are empty, until a fire lit in an obsidian one fills them: both are fine.
+        const inside = task.shape.kind === 'frame' ? [AIR, 'nether_portal'] : [AIR];
+        // A bed is a bed, whatever the colour of the wool that was at hand.
+        const beds = this.deps.data.itemNames().filter(item => item.endsWith('_bed'));
+        // A fire is a fire, and in a portal frame it turns into a portal.
+        const accepted = (block: string) => (block === AIR ? inside : block === 'fire' ? ['fire', 'nether_portal'] : block.endsWith('_bed') ? beds : [block]);
+        const verdict = await this.pursue(all(cells.map(planned => cell(planned, accepted(planned.block)))), run, { work, subject: 'build' });
+        // A shelter has an inside: remember where, so that what comes next can be put there.
+        if (verdict === 'done' && task.shape.kind === 'box' && task.shape.hollow) {
+            const floor = cells.reduce((lowest, planned) => Math.min(lowest, planned.y), Infinity);
+            const middle = (pick: (planned: PlannedCell) => number) => Math.round(cells.reduce((sum, planned) => sum + pick(planned), 0) / cells.length);
+            this.deps.places.set(INSIDE, { x: middle(planned => planned.x), y: floor + 1, z: middle(planned => planned.z) });
+            const east = cells.reduce((furthest, planned) => Math.max(furthest, planned.x), -Infinity);
+            this.deps.places.set(OUTSIDE, { x: east + CLEARANCE, y: floor, z: middle(planned => planned.z) });
+        }
+        return verdict;
     }
 
     /** Torches in the last room dug. */
@@ -594,13 +639,16 @@ export class Engine {
                 if (!target) return Promise.resolve(blocked('not_found', subject));
                 break;
         }
-        return this.pursue({ kind: 'near', to: { pos: target }, within: ARRIVAL_DISTANCE }, run, { subject });
+        // A named place is a spot to stand on, not a neighbourhood: "inside" must not end up on the roof.
+        const within = where.kind === 'place' ? 1 : ARRIVAL_DISTANCE;
+        return this.pursue({ kind: 'near', to: { pos: target }, within }, run, { subject });
     }
 
     // ---- the loop that makes a condition true --------------------------------------
 
     /** Make a condition true, then take back the stations put down on the way. */
     private async pursue(goal: Condition, run: Run, options: { work?: CellWork; subject?: string; patience?: number } = {}): Promise<Verdict> {
+        this.clumsy = false;
         const verdict = await this.work(goal, run, options);
         if (verdict !== 'cancelled' && !(await this.packUp(run))) return 'cancelled';
         return verdict;
@@ -638,7 +686,8 @@ export class Engine {
             // Walled in by its own work: do everything else, the cells it stands in stay open.
             const partial = !planned.ok && planned.stuck.kind === 'off' && planned.actions.length > 0;
             if (!planned.ok && !partial) return this.whyStuck(planned.stuck, state, options.subject);
-            const first = planned.actions[0];
+            const actions = withoutChurn(planned.actions);
+            const first = actions[0];
             if (!first) return 'done';
 
             // Digging in the dark: a torch first, once per spot (a spot that cannot hold one is not tried again).
@@ -668,7 +717,7 @@ export class Engine {
             const gathers = first.op === 'mine' || first.op === 'hunt';
             // Out of sight, or in sight but out of reach twice: look somewhere else.
             if (first.op === 'explore' || first.op === 'prospect' || (gathers && failed === MAX_STEP_FAILURES - 1)) {
-                const wanted = planned.actions.find(action => action.op === 'mine' || action.op === 'hunt');
+                const wanted = actions.find(action => action.op === 'mine' || action.op === 'hunt');
                 const subject = wanted && 'item' in wanted ? wanted.item : (options.subject ?? 'it');
                 const scouting = first.op === 'explore' && first.key !== null;
                 const searchFor = this.searchFor(first, goal, state);
@@ -690,11 +739,11 @@ export class Engine {
 
             const step = this.stepInfo(first);
             if (step) emit({ type: 'step_started', step });
-            if (options.work && (first.op === 'place' || first.op === 'dig')) emit({ type: options.work, remaining: unmet(goal, state, this.know) });
+            if (options.work && (first.op === 'place' || first.op === 'dig' || (first.op === 'use' && first.at !== null))) emit({ type: options.work, remaining: unmet(goal, state, this.know) });
 
             const before = this.fingerprint(goal, state, first);
             const carried = this.movedItem(first);
-            const outcome = await this.gesture(run, () => this.perform(first, planned.actions, state));
+            const outcome = await this.gesture(run, () => this.perform(first, actions, state));
             if (!outcome) return 'cancelled';
             // What was really handed over is what left the inventory.
             if ((first.op === 'give' || first.op === 'store') && !outcome.code) {
@@ -746,7 +795,8 @@ export class Engine {
             case 'support':
                 return blocked('step_failed', subject ?? 'build', 'Nothing to rest a block on.');
             default:
-                return blocked('step_failed', subject ?? 'it');
+                // Say which condition nothing brings about: it is the only lead to what is missing.
+                return blocked('step_failed', subject ?? 'it', `No way to get: ${JSON.stringify(stuck)}.`);
         }
     }
 
@@ -817,8 +867,44 @@ export class Engine {
         const mobs = named.some(kind => this.know.mobs[kind] !== undefined);
         // Any wood will do when the plan says "cherry": stop on whatever useful comes in sight,
         // the next plan takes the cheapest way with it.
-        const others = (mobs ? relevant.mobs : relevant.blocks).filter(kind => state.visible[kind] === undefined);
+        // For animals, only those that give the thing being hunted: a cow is no help to someone after wool.
+        const sameDrop = action.op === 'hunt' ? (indexOf(this.know).hunted.get(action.item) ?? []) : named;
+        const others = (mobs ? sameDrop : relevant.blocks).filter(kind => state.visible[kind] === undefined);
         return { kinds: [...new Set([...named, ...others])], what: mobs ? 'mobs' : 'blocks', level: null };
+    }
+
+    /** Where a fire is lit: on the nearest obsidian with room above it (the foot of a portal frame), else on the ground in front. */
+    private hearth(frame: Frame): Position {
+        const { world } = this.deps;
+        const here = frame.origin;
+        let best: { at: Position; distance: number } | null = null;
+        for (let dx = -HEARTH_REACH; dx <= HEARTH_REACH; dx++) {
+            for (let dz = -HEARTH_REACH; dz <= HEARTH_REACH; dz++) {
+                for (let dy = -2; dy <= 2; dy++) {
+                    const under = { x: here.x + dx, y: here.y + dy - 1, z: here.z + dz };
+                    const at = { ...under, y: under.y + 1 };
+                    if (world.blockAt(under) !== 'obsidian' || world.solidCount([at]) === 1) continue;
+                    const distance = Math.hypot(dx, dy, dz);
+                    if (!best || distance < best.distance) best = { at, distance };
+                }
+            }
+        }
+        return best?.at ?? toWorld(frame, 0, 0, 1);
+    }
+
+    /** A free cell in front of the frame, the nearest first: empty, with ground under it and headroom over it. */
+    private freeSpot(frame: Frame, long: boolean): Position {
+        const { world } = this.deps;
+        const solid = (position: Position) => world.solidCount([position]) === 1;
+        const free = (position: Position) => !solid(position) && !solid({ ...position, y: position.y + 1 }) && (world.blockAt(position) ?? AIR).endsWith(AIR);
+        for (const forward of [1, 2, 3]) {
+            for (const right of [0, 1, -1, 2, -2]) {
+                const spot = toWorld(frame, right, 0, forward);
+                // A bed takes a second cell beyond its foot.
+                if (free(spot) && solid({ ...spot, y: spot.y - 1 }) && (!long || free(toWorld(frame, right, 0, forward + 1)))) return spot;
+            }
+        }
+        return toWorld(frame, 0, 0, 1);
     }
 
     /** Where to put a station down: a free cell beside the bot with ground under it, or failing that one to dig out. */
@@ -827,8 +913,11 @@ export class Engine {
         const here = world.position();
         const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx = 0, dz = 0]) => ({ x: here.x + dx, y: here.y, z: here.z + dz }));
         const solid = (position: Position) => world.solidCount([position]) === 1;
-        const free = sides.find(side => !solid(side) && solid({ ...side, y: side.y - 1 }));
-        if (free) return { at: free, clear: [] };
+        // A different side each time: what failed once is not tried again straight away.
+        const turn = this.puts++;
+        const free = sides.filter(side => !solid(side) && solid({ ...side, y: side.y - 1 }));
+        const chosen = free[turn % Math.max(1, free.length)];
+        if (chosen) return { at: chosen, clear: [] };
         const walled = sides.find(solid) ?? sides[0]!;
         return { at: walled, clear: [walled] };
     }
@@ -861,7 +950,11 @@ export class Engine {
             case 'dig': {
                 const cells: PlannedCell[] = [];
                 for (const next of planned) {
-                    if (next.op === 'place') cells.push({ ...next.at, block: next.block });
+                    // Some blocks are put down with an item of another name: wheat, with seeds.
+                    if (next.op === 'place') {
+                        const item = this.know.placedWith[next.block];
+                        cells.push({ ...next.at, block: next.block, ...(item ? { with: item } : {}) });
+                    }
                     else if (next.op === 'dig') cells.push({ ...next.at, block: AIR });
                     else break;
                 }
@@ -869,27 +962,40 @@ export class Engine {
             }
             case 'put': {
                 const spot = this.spotBeside();
-                this.stations.push({ block: action.block, at: spot.at });
-                return skills.build([...spot.clear.map(position => ({ ...position, block: AIR })), { ...spot.at, block: action.block }]);
+                return skills.build([...spot.clear.map(position => ({ ...position, block: AIR })), { ...spot.at, block: action.block }]).then(outcome => {
+                    if (this.deps.world.blockAt(spot.at) === action.block) this.stations.push({ block: action.block, at: spot.at });
+                    // Twice without success: stop insisting, the crafting gesture will manage from the bags.
+                    else if (this.puts >= 2) this.clumsy = true;
+                    return outcome;
+                });
             }
             case 'collect':
                 this.stations = this.stations.filter(station => station.block !== action.block);
                 return skills.collect(action.block);
             case 'move':
                 if (action.to === 'self') return Promise.resolve({ interrupted: false, log: '' });
-                return 'player' in action.to ? skills.goToPlayer(action.to.player) : skills.goTo(action.to.pos);
+                return 'player' in action.to ? skills.goToPlayer(action.to.player) : skills.goTo(action.to.pos, action.within < 2 ? 0 : 2);
             case 'give':
                 return skills.give(action.player, action.item, action.count);
             case 'store':
                 return skills.store(action.item, action.count);
-            case 'fill':
-                return skills.fillBucket();
-            case 'quench':
-                return skills.quench();
-            case 'ignite':
-                return skills.ignite(action.at);
-            case 'eat':
-                return skills.eat(action.food);
+            case 'use': {
+                const entry = this.know.uses[action.use];
+                if (!entry) return Promise.resolve({ interrupted: false, log: '' });
+                const tool = entry.tools.find(item => count(state, item) > 0) ?? entry.tools[0] ?? '';
+                // The block the item is applied to: the cell itself, or the one under the cell that changes.
+                if (action.at === null) return skills.useOnBlock(tool, { kinds: entry.on === 'any' ? [] : entry.on });
+                const applied = entry.change?.cell === 'above' ? { ...action.at, y: action.at.y - 1 } : action.at;
+                return skills.useOnBlock(tool, { at: applied });
+            }
+            case 'useOnEntity': {
+                const entry = this.know.entityUses[action.use];
+                if (!entry) return Promise.resolve({ interrupted: false, log: '' });
+                const tool = entry.tools.find(item => count(state, item) > 0) ?? entry.tools[0] ?? '';
+                return skills.useOnEntity(tool, entry.on, action.item, action.count);
+            }
+            case 'consume':
+                return skills.consume(action.item);
             case 'surface':
                 return skills.surface();
             case 'fight':

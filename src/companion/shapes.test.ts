@@ -91,3 +91,15 @@ test('limits', () => {
     assert.match(shapeProblem({ kind: 'wall', width: 50, height: 3 }) ?? '', /between 1 and 16/);
     assert.match(shapeProblem({ kind: 'boxes', boxes: [] }) ?? '', /at least one/);
 });
+
+test('a floor of a crop is a field: tilled earth sown with it, one block of water in the middle', () => {
+    const cells = shapeCells({ kind: 'floor', width: 5, length: 5 }, { origin: { x: 0, y: 64, z: 0 }, facing: 'south' }, 'wheat', true);
+    const count = (block: string) => cells.filter(cell => cell.block === block).length;
+    assert.deepEqual([count('farmland'), count('water'), count('wheat')], [24, 1, 24]);
+    assert.deepEqual(cells.find(cell => cell.block === 'water'), { x: 0, y: 63, z: 3, block: 'water' });
+});
+
+test('a hollow box tall enough to stand in has a doorway facing the builder', () => {
+    const cells = shapeCells({ kind: 'box', width: 5, length: 5, height: 4, hollow: true }, { origin: { x: 0, y: 64, z: 0 }, facing: 'south' }, 'cobblestone', false);
+    assert.deepEqual(keys(cells.filter(cell => cell.block === 'air')), ['0,65,1', '0,66,1']);
+});

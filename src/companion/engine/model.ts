@@ -53,6 +53,8 @@ export interface State {
     chest: boolean;
     /** Counters the engine keeps for what leaves no trace in the world: items handed over, hops explored. */
     ledger: Record<string, number>;
+    /** Planning only: set once waiting for neighbours has failed, to allow shoring a block up from the ground. */
+    lastResort: boolean;
     /** Planning only: kinds an exploration is expected to bring in sight. */
     assumed: string[];
 }
@@ -122,13 +124,16 @@ export type Action =
     | { readonly op: 'move'; readonly to: Target; readonly within: number }
     | { readonly op: 'give'; readonly key: string; readonly player: string; readonly item: string; readonly count: number }
     | { readonly op: 'store'; readonly key: string; readonly item: string; readonly count: number }
-    /** Fill an empty bucket at the nearest water. */
-    | { readonly op: 'fill' }
-    /** Pour water over lava, which turns it into obsidian. */
-    | { readonly op: 'quench' }
-    /** Light a portal frame with flint and steel, at this cell inside it. */
-    | { readonly op: 'ignite'; readonly at: Pos }
-    | { readonly op: 'eat'; readonly food: string; readonly times: number }
+    /**
+     * Brick 4, use an item on a block. `use` is a line of the knowledge table (a hoe on earth,
+     * a bucket on water...); `at` is the cell that changes, null when the nearest block of
+     * the right kind will do.
+     */
+    | { readonly op: 'use'; readonly use: number; readonly at: Pos | null }
+    /** Brick 7, use an item on creatures, until `count` more of `item` is held. `use` is a line of the knowledge table. */
+    | { readonly op: 'useOnEntity'; readonly use: number; readonly item: string; readonly count: number }
+    /** Brick 9, use what is in hand: eat. */
+    | { readonly op: 'consume'; readonly item: string; readonly times: number }
     | { readonly op: 'surface' }
     | { readonly op: 'fight'; readonly within: number }
     | { readonly op: 'flee'; readonly distance: number };
@@ -154,6 +159,27 @@ export interface Mob {
     readonly drops: Readonly<Record<string, number>>;
 }
 
+/** What using an item on a block does (brick 4). */
+export interface BlockUse {
+    /** Any of these items does it. */
+    readonly tools: readonly string[];
+    /** The blocks it is used on, or any block. */
+    readonly on: readonly string[] | 'any';
+    /** The cell that changes (the block itself, or the one above it) and what it may turn into; null when no block changes. */
+    readonly change: { readonly cell: 'itself' | 'above'; readonly into: readonly string[] } | null;
+    readonly takes: Readonly<Record<string, number>>;
+    readonly gives: Readonly<Record<string, number>>;
+    /** A kind of block that appears around as a result (obsidian, from water on lava). */
+    readonly reveals: string | null;
+}
+
+/** What using an item on a creature gives (brick 7). */
+export interface EntityUse {
+    readonly tools: readonly string[];
+    readonly on: string;
+    readonly gives: Readonly<Record<string, number>>;
+}
+
 export interface Knowledge {
     readonly recipes: readonly Recipe[];
     readonly drops: readonly Drop[];
@@ -163,6 +189,12 @@ export interface Knowledge {
     readonly weapons: Readonly<Record<string, number>>;
     /** Output -> the items that smelt into it. */
     readonly smelting: Readonly<Record<string, readonly string[]>>;
+    readonly uses: readonly BlockUse[];
+    readonly entityUses: readonly EntityUse[];
+    /** Blocks put down with an item of another name (wheat, with seeds). */
+    readonly placedWith: Readonly<Record<string, string>>;
+    /** Blocks that only hold on certain ground (wheat, on farmland). */
+    readonly growsOn: Readonly<Record<string, readonly string[]>>;
     /** Food -> how much of the hunger bar one item fills. */
     readonly foods: Readonly<Record<string, number>>;
     /** Fuel -> how many items one unit smelts. */
@@ -227,7 +259,7 @@ export function holds(c: Condition, s: State, know: Knowledge): boolean {
         case 'lit':
             return s.light >= c.min || count(s, 'torch') === 0;
         case 'fed':
-            return s.food >= c.min;
+            return s.food >= hungerTarget(c.min, s);
         case 'breath':
             return s.air >= c.min;
         case 'safe':
@@ -236,6 +268,15 @@ export function holds(c: Condition, s: State, know: Knowledge): boolean {
         case 'explored':
             return (s.ledger[c.key] ?? 0) >= (c.kind === 'delivered' ? c.count : c.hops);
     }
+}
+
+/** Health only comes back on a nearly full stomach. */
+const HEALING_FOOD = 18;
+const HURT_BELOW = 16;
+
+/** How full the hunger bar should be: `min` when all is well, enough to heal when hurt. */
+export function hungerTarget(min: number, s: State): number {
+    return s.health < HURT_BELOW ? Math.max(min, HEALING_FOOD) : min;
 }
 
 export function atoms(c: Condition): Atom[] {

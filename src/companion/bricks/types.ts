@@ -1,0 +1,54 @@
+// The elementary behaviours of the bot: the seventeen gestures a player has at hand, each
+// doing one thing, with data (which block, which item, which creature) as its only
+// parameters and no idea of what it is for. Everything the bot does is a sequence of these.
+//
+//   move.ts      1  go to
+//   blocks.ts    2  break      3  place        4  use the held item on a block   5  activate a block
+//   entities.ts  6  attack     7  use the held item on an entity
+//   items.ts     8  hold       9  use the held item      10  transform (craft)
+//                11 move items between slots             12  toss       13  pick up
+//   senses.ts    14 wait      15  look        16  say    17  write
+//
+// A brick does not walk to its target, choose a tool for a purpose or try again: that is the
+// business of whoever strings bricks together. It says whether it did its one thing.
+import type { Bot } from 'mineflayer';
+import type { Block } from 'prismarine-block';
+
+/** The mineflayer bot plus what Mindcraft bolts onto it. */
+export type BrickBot = Bot & {
+    interrupt_code: boolean;
+    output: string;
+    /** Until this time, the item-collecting reflex leaves items on the ground alone. */
+    no_pickup_until?: number;
+    /** mineflayer-tool, loaded by the collectblock plugin. */
+    tool: { equipForBlock(block: Block): Promise<void> };
+};
+
+export interface Cell {
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+}
+
+export type Failure =
+    /** Nothing there to act on: no such block, creature or dropped item. */
+    | 'no_target'
+    /** The item the brick needs is not carried. */
+    | 'no_item'
+    /** The target is further than an arm's length. */
+    | 'out_of_reach'
+    /** No path to the destination. */
+    | 'no_way'
+    /** The game did not let it happen. */
+    | 'refused'
+    | 'interrupted';
+
+export type Done = { readonly ok: true } | { readonly ok: false; readonly why: Failure; readonly detail: string };
+
+export const done: Done = { ok: true };
+export const failed = (why: Failure, detail = ''): Done => ({ ok: false, why, detail });
+
+/** How far a player's arm goes. */
+export const REACH = 4.5;
+
+export const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));

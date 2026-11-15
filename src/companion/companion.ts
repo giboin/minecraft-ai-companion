@@ -63,6 +63,8 @@ const NOTABLE_BLOCKS: readonly (readonly [label: string, blocks: readonly string
  * None: the local model, left to find a way around a blocked task, sends tasks nobody asked for.
  */
 const MAX_UNPROMPTED_TASK_TURNS = 0;
+/** Beyond this many blocks, what was dropped on dying is left where it lies. */
+const MAX_RECOVERY_DISTANCE = 300;
 
 /** What is left to do after a death: first the trip back, unless that trip is what killed the bot. */
 export function queueAfterDeath(queue: readonly Task[], at: Position): Task[] {
@@ -93,6 +95,7 @@ export class Companion {
     private reportTimer: ReturnType<typeof setTimeout> | null = null;
     private unpromptedTaskTurns = 0;
     private factsToConsolidate: string | null = null;
+    private carriedBeforeDeath = 0;
 
     constructor(options: CompanionOptions) {
         this.options = options;
@@ -152,6 +155,16 @@ export class Companion {
     async onDeath(at: Position, description: string): Promise<void> {
         const { queue } = this.executor.state();
         const again = queue[0]?.type === 'recover';
+        // Nothing to go back for when the bags were empty, or when the place is a journey away.
+        const here = this.options.world.position();
+        const far = Math.hypot(here.x - at.x, here.z - at.z) > MAX_RECOVERY_DISTANCE;
+        const worthIt = this.carriedBeforeDeath > 0 && !far;
+        this.carriedBeforeDeath = 0;
+        if (!worthIt && !again) {
+            await this.executor.submit('replace', queue);
+            await this.onGameEvent(`${description} What you dropped is not worth the trip back: you carry on without it.`);
+            return;
+        }
         await this.executor.submit('replace', queueAfterDeath(queue, at));
         await this.onGameEvent(
             `${description} ${again ? 'You died again on the way back to your things: you leave them there.' : 'You are already on your way back to pick your things up, and what you were doing goes on afterwards by itself: send no task.'}`,
@@ -165,6 +178,9 @@ export class Companion {
     }
 
     private onExecutorEvent(event: ExecutorEvent): void {
+        // What the bot carried the last time it did something: what a death would scatter.
+        const carried = Object.keys(this.options.world.inventory()).length;
+        if (carried > 0 || event.type === 'task_started') this.carriedBeforeDeath = carried;
         this.options.observe?.(event);
         this.progress.onEvent(event);
         if (event.type === 'task_finished') {
@@ -410,7 +426,7 @@ export class Companion {
                 break;
             case 'build': {
                 // !build <shape> [block] [numbers…] [player|place|block|room] [direction]
-                const shapes = ['single', 'wall', 'floor', 'pillar', 'hole', 'box', 'hollow_box', 'portal', 'fill_space', 'light_space'] as const;
+                const shapes = ['single', 'wall', 'floor', 'pillar', 'hole', 'box', 'hollow_box', 'frame', 'fill_space', 'light_space'] as const;
                 const directions = ['north', 'south', 'east', 'west'] as const;
                 const shape = shapes.find(name => name === first);
                 if (!shape) {
@@ -422,11 +438,11 @@ export class Companion {
                 const direction = directions.find(name => words.includes(name)) ?? null;
                 const names = words.filter(word => !directions.some(name => name === word));
                 // Shapes that take a block read it first; what is left says where.
-                const takesBlock = shape !== 'hole' && shape !== 'light_space' && shape !== 'portal';
+                const takesBlock = shape !== 'hole' && shape !== 'light_space';
                 const block = takesBlock ? (names.shift() ?? null) : null;
                 const [n1 = null, n2 = null, n3 = null] = numbers;
                 const sizes =
-                    shape === 'wall'
+                    shape === 'wall' || shape === 'frame'
                         ? { width: n1, length: null, height: n2 }
                         : shape === 'pillar'
                           ? { width: null, length: null, height: n1 }
@@ -472,6 +488,12 @@ export class Companion {
                 );
                 return;
             }
+            case 'brick': {
+                // One elementary brick, called by hand.
+                const outcome = await this.options.skills.brick(args);
+                this.say(`[brick] ${outcome.log.trim().split('\n').at(-1) ?? ''}`);
+                return;
+            }
             case 'say':
                 // Typed in the chat as it is: a way to run a server command as the bot.
                 this.options.say(text.replace(/^!say\s*/, ''));
@@ -480,7 +502,7 @@ export class Companion {
                 this.say(this.stateText().replaceAll('\n', ' '));
                 return;
             default:
-                this.say('Commands: !obtain !give !store !come !goto !mark !explore !dig !build !stance !stop !plan !state !say');
+                this.say('Commands: !obtain !give !store !come !goto !mark !explore !dig !build !stance !stop !plan !state !say !brick');
                 return;
         }
 

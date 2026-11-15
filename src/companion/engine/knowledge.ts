@@ -1,6 +1,6 @@
 // What the engine knows of the game, read once from the game data.
 import type { GameData } from '../types.ts';
-import type { Drop, Knowledge, Mob, Recipe } from './model.ts';
+import type { BlockUse, Drop, EntityUse, Knowledge, Mob, Recipe } from './model.ts';
 
 // What minecraft-data does not say: how tough the animals are.
 const ANIMAL_HEALTH: Readonly<Record<string, number>> = { cow: 10, mooshroom: 10, pig: 10, sheep: 8, chicken: 4, rabbit: 3 };
@@ -26,7 +26,11 @@ const FUELS: readonly { readonly match: (item: string) => boolean; readonly smel
 const DIG_LEVELS: Readonly<Record<string, number>> = { stone: 40, deepslate: -10, lava: -52 };
 
 // Drops the game data leaves out because they are a matter of luck.
-const CHANCE_DROPS: readonly { readonly block: string; readonly item: string }[] = [{ block: 'gravel', item: 'flint' }];
+const CHANCE_DROPS: readonly { readonly block: string; readonly item: string }[] = [
+    { block: 'gravel', item: 'flint' },
+    ...['short_grass', 'fern', 'tall_grass', 'large_fern'].map(block => ({ block, item: 'wheat_seeds' })),
+];
+
 
 const ORE_LEVELS: Readonly<Record<string, number>> = {
     coal_ore: 48,
@@ -85,6 +89,10 @@ function build(data: GameData): Knowledge {
         if (data.isBlock(item) && data.isWalkThrough(item)) passable.add(item);
     }
     for (const drop of CHANCE_DROPS) if (data.isBlock(drop.block) && data.hasItem(drop.item)) drops.push({ ...drop, tools: [] });
+    // Likewise for animals: a sheep leaves its wool. Only white is counted on: four sheep out of
+    // five are white, and going after a rarer colour means killing the whole flock for it. Wool of
+    // another colour that happens to drop is still used when there is enough of it.
+    if (data.hasItem('white_wool')) (mobDrops.sheep ??= {}).white_wool = 1;
     const mobs: Record<string, Mob> = {};
     for (const [kind, dropped] of Object.entries(mobDrops)) mobs[kind] = { health: ANIMAL_HEALTH[kind] ?? DEFAULT_HEALTH, drops: dropped };
     const weapons = Object.fromEntries(Object.entries(WEAPONS).filter(([item]) => data.hasItem(item)));
@@ -93,8 +101,24 @@ function build(data: GameData): Knowledge {
         for (const block of [ore, `deepslate_${ore}`]) if (data.isBlock(block)) underground[block] = level;
     }
     for (const [block, level] of Object.entries(DIG_LEVELS)) if (data.isBlock(block)) underground[block] = level;
+    const hoes = data.itemNames().filter(item => item.endsWith('_hoe'));
+    const known = (entry: BlockUse) => entry.tools.some(tool => data.hasItem(tool));
+    // Brick 4, line by line. A new use of an item on a block is a line here, not code.
+    const everyUse: BlockUse[] = [
+        { tools: hoes, on: ['dirt', 'grass_block'], change: { cell: 'itself', into: ['farmland'] }, takes: {}, gives: {}, reveals: null },
+        { tools: ['flint_and_steel'], on: 'any', change: { cell: 'above', into: ['nether_portal', 'fire'] }, takes: {}, gives: {}, reveals: null },
+        { tools: ['water_bucket'], on: 'any', change: { cell: 'above', into: ['water'] }, takes: { water_bucket: 1 }, gives: { bucket: 1 }, reveals: null },
+        { tools: ['bucket'], on: ['water'], change: null, takes: { bucket: 1 }, gives: { water_bucket: 1 }, reveals: null },
+        // Water over a lake of lava turns it into obsidian.
+        { tools: ['water_bucket'], on: ['lava'], change: null, takes: { water_bucket: 1 }, gives: {}, reveals: 'obsidian' },
+    ];
+    const uses = everyUse.filter(known);
+    // Brick 7, likewise.
+    const entityUses: EntityUse[] = [{ tools: ['shears'], on: 'sheep', gives: { white_wool: 1 } }];
+    const placedWith = { wheat: 'wheat_seeds' };
+    const growsOn = { wheat: ['farmland'] };
     const foods = Object.fromEntries(Object.entries(FOODS).filter(([item]) => data.hasItem(item)));
-    return { recipes, drops, mobs, weapons, smelting, foods, fuels, underground, passable };
+    return { recipes, drops, mobs, weapons, smelting, uses, entityUses, placedWith, growsOn, foods, fuels, underground, passable };
 }
 
 // ---- lookups ---------------------------------------------------------------------

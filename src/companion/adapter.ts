@@ -3,8 +3,9 @@
 import { Vec3 } from 'vec3';
 import * as skills from '../agent/library/skills.js';
 import { isHostile } from '../utils/mcdata.js';
-import * as gestures from './gestures.ts';
-import type { CompanionBot } from './gestures.ts';
+import { runBrick } from './bricks/console.ts';
+import * as gestures from './compositions.ts';
+import type { CompanionBot } from './compositions.ts';
 import type {
     BlockLookup,
     BlockName,
@@ -77,11 +78,10 @@ export function createSkills(agent: AgentHandle): Skills {
         tunnel: (searchFor, level) => act('tunnel', MINUTES.long, () => gestures.tunnel(bot, searchFor, level)),
         explore: (searchFor, kind) => act('explore', MINUTES.short, () => gestures.explore(bot, searchFor, kind)),
         build: cells => act('build', MINUTES.dig, () => gestures.build(bot, cells)),
-        fillBucket: () => act('fill', MINUTES.short, () => gestures.useOnNearest(bot, 'bucket', 'water')),
-        quench: () => act('quench', MINUTES.short, () => gestures.useOnNearest(bot, 'water_bucket', 'lava')),
-        ignite: at => act('ignite', MINUTES.short, () => gestures.ignite(bot, at)),
+        useOnBlock: (tool, target) => act('use', MINUTES.short, () => gestures.useOnBlock(bot, tool, target)),
+        useOnEntity: (tool, kind, item, count) => act('use on', MINUTES.short, () => gestures.useOnEntity(bot, tool, kind, item, count)),
+        consume: item => act('eat', MINUTES.short, () => gestures.consume(bot, item)),
         collect: block => act('collect', MINUTES.short, () => skills.collectBlock(bot, block, 1)),
-        eat: food => act('eat', MINUTES.short, () => gestures.eat(bot, food)),
         surface: () => act('surface', MINUTES.short, () => gestures.surface(bot)),
         fight: range => act('fight', MINUTES.short, () => skills.defendSelf(bot, range)),
         flee: distance =>
@@ -109,7 +109,7 @@ export function createSkills(agent: AgentHandle): Skills {
                 await skills.goToPlayer(bot, player, 3);
                 return undefined;
             }),
-        goTo: position => act('goto', MINUTES.long, () => skills.goToPosition(bot, position.x, position.y, position.z, 2)),
+        goTo: (position, within) => act('goto', MINUTES.long, () => skills.goToPosition(bot, position.x, position.y, position.z, within)),
         follow: player =>
             act('follow', MINUTES.endless, async () => {
                 if (playerMissing(player)) return 'player_not_found';
@@ -118,6 +118,10 @@ export function createSkills(agent: AgentHandle): Skills {
             }),
         guard: player => act('guard', MINUTES.endless, () => gestures.guard(bot, player)),
         stay: () => act('stay', MINUTES.endless, () => gestures.stay(bot)),
+        brick: words =>
+            act('brick', MINUTES.short, async () => {
+                skills.log(bot, await runBrick(bot, words));
+            }),
         stop: () => agent.actions.stop(),
         isIdle: () => agent.isIdle(),
     };

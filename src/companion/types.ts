@@ -238,16 +238,14 @@ export interface Skills {
     tunnel(searchFor: readonly BlockName[], level: number): Promise<SkillOutcome>;
     /** Carry out planned cells in order: dig those marked air, place the others. */
     build(cells: readonly PlannedCell[]): Promise<SkillOutcome>;
-    /** Fill an empty bucket at the nearest water in sight. */
-    fillBucket(): Promise<SkillOutcome>;
-    /** Pour a bucket of water over the nearest lava in sight. */
-    quench(): Promise<SkillOutcome>;
-    /** Light the portal frame around this cell with flint and steel. */
-    ignite(at: Position): Promise<SkillOutcome>;
+    /** Use an item on a block: the one in this cell, or the nearest in sight among these kinds. */
+    useOnBlock(tool: ItemName, target: { readonly at: Position } | { readonly kinds: readonly BlockName[] }): Promise<SkillOutcome>;
+    /** Use an item on creatures of a kind until `count` more of `item` is held. */
+    useOnEntity(tool: ItemName, kind: MobName, item: ItemName, count: number): Promise<SkillOutcome>;
+    /** Eat or drink one of an item. */
+    consume(item: ItemName): Promise<SkillOutcome>;
     /** Take back a crafting table or a furnace standing close by. */
     collect(block: BlockName): Promise<SkillOutcome>;
-    /** Eat one of this food. */
-    eat(food: ItemName): Promise<SkillOutcome>;
     /** Get the head out of the water. */
     surface(): Promise<SkillOutcome>;
     /** Fight the hostile mobs within this range until none is left. */
@@ -257,11 +255,14 @@ export interface Skills {
     give(player: string, item: ItemName, count: number): Promise<SkillOutcome>;
     store(item: ItemName, count: number): Promise<SkillOutcome>;
     goToPlayer(player: string): Promise<SkillOutcome>;
-    goTo(position: Position): Promise<SkillOutcome>;
+    /** Walk to a position, stopping within this many blocks of it. */
+    goTo(position: Position, within: number): Promise<SkillOutcome>;
     /** The three stances run until interrupted. */
     follow(player: string): Promise<SkillOutcome>;
     guard(player: string): Promise<SkillOutcome>;
     stay(): Promise<SkillOutcome>;
+    /** One elementary brick called by hand, for trying it out (see bricks/console.ts). */
+    brick(words: readonly string[]): Promise<SkillOutcome>;
     /** Interrupt the gesture in progress and wait for it to end. */
     stop(): Promise<void>;
     /** False while any gesture runs, including the reflexes this port does not start. */
@@ -306,6 +307,11 @@ export interface Vitals {
     readonly air: number;
     readonly night: boolean;
 }
+
+/** Name of the place set to the inside of the last shelter built. */
+export const INSIDE = 'inside';
+/** And of a clear spot beside it, far enough for something to be laid out there whichever way the bot faces. */
+export const OUTSIDE = 'outside';
 
 export interface Places {
     get(name: string): Position | undefined;

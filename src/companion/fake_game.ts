@@ -95,26 +95,6 @@ export class FakeGame implements Skills, WorldView {
         });
     }
 
-    fillBucket() {
-        return this.attempt('fill', () => {
-            if (!this.inv.bucket || !this.visible.has('water')) return;
-            this.add('bucket', -1);
-            this.add('water_bucket', 1);
-        });
-    }
-    quench() {
-        return this.attempt('quench', () => {
-            if (!this.inv.water_bucket || !this.visible.has('lava')) return;
-            this.add('water_bucket', -1);
-            this.visible.add('obsidian');
-        });
-    }
-    ignite(at: Position) {
-        return this.attempt('ignite', () => {
-            if (this.inv.flint_and_steel) this.placed.set(`${at.x},${at.y},${at.z}`, 'nether_portal');
-        });
-    }
-
     collect(block: BlockName) {
         return this.attempt(`collect ${block}`, () => {
             for (const [key, placed] of this.placed) {
@@ -162,8 +142,10 @@ export class FakeGame implements Skills, WorldView {
                     this.dug.add(key);
                     this.placed.delete(key);
                 } else {
-                    if ((this.inv[cell.block] ?? 0) === 0) return;
-                    this.add(cell.block, -1);
+                    // Put down with an item of another name when the plan says so (seeds for wheat).
+                    const item = cell.with ?? cell.block;
+                    if ((this.inv[item] ?? 0) === 0) return;
+                    this.add(item, -1);
                     this.placed.set(key, cell.block);
                     if (cell.block === 'torch') this.brightness = 14;
                     if (cell.block === 'crafting_table' || cell.block === 'furnace') this.visible.add(cell.block);
@@ -226,6 +208,10 @@ export class FakeGame implements Skills, WorldView {
         return this.hold('stay');
     }
 
+    brick() {
+        return this.attempt('brick', () => {});
+    }
+
     stop() {
         this.releaseStance?.();
         this.releaseStance = null;
@@ -266,10 +252,40 @@ export class FakeGame implements Skills, WorldView {
     health = 20;
     air = 20;
     hunger = 20;
-    eat(food: ItemName) {
-        return this.attempt(`eat ${food}`, () => {
-            if (!this.inv[food]) return;
-            this.add(food, -1);
+    /** Brick 4 as the fake world knows it: a hoe tills, a bucket fills or empties, flint and steel lights. */
+    useOnBlock(tool: ItemName, target: { readonly at: Position } | { readonly kinds: readonly BlockName[] }) {
+        return this.attempt(`use ${tool}`, () => {
+            if (!this.inv[tool]) return;
+            if ('kinds' in target) {
+                if (!target.kinds.some(kind => this.visible.has(kind))) return;
+                if (tool === 'bucket') {
+                    this.add('bucket', -1);
+                    this.add('water_bucket', 1);
+                } else if (tool === 'water_bucket') {
+                    this.add('water_bucket', -1);
+                    this.visible.add('obsidian');
+                }
+                return;
+            }
+            const { x, y, z } = target.at;
+            if (tool.endsWith('_hoe')) this.placed.set(`${x},${y},${z}`, 'farmland');
+            else if (tool === 'flint_and_steel') this.placed.set(`${x},${y + 1},${z}`, 'nether_portal');
+            else if (tool === 'water_bucket') {
+                this.add('water_bucket', -1);
+                this.add('bucket', 1);
+                this.placed.set(`${x},${y + 1},${z}`, 'water');
+            }
+        });
+    }
+    useOnEntity(tool: ItemName, kind: string, item: ItemName, count: number) {
+        return this.attempt(`use ${tool} on ${kind}`, () => {
+            if (this.inv[tool] && this.mobs.has(kind)) this.add(item, count);
+        });
+    }
+    consume(item: ItemName) {
+        return this.attempt(`eat ${item}`, () => {
+            if (!this.inv[item]) return;
+            this.add(item, -1);
             this.hunger = Math.min(20, this.hunger + 8);
         });
     }
