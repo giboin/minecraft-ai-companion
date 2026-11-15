@@ -72,13 +72,28 @@ export function createSkills(agent: AgentHandle): Skills {
     return {
         mine: (blocks, item, count) => act('mine', MINUTES.long, () => gestures.mine(bot, blocks, item, count)),
         craft: (item, times) => act('craft', MINUTES.short, () => skills.craftRecipe(bot, item, times)),
-        smelt: (input, count) => act('smelt', MINUTES.long, () => skills.smeltItem(bot, input, count)),
+        smelt: (input, count, fuel) => act('smelt', MINUTES.long, () => skills.smeltItem(bot, input, count, fuel)),
         hunt: (mobs, item, count) => act('hunt', MINUTES.long, () => gestures.hunt(bot, mobs, item, count)),
         tunnel: (searchFor, level) => act('tunnel', MINUTES.long, () => gestures.tunnel(bot, searchFor, level)),
         explore: (searchFor, kind) => act('explore', MINUTES.short, () => gestures.explore(bot, searchFor, kind)),
         build: cells => act('build', MINUTES.dig, () => gestures.build(bot, cells)),
+        fillBucket: () => act('fill', MINUTES.short, () => gestures.useOnNearest(bot, 'bucket', 'water')),
+        quench: () => act('quench', MINUTES.short, () => gestures.useOnNearest(bot, 'water_bucket', 'lava')),
+        ignite: at => act('ignite', MINUTES.short, () => gestures.ignite(bot, at)),
+        collect: block => act('collect', MINUTES.short, () => skills.collectBlock(bot, block, 1)),
+        eat: food => act('eat', MINUTES.short, () => gestures.eat(bot, food)),
+        surface: () => act('surface', MINUTES.short, () => gestures.surface(bot)),
         fight: range => act('fight', MINUTES.short, () => skills.defendSelf(bot, range)),
-        flee: distance => act('flee', MINUTES.short, () => skills.moveAway(bot, distance)),
+        flee: distance =>
+            act('flee', MINUTES.short, async () => {
+                // Away from the nearest monster, not just away from here.
+                const here = bot.entity.position;
+                const nearest = Object.values(bot.entities)
+                    .filter(entity => entity !== bot.entity && isHostile(entity))
+                    .sort((a, b) => a.position.distanceTo(here) - b.position.distanceTo(here))[0];
+                if (nearest) await skills.moveAwayFromEntity(bot, nearest, distance);
+                else await skills.moveAway(bot, distance);
+            }),
         give: (player, item, count) =>
             act('give', MINUTES.short, async () => {
                 if (playerMissing(player)) return 'player_not_found';
@@ -133,6 +148,19 @@ export function createWorldView(agent: AgentHandle): WorldView {
             for (const stack of bot.inventory.items()) counts[stack.name] = (counts[stack.name] ?? 0) + stack.count;
             return counts;
         },
+        worn(): Inventory {
+            const counts: Record<ItemName, number> = {};
+            // Slots 5 to 8 are the armor, 45 the other hand.
+            for (const slot of [5, 6, 7, 8, 45]) {
+                const stack = bot.inventory.slots[slot];
+                if (stack) counts[stack.name] = (counts[stack.name] ?? 0) + stack.count;
+            }
+            return counts;
+        },
+        light() {
+            const block = bot.blockAt(bot.entity.position.offset(0, 0.5, 0));
+            return block ? Math.max(block.light, block.skyLight) : 15;
+        },
         surroundings(): Surroundings {
             return {
                 nearbyBlocks: cachedLookup(bot, gestures.SCAN_RANGE),
@@ -164,6 +192,8 @@ export function createWorldView(agent: AgentHandle): WorldView {
             const here = bot.entity.position;
             return Object.values(bot.entities)
                 .filter(entity => entity !== bot.entity && isHostile(entity) && entity.position.distanceTo(here) <= range)
+                // A monster behind a wall of rock is no threat yet, and digging to it would make it one.
+                .filter(entity => gestures.inLineOfSight(bot, entity.position))
                 .map(entity => {
                     const { x, y, z } = entity.position;
                     return { id: entity.id, kind: entity.name ?? "", position: { x: Math.floor(x), y: Math.floor(y + 0.5), z: Math.floor(z) } };
@@ -183,6 +213,7 @@ export function createWorldView(agent: AgentHandle): WorldView {
         vitals: () => ({
             health: Math.round(bot.health),
             food: Math.round(bot.food),
+            air: Math.round(bot.oxygenLevel ?? 20),
             night: bot.time.timeOfDay >= 13000,
         }),
     };

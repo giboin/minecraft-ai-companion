@@ -21,6 +21,13 @@ const FUELS: readonly { readonly match: (item: string) => boolean; readonly smel
 ];
 
 // Where a miner goes for each ore. The deepslate variant of an ore is looked for at the same place.
+// Rock itself is on the list: under grass and dirt it is reached by going down, not by walking around.
+// Lava is there too: it lies in lakes at the bottom of the world, and is what obsidian is made from.
+const DIG_LEVELS: Readonly<Record<string, number>> = { stone: 40, deepslate: -10, lava: -52 };
+
+// Drops the game data leaves out because they are a matter of luck.
+const CHANCE_DROPS: readonly { readonly block: string; readonly item: string }[] = [{ block: 'gravel', item: 'flint' }];
+
 const ORE_LEVELS: Readonly<Record<string, number>> = {
     coal_ore: 48,
     copper_ore: 44,
@@ -28,7 +35,23 @@ const ORE_LEVELS: Readonly<Record<string, number>> = {
     lapis_ore: 0,
     gold_ore: -16,
     redstone_ore: -56,
-    diamond_ore: -56,
+    diamond_ore: -52,
+};
+
+// What is worth eating, with how much of the hunger bar it fills. Raw chicken is left out: it poisons.
+const FOODS: Readonly<Record<string, number>> = {
+    cooked_beef: 8,
+    cooked_porkchop: 8,
+    cooked_mutton: 6,
+    cooked_chicken: 6,
+    cooked_rabbit: 5,
+    bread: 5,
+    baked_potato: 5,
+    apple: 4,
+    beef: 3,
+    porkchop: 3,
+    mutton: 2,
+    rabbit: 3,
 };
 
 const cache = new WeakMap<GameData, Knowledge>();
@@ -61,6 +84,7 @@ function build(data: GameData): Knowledge {
         if (fuel) fuels[item] = fuel.smelts;
         if (data.isBlock(item) && data.isWalkThrough(item)) passable.add(item);
     }
+    for (const drop of CHANCE_DROPS) if (data.isBlock(drop.block) && data.hasItem(drop.item)) drops.push({ ...drop, tools: [] });
     const mobs: Record<string, Mob> = {};
     for (const [kind, dropped] of Object.entries(mobDrops)) mobs[kind] = { health: ANIMAL_HEALTH[kind] ?? DEFAULT_HEALTH, drops: dropped };
     const weapons = Object.fromEntries(Object.entries(WEAPONS).filter(([item]) => data.hasItem(item)));
@@ -68,7 +92,9 @@ function build(data: GameData): Knowledge {
     for (const [ore, level] of Object.entries(ORE_LEVELS)) {
         for (const block of [ore, `deepslate_${ore}`]) if (data.isBlock(block)) underground[block] = level;
     }
-    return { recipes, drops, mobs, weapons, smelting, fuels, underground, passable };
+    for (const [block, level] of Object.entries(DIG_LEVELS)) if (data.isBlock(block)) underground[block] = level;
+    const foods = Object.fromEntries(Object.entries(FOODS).filter(([item]) => data.hasItem(item)));
+    return { recipes, drops, mobs, weapons, smelting, foods, fuels, underground, passable };
 }
 
 // ---- lookups ---------------------------------------------------------------------

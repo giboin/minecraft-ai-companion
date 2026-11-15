@@ -55,9 +55,16 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
             mobs.add(mob);
             queue.push(...Object.keys(know.weapons));
         }
+        if (item === 'obsidian') queue.push('water_bucket');
+        // Whoever goes down for ore takes meals along.
+        if (index.drops.get(item)?.some(drop => know.underground[drop.block] !== undefined && drop.block !== 'stone')) queue.push(...Object.keys(know.foods));
+        if (item === 'water_bucket') queue.push('bucket');
         const inputs = know.smelting[item];
         if (inputs) queue.push(...inputs, 'furnace', ...Object.keys(know.fuels));
     }
+    // What some items are made from without being dropped by it.
+    if (seen.has('water_bucket')) blocks.add('water');
+    if (seen.has('obsidian')) blocks.add('lava');
     const relevant = { blocks: [...blocks], mobs: [...mobs] };
     byGoal.set(cacheKey, relevant);
     return relevant;
@@ -67,6 +74,8 @@ export interface PerceptionDeps {
     readonly world: WorldView;
     readonly know: Knowledge;
     readonly ledger: Readonly<Record<string, number>>;
+    /** Stations the bot put down and has not taken back. */
+    readonly placed?: readonly string[];
 }
 
 /** What the planner works from, for the conditions at hand. */
@@ -74,6 +83,9 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
     const { world, know } = deps;
     const at = world.position();
     const all = conditions.flatMap(atoms);
+    // What is worn is owned too: armor put on as soon as it is made must not be made again.
+    const inventory: Record<string, number> = { ...world.inventory() };
+    for (const [item, n] of Object.entries(world.worn())) inventory[item] = (inventory[item] ?? 0) + n;
 
     const cells: Record<string, string> = {};
     // A cell is what its goal names if it holds that, else rock or nothing: grass and water count as nothing.
@@ -82,6 +94,11 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         const torch = wanted.find(block => block.includes('torch') && name.includes('torch'));
         cells[key(p)] = torch ?? (wanted.includes(name) ? name : world.solidCount([p]) === 0 ? AIR : name);
     };
+    // A torch is put down where the bot stands: what it would rest on is the floor under its feet.
+    if (all.some(atom => atom.kind === 'lit')) {
+        look(at, ['torch']);
+        look({ ...at, y: at.y - 1 });
+    }
     for (const atom of all) {
         if (atom.kind !== 'block') continue;
         look(atom.at, atom.blocks);
@@ -89,7 +106,7 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         // What a block to place could rest against.
         if (!atom.blocks.includes(AIR)) for (const p of neighbours(atom.at)) if (cells[key(p)] === undefined) look(p);
     }
-    // Where the bot could step to get out of a cell it must fill.
+    // Around the bot: where it could step out of a cell it must fill, or put a crafting table down.
     if (all.some(atom => atom.kind === 'block' && !atom.blocks.includes(AIR))) {
         for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
             for (const dy of [0, 1]) {
@@ -126,10 +143,14 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
     return {
         at,
         health: world.vitals().health,
-        inventory: { ...world.inventory() },
+        food: world.vitals().food,
+        air: world.vitals().air,
+        light: world.light(),
+        inventory,
         cells,
         visible,
         stations,
+        placed: (deps.placed ?? []).filter(block => (stations as readonly string[]).includes(block)),
         threats: world.threats(THREAT_RANGE).map(threat => ({ id: threat.id, kind: threat.kind, at: threat.position })),
         players,
         chest: all.some(atom => atom.kind === 'delivered' && atom.to === 'chest') && world.chestNearby(),

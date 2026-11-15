@@ -102,7 +102,11 @@ function held(bot: CompanionBot, item: ItemName): number {
 /** True when a face of the block touches something walkable-through: it can be reached without tunnelling. */
 function isExposed(bot: CompanionBot, position: Vec3): boolean {
     const faces: [number, number, number][] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
-    return faces.some(([dx, dy, dz]) => bot.blockAt(position.offset(dx, dy, dz))?.boundingBox === 'empty');
+    // Open to the air, that is: a block showing at the bottom of a pool is not within reach.
+    return faces.some(([dx, dy, dz]) => {
+        const beside = bot.blockAt(position.offset(dx, dy, dz));
+        return beside !== null && beside.boundingBox === 'empty' && beside.name !== 'water' && beside.name !== 'lava';
+    });
 }
 
 /**
@@ -398,6 +402,52 @@ function isWater(bot: CompanionBot, spot: { x: number; z: number }): boolean {
     return false;
 }
 
+const CLIMB_STEPS = 8;
+
+/**
+ * A staircase up, dug with bare hands: nothing drops, and rock takes its time, but any
+ * block gives way in the end. One call climbs a few steps.
+ */
+async function climbOut(bot: CompanionBot): Promise<void> {
+    const dx = -Math.sin(bot.entity.yaw);
+    const dz = -Math.cos(bot.entity.yaw);
+    let forward = Math.abs(dx) > Math.abs(dz) ? { x: Math.sign(dx), z: 0 } : { x: 0, z: Math.sign(dz) || 1 };
+    const open = async (cell: Position): Promise<boolean> => {
+        const position = new Vec3Class(cell.x, cell.y, cell.z);
+        const block = bot.blockAt(position);
+        if (!block || block.boundingBox !== 'block') return true;
+        if (NEIGHBOURS.some(([x, y, z]) => isLiquid(bot.blockAt(position.offset(x, y, z))))) return false;
+        try {
+            await bot.dig(block, true);
+            return true;
+        } catch {
+            return false;
+        }
+    };
+    let climbed = 0;
+    for (let step = 0; step < CLIMB_STEPS && isUnderground(bot) && !bot.interrupt_code; step++) {
+        const { x, y, z } = bot.entity.position;
+        const here = { x: Math.floor(x), y: Math.floor(y + 0.5), z: Math.floor(z) };
+        const target = { x: here.x + forward.x, y: here.y + 1, z: here.z + forward.z };
+        // Room to jump, then the step itself: head first, feet last.
+        const cells = [{ ...here, y: here.y + 2 }, { ...target, y: target.y + 1 }, target];
+        let clear = true;
+        for (const cell of cells) clear &&= await open(cell);
+        if (!clear) {
+            // Water or lava that way: turn and try again.
+            forward = { x: -forward.z, z: forward.x };
+            continue;
+        }
+        try {
+            await skills.goToPosition(bot, target.x, target.y, target.z, 0);
+            climbed++;
+        } catch {
+            break;
+        }
+    }
+    skills.log(bot, `Climbed ${climbed} step(s) by hand.`);
+}
+
 /** One hop of an outward spiral, cut short as soon as one of the blocks or animals is in range. */
 export async function explore(bot: CompanionBot, searchFor: readonly string[], kind: 'blocks' | 'mobs'): Promise<void> {
     const found = () =>
@@ -405,7 +455,9 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
             ? nearestMob(bot, searchFor, HUNT_RANGE)?.name
             : searchFor.find(block => blockInRange(bot, block, SCAN_RANGE));
     if (isUnderground(bot)) {
-        await skills.goToSurface(bot);
+        // With no pickaxe left the way up is dug by hand: slow, but it beats staying down there.
+        if (bot.inventory.items().some(stack => stack.name.endsWith('_pickaxe'))) await skills.goToSurface(bot);
+        else await climbOut(bot);
         if (bot.interrupt_code || found()) return;
     }
 
@@ -450,6 +502,94 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
     skills.log(bot, sighted ? `Explored and found ${sighted}.` : `Explored to x:${Math.round(bot.entity.position.x)} z:${Math.round(bot.entity.position.z)}, nothing found yet.`);
 }
 
+/** True when nothing solid stands between the bot's eyes and a point (a mob's feet, raised to its middle). */
+export function inLineOfSight(bot: CompanionBot, target: Vec3): boolean {
+    const from = bot.entity.position.offset(0, 1.6, 0);
+    const to = target.offset(0, 1, 0);
+    const distance = from.distanceTo(to);
+    const steps = Math.ceil(distance * 2);
+    for (let i = 1; i < steps; i++) {
+        const t = i / steps;
+        const point = new Vec3Class(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t);
+        if (bot.blockAt(point)?.boundingBox === 'block') return false;
+    }
+    return true;
+}
+
+// ---- buckets and fire -------------------------------------------------------------
+
+/** Use a tool (a bucket, mostly) on the nearest block of a kind in sight. */
+export async function useOnNearest(bot: CompanionBot, tool: ItemName, block: BlockName): Promise<void> {
+    const target = nearestInSight(bot, block, SCAN_RANGE);
+    const found = target ? bot.blockAt(target) : null;
+    if (!found) {
+        skills.log(bot, `No ${block} in sight.`);
+        return;
+    }
+    await skills.useToolOnBlock(bot, tool, found);
+    // Water takes a moment to spread and do its work.
+    await wait(2000);
+}
+
+/** Light a portal: flint and steel on the frame block under the cell. */
+export async function ignite(bot: CompanionBot, at: Position): Promise<void> {
+    const base = bot.blockAt(new Vec3Class(at.x, at.y - 1, at.z));
+    if (!base) return;
+    await skills.useToolOnBlock(bot, 'flint_and_steel', base);
+    await wait(1000);
+    const lit = bot.blockAt(new Vec3Class(at.x, at.y, at.z))?.name === 'nether_portal';
+    skills.log(bot, lit ? 'The portal is lit.' : 'The portal did not light.');
+}
+
+/** Eat one item of a food, wherever it is kept: the bags or the other hand. */
+export async function eat(bot: CompanionBot, food: ItemName): Promise<void> {
+    const offHand = bot.inventory.slots[45];
+    const stack = bot.inventory.items().find(item => item.name === food) ?? (offHand?.name === food ? offHand : null);
+    if (!stack) {
+        skills.log(bot, `No ${food} to eat.`);
+        return;
+    }
+    await bot.equip(stack, 'hand');
+    await bot.consume();
+    skills.log(bot, `Ate ${food}.`);
+}
+
+// ---- surface ---------------------------------------------------------------------
+
+const SWIM_UP_MS = 6000;
+const AIR_SEARCH = 12;
+
+/** Get the head out of the water: swim up, and if there is a ceiling, make for the nearest pocket of air. */
+export async function surface(bot: CompanionBot): Promise<void> {
+    const headUnderWater = () => bot.blockAt(bot.entity.position.offset(0, 1.6, 0))?.name === 'water';
+    bot.pathfinder.stop();
+    bot.setControlState('jump', true);
+    try {
+        const started = Date.now();
+        while (headUnderWater() && Date.now() - started < SWIM_UP_MS && !bot.interrupt_code) await wait(100);
+    } finally {
+        bot.setControlState('jump', false);
+    }
+    if (!headUnderWater() || bot.interrupt_code) {
+        skills.log(bot, 'Out of the water.');
+        return;
+    }
+    const air = ['air', 'cave_air'].flatMap(name => bot.registry.blocksByName[name]?.id ?? []);
+    // Air with air above it: room for the whole body.
+    const pocket = bot
+        .findBlocks({ matching: air, maxDistance: AIR_SEARCH, count: 64 })
+        .find(position => air.includes(bot.blockAt(position.offset(0, 1, 0))?.type ?? -1));
+    if (!pocket) {
+        skills.log(bot, 'No air within reach.');
+        return;
+    }
+    try {
+        await skills.goToPosition(bot, pocket.x, pocket.y, pocket.z, 1);
+    } catch {
+        // The breath counter decides whether to try again.
+    }
+}
+
 // ---- tunnel ----------------------------------------------------------------------
 
 const TUNNEL_LEG = 16;
@@ -460,7 +600,9 @@ const DESCENT_STEPS = 8;
 /** Close enough to the wanted level to stop going down. */
 const LEVEL_SLACK = 8;
 const STAIR_HEADROOM = 3;
-const TORCH_EVERY = 7;
+/** Below this light level monsters spawn. */
+const DARK = 8;
+const MIN_TORCH_SPACING = 3;
 
 interface Gallery {
     forward: { x: number; z: number };
@@ -489,7 +631,7 @@ export async function tunnel(bot: CompanionBot, searchFor: readonly BlockName[],
         const dx = -Math.sin(bot.entity.yaw);
         const dz = -Math.cos(bot.entity.yaw);
         const forward = Math.abs(dx) > Math.abs(dz) ? { x: Math.sign(dx), z: 0 } : { x: 0, z: Math.sign(dz) || 1 };
-        gallery = { forward, legs: 0, lastAt: 0, sinceTorch: TORCH_EVERY };
+        gallery = { forward, legs: 0, lastAt: 0, sinceTorch: MIN_TORCH_SPACING };
         galleries.set(bot, gallery);
     }
     gallery.lastAt = Date.now();
@@ -502,6 +644,10 @@ export async function tunnel(bot: CompanionBot, searchFor: readonly BlockName[],
         if ((await build(bot, cells)) === 'hazard') {
             // Water or lava behind the wall: leave it alone and carry on in another direction.
             gallery.forward = right;
+            return false;
+        }
+        if (cells.some(cell => isDiggable(bot, cell))) {
+            skills.log(bot, 'Could not dig the way through.');
             return false;
         }
         try {
@@ -517,8 +663,10 @@ export async function tunnel(bot: CompanionBot, searchFor: readonly BlockName[],
         }
         const now = feet();
         if (bot.interrupt_code || now.x !== target.x || now.y !== target.y || now.z !== target.z) return false;
-        // A torch every few blocks, as long as there are some: a dark gallery fills with monsters.
-        if (++gallery.sinceTorch >= TORCH_EVERY && held(bot, 'torch') > 0) {
+        // A torch whenever it gets dark, as long as there are some: a dark gallery fills with monsters.
+        const here = bot.blockAt(bot.entity.position.offset(0, 0.5, 0));
+        const dark = here !== null && Math.max(here.light, here.skyLight) < DARK;
+        if (++gallery.sinceTorch >= MIN_TORCH_SPACING && dark && held(bot, 'torch') > 0) {
             try {
                 if (await skills.placeBlock(bot, 'torch', target.x, target.y, target.z, 'bottom')) gallery.sinceTorch = 0;
             } catch {

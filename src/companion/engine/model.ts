@@ -30,6 +30,12 @@ export interface PlayerSight {
 export interface State {
     at: Pos;
     health: number;
+    /** Hunger bar, out of 20. */
+    food: number;
+    /** Breath left, out of 20. */
+    air: number;
+    /** How lit the spot where the bot stands is, 0 to 15. */
+    light: number;
     inventory: Record<string, number>;
     /** Content of the cells the goals talk about, by "x,y,z"; "air" for anything one can walk through. */
     cells: Record<string, string>;
@@ -37,6 +43,8 @@ export interface State {
     visible: Record<string, number>;
     /** Crafting table and furnace close enough to be used. */
     stations: string[];
+    /** Among them, those the bot put down itself and can take back. */
+    placed: string[];
     /** Hostile mobs around. */
     threats: Threat[];
     /** Players in sight. */
@@ -56,6 +64,8 @@ export type Atom =
     | { readonly kind: 'has'; readonly items: readonly string[]; readonly count: number }
     /** The cell holds one of these blocks; "air" means it is empty. */
     | { readonly kind: 'block'; readonly at: Pos; readonly blocks: readonly string[] }
+    /** A crafting table or a furnace stands close enough to be used. */
+    | { readonly kind: 'station'; readonly block: string }
     /** A block can be put in this cell: one of its six neighbours is solid. */
     | { readonly kind: 'support'; readonly cell: Pos }
     /** The bot stands neither in this cell nor with its head in it. */
@@ -65,6 +75,12 @@ export type Atom =
     | { readonly kind: 'near'; readonly to: Target; readonly within: number }
     /** No hostile mob within this distance of the bot. */
     | { readonly kind: 'clear'; readonly within: number }
+    /** The spot where the bot stands is lit enough, or it has no torch to do anything about it. */
+    | { readonly kind: 'lit'; readonly min: number }
+    /** Not hungry: the hunger bar is at least this full. */
+    | { readonly kind: 'fed'; readonly min: number }
+    /** Enough breath left. */
+    | { readonly kind: 'breath'; readonly min: number }
     /** Healthy enough, or out of reach of any hostile mob. */
     | { readonly kind: 'safe'; readonly health: number; readonly within: number }
     /** `count` of `item` handed to a player or put in a chest, counted in the ledger under `key`. */
@@ -99,9 +115,21 @@ export type Action =
     | { readonly op: 'prospect'; readonly what: readonly string[]; readonly level: number }
     | { readonly op: 'place'; readonly block: string; readonly at: Pos }
     | { readonly op: 'dig'; readonly at: Pos }
+    /** Put a crafting table or a furnace down next to the bot; where exactly is settled on the spot. */
+    | { readonly op: 'put'; readonly block: string }
+    /** Take back a station the bot put down. */
+    | { readonly op: 'collect'; readonly block: string }
     | { readonly op: 'move'; readonly to: Target; readonly within: number }
     | { readonly op: 'give'; readonly key: string; readonly player: string; readonly item: string; readonly count: number }
     | { readonly op: 'store'; readonly key: string; readonly item: string; readonly count: number }
+    /** Fill an empty bucket at the nearest water. */
+    | { readonly op: 'fill' }
+    /** Pour water over lava, which turns it into obsidian. */
+    | { readonly op: 'quench' }
+    /** Light a portal frame with flint and steel, at this cell inside it. */
+    | { readonly op: 'ignite'; readonly at: Pos }
+    | { readonly op: 'eat'; readonly food: string; readonly times: number }
+    | { readonly op: 'surface' }
     | { readonly op: 'fight'; readonly within: number }
     | { readonly op: 'flee'; readonly distance: number };
 
@@ -135,6 +163,8 @@ export interface Knowledge {
     readonly weapons: Readonly<Record<string, number>>;
     /** Output -> the items that smelt into it. */
     readonly smelting: Readonly<Record<string, readonly string[]>>;
+    /** Food -> how much of the hunger bar one item fills. */
+    readonly foods: Readonly<Record<string, number>>;
     /** Fuel -> how many items one unit smelts. */
     readonly fuels: Readonly<Record<string, number>>;
     /** Blocks that are dug for rather than walked to, with the height at which they are most common. */
@@ -175,6 +205,8 @@ export function holds(c: Condition, s: State, know: Knowledge): boolean {
             return held(s, c.items) >= c.count;
         case 'block':
             return c.blocks.includes(cellAt(s, c.at));
+        case 'station':
+            return s.stations.includes(c.block);
         case 'support':
             return neighbours(c.cell).some(p => {
                 const block = cellAt(s, p);
@@ -192,6 +224,12 @@ export function holds(c: Condition, s: State, know: Knowledge): boolean {
         }
         case 'clear':
             return threatsWithin(s, c.within).length === 0;
+        case 'lit':
+            return s.light >= c.min || count(s, 'torch') === 0;
+        case 'fed':
+            return s.food >= c.min;
+        case 'breath':
+            return s.air >= c.min;
         case 'safe':
             return s.health >= c.health || threatsWithin(s, c.within).length === 0;
         case 'delivered':

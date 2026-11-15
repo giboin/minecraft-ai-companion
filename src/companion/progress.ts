@@ -82,6 +82,8 @@ export function describeTask(task: Task): string {
                       ? `dig a ${shape.width}x${shape.length} hole ${shape.depth} deep`
                       : shape.kind === 'boxes'
                         ? `build ${shape.boxes.length} box(es) of blocks`
+                        : shape.kind === 'portal'
+                          ? 'build and light a nether portal'
                         : shape.kind === 'single'
                           ? `place one ${task.block}`
                           : `build a ${task.block} ${shape.kind}`;

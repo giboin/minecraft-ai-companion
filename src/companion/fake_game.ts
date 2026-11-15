@@ -28,9 +28,11 @@ export class FakeGame implements Skills, WorldView {
     /** When false, tossed items are left on the ground: the player does not pick them up. */
     playerCatches = true;
     /** When set, the bot stands on the ground in the open: everything from this height up is air. */
-    surface: number | null = null;
+    groundLevel: number | null = null;
     private isOpen(position: Position): boolean {
-        return this.dug.has(`${position.x},${position.y},${position.z}`) || (this.surface !== null && position.y >= this.surface);
+        // The bot never stands walled in on all sides: there is room for a crafting table to its south.
+        const beside = position.x === this.here.x && position.z === this.here.z + 1 && (position.y === this.here.y || position.y === this.here.y + 1);
+        return beside || this.dug.has(`${position.x},${position.y},${position.z}`) || (this.groundLevel !== null && position.y >= this.groundLevel);
     }
     /** Blocks already dug out; everything else is solid rock. */
     dug = new Set<string>();
@@ -75,18 +77,53 @@ export class FakeGame implements Skills, WorldView {
                 .recipes(item)
                 .find(r => Object.entries(r.ingredients).every(([name, n]) => (this.inv[name] ?? 0) >= n * times));
             if (!recipe) return;
-            if (recipe.needsTable && !this.inv.crafting_table && !this.visible.has('crafting_table')) return;
+            if (recipe.needsTable && !this.visible.has('crafting_table')) return;
             for (const [name, n] of Object.entries(recipe.ingredients)) this.add(name, -n * times);
             this.add(item, recipe.resultCount * times);
         });
     }
 
-    smelt(input: ItemName, count: number) {
+    smelt(input: ItemName, count: number, fuel: ItemName) {
         const output = data.itemNames().find(item => data.smeltInputs(item).includes(input));
         return this.attempt(`smelt ${input}`, () => {
-            if (!output || (this.inv[input] ?? 0) < count) return;
+            // The furnace burns the fuel it was told to, and needs enough of it.
+            const burnt = Math.ceil(count / (fuel === 'coal' || fuel === 'charcoal' ? 8 : 1.5));
+            if (!output || !this.visible.has('furnace') || (this.inv[input] ?? 0) < count || (this.inv[fuel] ?? 0) < burnt) return;
+            this.add(fuel, -burnt);
             this.add(input, -count);
             this.add(output, count);
+        });
+    }
+
+    fillBucket() {
+        return this.attempt('fill', () => {
+            if (!this.inv.bucket || !this.visible.has('water')) return;
+            this.add('bucket', -1);
+            this.add('water_bucket', 1);
+        });
+    }
+    quench() {
+        return this.attempt('quench', () => {
+            if (!this.inv.water_bucket || !this.visible.has('lava')) return;
+            this.add('water_bucket', -1);
+            this.visible.add('obsidian');
+        });
+    }
+    ignite(at: Position) {
+        return this.attempt('ignite', () => {
+            if (this.inv.flint_and_steel) this.placed.set(`${at.x},${at.y},${at.z}`, 'nether_portal');
+        });
+    }
+
+    collect(block: BlockName) {
+        return this.attempt(`collect ${block}`, () => {
+            for (const [key, placed] of this.placed) {
+                if (placed !== block) continue;
+                this.placed.delete(key);
+                this.visible.delete(block);
+                this.add(block, 1);
+                return;
+            }
         });
     }
 
@@ -128,6 +165,8 @@ export class FakeGame implements Skills, WorldView {
                     if ((this.inv[cell.block] ?? 0) === 0) return;
                     this.add(cell.block, -1);
                     this.placed.set(key, cell.block);
+                    if (cell.block === 'torch') this.brightness = 14;
+                    if (cell.block === 'crafting_table' || cell.block === 'furnace') this.visible.add(cell.block);
                     if (!data.isWalkThrough(cell.block)) this.dug.delete(key);
                 }
             }
@@ -200,6 +239,15 @@ export class FakeGame implements Skills, WorldView {
     inventory() {
         return { ...this.inv };
     }
+    /** Armor put on: out of the bags, still owned. */
+    wearing: Record<ItemName, number> = {};
+    worn() {
+        return { ...this.wearing };
+    }
+    brightness = 15;
+    light() {
+        return this.brightness;
+    }
     surroundings() {
         return { nearbyBlocks: this.visible, stations: this.visible, nearbyMobs: this.mobs };
     }
@@ -216,6 +264,20 @@ export class FakeGame implements Skills, WorldView {
         return this.player?.name === player ? this.playerAt : null;
     }
     health = 20;
+    air = 20;
+    hunger = 20;
+    eat(food: ItemName) {
+        return this.attempt(`eat ${food}`, () => {
+            if (!this.inv[food]) return;
+            this.add(food, -1);
+            this.hunger = Math.min(20, this.hunger + 8);
+        });
+    }
+    surface() {
+        return this.attempt('surface', () => {
+            this.air = 20;
+        });
+    }
     /** Hostile mobs around; fighting or fleeing gets rid of them. */
     monsters: { id: number; kind: string; position: Position }[] = [];
     threats() {
@@ -252,6 +314,6 @@ export class FakeGame implements Skills, WorldView {
         return this.chest !== null;
     }
     vitals() {
-        return { health: this.health, food: 20, night: false };
+        return { health: this.health, food: this.hunger, air: this.air, night: false };
     }
 }

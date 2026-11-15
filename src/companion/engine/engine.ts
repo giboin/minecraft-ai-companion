@@ -3,7 +3,7 @@
 // between two turns but the queue, so an interruption, a failed gesture or a restart need
 // no special handling. No LLM in here.
 import { fillColumns, roomCells, roomFrame, torchSpots } from '../room.ts';
-import { BUILD_LIMITS, type Frame, orderCells, type PlannedCell, shapeCells, spaceCells } from '../shapes.ts';
+import { BUILD_LIMITS, type Frame, orderCells, type PlannedCell, portalHeart, shapeCells, spaceCells } from '../shapes.ts';
 import type {
     DigLocation,
     ExecutorEvent,
@@ -51,18 +51,24 @@ const HALT_RETRY_MS = 200;
 const MAX_STEP_FAILURES = 3;
 const PICKUP_MS = 3000;
 const MAX_EXPLORE_HOPS = 8;
-const MAX_TUNNEL_STRETCHES = 24;
+const MAX_TUNNEL_STRETCHES = 48;
 const ARRIVAL_DISTANCE = 4;
 /** What digging leaves in the bags and that fills a hole without falling or flowing. */
 const FILLERS = /^(cobblestone|dirt|stone|deepslate|cobbled_deepslate|granite|diorite|andesite|tuff|netherrack)$/;
 
 // Standing goals: kept true whatever the bot is doing, the first one first.
 const SURVIVAL: readonly Atom[] = [
+    // Running out of breath: nothing else matters until the head is out of the water.
+    { kind: 'breath', min: 10 },
     // Weak and within reach of a monster: get away.
     { kind: 'safe', health: 8, within: 12 },
     // A monster close by: deal with it.
     { kind: 'clear', within: 6 },
+    // Hungry: eat, and go and find food when the bags are empty.
+    { kind: 'fed', min: 14 },
 ];
+/** A rule of the trade: digging in the dark with torches in the bags, the bot lights its way. */
+const LIT: Atom = { kind: 'lit', min: 8 };
 const THREAT_RANGE = 16;
 /** How often a running gesture is checked against the standing goals. */
 const WATCH_MS = 700;
@@ -117,7 +123,18 @@ export function describeAction(action: Action, know: Knowledge): string {
         case 'prospect':
             return `dig for ${action.what[0] ?? 'ore'}`;
         case 'place':
+        case 'put':
             return `place ${action.block}`;
+        case 'collect':
+            return `take back ${action.block}`;
+        case 'fill':
+            return 'fill a bucket with water';
+        case 'quench':
+            return 'pour water over lava';
+        case 'ignite':
+            return 'light the portal';
+        case 'eat':
+            return `eat ${action.food}`;
         case 'give':
         case 'store':
             return `${action.op} ${action.item} x${action.count}`;
@@ -147,6 +164,8 @@ export class Engine {
     private inStance = false;
     private ledger: Record<string, number> = {};
     private entries = 0;
+    /** Crafting tables and furnaces the bot put down and has not taken back yet. */
+    private stations: { block: string; at: Position }[] = [];
     private struggles = 0;
     private calmUntil = 0;
     private readonly idleWatch: ReturnType<typeof setInterval>;
@@ -331,7 +350,7 @@ export class Engine {
 
     /** True when a standing goal is broken right now. Cheap: it is asked several times a second. */
     private endangered(): boolean {
-        if (Date.now() < this.calmUntil || this.deps.world.threats(THREAT_RANGE).length === 0) return false;
+        if (Date.now() < this.calmUntil) return false;
         const state = this.perceive(SURVIVAL);
         return SURVIVAL.some(goal => !holds(goal, state, this.know));
     }
@@ -359,7 +378,9 @@ export class Engine {
         const planned = broken ? plan(broken, state, this.know) : null;
         const action = planned?.ok ? planned.actions[0] : undefined;
         // Out of options, or going round in circles: carry on with the task for a while.
-        if (!action || ++this.struggles > MAX_STRUGGLES) {
+        // Only a danger that will not go away is given up on: finding food takes as many steps as it takes.
+        const danger = broken !== undefined && broken.kind !== 'fed';
+        if (!action || (danger && ++this.struggles > MAX_STRUGGLES)) {
             this.struggles = 0;
             this.calmUntil = Date.now() + STRUGGLE_COOLDOWN_MS;
             return 'calm';
@@ -373,7 +394,7 @@ export class Engine {
     // ---- tasks: what was asked, as a condition -----------------------------------
 
     private perceive(conditions: readonly Condition[]): State {
-        return perceive(conditions, { world: this.deps.world, know: this.know, ledger: this.ledger });
+        return perceive(conditions, { world: this.deps.world, know: this.know, ledger: this.ledger, placed: this.stations.map(station => station.block) });
     }
 
     /** A fresh counter in the ledger. */
@@ -406,7 +427,8 @@ export class Engine {
             case 'explore':
                 return this.pursue({ kind: 'explored', key: this.entry(), hops: 1 }, run);
             case 'recover':
-                return this.pursue({ kind: 'near', to: { pos: task.at }, within: 2 }, run, { subject: 'your things' }).then(async verdict => {
+                // One try: a place that killed the bot once is not worth insisting on.
+                return this.pursue({ kind: 'near', to: { pos: task.at }, within: 2 }, run, { subject: 'your things', patience: 1 }).then(async verdict => {
                     // Standing there is enough: what lies on the ground is picked up by itself.
                     if (verdict === 'done') await this.sleep(PICKUP_MS);
                     return verdict;
@@ -502,7 +524,9 @@ export class Engine {
             cells = shapeCells(task.shape, frame, block, data.isWalkThrough(block));
         }
         if (cells.length > BUILD_LIMITS.cells) return blocked('too_big', String(cells.length));
-        return orderCells(cells, world.position());
+        const ordered = orderCells(cells, world.position());
+        // A portal is lit once its frame stands: the fire comes last.
+        return task.shape.kind === 'portal' ? [...ordered, portalHeart(frame)] : ordered;
     }
 
     private async build(task: Extract<Task, { type: 'build' }>, run: Run): Promise<Verdict> {
@@ -515,7 +539,9 @@ export class Engine {
             this.deps.persist(this.state());
         }
         const work: CellWork = task.shape.kind !== 'space' ? 'building' : task.shape.mode === 'light' ? 'lighting' : 'filling';
-        return this.pursue(all(cells.map(planned => cell(planned, [planned.block]))), run, { work, subject: 'build' });
+        // Inside a portal the cells are empty until the fire fills them: both are fine.
+        const inside = task.shape.kind === 'portal' ? [AIR, 'nether_portal'] : [AIR];
+        return this.pursue(all(cells.map(planned => cell(planned, planned.block === AIR ? inside : [planned.block]))), run, { work, subject: 'build' });
     }
 
     /** Torches in the last room dug. */
@@ -573,10 +599,32 @@ export class Engine {
 
     // ---- the loop that makes a condition true --------------------------------------
 
-    private async pursue(goal: Condition, run: Run, options: { work?: CellWork; subject?: string } = {}): Promise<Verdict> {
+    /** Make a condition true, then take back the stations put down on the way. */
+    private async pursue(goal: Condition, run: Run, options: { work?: CellWork; subject?: string; patience?: number } = {}): Promise<Verdict> {
+        const verdict = await this.work(goal, run, options);
+        if (verdict !== 'cancelled' && !(await this.packUp(run))) return 'cancelled';
+        return verdict;
+    }
+
+    /**
+     * A crafting table or a furnace is put down once and serves all the crafts that follow.
+     * It is taken back when the bot is about to leave, not after each use. False when cancelled.
+     */
+    private async packUp(run: Run): Promise<boolean> {
+        for (const station of this.stations.splice(0)) {
+            if (this.deps.world.blockAt(station.at) !== station.block) continue;
+            if (!(await this.gesture(run, () => this.deps.skills.collect(station.block)))) return false;
+            await this.sleep(STEP_PAUSE_MS);
+        }
+        return true;
+    }
+
+    private async work(goal: Condition, run: Run, options: { work?: CellWork; subject?: string; patience?: number }): Promise<Verdict> {
+        const patience = options.patience ?? MAX_STEP_FAILURES;
         const { world, emit } = this.deps;
         const failures = new Map<string, number>();
         let hops = 0;
+        let litAt = '';
 
         while (true) {
             if (!(await this.waitIdle(run))) return 'cancelled';
@@ -593,6 +641,28 @@ export class Engine {
             const first = planned.actions[0];
             if (!first) return 'done';
 
+            // Digging in the dark: a torch first, once per spot (a spot that cannot hold one is not tried again).
+            if (first.op === 'dig' || first.op === 'mine' || first.op === 'prospect') {
+                const spot = `${state.at.x},${state.at.y},${state.at.z}`;
+                const dark = this.perceive([LIT]);
+                const torch = spot !== litAt && !holds(LIT, dark, this.know) ? plan(LIT, dark, this.know) : null;
+                if (torch?.ok && torch.actions[0]) {
+                    litAt = spot;
+                    const lighting = torch.actions[0];
+                    const outcome = await this.gesture(run, () => this.perform(lighting, [lighting], dark));
+                    if (!outcome) return 'cancelled';
+                    await this.sleep(STEP_PAUSE_MS);
+                    continue;
+                }
+            }
+
+            // Anything but crafting and smelting takes the bot away: its stations come along.
+            const stays = first.op === 'craft' || first.op === 'smelt' || first.op === 'put';
+            if (!stays && this.stations.length > 0) {
+                if (!(await this.packUp(run))) return 'cancelled';
+                continue;
+            }
+
             const attempt = actionKey(first);
             const failed = failures.get(attempt) ?? 0;
             const gathers = first.op === 'mine' || first.op === 'hunt';
@@ -603,8 +673,8 @@ export class Engine {
                 const scouting = first.op === 'explore' && first.key !== null;
                 const searchFor = this.searchFor(first, goal, state);
                 // Going down to the right level takes several stretches before the search proper begins.
-                const patience = searchFor.level === null ? MAX_EXPLORE_HOPS : MAX_TUNNEL_STRETCHES;
-                if (!scouting && hops >= patience) return blocked('not_found', subject);
+                const stretches = searchFor.level === null ? MAX_EXPLORE_HOPS : MAX_TUNNEL_STRETCHES;
+                if (!scouting && hops >= stretches) return blocked('not_found', subject);
                 hops++;
                 emit({ type: 'exploring', searchFor: searchFor.kinds });
                 const { skills } = this.deps;
@@ -648,7 +718,7 @@ export class Engine {
             } else if (outcome.interrupted) {
                 await this.sleep(STEP_PAUSE_MS);
             } else {
-                if (failed + 1 >= MAX_STEP_FAILURES) {
+                if (failed + 1 >= patience) {
                     return blocked(first.op === 'move' ? 'unreachable' : 'step_failed', this.subjectOf(first, options.subject), outcome.log);
                 }
                 failures.set(attempt, failed + 1);
@@ -751,6 +821,18 @@ export class Engine {
         return { kinds: [...new Set([...named, ...others])], what: mobs ? 'mobs' : 'blocks', level: null };
     }
 
+    /** Where to put a station down: a free cell beside the bot with ground under it, or failing that one to dig out. */
+    private spotBeside(): { at: Position; clear: Position[] } {
+        const { world } = this.deps;
+        const here = world.position();
+        const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx = 0, dz = 0]) => ({ x: here.x + dx, y: here.y, z: here.z + dz }));
+        const solid = (position: Position) => world.solidCount([position]) === 1;
+        const free = sides.find(side => !solid(side) && solid({ ...side, y: side.y - 1 }));
+        if (free) return { at: free, clear: [] };
+        const walled = sides.find(solid) ?? sides[0]!;
+        return { at: walled, clear: [walled] };
+    }
+
     /** Carry one action out with a gesture. Consecutive cells to dig or fill go in one gesture. */
     private perform(action: Action, planned: readonly Action[], state: State): Promise<SkillOutcome> {
         const { skills } = this.deps;
@@ -766,7 +848,7 @@ export class Engine {
                 return skills.mine(blocks.length > 0 ? blocks : [action.block], action.item, action.count);
             }
             case 'smelt':
-                return skills.smelt(action.input, action.count);
+                return skills.smelt(action.input, action.count, action.fuel);
             case 'hunt': {
                 const mobs = (index.hunted.get(action.item) ?? []).filter(mob => state.visible[mob] !== undefined);
                 return skills.hunt(mobs.length > 0 ? mobs : [action.mob], action.item, action.count);
@@ -785,6 +867,14 @@ export class Engine {
                 }
                 return skills.build(cells);
             }
+            case 'put': {
+                const spot = this.spotBeside();
+                this.stations.push({ block: action.block, at: spot.at });
+                return skills.build([...spot.clear.map(position => ({ ...position, block: AIR })), { ...spot.at, block: action.block }]);
+            }
+            case 'collect':
+                this.stations = this.stations.filter(station => station.block !== action.block);
+                return skills.collect(action.block);
             case 'move':
                 if (action.to === 'self') return Promise.resolve({ interrupted: false, log: '' });
                 return 'player' in action.to ? skills.goToPlayer(action.to.player) : skills.goTo(action.to.pos);
@@ -792,6 +882,16 @@ export class Engine {
                 return skills.give(action.player, action.item, action.count);
             case 'store':
                 return skills.store(action.item, action.count);
+            case 'fill':
+                return skills.fillBucket();
+            case 'quench':
+                return skills.quench();
+            case 'ignite':
+                return skills.ignite(action.at);
+            case 'eat':
+                return skills.eat(action.food);
+            case 'surface':
+                return skills.surface();
             case 'fight':
                 return skills.fight(action.within);
             case 'flee':

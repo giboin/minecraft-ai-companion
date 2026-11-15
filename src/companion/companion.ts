@@ -58,8 +58,11 @@ const NOTABLE_BLOCKS: readonly (readonly [label: string, blocks: readonly string
     ['chest', ['chest']],
 ];
 
-/** Between two player messages, a report-triggered turn may start new tasks only this many times. */
-const MAX_UNPROMPTED_TASK_TURNS = 2;
+/**
+ * Between two player messages, a report-triggered turn may start new tasks only this many times.
+ * None: the local model, left to find a way around a blocked task, sends tasks nobody asked for.
+ */
+const MAX_UNPROMPTED_TASK_TURNS = 0;
 
 /** What is left to do after a death: first the trip back, unless that trip is what killed the bot. */
 export function queueAfterDeath(queue: readonly Task[], at: Position): Task[] {
@@ -151,7 +154,7 @@ export class Companion {
         const again = queue[0]?.type === 'recover';
         await this.executor.submit('replace', queueAfterDeath(queue, at));
         await this.onGameEvent(
-            `${description} ${again ? 'You died again on the way back to your things: you leave them there.' : 'You are going back to pick your things up.'}`,
+            `${description} ${again ? 'You died again on the way back to your things: you leave them there.' : 'You are already on your way back to pick your things up, and what you were doing goes on afterwards by itself: send no task.'}`,
         );
     }
 
@@ -281,14 +284,12 @@ export class Companion {
             .map(([label]) => label)
             .join(', ');
         const position = world.position();
-        const room = this.options.memory.last();
         return [
             `[STATE] Health ${vitals.health}/20, food ${vitals.food}/20, ${vitals.night ? 'night' : 'day'}. Position ${position.x} ${position.y} ${position.z}.`,
             `Inventory: ${inventory || 'empty'}.`,
             `Current task: ${current ? describeTask(current) : 'none'}${queued.length > 0 ? `, then: ${queued.map(describeTask).join('; ')}` : ''}.`,
             `Stance: ${describeStance(stance)}.`,
             `In sight: ${inSight || 'nothing notable'}.`,
-            ...(room ? [`Last room you dug: ${room.room.width} wide, ${room.room.length} long, ${room.room.height} high.`] : []),
         ].join('\n');
     }
 
@@ -409,7 +410,7 @@ export class Companion {
                 break;
             case 'build': {
                 // !build <shape> [block] [numbers…] [player|place|block|room] [direction]
-                const shapes = ['single', 'wall', 'floor', 'pillar', 'hole', 'box', 'hollow_box', 'fill_space', 'light_space'] as const;
+                const shapes = ['single', 'wall', 'floor', 'pillar', 'hole', 'box', 'hollow_box', 'portal', 'fill_space', 'light_space'] as const;
                 const directions = ['north', 'south', 'east', 'west'] as const;
                 const shape = shapes.find(name => name === first);
                 if (!shape) {
@@ -421,7 +422,7 @@ export class Companion {
                 const direction = directions.find(name => words.includes(name)) ?? null;
                 const names = words.filter(word => !directions.some(name => name === word));
                 // Shapes that take a block read it first; what is left says where.
-                const takesBlock = shape !== 'hole' && shape !== 'light_space';
+                const takesBlock = shape !== 'hole' && shape !== 'light_space' && shape !== 'portal';
                 const block = takesBlock ? (names.shift() ?? null) : null;
                 const [n1 = null, n2 = null, n3 = null] = numbers;
                 const sizes =
@@ -471,11 +472,15 @@ export class Companion {
                 );
                 return;
             }
+            case 'say':
+                // Typed in the chat as it is: a way to run a server command as the bot.
+                this.options.say(text.replace(/^!say\s*/, ''));
+                return;
             case 'state':
                 this.say(this.stateText().replaceAll('\n', ' '));
                 return;
             default:
-                this.say('Commands: !obtain !give !store !come !goto !mark !explore !dig !build !stance !stop !plan !state');
+                this.say('Commands: !obtain !give !store !come !goto !mark !explore !dig !build !stance !stop !plan !state !say');
                 return;
         }
 

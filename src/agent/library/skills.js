@@ -139,7 +139,7 @@ export async function wait(bot, milliseconds) {
     return true;
 }
 
-export async function smeltItem(bot, itemName, num=1) {
+export async function smeltItem(bot, itemName, num=1, fuelName='') {
     /**
      * Puts 1 coal in furnace and smelts the given item name, waits until the furnace runs out of fuel or input items.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
@@ -203,7 +203,8 @@ export async function smeltItem(bot, itemName, num=1) {
 
     // fuel the furnace
     if (!furnace.fuelItem()) {
-        let fuel = mc.getSmeltingFuel(bot);
+        // The caller may have gathered a given fuel on purpose: burn that one, not whatever comes first in the bags.
+        let fuel = (fuelName && bot.inventory.items().find(i => i.name === fuelName)) || mc.getSmeltingFuel(bot);
         if (!fuel) {
             log(bot, `You have no fuel to smelt ${itemName}, you need coal, charcoal, or wood.`);
             if (placedFurnace)

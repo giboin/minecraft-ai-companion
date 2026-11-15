@@ -121,6 +121,10 @@ function resolveBuild(request: Extract<TaskRequest, { type: 'build' }>, context:
             shape = { kind: 'box', width: dims[0]!, length: dims[1]!, height: dims[2]!, hollow: request.shape === 'hollow_box' };
             break;
         }
+        case 'portal':
+            shape = { kind: 'portal' };
+            block = 'obsidian';
+            break;
         case 'fill_space':
             shape = { kind: 'space', mode: 'fill' };
             break;

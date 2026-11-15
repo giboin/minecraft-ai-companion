@@ -34,6 +34,8 @@ export type Shape =
     | { readonly kind: 'hole'; readonly width: number; readonly length: number; readonly depth: number }
     /** A block of blocks in front of the spot; hollow keeps only walls, floor and roof. */
     | { readonly kind: 'box'; readonly width: number; readonly length: number; readonly height: number; readonly hollow: boolean }
+    /** A nether portal right in front of the spot: an obsidian frame four wide and five high, sunk one block, then lit. */
+    | { readonly kind: 'portal' }
     /** Free-form: boxes written by the model itself. */
     | { readonly kind: 'boxes'; readonly boxes: readonly Box[] }
     /** The enclosed space the bot perceives around the spot, filled in or lit. */
@@ -139,6 +141,17 @@ export function shapeCells(shape: Exclude<Shape, { kind: 'space' }>, frame: Fram
             );
             return cells.filter(cell => !inner.has(`${cell.x},${cell.y},${cell.z}`));
         }
+        case 'portal': {
+            const cells: PlannedCell[] = [];
+            // The inside is two wide and three high. The bottom corners are left out; the top ones
+            // are kept, as the top row has nothing else to rest against.
+            for (const right of [0, 1]) {
+                cells.push({ ...toWorld(frame, right, -1, 1), block: 'obsidian' }, { ...toWorld(frame, right, 3, 1), block: 'obsidian' });
+                for (const up of [0, 1, 2]) cells.push({ ...toWorld(frame, right, up, 1), block: 'air' });
+            }
+            for (const right of [-1, 2]) for (const up of [0, 1, 2, 3]) cells.push({ ...toWorld(frame, right, up, 1), block: 'obsidian' });
+            return cells;
+        }
         case 'boxes': {
             // A later box overrides an earlier one on the cells they share.
             const byCell = new Map<string, PlannedCell>();
@@ -185,6 +198,11 @@ export function spaceCells(space: readonly Position[], mode: 'fill' | 'light', b
  * Placing goes from the bottom up, so every block has something to rest on, and from the
  * far side towards the bot, so it backs away from what it builds instead of being walled in.
  */
+/** The cell inside a portal frame where the fire is lit: the first empty one above the sunk bottom row. */
+export function portalHeart(frame: Frame): PlannedCell {
+    return { ...toWorld(frame, 0, 0, 1), block: 'nether_portal' };
+}
+
 export function orderCells(cells: readonly PlannedCell[], from: Position): PlannedCell[] {
     const distance = (cell: Position) => Math.hypot(cell.x - from.x, cell.z - from.z);
     const digs = cells.filter(cell => cell.block === 'air').sort((a, b) => b.y - a.y || distance(a) - distance(b));

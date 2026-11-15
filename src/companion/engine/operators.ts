@@ -46,6 +46,24 @@ const NOTHING: Needs = { requires: [], consumes: {} };
 const AVOIDED = new Set(['creeper']);
 const FIGHT_RANGE = 8;
 const TORCHES_FOR_A_GALLERY = 4;
+/** Blocks that only exist where someone left them, or in another dimension. */
+const LEFT_BY_SOMEONE: ReadonlySet<string> = new Set(['cobblestone', 'cobbled_deepslate', 'blackstone', 'obsidian']);
+export const STATIONS: ReadonlySet<string> = new Set(['crafting_table', 'furnace']);
+const PROVISIONS = 3;
+const SPARE_STICKS = 2;
+
+/**
+ * What work with a tool asks for: the tool, and the makings of the next one. Tools wear out,
+ * often deep down where there is no wood: with two sticks and a crafting table in the bags
+ * (rock for the head is all around) a broken pickaxe is replaced on the spot, and the bot
+ * goes back up for wood while it still has one to dig its way out.
+ */
+function toolKit(s: State, tools: readonly string[]): Condition[] {
+    if (tools.length === 0) return [];
+    const kit: Condition[] = held(s, tools) === 0 ? [has(tools, 1)] : [];
+    kit.push(has(['stick'], SPARE_STICKS), has(['crafting_table'], 1));
+    return kit;
+}
 
 const add = (s: State, item: string, n: number): void => {
     const total = count(s, item) + n;
@@ -58,8 +76,6 @@ const bump = (s: State, entry: string, n: number): void => {
 const round = (p: Pos): Pos => ({ x: Math.round(p.x), y: Math.round(p.y), z: Math.round(p.z) });
 const missing = (need: Extract<Atom, { kind: 'has' }>, s: State): number => need.count - held(s, need.items);
 
-/** A station is usable when it stands close by, or is carried: the crafting and smelting gestures put it down themselves. */
-const stationReady = (s: State, station: string): boolean => s.stations.includes(station) || count(s, station) > 0;
 
 /** A free cell to step into right next to the bot, undefined when it is walled in. */
 function freeNeighbour(s: State, avoid: Pos): Pos | undefined {
@@ -89,8 +105,8 @@ const craft: Operator<Of<'craft'>> = {
         const recipe = know.recipes[action.recipe]!;
         const consumes: Record<string, number> = {};
         for (const [item, n] of Object.entries(recipe.ingredients)) consumes[item] = n * action.times;
-        const table = recipe.table && !stationReady(s, 'crafting_table');
-        return { requires: table ? [has(['crafting_table'], 1)] : [], consumes };
+        // The table is put down once and stays there for the crafts that follow.
+        return { requires: recipe.table ? [{ kind: 'station', block: 'crafting_table' }] : [], consumes };
     },
     cost: () => 1,
     apply(action, s, know) {
@@ -111,10 +127,9 @@ const mine: Operator<Of<'mine'>> = {
     },
     needs(action, s, know) {
         const tools = indexOf(know).tools.get(action.block) ?? [];
-        const requires: Condition[] = [{ kind: 'sees', what: [action.block] }];
+        // The tool first, then the search: nobody goes down to the diamonds before having the pickaxe for them.
         // Any tool able to harvest the block will do: the planner takes the one that is easiest to get.
-        if (tools.length > 0 && held(s, tools) === 0) requires.push(has(tools, 1));
-        return { requires, consumes: {} };
+        return { requires: [...toolKit(s, tools), { kind: 'sees', what: [action.block] }], consumes: {} };
     },
     // Among blocks in sight, the nearer one wins: stone next door rather than deepslate fifty levels down.
     cost: (action, s) => 1 + Math.min((s.visible[action.block] ?? 0) / 16, 4.5) + action.count * 0.02,
@@ -158,7 +173,7 @@ const smelt: Operator<Of<'smelt'>> = {
     needs(action, s) {
         const consumes: Record<string, number> = { [action.input]: action.count };
         consumes[action.fuel] = (consumes[action.fuel] ?? 0) + action.fuelCount;
-        return { requires: stationReady(s, 'furnace') ? [] : [has(['furnace'], 1)], consumes };
+        return { requires: [{ kind: 'station', block: 'furnace' }], consumes };
     },
     cost: () => 3,
     apply(action, s) {
@@ -217,7 +232,11 @@ const hunt: Operator<Of<'hunt'>> = {
 const explore: Operator<Of<'explore'>> = {
     propose(need, _s, know) {
         // Ore is not found by walking around: that is the prospector's job.
-        if (need.kind === 'sees') return need.what.every(kind => know.underground[kind] !== undefined) ? [] : [{ op: 'explore', what: need.what, key: null }];
+        // Nor are blocks that only exist where someone left them: nobody goes looking for loose cobblestone.
+        if (need.kind === 'sees') {
+            const walkable = need.what.some(kind => know.underground[kind] === undefined && !LEFT_BY_SOMEONE.has(kind));
+            return walkable ? [{ op: 'explore', what: need.what, key: null }] : [];
+        }
         if (need.kind === 'explored') return [{ op: 'explore', what: [], key: need.key }];
         return [];
     },
@@ -237,11 +256,19 @@ const prospect: Operator<Of<'prospect'>> = {
     },
     // A gallery is lit as it is dug. Torches are made first when coal is at hand; going back up
     // for them is not worth it, so without coal the bot digs with what it has.
-    needs: (_action, s) => ({
-        requires: count(s, 'torch') < TORCHES_FOR_A_GALLERY && count(s, 'coal') + count(s, 'charcoal') > 0 ? [has(['torch'], TORCHES_FOR_A_GALLERY)] : [],
-        consumes: {},
-    }),
-    cost: () => 5,
+    needs(action, s, know) {
+        const requires: Condition[] = [];
+        // Digging through rock takes a pickaxe, and one that lasts. Reaching the first stone takes
+        // none: there is only earth above it.
+        const tools = action.what.includes('stone') ? [] : sturdyTools(indexOf(know).tools.get('stone') ?? []);
+        requires.push(...toolKit(s, tools));
+        // Nothing to eat down there either: a few meals go along.
+        if (tools.length > 0) requires.push(has(Object.keys(know.foods), PROVISIONS));
+        if (count(s, 'torch') < TORCHES_FOR_A_GALLERY && count(s, 'coal') + count(s, 'charcoal') > 0) requires.push(has(['torch'], TORCHES_FOR_A_GALLERY));
+        return { requires, consumes: {} };
+    },
+    // The deeper it lies, the longer the way down: stone under the grass rather than deepslate.
+    cost: (action, s) => 4 + Math.max(0, s.at.y - action.level) / 16,
     apply(action, s) {
         s.assumed.push(...action.what);
     },
@@ -249,8 +276,11 @@ const prospect: Operator<Of<'prospect'>> = {
 
 const place: Operator<Of<'place'>> = {
     propose(need, s) {
+        // Lighting a spot is putting a torch down where one stands.
+        if (need.kind === 'lit') return [{ op: 'place', block: 'torch', at: s.at }];
         if (need.kind !== 'block' || need.blocks.includes(cellAt(s, need.at))) return [];
-        return need.blocks.filter(block => block !== AIR).map(block => ({ op: 'place' as const, block, at: need.at }));
+        // A portal is lit, not placed.
+        return need.blocks.filter(block => block !== AIR && block !== 'nether_portal').map(block => ({ op: 'place' as const, block, at: need.at }));
     },
     needs(action, s, know) {
         const requires: Condition[] = [];
@@ -267,6 +297,34 @@ const place: Operator<Of<'place'>> = {
     apply(action, s) {
         add(s, action.block, -1);
         s.cells[key(action.at)] = action.block;
+        if (action.block === 'torch') s.light = 14;
+    },
+};
+
+// A crafting table or a furnace is put down once, serves every craft that follows, and is
+// taken back when the bot leaves or needs to be carrying it.
+const put: Operator<Of<'put'>> = {
+    propose: need => (need.kind === 'station' ? [{ op: 'put', block: need.block }] : []),
+    needs: action => ({ requires: [], consumes: { [action.block]: 1 } }),
+    cost: () => 1,
+    apply(action, s) {
+        add(s, action.block, -1);
+        s.stations.push(action.block);
+        s.placed.push(action.block);
+    },
+};
+
+const collect: Operator<Of<'collect'>> = {
+    propose(need, s) {
+        if (need.kind !== 'has') return [];
+        return need.items.filter(item => s.placed.includes(item)).map(block => ({ op: 'collect' as const, block }));
+    },
+    needs: () => NOTHING,
+    cost: () => 0.5,
+    apply(action, s) {
+        add(s, action.block, 1);
+        s.placed = s.placed.filter(block => block !== action.block);
+        s.stations = s.stations.filter(block => block !== action.block);
     },
 };
 
@@ -274,7 +332,7 @@ const dig: Operator<Of<'dig'>> = {
     propose: (need, s) => (need.kind === 'block' && need.blocks.includes(AIR) && cellAt(s, need.at) !== AIR ? [{ op: 'dig', at: need.at }] : []),
     needs(action, s, know) {
         const tools = sturdyTools(indexOf(know).tools.get(cellAt(s, action.at)) ?? []);
-        return { requires: tools.length > 0 && held(s, tools) === 0 ? [has(tools, 1)] : [], consumes: {} };
+        return { requires: toolKit(s, tools), consumes: {} };
     },
     cost: () => 1,
     apply(action, s) {
@@ -343,13 +401,68 @@ const store: Operator<Of<'store'>> = {
     },
 };
 
+const fill: Operator<Of<'fill'>> = {
+    propose: need => (need.kind === 'has' && need.items.includes('water_bucket') ? [{ op: 'fill' }] : []),
+    needs: () => ({ requires: [{ kind: 'sees', what: ['water'] }], consumes: { bucket: 1 } }),
+    cost: () => 2,
+    apply(_action, s) {
+        add(s, 'bucket', -1);
+        add(s, 'water_bucket', 1);
+    },
+};
+
+// Obsidian is not found, it is made: water poured over a lake of lava.
+const quench: Operator<Of<'quench'>> = {
+    propose: need => (need.kind === 'sees' && need.what.includes('obsidian') ? [{ op: 'quench' }] : []),
+    needs: () => ({ requires: [{ kind: 'sees', what: ['lava'] }], consumes: { water_bucket: 1 } }),
+    cost: () => 3,
+    apply(_action, s) {
+        add(s, 'water_bucket', -1);
+        s.assumed.push('obsidian');
+    },
+};
+
+const ignite: Operator<Of<'ignite'>> = {
+    propose: (need, s) =>
+        need.kind === 'block' && need.blocks.includes('nether_portal') && cellAt(s, need.at) !== 'nether_portal' ? [{ op: 'ignite', at: need.at }] : [],
+    needs: () => ({ requires: [has(['flint_and_steel'], 1)], consumes: {} }),
+    cost: () => 1,
+    apply(action, s) {
+        s.cells[key(action.at)] = 'nether_portal';
+    },
+};
+
+const eat: Operator<Of<'eat'>> = {
+    propose(need, s, know) {
+        if (need.kind !== 'fed') return [];
+        const gap = need.min - s.food;
+        return Object.entries(know.foods).map(([food, value]) => ({ op: 'eat' as const, food, times: Math.ceil(gap / value) }));
+    },
+    needs: action => ({ requires: [], consumes: { [action.food]: action.times } }),
+    cost: action => action.times,
+    apply(action, s, know) {
+        add(s, action.food, -action.times);
+        s.food = Math.min(20, s.food + (know.foods[action.food] ?? 0) * action.times);
+    },
+};
+
+const surface: Operator<Of<'surface'>> = {
+    propose: need => (need.kind === 'breath' ? [{ op: 'surface' }] : []),
+    needs: () => NOTHING,
+    cost: () => 1,
+    apply(_action, s) {
+        s.air = 20;
+    },
+};
+
 const fight: Operator<Of<'fight'>> = {
     propose(need, s) {
         if (need.kind !== 'clear') return [];
         const nearest = threatsWithin(s, need.within)[0];
         return nearest && !AVOIDED.has(nearest.kind) ? [{ op: 'fight', within: Math.max(need.within, FIGHT_RANGE) }] : [];
     },
-    needs: () => NOTHING,
+    // Nobody takes on a monster with bare hands: a sword first, made on the spot when the makings are there.
+    needs: (_action, s, know) => ({ requires: held(s, Object.keys(know.weapons)) > 0 ? [] : [has(Object.keys(know.weapons), 1)], consumes: {} }),
     cost: () => 2,
     apply(action, s) {
         s.threats = s.threats.filter(threat => dist(threat.at, s.at) > action.within);
@@ -360,11 +473,11 @@ const flee: Operator<Of<'flee'>> = {
     propose(need, s) {
         if (need.kind === 'safe') return [{ op: 'flee', distance: need.within + 4 }];
         if (need.kind !== 'clear') return [];
-        const nearest = threatsWithin(s, need.within)[0];
-        return nearest && AVOIDED.has(nearest.kind) ? [{ op: 'flee', distance: need.within + 4 }] : [];
+        return threatsWithin(s, need.within).length > 0 ? [{ op: 'flee', distance: need.within + 10 }] : [];
     },
     needs: () => NOTHING,
-    cost: () => 1,
+    // Running away is always possible, and dearer than a fight one is armed for.
+    cost: () => 5,
     apply(action, s) {
         const threat = threatsWithin(s, Infinity)[0];
         if (!threat) return;
@@ -382,10 +495,17 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     explore,
     prospect,
     place,
+    put,
+    collect,
     dig,
     move,
     give,
     store,
+    fill,
+    quench,
+    ignite,
+    eat,
+    surface,
     fight,
     flee,
 };

@@ -228,7 +228,8 @@ export interface Skills {
     /** Break blocks among `blocks` until `count` more of `item` are held. */
     mine(blocks: readonly BlockName[], item: ItemName, count: number): Promise<SkillOutcome>;
     craft(item: ItemName, times: number): Promise<SkillOutcome>;
-    smelt(input: ItemName, count: number): Promise<SkillOutcome>;
+    /** Smelt `count` of `input`, burning `fuel`. */
+    smelt(input: ItemName, count: number, fuel: ItemName): Promise<SkillOutcome>;
     /** Kill animals among `mobs` and pick up their drops until `count` more of `item` are held. */
     hunt(mobs: readonly MobName[], item: ItemName, count: number): Promise<SkillOutcome>;
     /** One exploration hop, stopping early when one of the blocks (or animals) comes in sight. */
@@ -237,6 +238,18 @@ export interface Skills {
     tunnel(searchFor: readonly BlockName[], level: number): Promise<SkillOutcome>;
     /** Carry out planned cells in order: dig those marked air, place the others. */
     build(cells: readonly PlannedCell[]): Promise<SkillOutcome>;
+    /** Fill an empty bucket at the nearest water in sight. */
+    fillBucket(): Promise<SkillOutcome>;
+    /** Pour a bucket of water over the nearest lava in sight. */
+    quench(): Promise<SkillOutcome>;
+    /** Light the portal frame around this cell with flint and steel. */
+    ignite(at: Position): Promise<SkillOutcome>;
+    /** Take back a crafting table or a furnace standing close by. */
+    collect(block: BlockName): Promise<SkillOutcome>;
+    /** Eat one of this food. */
+    eat(food: ItemName): Promise<SkillOutcome>;
+    /** Get the head out of the water. */
+    surface(): Promise<SkillOutcome>;
     /** Fight the hostile mobs within this range until none is left. */
     fight(range: number): Promise<SkillOutcome>;
     /** Get this far away from where the bot stands. */
@@ -257,6 +270,10 @@ export interface Skills {
 
 export interface WorldView {
     inventory(): Inventory;
+    /** Armor worn and what the other hand holds: owned, but not in the bags. */
+    worn(): Inventory;
+    /** How lit the spot where the bot stands is, 0 to 15. */
+    light(): number;
     surroundings(): Surroundings;
     position(): Position;
     /** Distance to a player in sight, null when the player is not around. */
@@ -285,6 +302,8 @@ export interface Vitals {
     /** Both out of 20. */
     readonly health: number;
     readonly food: number;
+    /** Breath left, out of 20; below 20 the head is under water. */
+    readonly air: number;
     readonly night: boolean;
 }
 

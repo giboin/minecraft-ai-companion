@@ -15,10 +15,14 @@ function state(partial: Partial<State> = {}): State {
     return {
         at: at(0, 0),
         health: 20,
+        air: 20,
+        food: 20,
+        light: 15,
         inventory: {},
         cells: {},
         visible: {},
         stations: [],
+        placed: [],
         threats: [],
         players: {},
         chest: false,
@@ -41,10 +45,14 @@ test('stone pickaxe from nothing: one trip to the trees, the planks counted for 
     assert.deepEqual(steps(has(['stone_pickaxe'], 1), state({ visible: { oak_log: 5, stone: 5 } })), [
         'mine oak_log x3',
         'craft oak_planks x3',
-        'craft crafting_table x1',
         'craft stick x1',
+        'craft crafting_table x1',
+        'place crafting_table',
         'craft wooden_pickaxe x1',
+        // The table goes along to the stone: it is part of what a miner carries.
+        'take back crafting_table',
         'mine cobblestone x3',
+        'place crafting_table',
         'craft stone_pickaxe x1',
     ]);
 });
@@ -52,7 +60,7 @@ test('stone pickaxe from nothing: one trip to the trees, the planks counted for 
 test('what is carried or already standing is not made again', () => {
     const from = state({ inventory: { cobblestone: 3, stick: 2 }, stations: ['crafting_table'] });
     assert.deepEqual(steps(has(['stone_pickaxe'], 1), from), ['craft stone_pickaxe x1']);
-    assert.deepEqual(steps(has(['stone_pickaxe'], 1), state({ inventory: { stone_pickaxe: 1 } })), []);
+    assert.deepEqual(steps(has(['stone_pickaxe'], 1), state({ inventory: { stone_pickaxe: 1, stick: 2, crafting_table: 1 } })), []);
 });
 
 test('nothing in sight: the plan starts by exploring', () => {
@@ -67,29 +75,52 @@ test('any variant will do, and the one in sight is taken', () => {
 });
 
 test('between two blocks in sight, the nearer one is mined', () => {
-    const near = steps(has(['stone_sword'], 1), state({ inventory: { stick: 1, crafting_table: 1, wooden_pickaxe: 1 }, visible: { stone: 6, deepslate: 230 } }));
-    assert.deepEqual(near, ['mine cobblestone x2', 'craft stone_sword x1']);
+    const near = steps(has(['stone_sword'], 1), state({ inventory: { stick: 3, crafting_table: 1, wooden_pickaxe: 1 }, visible: { stone: 6, deepslate: 230 } }));
+    assert.deepEqual(near, ['mine cobblestone x2', 'place crafting_table', 'craft stone_sword x1']);
 });
 
 test('the tool made to harvest a block is the easiest to get, not the first of the list', () => {
     // In 26.1 the weakest pickaxe able to mine iron is the copper one, which itself needs a pickaxe.
     const recent = knowledgeOf(createGameData('26.1.2'));
-    const planned = steps(has(['raw_iron'], 1), state({ inventory: { cobblestone: 3, stick: 2, crafting_table: 1 }, visible: { iron_ore: 10 } }), recent);
-    assert.deepEqual(planned, ['craft stone_pickaxe x1', 'mine raw_iron x1']);
+    const planned = steps(has(['raw_iron'], 1), state({ inventory: { cobblestone: 3, stick: 4, crafting_table: 1 }, visible: { iron_ore: 10 } }), recent);
+    assert.deepEqual(planned, ['place crafting_table', 'craft stone_pickaxe x1', 'take back crafting_table', 'mine raw_iron x1']);
 });
 
 test('carrying enough of something to turn it into a block and back is not a way to get more of it', () => {
-    const from = state({ inventory: { raw_iron: 10, stone_pickaxe: 1, oak_planks: 8 }, visible: { stone: 1 } });
+    const from = state({ inventory: { raw_iron: 10, stone_pickaxe: 1, oak_planks: 8, stick: 4, crafting_table: 1, bread: 3 }, visible: { stone: 1 } });
     assert.deepEqual(steps(has(['raw_iron'], 14), from), ['dig for iron_ore', 'mine raw_iron x4']);
 });
 
-test('iron ingots: furnace, fuel and pickaxe are worked out', () => {
-    const from = state({ inventory: { cobblestone: 11, stick: 2, crafting_table: 1 }, visible: { iron_ore: 10, oak_log: 4 } });
-    assert.deepEqual(steps(has(['iron_ingot'], 2), from), [
-        'craft furnace x1',
+test('going down for ore takes a pickaxe that lasts, made before the first step', () => {
+    const from = state({ inventory: { cobblestone: 3, stick: 6, crafting_table: 1, bread: 3 }, visible: { stone: 1 } });
+    // The table put down to make the pickaxe is taken back: it goes down with the bot.
+    assert.deepEqual(steps(has(['raw_iron'], 1), from), [
+        'place crafting_table',
         'craft stone_pickaxe x1',
+        'take back crafting_table',
+        'dig for iron_ore',
+        'mine raw_iron x1',
+    ]);
+    // Without spare sticks for the next pickaxe, they are made before going down.
+    const short = state({ inventory: { stone_pickaxe: 1, oak_planks: 6, bread: 3 }, visible: { stone: 1 } });
+    assert.deepEqual(steps(has(['raw_iron'], 1), short), ['craft stick x1', 'craft crafting_table x1', 'dig for iron_ore', 'mine raw_iron x1']);
+    // Rock itself is reached with whatever pickaxe there is.
+    assert.deepEqual(steps(has(['cobblestone'], 2), state({ inventory: { wooden_pickaxe: 1, stick: 2, crafting_table: 1 } })), ['dig for stone', 'mine cobblestone x2']);
+    // From nothing, the stone under the grass is preferred to anything fancier.
+    assert.ok(steps(has(['stone_pickaxe'], 1), state({ visible: { oak_log: 3 } })).includes('mine cobblestone x3'));
+});
+
+test('iron ingots: furnace, fuel and pickaxe are worked out', () => {
+    const from = state({ inventory: { cobblestone: 11, stick: 4, crafting_table: 1 }, visible: { iron_ore: 10, oak_log: 4 } });
+    assert.deepEqual(steps(has(['iron_ingot'], 2), from), [
+        'place crafting_table',
+        'craft stone_pickaxe x1',
+        'take back crafting_table',
         'mine raw_iron x2',
         'mine oak_log x2',
+        'place crafting_table',
+        'craft furnace x1',
+        'place furnace',
         'smelt iron_ingot x2',
     ]);
 });
@@ -98,7 +129,7 @@ test('meat: any animal in sight, and a sword only when there is enough to kill',
     const meat = ['beef', 'porkchop', 'mutton'];
     assert.deepEqual(steps(has(meat, 1), state({ visible: { sheep: 0 } })), ['hunt mutton x1']);
     const many = steps(has(meat, 8), state({ inventory: { oak_planks: 2, stick: 1, crafting_table: 1 }, visible: { cow: 0 } }));
-    assert.deepEqual(many, ['craft wooden_sword x1', 'hunt beef x8']);
+    assert.deepEqual(many, ['place crafting_table', 'craft wooden_sword x1', 'hunt beef x8']);
 });
 
 test('what nothing gives is reported with the missing piece', () => {
@@ -111,7 +142,7 @@ test('building: materials first and in one go, what is in the way dug out, botto
     const high = at(1, 2, 65);
     const taken = at(3, 2);
     const from = state({
-        inventory: { cobblestone: 1, stone_pickaxe: 1 },
+        inventory: { cobblestone: 1, stone_pickaxe: 1, stick: 2, crafting_table: 1 },
         visible: { stone: 4 },
         cells: { ...ground(low, taken), [cellKey(taken)]: 'dirt' },
     });
@@ -151,17 +182,21 @@ test('walled in by its own work: everything else is still planned', () => {
 
 test('digging rock asks for a pickaxe that lasts', () => {
     const rock = at(1, 0);
-    const from = state({ inventory: { wooden_pickaxe: 1, cobblestone: 3, stick: 2, crafting_table: 1 }, cells: { [cellKey(rock)]: 'stone' } });
-    assert.deepEqual(steps({ kind: 'block', at: rock, blocks: [AIR] }, from), ['craft stone_pickaxe x1', 'dig']);
+    const from = state({ inventory: { wooden_pickaxe: 1, cobblestone: 3, stick: 4, crafting_table: 1 }, cells: { [cellKey(rock)]: 'stone' } });
+    assert.deepEqual(steps({ kind: 'block', at: rock, blocks: [AIR] }, from), ['place crafting_table', 'craft stone_pickaxe x1', 'take back crafting_table', 'dig']);
 });
 
 test('a monster close by is fought, a creeper is fled, and a weak bot gets away', () => {
     const zombie = state({ threats: [{ id: 1, kind: 'zombie', at: at(3, 0) }] });
-    assert.deepEqual(steps({ kind: 'clear', within: 6 }, zombie), ['fight']);
+    // Armed: fight. The makings of a sword at hand: make it, then fight. Bare hands: run.
+    assert.deepEqual(steps({ kind: 'clear', within: 6 }, { ...zombie, inventory: { stone_sword: 1 } }), ['fight']);
+    assert.deepEqual(steps({ kind: 'clear', within: 6 }, { ...zombie, inventory: { cobblestone: 2, stick: 1, crafting_table: 1 } }), ['place crafting_table', 'craft stone_sword x1', 'fight']);
+    assert.deepEqual(steps({ kind: 'clear', within: 6 }, zombie), ['flee']);
     const creeper = state({ threats: [{ id: 1, kind: 'creeper', at: at(3, 0) }] });
-    assert.deepEqual(steps({ kind: 'clear', within: 6 }, creeper), ['flee']);
+    assert.deepEqual(steps({ kind: 'clear', within: 6 }, { ...creeper, inventory: { stone_sword: 1 } }), ['flee']);
     assert.deepEqual(steps({ kind: 'safe', health: 8, within: 12 }, { ...zombie, health: 5 }), ['flee']);
     assert.deepEqual(steps({ kind: 'safe', health: 8, within: 12 }, zombie), []);
+    assert.deepEqual(steps({ kind: 'breath', min: 10 }, state({ air: 4 })), ['surface']);
 });
 
 test('giving: only to a player who is there, and what is missing is obtained first', () => {
@@ -170,4 +205,27 @@ test('giving: only to a player who is there, and what is missing is obtained fir
     assert.ok(!absent.ok && absent.stuck.kind === 'delivered');
     const present = state({ inventory: { oak_planks: 2 }, players: { louis: { at: at(3, 3), distance: 4 } } });
     assert.deepEqual(steps(give, present), ['craft stick x1', 'give stick x4']);
+});
+
+test('obsidian is made, not found: a bucket of water poured over lava, then a diamond pickaxe', () => {
+    const kit = { diamond_pickaxe: 1, stick: 2, crafting_table: 1, bread: 3 };
+    const ready = state({ inventory: { ...kit, bucket: 1 }, visible: { water: 10, lava: 6 } });
+    assert.deepEqual(steps(has(['obsidian'], 4), ready), ['fill a bucket with water', 'pour water over lava', 'mine obsidian x4']);
+    // Lava out of sight is dug for at the bottom of the world, never looked for by walking around.
+    const noLava = steps(has(['obsidian'], 1), state({ inventory: { ...kit, water_bucket: 1 } }));
+    assert.deepEqual(noLava, ['dig for lava', 'pour water over lava', 'mine obsidian x1']);
+});
+
+test('flint comes from gravel, and lights a portal once its frame stands', () => {
+    assert.deepEqual(steps(has(['flint'], 1), state({ visible: { gravel: 3 } })), ['mine flint x1']);
+    const heart = at(0, 1);
+    const frame = state({ inventory: { flint_and_steel: 1 } });
+    assert.deepEqual(steps({ kind: 'block', at: heart, blocks: ['nether_portal'] }, frame), ['light the portal']);
+});
+
+test('hunger: eat what is carried, hunt when the bags are empty, and take meals along before going down', () => {
+    assert.deepEqual(steps({ kind: 'fed', min: 14 }, state({ food: 5, inventory: { cooked_beef: 4 } })), ['eat cooked_beef']);
+    assert.deepEqual(steps({ kind: 'fed', min: 14 }, state({ food: 12, visible: { cow: 0 } })), ['hunt beef x1', 'eat beef']);
+    const miner = state({ inventory: { stone_pickaxe: 1, stick: 2, crafting_table: 1 }, visible: { sheep: 0 } });
+    assert.deepEqual(steps(has(['raw_iron'], 1), miner), ['hunt mutton x3', 'dig for iron_ore', 'mine raw_iron x1']);
 });

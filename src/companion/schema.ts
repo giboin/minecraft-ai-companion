@@ -35,6 +35,7 @@ const TaskRequest = Type.Union([
                 Type.Literal('hole'),
                 Type.Literal('box'),
                 Type.Literal('hollow_box'),
+                Type.Literal('portal'),
                 Type.Literal('fill_space'),
                 Type.Literal('light_space'),
                 Type.Literal('boxes'),

@@ -212,7 +212,7 @@ test('after a death the bot goes back to where it died, and the player hears abo
     await companion.onDeath(grave, 'You died.');
     await until(() => said.includes('Got them.'), 'the report');
     assert.deepEqual(game.here, grave);
-    assert.ok(history.turns.some(t => t.content.includes('going back to pick your things up')));
+    assert.ok(history.turns.some(t => t.content.includes('on your way back to pick your things up')));
     assert.ok(history.turns.some(t => t.content.startsWith('TASK DONE: go back for what was dropped')));
 });
 

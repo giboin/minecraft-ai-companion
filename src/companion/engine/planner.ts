@@ -19,7 +19,9 @@ const pursuit = (atom: Atom): string => (atom.kind === 'has' ? `has:${atom.items
 
 const prerequisites = (action: Action, s: State, know: Knowledge): Condition[] => {
     const needs = operatorOf(action).needs(action, s, know);
-    return [...needs.requires, ...Object.entries(needs.consumes).map(([item, n]) => has([item], n))];
+    // What is used up comes first: gathering it may take the bot far away, and a crafting table
+    // is only worth putting down once everything to craft with is in the bags.
+    return [...Object.entries(needs.consumes).map(([item, n]) => has([item], n)), ...needs.requires];
 };
 
 /**
@@ -128,10 +130,9 @@ export function plan(goal: Condition, state: State, know: Knowledge): PlanResult
                 const name = atom.blocks.join('|');
                 demand.set(name, { blocks: atom.blocks, count: (demand.get(name)?.count ?? 0) + 1 });
             }
-            for (const { blocks, count } of demand.values()) {
-                const stuck = achieve(has(blocks, count));
-                if (stuck) return stuck;
-            }
+            // What cannot be gathered is left to its own cell: either something other than placing
+            // makes it (a portal is lit), or that cell will say what is missing.
+            for (const { blocks, count } of demand.values()) achieve(has(blocks, count));
             // A part that cannot be done yet (a block with nothing to rest on) is left for the next round,
             // when the parts around it are there. The rounds stop when one brings nothing new.
             let firstStuck: Atom | null = null;

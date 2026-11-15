@@ -42,11 +42,16 @@ test('stone pickaxe from nothing, trees out of sight', async () => {
     assert.deepEqual(game.calls.filter(call => call !== 'explore'), [
         'mine oak_log',
         'craft oak_planks',
-        'craft crafting_table',
         'craft stick',
+        'craft crafting_table',
+        // The table is put down, used, and taken along when the bot leaves for the stone.
+        'build',
         'craft wooden_pickaxe',
+        'collect crafting_table',
         'mine cobblestone',
+        'build',
         'craft stone_pickaxe',
+        'collect crafting_table',
     ]);
 });
 
@@ -131,7 +136,7 @@ test('give to an absent player, store without a chest, give nothing', async () =
 
 test('a toss the player did not catch is not reported as given', async () => {
     const { game, executor, reports } = setup();
-    game.inv = { stone_pickaxe: 1 };
+    game.inv = { stone_pickaxe: 1, stick: 2, crafting_table: 1 };
     game.playerCatches = false;
     await executor.submit('replace', [{ type: 'give', items: ['stone_pickaxe'], count: 1, player: 'louis' }]);
     await executor.settled();
@@ -164,14 +169,15 @@ test('digging a room gets a pickaxe first, then digs in rounds until nothing is 
     await executor.settled();
     assert.equal(game.inv.stone_pickaxe, 1);
     assert.equal(game.dug.size, 2 * 4 + 3 * 4 * 2);
-    assert.equal(game.calls.filter(call => call === 'build').length, 4);
+    // Four rounds of digging, and the crafting table put down twice (wooden pickaxe, then stone).
+    assert.equal(game.calls.filter(call => call === 'build').length, 6);
     assert.deepEqual(reports().map(r => r.outcome), ['done']);
     assert.ok(events.some(event => event.type === 'digging' && event.remaining === 32));
 });
 
 test('the dig site is fixed when the task starts and survives a restart', async () => {
     const first = setup();
-    first.game.inv.stone_pickaxe = 1;
+    first.game.inv = { stone_pickaxe: 1, stick: 2, crafting_table: 1 };
     first.game.here = { x: 7, y: 70, z: -3 };
     first.game.way = 'west';
     first.game.digPerGesture = 5;
@@ -190,7 +196,7 @@ test('the dig site is fixed when the task starts and survives a restart', async 
 
     // The bot restarts somewhere else: it still digs the room it started.
     const second = setup();
-    second.game.inv.stone_pickaxe = 1;
+    second.game.inv = { stone_pickaxe: 1, stick: 2, crafting_table: 1 };
     second.game.here = { x: 50, y: 64, z: 50 };
     second.executor.restore(saved);
     await second.executor.settled();
@@ -199,7 +205,7 @@ test('the dig site is fixed when the task starts and survives a restart', async 
 
 test('a room can be dug where the player stands, in a given direction', async () => {
     const { game, executor, reports } = setup();
-    game.inv.stone_pickaxe = 1;
+    game.inv = { stone_pickaxe: 1, stick: 2, crafting_table: 1 };
     game.way = 'north';
     await executor.submit('replace', [
         { type: 'dig', room: { width: 1, length: 2, height: 2, depth: 0 }, where: { kind: 'player', player: 'louis' }, direction: 'east', site: null },
@@ -237,7 +243,7 @@ const dig = (spec: typeof room): Task => ({ type: 'dig', room: spec, where: { ki
 
 test('lighting the last room crafts the torches it needs and places them', async () => {
     const { game, executor, reports } = setup();
-    game.inv = { stone_pickaxe: 1, coal: 1, stick: 1 };
+    game.inv = { stone_pickaxe: 1, crafting_table: 1, coal: 1, stick: 3 };
     await executor.submit('replace', [dig({ width: 5, length: 14, height: 3, depth: 6 }), { type: 'light' }]);
     await executor.settled();
     assert.deepEqual(reports().map(r => r.outcome), ['done', 'done']);
@@ -250,7 +256,7 @@ test('lighting the last room crafts the torches it needs and places them', async
 
 test('filling puts back exactly what was dug, standing on the way out', async () => {
     const { game, executor, reports, rooms } = setup();
-    game.inv = { stone_pickaxe: 1, cobblestone: 64, dirt: 10 };
+    game.inv = { stone_pickaxe: 1, stick: 2, crafting_table: 1, cobblestone: 64, dirt: 10 };
     await executor.submit('replace', [dig(room)]);
     await executor.settled();
     const dugCount = game.dug.size;
@@ -264,7 +270,7 @@ test('filling puts back exactly what was dug, standing on the way out', async ()
 
 test('filling without enough blocks says how many are missing, unless a material was asked for', async () => {
     const { game, executor, reports } = setup();
-    game.inv = { stone_pickaxe: 1, dirt: 5 };
+    game.inv = { stone_pickaxe: 1, stick: 2, crafting_table: 1, dirt: 5 };
     game.visible.add('stone');
     await executor.submit('replace', [dig(room)]);
     await executor.settled();
@@ -293,9 +299,9 @@ const build = (shape: Extract<Task, { type: 'build' }>['shape'], block: string |
 
 test('building a wall fetches the missing blocks, then places them all', async () => {
     const { game, executor, reports, events } = setup();
-    game.inv = { wooden_pickaxe: 1, cobblestone: 4 };
+    game.inv = { wooden_pickaxe: 1, stick: 2, crafting_table: 1, cobblestone: 4 };
     game.visible.add('stone');
-    game.surface = 64;
+    game.groundLevel = 64;
     await executor.submit('replace', [build({ kind: 'wall', width: 5, height: 3 }, 'cobblestone')]);
     await executor.settled();
     assert.deepEqual(reports().map(r => r.outcome), ['done']);
@@ -307,7 +313,7 @@ test('building a wall fetches the missing blocks, then places them all', async (
 
 test('a hole is dug with a pickaxe, and a build is laid out once and survives a restart', async () => {
     const first = setup();
-    first.game.inv.stone_pickaxe = 1;
+    first.game.inv = { stone_pickaxe: 1, stick: 2, crafting_table: 1 };
     first.game.here = { x: 3, y: 70, z: 3 };
     first.game.way = 'east';
     first.game.broken.add('build');
@@ -323,7 +329,7 @@ test('a hole is dug with a pickaxe, and a build is laid out once and survives a 
     assert.ok(task?.type === 'build' && task.cells?.length === 4);
 
     const second = setup();
-    second.game.inv.stone_pickaxe = 1;
+    second.game.inv = { stone_pickaxe: 1, stick: 2, crafting_table: 1 };
     second.game.here = { x: 90, y: 64, z: 90 };
     second.executor.restore(saved);
     await second.executor.settled();
@@ -354,7 +360,7 @@ test('lighting and filling a space the bot perceives, without having dug it', as
 
 test('in the open, a space means the last room dug; with no room either, it is refused', async () => {
     const { game, executor, reports } = setup();
-    game.inv = { stone_pickaxe: 1, torch: 3 };
+    game.inv = { stone_pickaxe: 1, stick: 2, crafting_table: 1, torch: 3 };
     await executor.submit('replace', [build({ kind: 'space', mode: 'light' }, 'torch')]);
     await executor.settled();
     const [none] = reports();
@@ -375,7 +381,7 @@ test('in the open, a space means the last room dug; with no room either, it is r
 
 test('boxes anchored on the last room are counted from its near-left floor corner', async () => {
     const { game, executor } = setup();
-    game.inv = { stone_pickaxe: 1, torch: 2 };
+    game.inv = { stone_pickaxe: 1, stick: 2, crafting_table: 1, torch: 2 };
     await executor.submit('replace', [
         dig({ width: 3, length: 4, height: 2, depth: 0 }),
         build({ kind: 'boxes', boxes: [{ block: 'torch', from: [0, 0, 0], to: [0, 0, 0] }, { block: 'torch', from: [2, 0, 3], to: [2, 0, 3] }] }, 'air', { kind: 'room' }),
@@ -387,7 +393,7 @@ test('boxes anchored on the last room are counted from its near-left floor corne
 
 test('lava in the way stops the digging', async () => {
     const { game, executor, reports } = setup();
-    game.inv.stone_pickaxe = 1;
+    game.inv = { stone_pickaxe: 1, stick: 2, crafting_table: 1 };
     game.lavaAhead = true;
     await executor.submit('replace', [{ type: 'dig', room, where: { kind: 'here' }, direction: null, site: null }]);
     await executor.settled();
@@ -492,6 +498,7 @@ const zombie = (x: number) => ({ id: 1, kind: 'zombie', position: { x, y: 64, z:
 
 test('a monster close by is fought before the task goes on', async () => {
     const { game, executor, reports } = setup();
+    game.inv = { stone_sword: 1 };
     game.visible.add('oak_log');
     game.monsters = [zombie(3)];
     await executor.submit('replace', [obtain('oak_log', 2)]);
@@ -529,6 +536,7 @@ test('a monster far away or a healthy bot out of its reach changes nothing', asy
 test('a monster that cannot be dealt with does not hold the task for ever', async () => {
     const { game, executor, reports } = setup();
     game.visible.add('oak_log');
+    game.inv = { stone_sword: 1 };
     game.monsters = [zombie(3)];
     game.broken.add('fight');
     await executor.submit('replace', [obtain('oak_log', 1)]);
@@ -540,6 +548,7 @@ test('a monster that cannot be dealt with does not hold the task for ever', asyn
 
 test('with nothing to do, a monster still wakes the bot up, and no end of queue is announced', async () => {
     const { game, executor, events } = setup();
+    game.inv = { stone_sword: 1 };
     game.monsters = [zombie(3)];
     await new Promise(resolve => setTimeout(resolve, 1000));
     await executor.settled();
@@ -549,10 +558,98 @@ test('with nothing to do, a monster still wakes the bot up, and no end of queue 
 
 test('ore out of sight is dug for, not looked for by walking around', async () => {
     const { game, executor, reports } = setup();
-    game.inv = { stone_pickaxe: 1 };
+    game.inv = { stone_pickaxe: 1, stick: 4, crafting_table: 1, cooked_beef: 3 };
     game.hidden.set('iron_ore', 3);
     await executor.submit('replace', [obtain('raw_iron', 2)]);
     await executor.settled();
     assert.deepEqual(game.calls, ['tunnel', 'tunnel', 'tunnel', 'mine raw_iron']);
     assert.deepEqual(reports().map(r => r.outcome), ['done']);
+});
+
+test('running out of breath comes before anything else', async () => {
+    const { game, executor, reports } = setup();
+    game.visible.add('oak_log');
+    game.air = 5;
+    game.inv = { stone_sword: 1 };
+    game.monsters = [zombie(3)];
+    await executor.submit('replace', [obtain('oak_log', 1)]);
+    await executor.settled();
+    assert.deepEqual(game.calls, ['surface', 'fight', 'mine oak_log']);
+    assert.deepEqual(reports().map(r => r.outcome), ['done']);
+});
+
+test('going back for dropped things is tried once, and failing does not drop what was asked for', async () => {
+    const { game, executor, reports } = setup();
+    game.visible.add('oak_log');
+    game.broken.add('goTo');
+    await executor.submit('replace', [{ type: 'recover', at: { x: 40, y: 30, z: -12 } }, obtain('oak_log', 1)]);
+    await executor.settled();
+    assert.equal(game.calls.filter(call => call === 'goTo').length, 1);
+    assert.deepEqual(reports().map(r => r.outcome), ['blocked', 'done']);
+    assert.equal(game.inv.oak_log, 1);
+});
+
+test('bare-handed, the bot runs from a monster instead of fighting it', async () => {
+    const { game, executor } = setup();
+    game.visible.add('oak_log');
+    game.monsters = [zombie(3)];
+    await executor.submit('replace', [obtain('oak_log', 1)]);
+    await executor.settled();
+    assert.deepEqual(game.calls, ['flee', 'mine oak_log']);
+});
+
+test('digging in the dark with torches in the bags, the bot lights its way first', async () => {
+    const { game, executor } = setup();
+    game.inv = { stone_pickaxe: 1, stick: 2, crafting_table: 1, torch: 2 };
+    game.visible.add('stone');
+    game.dug.add('0,64,0').add('0,65,0');
+    game.brightness = 3;
+    await executor.submit('replace', [obtain('cobblestone', 2)]);
+    await executor.settled();
+    assert.deepEqual(game.calls, ['build', 'mine cobblestone']);
+    assert.equal(game.placed.get('0,64,0'), 'torch');
+    assert.equal(game.inv.torch, 1);
+
+    // No torch: nothing to light with, the digging goes on in the dark.
+    const without = setup();
+    without.game.inv = { stone_pickaxe: 1, stick: 2, crafting_table: 1 };
+    without.game.visible.add('stone');
+    without.game.brightness = 3;
+    await without.executor.submit('replace', [obtain('cobblestone', 2)]);
+    await without.executor.settled();
+    assert.deepEqual(without.game.calls, ['mine cobblestone']);
+});
+
+test('armor put on as soon as it is made is not made again', async () => {
+    const { game, executor, reports } = setup();
+    game.wearing = { iron_helmet: 1 };
+    await executor.submit('replace', [obtain('iron_helmet', 1)]);
+    await executor.settled();
+    assert.deepEqual(game.calls, []);
+    assert.deepEqual(reports().map(r => r.outcome), ['done']);
+});
+
+test('a nether portal: twelve obsidian in a frame, then the fire', async () => {
+    const { game, executor, reports } = setup();
+    game.inv = { obsidian: 12, flint_and_steel: 1, stone_pickaxe: 1, stick: 2, crafting_table: 1 };
+    game.groundLevel = 64;
+    await executor.submit('replace', [build({ kind: 'portal' }, 'obsidian')]);
+    await executor.settled();
+    assert.deepEqual(reports().map(r => r.outcome), ['done']);
+    const placed = [...game.placed.values()];
+    assert.equal(placed.filter(block => block === 'obsidian').length, 12);
+    assert.equal(placed.filter(block => block === 'nether_portal').length, 1);
+    assert.equal(game.calls.at(-1), 'ignite');
+    assert.equal(game.inv.obsidian, undefined);
+});
+
+test('a hungry bot eats before going on with its task', async () => {
+    const { game, executor } = setup();
+    game.visible.add('oak_log');
+    game.hunger = 6;
+    game.inv = { cooked_beef: 2 };
+    await executor.submit('replace', [obtain('oak_log', 1)]);
+    await executor.settled();
+    assert.deepEqual(game.calls, ['eat cooked_beef', 'mine oak_log']);
+    assert.equal(game.inv.cooked_beef, 1);
 });
