@@ -2,18 +2,20 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Executor } from './executor.ts';
 import { data, FakeGame } from './fake_game.ts';
-import type { ExecutorEvent, ExecutorState, ItemName, Position, Task } from './types.ts';
+import type { ExecutorEvent, ExecutorState, ItemName, Position, RoomRecord, Task } from './types.ts';
 
 function setup() {
     const game = new FakeGame();
     const events: ExecutorEvent[] = [];
     const places = new Map<string, Position>();
+    const rooms: RoomRecord[] = [];
     let saved: ExecutorState = { queue: [], stance: { kind: 'free' } };
     const executor = new Executor({
         data,
         world: game,
         skills: game,
         places,
+        rooms: { last: () => rooms.at(-1), save: record => void rooms.push(record) },
         emit: event => events.push(event),
         persist: state => {
             saved = state;
@@ -21,7 +23,7 @@ function setup() {
         sleep: () => new Promise(resolve => setImmediate(resolve)),
     });
     const reports = () => events.flatMap(event => (event.type === 'task_finished' ? [event.report] : []));
-    return { game, events, places, executor, reports, saved: () => saved };
+    return { game, events, places, rooms, executor, reports, saved: () => saved };
 }
 
 const obtain = (item: ItemName, count = 1): Task => ({ type: 'obtain', items: [item], count });
@@ -211,7 +213,7 @@ test('a room next to the nearest tree, and the cases where the spot cannot be fo
     const small = { width: 1, length: 1, height: 2, depth: 0 };
     await executor.submit('replace', [{ type: 'dig', room: small, where: { kind: 'block', blocks: ['spruce_log'] }, direction: null, site: null }]);
     await executor.settled();
-    assert.deepEqual(game.here, game.blockAt);
+    assert.deepEqual(game.here, game.nearestBlockAt);
     for (const where of [
         { kind: 'block', blocks: ['cherry_log'] },
         { kind: 'player', player: 'nobody' },
@@ -224,6 +226,160 @@ test('a room next to the nearest tree, and the cases where the spot cannot be fo
         reports().map(r => (r.outcome === 'blocked' ? r.reason : r.outcome)),
         ['done', 'not_found', 'player_not_found', 'unknown_place'],
     );
+});
+
+const dig = (spec: typeof room): Task => ({ type: 'dig', room: spec, where: { kind: 'here' }, direction: null, site: null });
+
+test('lighting the last room crafts the torches it needs and places them', async () => {
+    const { game, executor, reports } = setup();
+    game.inv = { stone_pickaxe: 1, coal: 1, stick: 1 };
+    await executor.submit('replace', [dig({ width: 5, length: 14, height: 3, depth: 6 }), { type: 'light' }]);
+    await executor.settled();
+    assert.deepEqual(reports().map(r => r.outcome), ['done', 'done']);
+    // One in the stairs, then a grid in the room: 14 long gives 2 rows, 5 wide gives 1.
+    assert.equal(game.torches.size, 3);
+    // One craft gives four torches, three are placed.
+    assert.equal(game.inv.torch, 1);
+    assert.ok(game.calls.includes('craft torch'));
+});
+
+test('filling puts back exactly what was dug, standing on the way out', async () => {
+    const { game, executor, reports, rooms } = setup();
+    game.inv = { stone_pickaxe: 1, cobblestone: 64, dirt: 10 };
+    await executor.submit('replace', [dig(room)]);
+    await executor.settled();
+    const dugCount = game.dug.size;
+    assert.equal(rooms.at(-1)?.dug.length, dugCount);
+    await executor.submit('replace', [{ type: 'fill', materials: null }]);
+    await executor.settled();
+    assert.deepEqual(reports().map(r => r.outcome), ['done', 'done']);
+    assert.equal(game.dug.size, 0);
+    assert.equal((game.inv.cobblestone ?? 0) + (game.inv.dirt ?? 0), 74 - dugCount);
+    // Every standing spot is still open when it is used: it is filled later, or never.
+    const lastStand = game.stoodAt.at(-1);
+    assert.deepEqual(lastStand, { x: 0, y: 64, z: 1 });
+});
+
+test('filling without enough blocks says how many are missing, unless a material was asked for', async () => {
+    const { game, executor, reports } = setup();
+    game.inv = { stone_pickaxe: 1, dirt: 5 };
+    game.visible.add('stone');
+    await executor.submit('replace', [dig(room)]);
+    await executor.settled();
+    await executor.submit('replace', [{ type: 'fill', materials: null }]);
+    await executor.settled();
+    const short = reports().at(-1);
+    assert.ok(short?.outcome === 'blocked' && short.reason === 'missing_blocks' && short.subject === String(game.dug.size - 5));
+
+    await executor.submit('replace', [{ type: 'fill', materials: ['cobblestone'] }]);
+    await executor.settled();
+    assert.equal(reports().at(-1)?.outcome, 'done');
+    assert.equal(game.dug.size, 0);
+    assert.ok(game.calls.includes('mine cobblestone'));
+});
+
+test('lighting or filling before any room was dug is refused', async () => {
+    const { executor, reports } = setup();
+    await executor.submit('replace', [{ type: 'light' }]);
+    await executor.settled();
+    const [report] = reports();
+    assert.ok(report?.outcome === 'blocked' && report.reason === 'no_room');
+});
+
+const build = (shape: Extract<Task, { type: 'build' }>['shape'], block: string | null, where: Extract<Task, { type: 'build' }>['where'] = { kind: 'here' }): Task =>
+    ({ type: 'build', shape, block, where, direction: null, cells: null });
+
+test('building a wall fetches the missing blocks, then places them all', async () => {
+    const { game, executor, reports, events } = setup();
+    game.inv = { wooden_pickaxe: 1, cobblestone: 4 };
+    game.visible.add('stone');
+    await executor.submit('replace', [build({ kind: 'wall', width: 5, height: 3 }, 'cobblestone')]);
+    await executor.settled();
+    assert.deepEqual(reports().map(r => r.outcome), ['done']);
+    assert.equal(game.placed.size, 15);
+    assert.ok([...game.placed.values()].every(block => block === 'cobblestone'));
+    assert.ok(game.calls.includes('mine cobblestone'));
+    assert.ok(events.some(event => event.type === 'building' && event.remaining === 15));
+});
+
+test('a hole is dug with a pickaxe, and a build is laid out once and survives a restart', async () => {
+    const first = setup();
+    first.game.inv.stone_pickaxe = 1;
+    first.game.here = { x: 3, y: 70, z: 3 };
+    first.game.way = 'east';
+    first.game.broken.add('build');
+    await first.executor.submit('replace', [build({ kind: 'hole', width: 1, length: 2, depth: 2 }, 'air')]);
+    // The layout is saved as soon as the task starts, before any block is touched.
+    let saved = first.saved();
+    for (let i = 0; i < 20 && saved.queue[0]?.type === 'build' && !saved.queue[0].cells; i++) {
+        await new Promise(resolve => setImmediate(resolve));
+        saved = first.saved();
+    }
+    await first.executor.submit('replace', []);
+    const [task] = saved.queue;
+    assert.ok(task?.type === 'build' && task.cells?.length === 4);
+
+    const second = setup();
+    second.game.inv.stone_pickaxe = 1;
+    second.game.here = { x: 90, y: 64, z: 90 };
+    second.executor.restore(saved);
+    await second.executor.settled();
+    assert.deepEqual([...second.game.dug].sort(), ['4,68,3', '4,69,3', '5,68,3', '5,69,3']);
+});
+
+test('lighting and filling a space the bot perceives, without having dug it', async () => {
+    const { game, executor, reports } = setup();
+    game.inv = { torch: 5, dirt: 30 };
+    game.here = { x: 1, y: 40, z: 1 };
+    const cave = [];
+    for (let x = 0; x < 3; x++) for (let z = 0; z < 4; z++) for (let y = 40; y < 42; y++) cave.push({ x, y, z });
+    for (const cell of cave) game.dug.add(`${cell.x},${cell.y},${cell.z}`);
+    game.perceived = cave;
+
+    await executor.submit('replace', [build({ kind: 'space', mode: 'light' }, 'torch')]);
+    await executor.settled();
+    assert.deepEqual([...game.placed.entries()], [['1,40,1', 'torch']]);
+
+    await executor.submit('replace', [build({ kind: 'space', mode: 'fill' }, null)]);
+    await executor.settled();
+    assert.deepEqual(reports().map(r => r.outcome), ['done', 'done']);
+    // Everything is dirt now, except the two blocks the bot stands in.
+    const dirt = [...game.placed.values()].filter(block => block === 'dirt').length;
+    assert.equal(dirt, cave.length - 2);
+    assert.equal(game.inv.dirt, 30 - dirt);
+});
+
+test('in the open, a space means the last room dug; with no room either, it is refused', async () => {
+    const { game, executor, reports } = setup();
+    game.inv = { stone_pickaxe: 1, torch: 3 };
+    await executor.submit('replace', [build({ kind: 'space', mode: 'light' }, 'torch')]);
+    await executor.settled();
+    const [none] = reports();
+    assert.ok(none?.outcome === 'blocked' && none.reason === 'no_space');
+
+    await executor.submit('replace', [dig(room), build({ kind: 'space', mode: 'light' }, 'torch')]);
+    await executor.settled();
+    assert.equal(reports().at(-1)?.outcome, 'done');
+    assert.equal(game.torches.size, 1);
+
+    game.perceived = null;
+    game.here = { x: 500, y: 64, z: 500 };
+    await executor.submit('replace', [build({ kind: 'space', mode: 'fill' }, 'dirt')]);
+    await executor.settled();
+    const tooBig = reports().at(-1);
+    assert.ok(tooBig?.outcome === 'blocked' && tooBig.reason === 'too_big');
+});
+
+test('boxes anchored on the last room are counted from its near-left floor corner', async () => {
+    const { game, executor } = setup();
+    game.inv = { stone_pickaxe: 1, torch: 2 };
+    await executor.submit('replace', [
+        dig({ width: 3, length: 4, height: 2, depth: 0 }),
+        build({ kind: 'boxes', boxes: [{ block: 'torch', from: [0, 0, 0], to: [0, 0, 0] }, { block: 'torch', from: [2, 0, 3], to: [2, 0, 3] }] }, 'air', { kind: 'room' }),
+    ]);
+    await executor.settled();
+    // Dug from (0,64,0) facing north: the room spans x -1..1, z -1..-4.
+    assert.deepEqual([...game.placed.keys()].sort(), ['-1,64,-1', '1,64,-4']);
 });
 
 test('lava in the way stops the digging', async () => {

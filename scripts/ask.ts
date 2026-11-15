@@ -52,6 +52,12 @@ function describe(event: Event): string | null {
             return `exploring for ${(event.searchFor as string[]).slice(0, 4).join(', ')}`;
         case 'digging':
             return `digging: ${event.remaining} blocks left`;
+        case 'building':
+            return `building: ${event.remaining} blocks left`;
+        case 'lighting':
+            return `lighting: ${event.remaining} torches to place`;
+        case 'filling':
+            return `filling: ${event.remaining} blocks to put back`;
         case 'task_finished': {
             const report = event.report as any;
             return report.outcome === 'done'

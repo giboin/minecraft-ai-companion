@@ -1,5 +1,6 @@
 // Shared vocabulary of the companion loop. Nothing here depends on mineflayer.
-import type { Facing, RoomSpec, Site } from './room.ts';
+import type { Facing, FillColumn, RoomSpec, Site } from './room.ts';
+import type { PlannedCell, Shape } from './shapes.ts';
 
 export type ItemName = string;
 export type BlockName = string;
@@ -38,6 +39,8 @@ export interface GameData {
     stackSize(item: ItemName): number;
     /** True when the item can be placed as a block. */
     isBlock(item: ItemName): boolean;
+    /** True for a block one can walk through once placed (torch, flower…). */
+    isWalkThrough(block: BlockName): boolean;
     recipes(item: ItemName): readonly Recipe[];
     blockSources(item: ItemName): readonly BlockSource[];
     /** Farm animals that drop the item when killed. */
@@ -132,6 +135,23 @@ export type Task =
     | { readonly type: 'mark'; readonly place: string }
     | { readonly type: 'explore' }
     /**
+     * Build a shape. `block` is null only for filling a space with whatever is carried.
+     * `cells` is null until the task starts: the shape is then laid out from where the bot
+     * stands (after going `where` asked) and saved, so a restart continues the same build.
+     */
+    | {
+          readonly type: 'build';
+          readonly shape: Shape;
+          readonly block: BlockName | null;
+          readonly where: BuildLocation;
+          readonly direction: Facing | null;
+          readonly cells: readonly PlannedCell[] | null;
+      }
+    /** Put torches in the last room dug. */
+    | { readonly type: 'light' }
+    /** Fill the last room dug back in, with `materials` or with whatever building blocks are carried when null. */
+    | { readonly type: 'fill'; readonly materials: readonly ItemName[] | null }
+    /**
      * `site` is null until the task starts: the bot first goes `where` asked, then the room
      * is dug from where it stands, towards `direction` (the way it faces when null).
      */
@@ -142,6 +162,23 @@ export type Task =
           readonly direction: Facing | null;
           readonly site: Site | null;
       };
+
+/** A room the bot dug: what it needs to light it or fill it back later. */
+export interface RoomRecord {
+    readonly room: RoomSpec;
+    readonly site: Site;
+    /** The blocks that were solid before the digging. */
+    readonly dug: readonly Position[];
+}
+
+export interface Rooms {
+    /** The room dug most recently. */
+    last(): RoomRecord | undefined;
+    save(record: RoomRecord): void;
+}
+
+/** Where to build: like a dig location, or in the frame of the last room dug. */
+export type BuildLocation = DigLocation | { readonly kind: 'room' };
 
 /** Where a room is to be dug. */
 export type DigLocation =
@@ -166,7 +203,9 @@ export type FailureCode =
     /** Items were tossed towards the player, who did not pick them up. */
     | 'not_received'
     /** Water or lava next to a block to dig. */
-    | 'hazard';
+    | 'hazard'
+    /** Ran out of blocks to place. */
+    | 'missing_blocks';
 
 export type TaskBlockReason =
     | BlockedReason
@@ -176,6 +215,12 @@ export type TaskBlockReason =
     /** The same step failed several times in a row. */
     | 'step_failed'
     | 'nothing_to_give'
+    /** Lighting or filling was asked before any room was dug. */
+    | 'no_room'
+    /** No enclosed space around to light or fill. */
+    | 'no_space'
+    /** The build has more blocks than the bot takes on at once. */
+    | 'too_big'
     | 'unknown_place';
 
 export type TaskReport =
@@ -196,6 +241,9 @@ export type ExecutorEvent =
     | { readonly type: 'progress'; readonly item: ItemName; readonly have: number }
     | { readonly type: 'exploring'; readonly searchFor: readonly string[] }
     | { readonly type: 'digging'; readonly remaining: number }
+    | { readonly type: 'building'; readonly remaining: number }
+    | { readonly type: 'lighting'; readonly remaining: number }
+    | { readonly type: 'filling'; readonly remaining: number }
     | { readonly type: 'interrupted' }
     | { readonly type: 'resumed' }
     /** `dropped` lists the queued tasks abandoned along with a blocked one. */
@@ -226,6 +274,12 @@ export interface Skills {
     hunt(mobs: readonly MobName[], item: ItemName, count: number): Promise<SkillOutcome>;
     /** One exploration hop, stopping early when one of the blocks (or animals) comes in sight. */
     explore(searchFor: readonly string[], kind: 'blocks' | 'mobs'): Promise<SkillOutcome>;
+    /** Carry out planned cells in order: dig those marked air, place the others. */
+    build(cells: readonly PlannedCell[]): Promise<SkillOutcome>;
+    /** Put a torch on each of these floor blocks that has none. */
+    placeTorches(spots: readonly Position[]): Promise<SkillOutcome>;
+    /** Put blocks back, column by column, taking them from `materials`. */
+    fill(columns: readonly FillColumn[], materials: readonly ItemName[]): Promise<SkillOutcome>;
     /** Clear the given blocks, in order, skipping those already open. */
     dig(cells: readonly Position[]): Promise<SkillOutcome>;
     give(player: string, item: ItemName, count: number): Promise<SkillOutcome>;
@@ -255,6 +309,13 @@ export interface WorldView {
     chestNearby(): boolean;
     vitals(): Vitals;
     facing(): Facing;
+    /** Name of the block at a position, null when the area is not loaded. */
+    blockAt(position: Position): BlockName | null;
+    /**
+     * What the bot perceives as the enclosed space around a position: the connected
+     * walk-through blocks that have a roof. Empty in the open, null beyond `limit` blocks.
+     */
+    openSpace(from: Position, limit: number): Position[] | null;
     /** How many of these blocks are still solid. */
     solidCount(cells: readonly Position[]): number;
 }

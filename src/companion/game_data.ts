@@ -126,6 +126,7 @@ export function createGameData(version: string): GameData {
         itemNames: () => names,
         stackSize: item => data.itemsByName[item]?.stackSize ?? 64,
         isBlock: item => data.blocksByName[item] !== undefined,
+        isWalkThrough: block => data.blocksByName[block]?.boundingBox === 'empty',
         recipes: item => recipesByItem.get(item) ?? none,
         blockSources: item => sourcesByItem.get(item) ?? none,
         mobSources: item => mobsByItem.get(item) ?? none,

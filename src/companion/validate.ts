@@ -1,8 +1,9 @@
 import { resolveItem } from './items.ts';
 import { plan } from './planner.ts';
 import { roomProblem } from './room.ts';
+import { type Box, type Shape, shapeProblem } from './shapes.ts';
 import type { TaskRequest, Turn } from './schema.ts';
-import type { DigLocation, GameData, ItemName, Stance, Task, WorldView } from './types.ts';
+import type { BlockName, BuildLocation, DigLocation, GameData, ItemName, Stance, Task, WorldView } from './types.ts';
 
 export interface ValidationContext {
     readonly data: GameData;
@@ -10,6 +11,8 @@ export interface ValidationContext {
     /** Player the turn answers to; null when the turn was triggered by a report. */
     readonly player: string | null;
     readonly knownPlaces: readonly string[];
+    /** True once the bot has dug a room it can light or fill. */
+    readonly hasRoom: boolean;
 }
 
 export type Validation =
@@ -49,6 +52,110 @@ function resolveDigLocation(at: string | null, context: ValidationContext): DigL
     if (blocks.length > 0) return { kind: 'block', blocks };
     const known = context.knownPlaces.length > 0 ? context.knownPlaces.join(', ') : 'none yet';
     return `I do not know where "${at}" is. "at" can be null (where I stand), "player", a named place (${known}), or a block to dig next to, like "spruce_log" or "chest".`;
+}
+
+const AT_ROOM = new Set(['room', 'the_room', 'piece', 'la_piece', 'salle']);
+
+/** A block name as the model wrote it, turned into a block of this game version. */
+function resolveBlock(name: string, context: ValidationContext): BlockName | string {
+    if (name.trim().toLowerCase() === 'air') return 'air';
+    const resolved = resolveItem(name, context.data);
+    if (!resolved.ok) return unknownItem(name, resolved.suggestions);
+    const blocks = resolved.items.filter(item => context.data.isBlock(item));
+    if (blocks.length === 0) return `"${name}" is not a block, it cannot be placed.`;
+    // Any plank will do: prefer the variant already carried.
+    const inventory = context.world.inventory();
+    return blocks.find(block => (inventory[block] ?? 0) > 0) ?? blocks[0] ?? name;
+}
+
+function resolveBuild(request: Extract<TaskRequest, { type: 'build' }>, context: ValidationContext): Task | string {
+    const { width, length, height } = request;
+    const need = (label: string, value: number | null): number | string =>
+        value === null ? `a ${request.shape} needs "${label}".` : value;
+    const sizes = (...labels: ('width' | 'length' | 'height')[]): number[] | string => {
+        const values: number[] = [];
+        for (const label of labels) {
+            const value = need(label, request[label]);
+            if (typeof value === 'string') return value;
+            values.push(value);
+        }
+        return values;
+    };
+
+    let shape: Shape;
+    let block: BlockName | null | string = request.block === null ? null : resolveBlock(request.block, context);
+    switch (request.shape) {
+        case 'single':
+            shape = { kind: 'single' };
+            break;
+        case 'wall': {
+            const dims = sizes('width', 'height');
+            if (typeof dims === 'string') return dims;
+            shape = { kind: 'wall', width: dims[0]!, height: dims[1]! };
+            break;
+        }
+        case 'floor': {
+            const dims = sizes('width', 'length');
+            if (typeof dims === 'string') return dims;
+            shape = { kind: 'floor', width: dims[0]!, length: dims[1]! };
+            break;
+        }
+        case 'pillar': {
+            const dims = sizes('height');
+            if (typeof dims === 'string') return dims;
+            shape = { kind: 'pillar', height: dims[0]! };
+            break;
+        }
+        case 'hole': {
+            const dims = sizes('width', 'length', 'height');
+            if (typeof dims === 'string') return dims;
+            shape = { kind: 'hole', width: dims[0]!, length: dims[1]!, depth: dims[2]! };
+            block = 'air';
+            break;
+        }
+        case 'box':
+        case 'hollow_box': {
+            const dims = sizes('width', 'length', 'height');
+            if (typeof dims === 'string') return dims;
+            shape = { kind: 'box', width: dims[0]!, length: dims[1]!, height: dims[2]!, hollow: request.shape === 'hollow_box' };
+            break;
+        }
+        case 'fill_space':
+            shape = { kind: 'space', mode: 'fill' };
+            break;
+        case 'light_space':
+            shape = { kind: 'space', mode: 'light' };
+            block = 'torch';
+            break;
+        case 'boxes': {
+            const boxes: Box[] = [];
+            for (const entry of request.boxes) {
+                const of = resolveBlock(entry.block, context);
+                if (context.data.hasItem(of) || of === 'air') {
+                    const [r0 = 0, u0 = 0, f0 = 0] = entry.from;
+                    const [r1 = 0, u1 = 0, f1 = 0] = entry.to;
+                    boxes.push({ block: of, from: [r0, u0, f0], to: [r1, u1, f1] });
+                } else return of;
+            }
+            shape = { kind: 'boxes', boxes };
+            block = 'air';
+            break;
+        }
+    }
+    if (typeof block === 'string' && block !== 'air' && !context.data.isBlock(block)) return block;
+    if (block === null && shape.kind !== 'space') return `a ${request.shape} needs a "block".`;
+    if (block === 'air' && shape.kind !== 'hole' && shape.kind !== 'boxes') return 'use the "hole" shape to dig, "air" is not a building block.';
+    const problem = shapeProblem(shape);
+    if (problem) return problem;
+
+    let where: BuildLocation | string;
+    if (AT_ROOM.has((request.at ?? '').trim().toLowerCase().replace(/\s+/g, '_'))) {
+        where = context.hasRoom ? { kind: 'room' } : 'I have not dug a room yet, so "at": "room" means nothing.';
+    } else {
+        where = resolveDigLocation(request.at, context);
+    }
+    if (typeof where === 'string') return where;
+    return { type: 'build', shape, block, where, direction: request.direction, cells: null };
 }
 
 function resolveTask(request: TaskRequest, context: ValidationContext): Task | string {
@@ -100,6 +207,8 @@ function resolveTask(request: TaskRequest, context: ValidationContext): Task | s
         }
         case 'explore':
             return { type: 'explore' };
+        case 'build':
+            return resolveBuild(request, context);
         case 'dig': {
             const room = { width: request.width, length: request.length, height: request.height, depth: request.depth ?? 0 };
             const problem = roomProblem(room);

@@ -109,6 +109,7 @@ export class Companion {
             world: options.world,
             skills: options.skills,
             places: options.memory,
+            rooms: options.memory,
             emit: event => this.onExecutorEvent(event),
             persist: state => options.memory.saveExecutorState(state),
             ...(options.sleep ? { sleep: options.sleep } : {}),
@@ -264,12 +265,14 @@ export class Companion {
             .map(([label]) => label)
             .join(', ');
         const position = world.position();
+        const room = this.options.memory.last();
         return [
             `[STATE] Health ${vitals.health}/20, food ${vitals.food}/20, ${vitals.night ? 'night' : 'day'}. Position ${position.x} ${position.y} ${position.z}.`,
             `Inventory: ${inventory || 'empty'}.`,
             `Current task: ${current ? describeTask(current) : 'none'}${queued.length > 0 ? `, then: ${queued.map(describeTask).join('; ')}` : ''}.`,
             `Stance: ${describeStance(stance)}.`,
             `In sight: ${inSight || 'nothing notable'}.`,
+            ...(room ? [`Last room you dug: ${room.room.width} wide, ${room.room.length} long, ${room.room.height} high.`] : []),
         ].join('\n');
     }
 
@@ -282,6 +285,7 @@ export class Companion {
             world,
             player: this.speaker,
             knownPlaces: memory.placeNames(),
+            hasRoom: memory.last() !== undefined,
         });
 
         this.options.observe?.({ type: 'turn', trigger: trigger.kind, turn });
@@ -387,6 +391,32 @@ export class Companion {
             case 'explore':
                 tasks.push({ type: command });
                 break;
+            case 'build': {
+                // !build <shape> [block] [numbers…] [player|place|block|room] [direction]
+                const shapes = ['single', 'wall', 'floor', 'pillar', 'hole', 'box', 'hollow_box', 'fill_space', 'light_space'] as const;
+                const directions = ['north', 'south', 'east', 'west'] as const;
+                const shape = shapes.find(name => name === first);
+                if (!shape) {
+                    this.say(`Usage: !build <${shapes.join('|')}> [block] [width length height] [where] [direction]`);
+                    return;
+                }
+                const words = args.slice(1).filter(word => !/^\d+$/.test(word));
+                const numbers = args.slice(1).filter(word => /^\d+$/.test(word)).map(Number);
+                const direction = directions.find(name => words.includes(name)) ?? null;
+                const names = words.filter(word => !directions.some(name => name === word));
+                // Shapes that take a block read it first; what is left says where.
+                const takesBlock = shape !== 'hole' && shape !== 'light_space';
+                const block = takesBlock ? (names.shift() ?? null) : null;
+                const [n1 = null, n2 = null, n3 = null] = numbers;
+                const sizes =
+                    shape === 'wall'
+                        ? { width: n1, length: null, height: n2 }
+                        : shape === 'pillar'
+                          ? { width: null, length: null, height: n1 }
+                          : { width: n1, length: n2, height: n3 };
+                tasks.push({ type: 'build', shape, block, ...sizes, at: names[0] ?? null, direction, boxes: [] });
+                break;
+            }
             case 'dig': {
                 const [width, length, height, depth = 0] = args.slice(0, 4).map(Number);
                 // What follows the numbers: a direction and/or a location, in any order.
@@ -429,13 +459,13 @@ export class Companion {
                 this.say(this.stateText().replaceAll('\n', ' '));
                 return;
             default:
-                this.say('Commands: !obtain !give !store !come !goto !mark !explore !dig !stance !stop !plan !state');
+                this.say('Commands: !obtain !give !store !come !goto !mark !explore !dig !build !stance !stop !plan !state');
                 return;
         }
 
         const validation = validateTurn(
             { queue, tasks, stance, remember: [], reply: '' },
-            { data, world, player, knownPlaces: memory.placeNames() },
+            { data, world, player, knownPlaces: memory.placeNames(), hasRoom: memory.last() !== undefined },
         );
         if (!validation.ok) {
             this.say(validation.errors.join(' '));

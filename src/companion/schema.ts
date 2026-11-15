@@ -8,6 +8,14 @@ const strict = { additionalProperties: false } as const;
 // Every field is required and nullable rather than optional: OpenAI's strict mode refuses optional fields.
 const Count = Type.Union([Type.Integer(), Type.Null()]);
 
+const Direction = Type.Union([
+    Type.Literal('north'),
+    Type.Literal('south'),
+    Type.Literal('east'),
+    Type.Literal('west'),
+    Type.Null(),
+]);
+
 const TaskRequest = Type.Union([
     Type.Object({ type: Type.Literal('obtain'), item: Type.String(), count: Count }, strict),
     Type.Object({ type: Type.Literal('give'), item: Type.String(), count: Count }, strict),
@@ -18,19 +26,47 @@ const TaskRequest = Type.Union([
     Type.Object({ type: Type.Literal('explore') }, strict),
     Type.Object(
         {
+            type: Type.Literal('build'),
+            shape: Type.Union([
+                Type.Literal('single'),
+                Type.Literal('wall'),
+                Type.Literal('floor'),
+                Type.Literal('pillar'),
+                Type.Literal('hole'),
+                Type.Literal('box'),
+                Type.Literal('hollow_box'),
+                Type.Literal('fill_space'),
+                Type.Literal('light_space'),
+                Type.Literal('boxes'),
+            ]),
+            block: Type.Union([Type.String(), Type.Null()]),
+            width: Count,
+            length: Count,
+            height: Count,
+            at: Type.Union([Type.String(), Type.Null()]),
+            direction: Direction,
+            boxes: Type.Array(
+                Type.Object(
+                    {
+                        block: Type.String(),
+                        from: Type.Array(Type.Integer(), { minItems: 3, maxItems: 3 }),
+                        to: Type.Array(Type.Integer(), { minItems: 3, maxItems: 3 }),
+                    },
+                    strict,
+                ),
+            ),
+        },
+        strict,
+    ),
+    Type.Object(
+        {
             type: Type.Literal('dig'),
             width: Type.Integer(),
             length: Type.Integer(),
             height: Type.Integer(),
             depth: Count,
             at: Type.Union([Type.String(), Type.Null()]),
-            direction: Type.Union([
-                Type.Literal('north'),
-                Type.Literal('south'),
-                Type.Literal('east'),
-                Type.Literal('west'),
-                Type.Null(),
-            ]),
+            direction: Direction,
         },
         strict,
     ),

@@ -1,5 +1,6 @@
 // The only place where the companion touches Mindcraft's JavaScript: everything the
 // rest of the companion sees of the game goes through the typed ports implemented here.
+import { Vec3 } from 'vec3';
 import * as skills from '../agent/library/skills.js';
 import * as gestures from './gestures.ts';
 import type { CompanionBot } from './gestures.ts';
@@ -74,6 +75,9 @@ export function createSkills(agent: AgentHandle): Skills {
         hunt: (mobs, item, count) => act('hunt', MINUTES.long, () => gestures.hunt(bot, mobs, item, count)),
         explore: (searchFor, kind) => act('explore', MINUTES.short, () => gestures.explore(bot, searchFor, kind)),
         dig: cells => act('dig', MINUTES.dig, () => gestures.dig(bot, cells)),
+        build: cells => act('build', MINUTES.dig, () => gestures.build(bot, cells)),
+        placeTorches: spots => act('light', MINUTES.long, () => gestures.placeTorches(bot, spots)),
+        fill: (columns, materials) => act('fill', MINUTES.dig, () => gestures.fill(bot, columns, materials)),
         give: (player, item, count) =>
             act('give', MINUTES.short, async () => {
                 if (playerMissing(player)) return 'player_not_found';
@@ -162,6 +166,8 @@ export function createWorldView(agent: AgentHandle): WorldView {
             if (Math.abs(dx) > Math.abs(dz)) return dx > 0 ? 'east' : 'west';
             return dz > 0 ? 'south' : 'north';
         },
+        blockAt: position => bot.blockAt(new Vec3(position.x, position.y, position.z))?.name ?? null,
+        openSpace: (from, limit) => gestures.openSpace(bot, from, limit),
         solidCount: cells => cells.filter(cell => gestures.isDiggable(bot, cell)).length,
         vitals: () => ({
             health: Math.round(bot.health),

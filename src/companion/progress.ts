@@ -8,6 +8,9 @@ export const DEFAULT_LINES = {
     smelt: 'Smelting {item}.',
     exploring: 'Nothing around here, I am looking further.',
     digging: 'Digging, {count} blocks to go.',
+    building: 'Building, {count} blocks to go.',
+    lighting: 'Placing {count} torches.',
+    filling: 'Filling in, {count} blocks to go.',
     interrupted: 'Hold on, something came up.',
     resumed: 'Back to it.',
     done: 'Done: {task}.',
@@ -26,6 +29,10 @@ const REASONS: Readonly<Record<TaskBlockReason, string>> = {
     no_chest: 'there is no chest nearby',
     chest_full: 'the nearby chests are full',
     player_not_found: '{subject} is not in sight',
+    missing_blocks: 'I am {subject} blocks short',
+    no_room: 'I have not dug a room yet',
+    no_space: 'I am out in the open, I see no enclosed space to work on here',
+    too_big: 'that is more blocks than I take on at once',
     hazard: 'I hit water or lava and stopped digging',
     not_received: 'I tossed the {subject} on the ground near you but you did not pick it up',
     unreachable: 'could not reach {subject}',
@@ -62,6 +69,37 @@ export function describeTask(task: Task): string {
             return `remember this place as ${task.place}`;
         case 'explore':
             return 'explore';
+        case 'build': {
+            const { shape } = task;
+            const what =
+                shape.kind === 'space'
+                    ? shape.mode === 'light'
+                        ? 'light the space with torches'
+                        : `fill the space in${task.block ? ` with ${task.block}` : ''}`
+                    : shape.kind === 'hole'
+                      ? `dig a ${shape.width}x${shape.length} hole ${shape.depth} deep`
+                      : shape.kind === 'boxes'
+                        ? `build ${shape.boxes.length} box(es) of blocks`
+                        : shape.kind === 'single'
+                          ? `place one ${task.block}`
+                          : `build a ${task.block} ${shape.kind}`;
+            const { where } = task;
+            const spot =
+                where.kind === 'here'
+                    ? ''
+                    : where.kind === 'room'
+                      ? ' in the room'
+                      : where.kind === 'player'
+                        ? ` where ${where.player} stands`
+                        : where.kind === 'place'
+                          ? ` at ${where.place}`
+                          : ` next to the nearest ${itemsLabel(where.blocks)}`;
+            return what + spot;
+        }
+        case 'light':
+            return 'light the room with torches';
+        case 'fill':
+            return `fill the room back in${task.materials ? ` with ${itemsLabel(task.materials)}` : ''}`;
         case 'dig': {
             const { width, length, height, depth } = task.room;
             const { where } = task;
@@ -147,7 +185,10 @@ export class Progress {
                 message = this.line('exploring');
                 break;
             case 'digging':
-                message = this.line('digging', { count: String(event.remaining) });
+            case 'building':
+            case 'lighting':
+            case 'filling':
+                message = this.line(event.type, { count: String(event.remaining) });
                 break;
             case 'interrupted':
                 message = this.line('interrupted');

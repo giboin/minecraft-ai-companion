@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { roomCells, roomProblem } from './room.ts';
+import { cellKey, fillColumns, roomCells, roomProblem, torchSpots } from './room.ts';
 
 const origin = { x: 100, y: 64, z: 200 };
 const key = (p: { x: number; y: number; z: number }) => `${p.x},${p.y},${p.z}`;
@@ -57,4 +57,49 @@ test('limits', () => {
     assert.match(roomProblem({ width: 40, length: 5, height: 3, depth: 10 }) ?? '', /width/);
     assert.match(roomProblem({ width: 4, length: 5, height: 9, depth: 10 }) ?? '', /height/);
     assert.match(roomProblem({ width: 4, length: 5, height: 3, depth: 200 }) ?? '', /depth/);
+});
+
+test('torches: one in a small room, a grid in a large one, some in long stairs', () => {
+    const site = { origin, facing: 'north' as const };
+    assert.equal(torchSpots({ width: 3, length: 3, height: 2, depth: 2 }, site).length, 1);
+    const large = torchSpots({ width: 14, length: 14, height: 3, depth: 13 }, site);
+    // Two in the 13 steps, then a 2 by 2 grid: spots at 2 and 8 cover 14 blocks.
+    assert.equal(large.length, 2 + 2 * 2);
+    // All on a floor block that is part of the dig.
+    const { stairs, room } = roomCells({ width: 14, length: 14, height: 3, depth: 13 }, site);
+    const cells = new Set([...stairs, ...room].map(cellKey));
+    assert.ok(large.every(spot => cells.has(cellKey(spot))));
+});
+
+test('filling never stands on a block already filled, nor inside the column being filled', () => {
+    const spec = { width: 5, length: 4, height: 3, depth: 3 };
+    const site = { origin, facing: 'east' as const };
+    const { stairs, room } = roomCells(spec, site);
+    const columns = fillColumns(spec, site, [...stairs, ...room]);
+    assert.equal(columns.reduce((sum, column) => sum + column.cells.length, 0), stairs.length + room.length);
+    const filled = new Set<string>();
+    for (const column of columns) {
+        const own = new Set(column.cells.map(cellKey));
+        for (const dy of [0, 1]) {
+            const body = cellKey({ ...column.stand, y: column.stand.y + dy });
+            assert.ok(!filled.has(body), `standing in a filled block at ${body}`);
+            assert.ok(!own.has(body), `standing in the column being filled at ${body}`);
+        }
+        // Within reach: at most three blocks away horizontally.
+        const floor = column.cells[0]!;
+        assert.ok(Math.hypot(floor.x - column.stand.x, floor.z - column.stand.z) <= 3);
+        assert.deepEqual(column.cells.map(cell => cell.y), [...column.cells.map(cell => cell.y)].sort((a, b) => a - b));
+        for (const cell of column.cells) filled.add(cellKey(cell));
+    }
+});
+
+test('only blocks that were dug are put back', () => {
+    const spec = { width: 1, length: 1, height: 2, depth: 2 };
+    const site = { origin, facing: 'south' as const };
+    const { stairs, room } = roomCells(spec, site);
+    // The top of the first step was open air before the digging.
+    const dug = [...stairs, ...room].filter(cell => cell.y <= origin.y);
+    const cells = fillColumns(spec, site, dug).flatMap(column => column.cells);
+    assert.equal(cells.length, dug.length);
+    assert.ok(cells.every(cell => cell.y <= origin.y));
 });

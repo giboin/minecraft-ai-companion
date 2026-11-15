@@ -8,6 +8,8 @@ import pathfinder from 'mineflayer-pathfinder';
 import * as skills from '../agent/library/skills.js';
 import * as world from '../agent/library/world.js';
 import { isHostile, mustCollectManually } from '../utils/mcdata.js';
+import type { FillColumn } from './room.ts';
+import type { PlannedCell } from './shapes.ts';
 import type { BlockName, FailureCode, ItemName, MobName, Position } from './types.ts';
 
 /** The mineflayer bot plus what Mindcraft bolts onto it. */
@@ -165,6 +167,132 @@ export async function dig(bot: CompanionBot, cells: readonly Position[]): Promis
         dug++;
     }
     console.log(`[dig] ${dug} blocks dug`);
+    return undefined;
+}
+
+// ---- perception ------------------------------------------------------------------
+
+const ROOF_SEARCH = 8;
+
+/**
+ * The enclosed space around a position, as the bot perceives it: the walk-through blocks
+ * connected to it that have a roof over them. Out in the open nothing has a roof, so the
+ * result is empty; a cave or a room comes back whole. Null when it exceeds `limit` blocks.
+ */
+export function openSpace(bot: CompanionBot, from: Position, limit: number): Position[] | null {
+    const at = (cell: Position) => bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z));
+    const walkThrough = (cell: Position) => {
+        const block = at(cell);
+        return block !== null && block.boundingBox === 'empty' && !isLiquid(block);
+    };
+    const roofed = (cell: Position) => {
+        for (let dy = 1; dy <= ROOF_SEARCH; dy++) {
+            if (at({ ...cell, y: cell.y + dy })?.boundingBox === 'block') return true;
+        }
+        return false;
+    };
+    const inside = (cell: Position) => walkThrough(cell) && roofed(cell);
+
+    const start = [from, { ...from, y: from.y + 1 }].find(inside);
+    if (!start) return [];
+    const seen = new Set<string>([`${start.x},${start.y},${start.z}`]);
+    const space: Position[] = [start];
+    for (let index = 0; index < space.length; index++) {
+        const cell = space[index]!;
+        for (const [dx, dy, dz] of NEIGHBOURS) {
+            const next = { x: cell.x + dx, y: cell.y + dy, z: cell.z + dz };
+            const key = `${next.x},${next.y},${next.z}`;
+            if (seen.has(key) || !inside(next)) continue;
+            seen.add(key);
+            space.push(next);
+            if (space.length > limit) return null;
+        }
+    }
+    return space;
+}
+
+// ---- build -----------------------------------------------------------------------
+
+/** Carry out planned cells in the given order: dig those marked air, place the others. */
+export async function build(bot: CompanionBot, cells: readonly PlannedCell[]): Promise<FailureCode | undefined> {
+    let dug = 0;
+    let placed = 0;
+    for (const cell of cells) {
+        if (bot.interrupt_code) break;
+        const position = new Vec3Class(cell.x, cell.y, cell.z);
+        const present = bot.blockAt(position);
+        if (cell.block === 'air') {
+            if (!isDiggable(bot, cell)) continue;
+            const liquid = NEIGHBOURS.map(([dx, dy, dz]) => bot.blockAt(position.offset(dx, dy, dz))).find(isLiquid);
+            if (liquid) {
+                skills.log(bot, `Stopped digging: ${liquid.name} next to x:${cell.x} y:${cell.y} z:${cell.z}.`);
+                return 'hazard';
+            }
+            if (!(await skills.breakBlockAt(bot, cell.x, cell.y, cell.z))) break;
+            dug++;
+            continue;
+        }
+        if (present?.name === cell.block) continue;
+        if (held(bot, cell.block) === 0) {
+            skills.log(bot, `Out of ${cell.block}.`);
+            break;
+        }
+        try {
+            if (await skills.placeBlock(bot, cell.block, cell.x, cell.y, cell.z, 'bottom')) placed++;
+        } catch (err) {
+            skills.log(bot, `Could not place ${cell.block} at x:${cell.x} y:${cell.y} z:${cell.z}: ${err instanceof Error ? err.message : String(err)}.`);
+        }
+    }
+    console.log(`[build] ${placed} placed, ${dug} dug`);
+    return undefined;
+}
+
+// ---- place -----------------------------------------------------------------------
+
+/** Put a torch on each of these floor blocks. Stops when the torches run out. */
+export async function placeTorches(bot: CompanionBot, spots: readonly Position[]): Promise<FailureCode | undefined> {
+    let placed = 0;
+    for (const spot of spots) {
+        if (bot.interrupt_code) break;
+        if (bot.blockAt(new Vec3Class(spot.x, spot.y, spot.z))?.name.includes('torch')) continue;
+        if (held(bot, 'torch') === 0) {
+            skills.log(bot, 'Out of torches.');
+            return placed > 0 ? undefined : 'missing_blocks';
+        }
+        if (await skills.placeBlock(bot, 'torch', spot.x, spot.y, spot.z, 'bottom')) placed++;
+    }
+    console.log(`[light] ${placed} torches placed`);
+    return undefined;
+}
+
+/**
+ * Put blocks back column by column. Before each column the bot walks to its standing spot,
+ * closer to the way out, so that it never ends up behind what it just filled.
+ */
+export async function fill(
+    bot: CompanionBot,
+    columns: readonly FillColumn[],
+    materials: readonly ItemName[],
+): Promise<FailureCode | undefined> {
+    let placed = 0;
+    for (const column of columns) {
+        if (bot.interrupt_code) break;
+        const todo = column.cells.filter(cell => !isDiggable(bot, cell));
+        if (todo.length === 0) continue;
+        await skills.goToPosition(bot, column.stand.x, column.stand.y, column.stand.z, 0);
+        for (const cell of todo) {
+            if (bot.interrupt_code) break;
+            // The material carried in the largest quantity, so stacks are used up one after the other.
+            const material = [...materials].sort((a, b) => held(bot, b) - held(bot, a))[0];
+            if (material === undefined || held(bot, material) === 0) {
+                skills.log(bot, 'Out of blocks to fill with.');
+                console.log(`[fill] ${placed} blocks placed, out of blocks`);
+                return placed > 0 ? undefined : 'missing_blocks';
+            }
+            if (await skills.placeBlock(bot, material, cell.x, cell.y, cell.z, 'bottom')) placed++;
+        }
+    }
+    console.log(`[fill] ${placed} blocks placed`);
     return undefined;
 }
 

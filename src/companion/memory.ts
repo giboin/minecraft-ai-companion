@@ -1,10 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { ExecutorState, Places, Position } from './types.ts';
+import type { ExecutorState, Places, Position, RoomRecord, Rooms } from './types.ts';
 
 export const MAX_FACTS = 30;
 export const CONSOLIDATED_FACTS = 15;
 const MAX_JOURNAL = 30;
+const MAX_ROOMS = 5;
 
 interface JournalEntry {
     readonly at: string;
@@ -15,6 +16,7 @@ interface Stored {
     facts: Record<string, string[]>;
     places: Record<string, Position>;
     journal: JournalEntry[];
+    rooms: RoomRecord[];
     executor: ExecutorState;
 }
 
@@ -22,6 +24,7 @@ const empty = (): Stored => ({
     facts: {},
     places: {},
     journal: [],
+    rooms: [],
     executor: { queue: [], stance: { kind: 'free' } },
 });
 
@@ -33,7 +36,7 @@ const factKey = (fact: string) => fact.trim().toLowerCase().replace(/[\s.!]+/g, 
  * journal, and the task queue so that a restarted process resumes its work.
  * One small JSON file, rewritten on every change.
  */
-export class Memory implements Places {
+export class Memory implements Places, Rooms {
     private readonly path: string;
     private data: Stored;
 
@@ -49,7 +52,7 @@ export class Memory implements Places {
         }
     }
 
-    private save(): void {
+    private write(): void {
         mkdirSync(dirname(this.path), { recursive: true });
         // Write then rename: a crash in the middle never leaves a truncated file.
         const temporary = `${this.path}.tmp`;
@@ -74,13 +77,13 @@ export class Memory implements Places {
             known.push(fact.trim());
         }
         this.data.facts[player] = known;
-        this.save();
+        this.write();
         return known.length > MAX_FACTS;
     }
 
     replaceFacts(player: string, facts: readonly string[]): void {
         this.data.facts[player] = facts.slice(0, MAX_FACTS);
-        this.save();
+        this.write();
     }
 
     // ---- places ------------------------------------------------------------------
@@ -91,11 +94,22 @@ export class Memory implements Places {
 
     set(name: string, position: Position): void {
         this.data.places[placeKey(name)] = position;
-        this.save();
+        this.write();
     }
 
     placeNames(): readonly string[] {
         return Object.keys(this.data.places);
+    }
+
+    // ---- rooms -------------------------------------------------------------------
+
+    last(): RoomRecord | undefined {
+        return this.data.rooms.at(-1);
+    }
+
+    save(record: RoomRecord): void {
+        this.data.rooms = [...this.data.rooms, record].slice(-MAX_ROOMS);
+        this.write();
     }
 
     // ---- journal -----------------------------------------------------------------
@@ -103,7 +117,7 @@ export class Memory implements Places {
     log(text: string): void {
         this.data.journal.push({ at: new Date().toISOString(), text });
         this.data.journal = this.data.journal.slice(-MAX_JOURNAL);
-        this.save();
+        this.write();
     }
 
     recentJournal(count: number): readonly string[] {
@@ -118,6 +132,6 @@ export class Memory implements Places {
 
     saveExecutorState(state: ExecutorState): void {
         this.data.executor = state;
-        this.save();
+        this.write();
     }
 }

@@ -1,5 +1,7 @@
 // Test double for the game: no Minecraft server, just the state the companion observes.
 import { createGameData } from './game_data.ts';
+import type { FillColumn } from './room.ts';
+import type { PlannedCell } from './shapes.ts';
 import type { BlockName, ItemName, Position, SkillOutcome, Skills, WorldView } from './types.ts';
 
 export const data = createGameData('1.21.1');
@@ -34,7 +36,7 @@ export class FakeGame implements Skills, WorldView {
     way: 'north' | 'south' | 'east' | 'west' = 'north';
     /** Where the player stands, and where the nearest block asked for is. */
     playerAt: Position = { x: 30, y: 64, z: 30 };
-    blockAt: Position = { x: -20, y: 66, z: 12 };
+    nearestBlockAt: Position = { x: -20, y: 66, z: 12 };
     private releaseStance: (() => void) | null = null;
 
     private attempt(name: string, effect: () => void): Promise<SkillOutcome> {
@@ -105,6 +107,60 @@ export class FakeGame implements Skills, WorldView {
                 if (this.dug.has(key)) continue;
                 if (left-- <= 0) break;
                 this.dug.add(key);
+            }
+        });
+    }
+
+    /** Blocks placed by build gestures, by position; and the enclosed space the bot would perceive. */
+    placed = new Map<string, string>();
+    perceived: Position[] | null = [];
+
+    build(cells: readonly PlannedCell[]) {
+        return this.attempt('build', () => {
+            for (const cell of cells) {
+                const key = `${cell.x},${cell.y},${cell.z}`;
+                if (cell.block === 'air') {
+                    if (!Object.keys(this.inv).some(item => item.endsWith('_pickaxe'))) return;
+                    this.dug.add(key);
+                    this.placed.delete(key);
+                } else {
+                    if ((this.inv[cell.block] ?? 0) === 0) return;
+                    this.add(cell.block, -1);
+                    this.placed.set(key, cell.block);
+                }
+            }
+        });
+    }
+
+    openSpace() {
+        return this.perceived;
+    }
+
+    /** Torches placed, by block. */
+    torches = new Set<string>();
+    /** Where the bot stood for each column it filled. */
+    stoodAt: Position[] = [];
+
+    placeTorches(spots: readonly Position[]) {
+        return this.attempt('light', () => {
+            for (const spot of spots) {
+                if ((this.inv.torch ?? 0) === 0) return;
+                this.add('torch', -1);
+                this.torches.add(`${spot.x},${spot.y},${spot.z}`);
+            }
+        });
+    }
+
+    fill(columns: readonly FillColumn[], materials: readonly ItemName[]) {
+        return this.attempt('fill', () => {
+            for (const column of columns) {
+                this.stoodAt.push(column.stand);
+                for (const cell of column.cells) {
+                    const material = materials.find(item => (this.inv[item] ?? 0) > 0);
+                    if (!material) return;
+                    this.add(material, -1);
+                    this.dug.delete(`${cell.x},${cell.y},${cell.z}`);
+                }
             }
         });
     }
@@ -187,10 +243,22 @@ export class FakeGame implements Skills, WorldView {
         return this.player?.name === player ? this.playerAt : null;
     }
     nearestBlock(blocks: readonly BlockName[]) {
-        return blocks.some(block => this.visible.has(block)) ? this.blockAt : null;
+        return blocks.some(block => this.visible.has(block)) ? this.nearestBlockAt : null;
+    }
+    blockAt(position: Position) {
+        const key = `${position.x},${position.y},${position.z}`;
+        if (this.torches.has(key)) return 'torch';
+        const placed = this.placed.get(key);
+        if (placed) return placed;
+        return this.dug.has(key) ? 'air' : 'stone';
     }
     solidCount(cells: readonly Position[]) {
-        return cells.filter(cell => !this.dug.has(`${cell.x},${cell.y},${cell.z}`)).length;
+        return cells.filter(cell => {
+            const key = `${cell.x},${cell.y},${cell.z}`;
+            const placed = this.placed.get(key);
+            if (placed) return !data.isWalkThrough(placed);
+            return !this.dug.has(key);
+        }).length;
     }
     chestNearby() {
         return this.chest !== null;
