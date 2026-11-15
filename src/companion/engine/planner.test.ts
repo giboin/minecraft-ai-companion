@@ -78,6 +78,11 @@ test('the tool made to harvest a block is the easiest to get, not the first of t
     assert.deepEqual(planned, ['craft stone_pickaxe x1', 'mine raw_iron x1']);
 });
 
+test('carrying enough of something to turn it into a block and back is not a way to get more of it', () => {
+    const from = state({ inventory: { raw_iron: 10, stone_pickaxe: 1, oak_planks: 8 }, visible: { stone: 1 } });
+    assert.deepEqual(steps(has(['raw_iron'], 14), from), ['dig for iron_ore', 'mine raw_iron x4']);
+});
+
 test('iron ingots: furnace, fuel and pickaxe are worked out', () => {
     const from = state({ inventory: { cobblestone: 11, stick: 2, crafting_table: 1 }, visible: { iron_ore: 10, oak_log: 4 } });
     assert.deepEqual(steps(has(['iron_ingot'], 2), from), [

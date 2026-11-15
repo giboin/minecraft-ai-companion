@@ -90,6 +90,13 @@ export class FakeGame implements Skills, WorldView {
         });
     }
 
+    tunnel() {
+        return this.attempt('tunnel', () => {
+            this.hops++;
+            for (const [block, after] of this.hidden) if (this.hops >= after) this.visible.add(block);
+        });
+    }
+
     explore() {
         return this.attempt('explore', () => {
             this.hops++;

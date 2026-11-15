@@ -89,6 +89,8 @@ export type Task =
     | { readonly type: 'goto'; readonly place: string }
     | { readonly type: 'mark'; readonly place: string }
     | { readonly type: 'explore' }
+    /** Go back to where the bot died, to pick up what it dropped there. */
+    | { readonly type: 'recover'; readonly at: Position }
     /**
      * Build a shape. `block` is null only for filling a space with whatever is carried.
      * `cells` is null until the task starts: the shape is then laid out from where the bot
@@ -231,6 +233,8 @@ export interface Skills {
     hunt(mobs: readonly MobName[], item: ItemName, count: number): Promise<SkillOutcome>;
     /** One exploration hop, stopping early when one of the blocks (or animals) comes in sight. */
     explore(searchFor: readonly string[], kind: 'blocks' | 'mobs'): Promise<SkillOutcome>;
+    /** A stretch of staircase or gallery in search of ore found around `level`, stopping early when one of the blocks is close by. */
+    tunnel(searchFor: readonly BlockName[], level: number): Promise<SkillOutcome>;
     /** Carry out planned cells in order: dig those marked air, place the others. */
     build(cells: readonly PlannedCell[]): Promise<SkillOutcome>;
     /** Fight the hostile mobs within this range until none is left. */

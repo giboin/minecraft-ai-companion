@@ -39,10 +39,16 @@ class Estimator {
 
     /** Infinity when there is no way. */
     condition(c: Condition, pursued: readonly string[]): number {
-        if (holds(c, this.s, this.know)) return 0;
         if (c.kind === 'all') return c.of.reduce((sum, sub) => sum + this.condition(sub, pursued), 0);
         const name = pursuit(c);
-        if (pursued.length >= MAX_DEPTH || pursued.includes(name)) {
+        // Using up what is being sought is no way to get more of it, even when enough is carried
+        // to start: nine raw iron make a block, which gives the same nine back.
+        if (pursued.includes(name)) {
+            this.cycleCuts++;
+            return Infinity;
+        }
+        if (holds(c, this.s, this.know)) return 0;
+        if (pursued.length >= MAX_DEPTH) {
             this.cycleCuts++;
             return Infinity;
         }

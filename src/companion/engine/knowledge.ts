@@ -20,6 +20,17 @@ const FUELS: readonly { readonly match: (item: string) => boolean; readonly smel
     { match: item => item.endsWith('_planks') || /^(?!stripped_).*_log$/.test(item), smelts: 1.5 },
 ];
 
+// Where a miner goes for each ore. The deepslate variant of an ore is looked for at the same place.
+const ORE_LEVELS: Readonly<Record<string, number>> = {
+    coal_ore: 48,
+    copper_ore: 44,
+    iron_ore: 16,
+    lapis_ore: 0,
+    gold_ore: -16,
+    redstone_ore: -56,
+    diamond_ore: -56,
+};
+
 const cache = new WeakMap<GameData, Knowledge>();
 
 export function knowledgeOf(data: GameData): Knowledge {
@@ -53,7 +64,11 @@ function build(data: GameData): Knowledge {
     const mobs: Record<string, Mob> = {};
     for (const [kind, dropped] of Object.entries(mobDrops)) mobs[kind] = { health: ANIMAL_HEALTH[kind] ?? DEFAULT_HEALTH, drops: dropped };
     const weapons = Object.fromEntries(Object.entries(WEAPONS).filter(([item]) => data.hasItem(item)));
-    return { recipes, drops, mobs, weapons, smelting, fuels, passable };
+    const underground: Record<string, number> = {};
+    for (const [ore, level] of Object.entries(ORE_LEVELS)) {
+        for (const block of [ore, `deepslate_${ore}`]) if (data.isBlock(block)) underground[block] = level;
+    }
+    return { recipes, drops, mobs, weapons, smelting, fuels, underground, passable };
 }
 
 // ---- lookups ---------------------------------------------------------------------

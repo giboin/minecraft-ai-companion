@@ -5,7 +5,7 @@ import { resolveItem } from './items.ts';
 import { CONSOLIDATED_FACTS, MAX_FACTS, type Memory } from './memory.ts';
 import { describeReport, describeStance, describeTask, Progress, type ProgressLines } from './progress.ts';
 import type { TaskRequest, Turn } from './schema.ts';
-import type { ExecutorEvent, GameData, Skills, TaskReport, WorldView } from './types.ts';
+import type { ExecutorEvent, GameData, Position, Skills, Task, TaskReport, WorldView } from './types.ts';
 import { validateTurn } from './validate.ts';
 
 /** The conversation window kept by Mindcraft's History class. */
@@ -60,6 +60,12 @@ const NOTABLE_BLOCKS: readonly (readonly [label: string, blocks: readonly string
 
 /** Between two player messages, a report-triggered turn may start new tasks only this many times. */
 const MAX_UNPROMPTED_TASK_TURNS = 2;
+
+/** What is left to do after a death: first the trip back, unless that trip is what killed the bot. */
+export function queueAfterDeath(queue: readonly Task[], at: Position): Task[] {
+    const rest = queue.filter(task => task.type !== 'recover');
+    return queue[0]?.type === 'recover' ? rest : [{ type: 'recover', at }, ...rest];
+}
 
 /**
  * The companion loop. The LLM is asked once per player message and once per finished
@@ -134,6 +140,19 @@ export class Companion {
         this.unpromptedTaskTurns = 0;
         await this.options.history.add(player, text);
         this.request('player');
+    }
+
+    /**
+     * The bot died and respawned: before anything else it goes back for what it dropped.
+     * Dying again on the way back means the place is too dangerous: the things stay there.
+     */
+    async onDeath(at: Position, description: string): Promise<void> {
+        const { queue } = this.executor.state();
+        const again = queue[0]?.type === 'recover';
+        await this.executor.submit('replace', queueAfterDeath(queue, at));
+        await this.onGameEvent(
+            `${description} ${again ? 'You died again on the way back to your things: you leave them there.' : 'You are going back to pick your things up.'}`,
+        );
     }
 
     /** Something happened to the bot that deserves a word (death, restart). */

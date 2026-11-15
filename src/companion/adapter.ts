@@ -74,6 +74,7 @@ export function createSkills(agent: AgentHandle): Skills {
         craft: (item, times) => act('craft', MINUTES.short, () => skills.craftRecipe(bot, item, times)),
         smelt: (input, count) => act('smelt', MINUTES.long, () => skills.smeltItem(bot, input, count)),
         hunt: (mobs, item, count) => act('hunt', MINUTES.long, () => gestures.hunt(bot, mobs, item, count)),
+        tunnel: (searchFor, level) => act('tunnel', MINUTES.long, () => gestures.tunnel(bot, searchFor, level)),
         explore: (searchFor, kind) => act('explore', MINUTES.short, () => gestures.explore(bot, searchFor, kind)),
         build: cells => act('build', MINUTES.dig, () => gestures.build(bot, cells)),
         fight: range => act('fight', MINUTES.short, () => skills.defendSelf(bot, range)),
@@ -113,8 +114,7 @@ function cachedLookup(bot: CompanionBot, range: number): BlockLookup {
     const distance = (block: BlockName): number | null => {
             let found = distances.get(block);
             if (found === undefined) {
-                const id = bot.registry.blocksByName[block]?.id;
-                const [nearest] = id === undefined ? [] : bot.findBlocks({ matching: id, maxDistance: range, count: 1 });
+                const nearest = gestures.nearestInSight(bot, block, range);
                 const here = bot.entity.position;
                 found = nearest ? Math.hypot(nearest.x - here.x, nearest.z - here.z) + 3 * Math.abs(nearest.y - here.y) : null;
                 distances.set(block, found);

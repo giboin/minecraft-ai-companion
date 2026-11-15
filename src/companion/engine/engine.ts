@@ -49,7 +49,9 @@ const IDLE_POLL_MS = 300;
 const SETTLE_MS = 2500;
 const HALT_RETRY_MS = 200;
 const MAX_STEP_FAILURES = 3;
+const PICKUP_MS = 3000;
 const MAX_EXPLORE_HOPS = 8;
+const MAX_TUNNEL_STRETCHES = 24;
 const ARRIVAL_DISTANCE = 4;
 /** What digging leaves in the bags and that fills a hole without falling or flowing. */
 const FILLERS = /^(cobblestone|dirt|stone|deepslate|cobbled_deepslate|granite|diorite|andesite|tuff|netherrack)$/;
@@ -112,6 +114,8 @@ export function describeAction(action: Action, know: Knowledge): string {
             return `hunt ${action.item} x${action.count}`;
         case 'explore':
             return action.what.length > 0 ? `explore for ${action.what[0]}` : 'explore';
+        case 'prospect':
+            return `dig for ${action.what[0] ?? 'ore'}`;
         case 'place':
             return `place ${action.block}`;
         case 'give':
@@ -254,6 +258,10 @@ export class Engine {
                 if (verdict === 'done') {
                     this.queue.shift();
                     report = { outcome: 'done', task };
+                } else if (task.type === 'recover') {
+                    // Not getting its things back does not stop the bot from doing what it was asked.
+                    this.queue.shift();
+                    report = { outcome: 'blocked', task, ...verdict };
                 } else {
                     // What follows a blocked task usually depends on it (obtain, then give).
                     dropped = this.queue.splice(0).slice(1);
@@ -397,6 +405,12 @@ export class Engine {
                 return Promise.resolve('done');
             case 'explore':
                 return this.pursue({ kind: 'explored', key: this.entry(), hops: 1 }, run);
+            case 'recover':
+                return this.pursue({ kind: 'near', to: { pos: task.at }, within: 2 }, run, { subject: 'your things' }).then(async verdict => {
+                    // Standing there is enough: what lies on the ground is picked up by itself.
+                    if (verdict === 'done') await this.sleep(PICKUP_MS);
+                    return verdict;
+                });
             case 'dig':
                 return this.dig(task, run);
             case 'build':
@@ -583,15 +597,20 @@ export class Engine {
             const failed = failures.get(attempt) ?? 0;
             const gathers = first.op === 'mine' || first.op === 'hunt';
             // Out of sight, or in sight but out of reach twice: look somewhere else.
-            if (first.op === 'explore' || (gathers && failed === MAX_STEP_FAILURES - 1)) {
+            if (first.op === 'explore' || first.op === 'prospect' || (gathers && failed === MAX_STEP_FAILURES - 1)) {
                 const wanted = planned.actions.find(action => action.op === 'mine' || action.op === 'hunt');
                 const subject = wanted && 'item' in wanted ? wanted.item : (options.subject ?? 'it');
                 const scouting = first.op === 'explore' && first.key !== null;
-                if (!scouting && hops >= MAX_EXPLORE_HOPS) return blocked('not_found', subject);
-                hops++;
                 const searchFor = this.searchFor(first, goal, state);
+                // Going down to the right level takes several stretches before the search proper begins.
+                const patience = searchFor.level === null ? MAX_EXPLORE_HOPS : MAX_TUNNEL_STRETCHES;
+                if (!scouting && hops >= patience) return blocked('not_found', subject);
+                hops++;
                 emit({ type: 'exploring', searchFor: searchFor.kinds });
-                const outcome = await this.gesture(run, () => this.deps.skills.explore(searchFor.kinds, searchFor.what));
+                const { skills } = this.deps;
+                const outcome = await this.gesture(run, () =>
+                    searchFor.level === null ? skills.explore(searchFor.kinds, searchFor.what) : skills.tunnel(searchFor.kinds, searchFor.level),
+                );
                 if (!outcome) return 'cancelled';
                 if (scouting && !outcome.interrupted) this.ledger[first.key] = (this.ledger[first.key] ?? 0) + 1;
                 if (gathers) failures.set(attempt, 0);
@@ -709,15 +728,27 @@ export class Engine {
     }
 
     /** What to look for while exploring: what the plan named, and anything else that would do. */
-    private searchFor(action: Action, goal: Condition, state: State): { kinds: readonly string[]; what: 'blocks' | 'mobs' } {
-        const named = action.op === 'explore' ? action.what : action.op === 'hunt' ? [action.mob] : action.op === 'mine' ? [action.block] : [];
-        if (named.length === 0) return { kinds: [], what: 'blocks' };
+    private searchFor(
+        action: Action,
+        goal: Condition,
+        state: State,
+    ): { kinds: readonly string[]; what: 'blocks' | 'mobs'; level: number | null } {
+        const named =
+            action.op === 'explore' || action.op === 'prospect' ? action.what : action.op === 'hunt' ? [action.mob] : action.op === 'mine' ? [action.block] : [];
+        if (named.length === 0) return { kinds: [], what: 'blocks', level: null };
+        // Ore is dug for, at the height where it is found: any block giving the same thing ends the search.
+        const ore = named.find(kind => this.know.underground[kind] !== undefined);
+        if (ore !== undefined) {
+            const same = this.know.drops.filter(drop => named.includes(drop.block)).map(drop => drop.item);
+            const alike = this.know.drops.filter(drop => same.includes(drop.item) && this.know.underground[drop.block] !== undefined).map(drop => drop.block);
+            return { kinds: [...new Set([...named, ...alike])], what: 'blocks', level: this.know.underground[ore] ?? 0 };
+        }
         const relevant = relevantKinds([goal], this.know);
         const mobs = named.some(kind => this.know.mobs[kind] !== undefined);
         // Any wood will do when the plan says "cherry": stop on whatever useful comes in sight,
         // the next plan takes the cheapest way with it.
         const others = (mobs ? relevant.mobs : relevant.blocks).filter(kind => state.visible[kind] === undefined);
-        return { kinds: [...new Set([...named, ...others])], what: mobs ? 'mobs' : 'blocks' };
+        return { kinds: [...new Set([...named, ...others])], what: mobs ? 'mobs' : 'blocks', level: null };
     }
 
     /** Carry one action out with a gesture. Consecutive cells to dig or fill go in one gesture. */
@@ -742,6 +773,8 @@ export class Engine {
             }
             case 'explore':
                 return skills.explore(action.what, 'blocks');
+            case 'prospect':
+                return skills.tunnel(action.what, action.level);
             case 'place':
             case 'dig': {
                 const cells: PlannedCell[] = [];

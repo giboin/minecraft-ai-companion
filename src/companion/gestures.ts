@@ -29,10 +29,54 @@ export const STATION_RANGE = 16;
 export const CHEST_RANGE = 32;
 const CONTAINERS: readonly BlockName[] = ['chest', 'barrel', 'trapped_chest'];
 
-export function blockInRange(bot: CompanionBot, block: BlockName, range: number): boolean {
+/** A block buried in rock is only known of when it is this close: nobody sees ore through fifty blocks of stone. */
+const BURIED_SIGHT = 8;
+const SIGHT_CANDIDATES = 32;
+
+/** Nearest block of a kind that the bot can be said to see: one with a face in the open, or one right next to it. */
+export function nearestInSight(bot: CompanionBot, block: BlockName, range: number): Vec3 | undefined {
     const id = bot.registry.blocksByName[block]?.id;
-    if (id === undefined) return false;
-    return bot.findBlocks({ matching: id, maxDistance: range, count: 1 }).length > 0;
+    if (id === undefined) return undefined;
+    const here = bot.entity.position;
+    return bot
+        .findBlocks({ matching: id, maxDistance: range, count: SIGHT_CANDIDATES })
+        .find(position => inSight(bot, position, here) && safeToMine(bot, position));
+}
+
+/** How many levels above or below the bot an exposed block still counts as seen: not the bottom of a cave sixty blocks down. */
+const SIGHT_HEIGHT = 10;
+
+function inSight(bot: CompanionBot, position: Vec3, here: Vec3): boolean {
+    if (position.distanceTo(here) <= BURIED_SIGHT) return true;
+    return Math.abs(position.y - here.y) <= SIGHT_HEIGHT && isExposed(bot, position);
+}
+
+const miningMovements = new WeakMap<CompanionBot, InstanceType<typeof pathfinder.Movements>>();
+
+/** Movement rules for going after a block: no flood, and water is a last resort. */
+function movementsForMining(bot: CompanionBot): InstanceType<typeof pathfinder.Movements> {
+    let movements = miningMovements.get(bot);
+    if (!movements) {
+        movements = new pathfinder.Movements(bot);
+        movements.dontMineUnderFallingBlock = false;
+        movements.dontCreateFlow = true;
+        // In the library, missing from its type declarations.
+        (movements as unknown as { liquidCost: number }).liquidCost = 20;
+        miningMovements.set(bot, movements);
+    }
+    return movements;
+}
+
+/** False for a block whose breaking would let water or lava in. What the bot sees and what it mines must agree on this. */
+function safeToMine(bot: CompanionBot, position: Vec3): boolean {
+    const block = bot.blockAt(position);
+    const movements = movementsForMining(bot);
+    // The pathfinder types this parameter as its own enriched block; a plain block is what it reads.
+    return block !== null && movements.safeToBreak(block as unknown as Parameters<typeof movements.safeToBreak>[0]);
+}
+
+export function blockInRange(bot: CompanionBot, block: BlockName, range: number): boolean {
+    return nearestInSight(bot, block, range) !== undefined;
 }
 
 export function containersInRange(bot: CompanionBot) {
@@ -74,9 +118,7 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
     }
     const ids = blocks.flatMap(name => bot.registry.blocksByName[name]?.id ?? []);
     // Digging the floor under the bot is ruled out for all movements, see utils/mcdata.js.
-    const movements = new pathfinder.Movements(bot);
-    movements.dontMineUnderFallingBlock = false;
-    movements.dontCreateFlow = true;
+    const movements = movementsForMining(bot);
     // The collect plugin walks with its own movement rules: hand it ours.
     bot.collectBlock.movements = movements;
     const start = held(bot, item);
@@ -88,9 +130,10 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
         let best: { block: Block; score: number } | undefined;
         for (const position of bot.findBlocks({ matching: ids, maxDistance: SCAN_RANGE, count: MINE_CANDIDATES })) {
             if (skipped.has(position.toString())) continue;
+            // No boring a shaft towards something far below: what is out of sight is looked for properly.
+            if (!inSight(bot, position, here) || !safeToMine(bot, position)) continue;
             const block = bot.blockAt(position);
-            // The pathfinder types this parameter as its own enriched block; a plain block is what it reads.
-            if (!block || !movements.safeToBreak(block as unknown as Parameters<typeof movements.safeToBreak>[0])) continue;
+            if (!block) continue;
             const underFeet =
                 position.y < here.y && Math.floor(here.x) === position.x && Math.floor(here.z) === position.z;
             const score =
@@ -405,6 +448,113 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
     }
     sighted ??= found();
     skills.log(bot, sighted ? `Explored and found ${sighted}.` : `Explored to x:${Math.round(bot.entity.position.x)} z:${Math.round(bot.entity.position.z)}, nothing found yet.`);
+}
+
+// ---- tunnel ----------------------------------------------------------------------
+
+const TUNNEL_LEG = 16;
+const TUNNEL_SIDE = 3;
+/** How far from the gallery an ore is noticed. */
+const TUNNEL_SIGHT = 5;
+const DESCENT_STEPS = 8;
+/** Close enough to the wanted level to stop going down. */
+const LEVEL_SLACK = 8;
+const STAIR_HEADROOM = 3;
+const TORCH_EVERY = 7;
+
+interface Gallery {
+    forward: { x: number; z: number };
+    legs: number;
+    lastAt: number;
+    /** Cells dug since the last torch. */
+    sinceTorch: number;
+}
+
+const galleries = new WeakMap<CompanionBot, Gallery>();
+
+/**
+ * Look for ore the way a miner does. Above the level where it is found, go down a
+ * staircase; once there, dig a gallery two blocks high, in long legs three blocks apart.
+ * One call does a stretch of it and returns as soon as one of the blocks is close by.
+ */
+export async function tunnel(bot: CompanionBot, searchFor: readonly BlockName[], level: number): Promise<FailureCode | undefined> {
+    const ids = searchFor.flatMap(name => bot.registry.blocksByName[name]?.id ?? []);
+    const found = () => bot.findBlocks({ matching: ids, maxDistance: TUNNEL_SIGHT, count: 1 })[0];
+    const feet = () => {
+        const { x, y, z } = bot.entity.position;
+        return { x: Math.floor(x), y: Math.floor(y + 0.5), z: Math.floor(z) };
+    };
+    let gallery = galleries.get(bot);
+    if (!gallery || Date.now() - gallery.lastAt > SPIRAL_RESET_MS) {
+        const dx = -Math.sin(bot.entity.yaw);
+        const dz = -Math.cos(bot.entity.yaw);
+        const forward = Math.abs(dx) > Math.abs(dz) ? { x: Math.sign(dx), z: 0 } : { x: 0, z: Math.sign(dz) || 1 };
+        gallery = { forward, legs: 0, lastAt: 0, sinceTorch: TORCH_EVERY };
+        galleries.set(bot, gallery);
+    }
+    gallery.lastAt = Date.now();
+    const right = { x: -gallery.forward.z, z: gallery.forward.x };
+
+    /** Open a cell (with this much room above it) and step into it. False when the stretch has to stop. */
+    const advance = async (target: Position, headroom: number): Promise<boolean> => {
+        const cells: PlannedCell[] = [];
+        for (let dy = headroom; dy >= 0; dy--) cells.push({ ...target, y: target.y + dy, block: 'air' });
+        if ((await build(bot, cells)) === 'hazard') {
+            // Water or lava behind the wall: leave it alone and carry on in another direction.
+            gallery.forward = right;
+            return false;
+        }
+        try {
+            await skills.goToPosition(bot, target.x, target.y, target.z, 0);
+        } catch {
+            return false;
+        }
+        // The next cell is counted from this one: be standing in it, not still on the way down.
+        for (let tries = 0; tries < 20 && !bot.interrupt_code; tries++) {
+            const now = feet();
+            if (bot.entity.onGround && now.x === target.x && now.y === target.y && now.z === target.z) break;
+            await wait(100);
+        }
+        const now = feet();
+        if (bot.interrupt_code || now.x !== target.x || now.y !== target.y || now.z !== target.z) return false;
+        // A torch every few blocks, as long as there are some: a dark gallery fills with monsters.
+        if (++gallery.sinceTorch >= TORCH_EVERY && held(bot, 'torch') > 0) {
+            try {
+                if (await skills.placeBlock(bot, 'torch', target.x, target.y, target.z, 'bottom')) gallery.sinceTorch = 0;
+            } catch {
+                // No wall or floor to hold it here: the next cell will do.
+            }
+        }
+        return true;
+    };
+    const report = (what: string): undefined => {
+        const spotted = found();
+        skills.log(bot, spotted ? `Found ${bot.blockAt(spotted)?.name} after ${what}.` : `${what}, nothing found yet (y:${feet().y}).`);
+        return undefined;
+    };
+
+    if (found()) return report('looking around');
+    const start = feet();
+    if (start.y > level + LEVEL_SLACK) {
+        // One block forward and one block down per step, counted from where the stretch starts.
+        const steps = Math.min(DESCENT_STEPS, start.y - level);
+        for (let step = 1; step <= steps; step++) {
+            const target = { x: start.x + gallery.forward.x * step, y: start.y - step, z: start.z + gallery.forward.z * step };
+            if (!(await advance(target, STAIR_HEADROOM)) || found()) break;
+        }
+        return report('Went down a staircase');
+    }
+    // A long leg one way, three blocks to the side, and the next call comes back the other way.
+    const along = gallery.legs % 2 === 0 ? gallery.forward : { x: -gallery.forward.x, z: -gallery.forward.z };
+    gallery.legs++;
+    let at = start;
+    for (const [dir, length] of [[along, TUNNEL_LEG], [right, TUNNEL_SIDE]] as const) {
+        for (let i = 0; i < length; i++) {
+            at = { x: at.x + dir.x, y: at.y, z: at.z + dir.z };
+            if (!(await advance(at, 1)) || found()) return report('Dug a gallery');
+        }
+    }
+    return report('Dug a gallery');
 }
 
 // ---- guard / stay -----------------------------------------------------------------

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ChatModel, ChatTurn } from './brain.ts';
-import { Companion, type ConversationLog } from './companion.ts';
+import { Companion, type ConversationLog, queueAfterDeath } from './companion.ts';
 import { data, FakeGame } from './fake_game.ts';
 import { Memory } from './memory.ts';
 import type { Turn } from './schema.ts';
@@ -203,4 +203,23 @@ test('a finished task does not let the model start something nobody asked for', 
     assert.equal(model.calls.length, 2);
     assert.equal(game.inv.raw_iron, undefined);
     assert.ok(!game.calls.includes('follow'));
+});
+
+test('after a death the bot goes back to where it died, and the player hears about it', async () => {
+    const { game, model, history, said, companion } = setup();
+    model.script = [turn({ reply: 'I died, going back for my things.' }), turn({ reply: 'Got them.' })];
+    const grave = { x: 40, y: 30, z: -12 };
+    await companion.onDeath(grave, 'You died.');
+    await until(() => said.includes('Got them.'), 'the report');
+    assert.deepEqual(game.here, grave);
+    assert.ok(history.turns.some(t => t.content.includes('going back to pick your things up')));
+    assert.ok(history.turns.some(t => t.content.startsWith('TASK DONE: go back for what was dropped')));
+});
+
+test('dying on the way back to its things, the bot leaves them there', () => {
+    const grave = { x: 40, y: 30, z: -12 };
+    const wood = { type: 'obtain' as const, items: ['oak_log'], count: 2 };
+    assert.deepEqual(queueAfterDeath([wood], grave), [{ type: 'recover', at: grave }, wood]);
+    assert.deepEqual(queueAfterDeath([{ type: 'recover', at: grave }, wood], { x: 41, y: 30, z: -12 }), [wood]);
+    assert.deepEqual(queueAfterDeath([], grave), [{ type: 'recover', at: grave }]);
 });

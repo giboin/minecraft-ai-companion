@@ -273,9 +273,10 @@ export class Agent {
             console.log('Agent died: ', message);
             const { x, y, z } = bot.entity.position;
             const dimension = bot.game.dimension;
-            void this.companion?.onGameEvent(
+            void this.companion?.onDeath(
+                { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) },
                 `You died at x: ${x.toFixed(0)}, y: ${y.toFixed(0)}, z: ${z.toFixed(0)} in the ${dimension} with the final message: '${message}'. ` +
-                    'You have respawned and what you carried was dropped where you died. Any task in progress continues from scratch.',
+                    'You have respawned and what you carried was dropped where you died. Any task in progress starts again afterwards.',
             );
         });
         events.on('idle', () => {

@@ -45,6 +45,7 @@ const NOTHING: Needs = { requires: [], consumes: {} };
 /** Mobs to keep away from rather than fight. */
 const AVOIDED = new Set(['creeper']);
 const FIGHT_RANGE = 8;
+const TORCHES_FOR_A_GALLERY = 4;
 
 const add = (s: State, item: string, n: number): void => {
     const total = count(s, item) + n;
@@ -214,8 +215,9 @@ const hunt: Operator<Of<'hunt'>> = {
 };
 
 const explore: Operator<Of<'explore'>> = {
-    propose(need) {
-        if (need.kind === 'sees') return [{ op: 'explore', what: need.what, key: null }];
+    propose(need, _s, know) {
+        // Ore is not found by walking around: that is the prospector's job.
+        if (need.kind === 'sees') return need.what.every(kind => know.underground[kind] !== undefined) ? [] : [{ op: 'explore', what: need.what, key: null }];
         if (need.kind === 'explored') return [{ op: 'explore', what: [], key: need.key }];
         return [];
     },
@@ -224,6 +226,24 @@ const explore: Operator<Of<'explore'>> = {
     apply(action, s) {
         s.assumed.push(...action.what);
         if (action.key !== null) bump(s, action.key, 1);
+    },
+};
+
+const prospect: Operator<Of<'prospect'>> = {
+    propose(need, _s, know) {
+        if (need.kind !== 'sees') return [];
+        const ore = need.what.find(kind => know.underground[kind] !== undefined);
+        return ore === undefined ? [] : [{ op: 'prospect', what: need.what, level: know.underground[ore]! }];
+    },
+    // A gallery is lit as it is dug. Torches are made first when coal is at hand; going back up
+    // for them is not worth it, so without coal the bot digs with what it has.
+    needs: (_action, s) => ({
+        requires: count(s, 'torch') < TORCHES_FOR_A_GALLERY && count(s, 'coal') + count(s, 'charcoal') > 0 ? [has(['torch'], TORCHES_FOR_A_GALLERY)] : [],
+        consumes: {},
+    }),
+    cost: () => 5,
+    apply(action, s) {
+        s.assumed.push(...action.what);
     },
 };
 
@@ -360,6 +380,7 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     smelt,
     hunt,
     explore,
+    prospect,
     place,
     dig,
     move,

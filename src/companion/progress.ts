@@ -69,6 +69,8 @@ export function describeTask(task: Task): string {
             return `remember this place as ${task.place}`;
         case 'explore':
             return 'explore';
+        case 'recover':
+            return `go back for what was dropped at x:${task.at.x} y:${task.at.y} z:${task.at.z}`;
         case 'build': {
             const { shape } = task;
             const what =

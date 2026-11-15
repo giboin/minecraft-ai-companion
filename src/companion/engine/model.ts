@@ -95,6 +95,8 @@ export type Action =
     | { readonly op: 'hunt'; readonly mob: string; readonly item: string; readonly count: number; readonly weapon: string | null }
     /** `key` is set when the hop itself is what was asked for. */
     | { readonly op: 'explore'; readonly what: readonly string[]; readonly key: string | null }
+    /** Dig for ore that is found around `level`. */
+    | { readonly op: 'prospect'; readonly what: readonly string[]; readonly level: number }
     | { readonly op: 'place'; readonly block: string; readonly at: Pos }
     | { readonly op: 'dig'; readonly at: Pos }
     | { readonly op: 'move'; readonly to: Target; readonly within: number }
@@ -135,6 +137,8 @@ export interface Knowledge {
     readonly smelting: Readonly<Record<string, readonly string[]>>;
     /** Fuel -> how many items one unit smelts. */
     readonly fuels: Readonly<Record<string, number>>;
+    /** Blocks that are dug for rather than walked to, with the height at which they are most common. */
+    readonly underground: Readonly<Record<string, number>>;
     /** Blocks one can walk through once placed (a torch). */
     readonly passable: ReadonlySet<string>;
 }

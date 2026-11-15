@@ -546,3 +546,13 @@ test('with nothing to do, a monster still wakes the bot up, and no end of queue 
     assert.deepEqual(game.calls, ['fight']);
     assert.deepEqual(events, []);
 });
+
+test('ore out of sight is dug for, not looked for by walking around', async () => {
+    const { game, executor, reports } = setup();
+    game.inv = { stone_pickaxe: 1 };
+    game.hidden.set('iron_ore', 3);
+    await executor.submit('replace', [obtain('raw_iron', 2)]);
+    await executor.settled();
+    assert.deepEqual(game.calls, ['tunnel', 'tunnel', 'tunnel', 'mine raw_iron']);
+    assert.deepEqual(reports().map(r => r.outcome), ['done']);
+});
