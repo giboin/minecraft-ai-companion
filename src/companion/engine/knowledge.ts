@@ -1,0 +1,101 @@
+// What the engine knows of the game, read once from the game data.
+import type { GameData } from '../types.ts';
+import type { Drop, Knowledge, Mob, Recipe } from './model.ts';
+
+// What minecraft-data does not say: how tough the animals are.
+const ANIMAL_HEALTH: Readonly<Record<string, number>> = { cow: 10, mooshroom: 10, pig: 10, sheep: 8, chicken: 4, rabbit: 3 };
+const DEFAULT_HEALTH = 10;
+
+const WEAPONS: Readonly<Record<string, number>> = {
+    wooden_sword: 4,
+    stone_sword: 5,
+    iron_sword: 6,
+    diamond_sword: 7,
+    netherite_sword: 8,
+};
+
+// What the smelting skill accepts as fuel, with the number of items one unit smelts.
+const FUELS: readonly { readonly match: (item: string) => boolean; readonly smelts: number }[] = [
+    { match: item => item === 'coal' || item === 'charcoal', smelts: 8 },
+    { match: item => item.endsWith('_planks') || /^(?!stripped_).*_log$/.test(item), smelts: 1.5 },
+];
+
+const cache = new WeakMap<GameData, Knowledge>();
+
+export function knowledgeOf(data: GameData): Knowledge {
+    let know = cache.get(data);
+    if (!know) {
+        know = build(data);
+        cache.set(data, know);
+    }
+    return know;
+}
+
+function build(data: GameData): Knowledge {
+    const recipes: Recipe[] = [];
+    const drops: Drop[] = [];
+    const mobDrops: Record<string, Record<string, number>> = {};
+    const smelting: Record<string, readonly string[]> = {};
+    const fuels: Record<string, number> = {};
+    const passable = new Set<string>();
+    for (const item of data.itemNames()) {
+        for (const recipe of data.recipes(item)) {
+            recipes.push({ item, count: recipe.resultCount, ingredients: recipe.ingredients, table: recipe.needsTable });
+        }
+        for (const source of data.blockSources(item)) drops.push({ block: source.block, item, tools: source.tools });
+        for (const source of data.mobSources(item)) (mobDrops[source.mob] ??= {})[item] = source.yield;
+        const inputs = data.smeltInputs(item);
+        if (inputs.length > 0) smelting[item] = inputs;
+        const fuel = FUELS.find(entry => entry.match(item));
+        if (fuel) fuels[item] = fuel.smelts;
+        if (data.isBlock(item) && data.isWalkThrough(item)) passable.add(item);
+    }
+    const mobs: Record<string, Mob> = {};
+    for (const [kind, dropped] of Object.entries(mobDrops)) mobs[kind] = { health: ANIMAL_HEALTH[kind] ?? DEFAULT_HEALTH, drops: dropped };
+    const weapons = Object.fromEntries(Object.entries(WEAPONS).filter(([item]) => data.hasItem(item)));
+    return { recipes, drops, mobs, weapons, smelting, fuels, passable };
+}
+
+// ---- lookups ---------------------------------------------------------------------
+
+export interface Index {
+    readonly recipes: ReadonlyMap<string, readonly number[]>;
+    readonly drops: ReadonlyMap<string, readonly Drop[]>;
+    /** Block -> the tools able to harvest it. */
+    readonly tools: ReadonlyMap<string, readonly string[]>;
+    /** Item -> the animals that drop it. */
+    readonly hunted: ReadonlyMap<string, readonly string[]>;
+}
+
+const indexes = new WeakMap<Knowledge, Index>();
+
+/** The game has thousands of recipes: look them up by item instead of scanning them. */
+export function indexOf(know: Knowledge): Index {
+    let index = indexes.get(know);
+    if (!index) {
+        const recipes = new Map<string, number[]>();
+        const drops = new Map<string, Drop[]>();
+        const tools = new Map<string, readonly string[]>();
+        const hunted = new Map<string, string[]>();
+        const push = <V>(map: Map<string, V[]>, at: string, value: V): void => {
+            const list = map.get(at);
+            if (list) list.push(value);
+            else map.set(at, [value]);
+        };
+        know.recipes.forEach((recipe, i) => push(recipes, recipe.item, i));
+        for (const drop of know.drops) {
+            push(drops, drop.item, drop);
+            tools.set(drop.block, drop.tools);
+        }
+        for (const [kind, mob] of Object.entries(know.mobs)) for (const item of Object.keys(mob.drops)) push(hunted, item, kind);
+        index = { recipes, drops, tools, hunted };
+        indexes.set(know, index);
+    }
+    return index;
+}
+
+/** Pickaxes that last: a wooden or golden one wears out long before a room is dug. */
+export function sturdyTools(tools: readonly string[]): readonly string[] {
+    const sturdy = tools.filter(tool => !/^(wooden|golden)_/.test(tool));
+    return sturdy.length > 0 ? sturdy : tools;
+}

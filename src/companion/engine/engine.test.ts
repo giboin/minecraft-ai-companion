@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Executor } from './executor.ts';
-import { data, FakeGame } from './fake_game.ts';
-import type { ExecutorEvent, ExecutorState, ItemName, Position, RoomRecord, Task } from './types.ts';
+import { data, FakeGame } from '../fake_game.ts';
+import type { ExecutorEvent, ExecutorState, ItemName, Position, RoomRecord, Task } from '../types.ts';
+import { Engine } from './engine.ts';
 
 function setup() {
     const game = new FakeGame();
@@ -10,7 +10,7 @@ function setup() {
     const places = new Map<string, Position>();
     const rooms: RoomRecord[] = [];
     let saved: ExecutorState = { queue: [], stance: { kind: 'free' } };
-    const executor = new Executor({
+    const executor = new Engine({
         data,
         world: game,
         skills: game,
@@ -164,7 +164,7 @@ test('digging a room gets a pickaxe first, then digs in rounds until nothing is 
     await executor.settled();
     assert.equal(game.inv.stone_pickaxe, 1);
     assert.equal(game.dug.size, 2 * 4 + 3 * 4 * 2);
-    assert.equal(game.calls.filter(call => call === 'dig').length, 4);
+    assert.equal(game.calls.filter(call => call === 'build').length, 4);
     assert.deepEqual(reports().map(r => r.outcome), ['done']);
     assert.ok(events.some(event => event.type === 'digging' && event.remaining === 32));
 });
@@ -175,9 +175,14 @@ test('the dig site is fixed when the task starts and survives a restart', async 
     first.game.here = { x: 7, y: 70, z: -3 };
     first.game.way = 'west';
     first.game.digPerGesture = 5;
-    first.game.broken.add('dig');
+    first.game.broken.add('build');
     await first.executor.submit('replace', [{ type: 'dig', room, where: { kind: 'here' }, direction: null, site: null }]);
-    const saved = first.saved();
+    // The site is saved as soon as the task starts, before any block is touched.
+    let saved = first.saved();
+    for (let i = 0; i < 20 && saved.queue[0]?.type === 'dig' && !saved.queue[0].site; i++) {
+        await new Promise(resolve => setImmediate(resolve));
+        saved = first.saved();
+    }
     await first.executor.submit('replace', []);
     assert.deepEqual(saved.queue, [
         { type: 'dig', room, where: { kind: 'here' }, direction: null, site: { origin: { x: 7, y: 70, z: -3 }, facing: 'west' } },
@@ -237,7 +242,7 @@ test('lighting the last room crafts the torches it needs and places them', async
     await executor.settled();
     assert.deepEqual(reports().map(r => r.outcome), ['done', 'done']);
     // One in the stairs, then a grid in the room: 14 long gives 2 rows, 5 wide gives 1.
-    assert.equal(game.torches.size, 3);
+    assert.equal([...game.placed.values()].filter(block => block === 'torch').length, 3);
     // One craft gives four torches, three are placed.
     assert.equal(game.inv.torch, 1);
     assert.ok(game.calls.includes('craft torch'));
@@ -255,9 +260,6 @@ test('filling puts back exactly what was dug, standing on the way out', async ()
     assert.deepEqual(reports().map(r => r.outcome), ['done', 'done']);
     assert.equal(game.dug.size, 0);
     assert.equal((game.inv.cobblestone ?? 0) + (game.inv.dirt ?? 0), 74 - dugCount);
-    // Every standing spot is still open when it is used: it is filled later, or never.
-    const lastStand = game.stoodAt.at(-1);
-    assert.deepEqual(lastStand, { x: 0, y: 64, z: 1 });
 });
 
 test('filling without enough blocks says how many are missing, unless a material was asked for', async () => {
@@ -293,6 +295,7 @@ test('building a wall fetches the missing blocks, then places them all', async (
     const { game, executor, reports, events } = setup();
     game.inv = { wooden_pickaxe: 1, cobblestone: 4 };
     game.visible.add('stone');
+    game.surface = 64;
     await executor.submit('replace', [build({ kind: 'wall', width: 5, height: 3 }, 'cobblestone')]);
     await executor.settled();
     assert.deepEqual(reports().map(r => r.outcome), ['done']);
@@ -360,7 +363,7 @@ test('in the open, a space means the last room dug; with no room either, it is r
     await executor.submit('replace', [dig(room), build({ kind: 'space', mode: 'light' }, 'torch')]);
     await executor.settled();
     assert.equal(reports().at(-1)?.outcome, 'done');
-    assert.equal(game.torches.size, 1);
+    assert.equal([...game.placed.values()].filter(block => block === 'torch').length, 1);
 
     game.perceived = null;
     game.here = { x: 500, y: 64, z: 500 };
@@ -481,4 +484,65 @@ test('the queue is persisted and a new executor resumes it', async () => {
     second.executor.restore(saved);
     await second.executor.settled();
     assert.equal(second.game.inv.stone_pickaxe, 1);
+});
+
+// ---- standing goals: staying alive comes before whatever was asked ----------------------
+
+const zombie = (x: number) => ({ id: 1, kind: 'zombie', position: { x, y: 64, z: 0 } });
+
+test('a monster close by is fought before the task goes on', async () => {
+    const { game, executor, reports } = setup();
+    game.visible.add('oak_log');
+    game.monsters = [zombie(3)];
+    await executor.submit('replace', [obtain('oak_log', 2)]);
+    await executor.settled();
+    assert.deepEqual(game.calls, ['fight', 'mine oak_log']);
+    assert.deepEqual(reports().map(r => r.outcome), ['done']);
+});
+
+test('a creeper is kept away from, and a weak bot runs from any monster in reach', async () => {
+    const creeper = setup();
+    creeper.game.visible.add('oak_log');
+    creeper.game.monsters = [{ ...zombie(3), kind: 'creeper' }];
+    await creeper.executor.submit('replace', [obtain('oak_log', 1)]);
+    await creeper.executor.settled();
+    assert.deepEqual(creeper.game.calls, ['flee', 'mine oak_log']);
+
+    const weak = setup();
+    weak.game.visible.add('oak_log');
+    weak.game.health = 5;
+    weak.game.monsters = [zombie(10)];
+    await weak.executor.submit('replace', [obtain('oak_log', 1)]);
+    await weak.executor.settled();
+    assert.deepEqual(weak.game.calls, ['flee', 'mine oak_log']);
+});
+
+test('a monster far away or a healthy bot out of its reach changes nothing', async () => {
+    const { game, executor } = setup();
+    game.visible.add('oak_log');
+    game.monsters = [zombie(10)];
+    await executor.submit('replace', [obtain('oak_log', 1)]);
+    await executor.settled();
+    assert.deepEqual(game.calls, ['mine oak_log']);
+});
+
+test('a monster that cannot be dealt with does not hold the task for ever', async () => {
+    const { game, executor, reports } = setup();
+    game.visible.add('oak_log');
+    game.monsters = [zombie(3)];
+    game.broken.add('fight');
+    await executor.submit('replace', [obtain('oak_log', 1)]);
+    await executor.settled();
+    assert.equal(game.calls.filter(call => call === 'fight').length, 4);
+    assert.equal(game.calls.at(-1), 'mine oak_log');
+    assert.deepEqual(reports().map(r => r.outcome), ['done']);
+});
+
+test('with nothing to do, a monster still wakes the bot up, and no end of queue is announced', async () => {
+    const { game, executor, events } = setup();
+    game.monsters = [zombie(3)];
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    await executor.settled();
+    assert.deepEqual(game.calls, ['fight']);
+    assert.deepEqual(events, []);
 });

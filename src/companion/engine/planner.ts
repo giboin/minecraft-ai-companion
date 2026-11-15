@@ -2,47 +2,73 @@
 // It works backwards (what is missing? which action gives it? what does that action need?)
 // on a simulated copy of the state, so that what one step uses up is no longer there for
 // the next. It knows no item, no mob and no block: all of that is in the operators.
-import { type Action, type Atom, atoms, type Condition, holds, type Knowledge, type State } from './model.ts';
+import { type Action, AIR, type Atom, atoms, type Condition, has, holds, type Knowledge, type State } from './model.ts';
 import { allOperators, operatorOf } from './operators.ts';
 
 export type PlanResult =
     | { readonly ok: true; readonly actions: readonly Action[] }
-    /** `stuck` is the condition nothing can bring about. */
-    | { readonly ok: false; readonly stuck: Atom };
+    /** `stuck` is the condition nothing can bring about; `actions` is what can be done all the same. */
+    | { readonly ok: false; readonly stuck: Atom; readonly actions: readonly Action[] };
 
-const MAX_DEPTH = 12;
+const MAX_DEPTH = 14;
 const MAX_REPEATS = 64;
 const MAX_ROUNDS = 16;
 
 // "has 3 planks" and "has 4 planks" are the same pursuit as far as cycles go.
-const pursuit = (atom: Atom): string => (atom.kind === 'has' ? `has:${atom.item}` : JSON.stringify(atom));
+const pursuit = (atom: Atom): string => (atom.kind === 'has' ? `has:${atom.items.join('|')}` : JSON.stringify(atom));
 
 const prerequisites = (action: Action, s: State, know: Knowledge): Condition[] => {
     const needs = operatorOf(action).needs(action, s, know);
-    return [...needs.requires, ...Object.entries(needs.consumes).map(([item, n]): Condition => ({ kind: 'has', item, count: n }))];
+    return [...needs.requires, ...Object.entries(needs.consumes).map(([item, n]) => has([item], n))];
 };
 
-/** Rough effort to make a condition true, without simulating anything. Infinity when there is no way. */
-function estimate(c: Condition, s: State, know: Knowledge, pursued: readonly string[]): number {
-    if (holds(c, s, know)) return 0;
-    if (c.kind === 'all') return c.of.reduce((sum, sub) => sum + estimate(sub, s, know, pursued), 0);
-    const name = pursuit(c);
-    if (pursued.length >= MAX_DEPTH || pursued.includes(name)) return Infinity;
-    const inner = [...pursued, name];
-    let best = Infinity;
-    for (const operator of allOperators()) {
-        for (const action of operator.propose(c, s, know)) best = Math.min(best, actionCost(action, s, know, inner));
-    }
-    return best;
-}
+/**
+ * Rough effort to make conditions true in one given state, without simulating anything.
+ * Valid as long as the state does not change: the planner makes a new one after each action.
+ */
+class Estimator {
+    private readonly s: State;
+    private readonly know: Knowledge;
+    private readonly memo = new Map<string, number>();
+    private cycleCuts = 0;
 
-function actionCost(action: Action, s: State, know: Knowledge, pursued: readonly string[]): number {
-    let cost = operatorOf(action).cost(action, s, know);
-    for (const need of prerequisites(action, s, know)) {
-        cost += estimate(need, s, know, pursued);
-        if (cost === Infinity) break;
+    constructor(s: State, know: Knowledge) {
+        this.s = s;
+        this.know = know;
     }
-    return cost;
+
+    /** Infinity when there is no way. */
+    condition(c: Condition, pursued: readonly string[]): number {
+        if (holds(c, this.s, this.know)) return 0;
+        if (c.kind === 'all') return c.of.reduce((sum, sub) => sum + this.condition(sub, pursued), 0);
+        const name = pursuit(c);
+        if (pursued.length >= MAX_DEPTH || pursued.includes(name)) {
+            this.cycleCuts++;
+            return Infinity;
+        }
+        const memoKey = JSON.stringify(c);
+        const known = this.memo.get(memoKey);
+        if (known !== undefined) return known;
+
+        const cutsBefore = this.cycleCuts;
+        const inner = [...pursued, name];
+        let best = Infinity;
+        for (const operator of allOperators()) {
+            for (const action of operator.propose(c, this.s, this.know)) best = Math.min(best, this.action(action, inner));
+        }
+        // A result obtained while cutting a cycle depends on the path taken: do not reuse it.
+        if (this.cycleCuts === cutsBefore) this.memo.set(memoKey, best);
+        return best;
+    }
+
+    action(action: Action, pursued: readonly string[]): number {
+        let cost = operatorOf(action).cost(action, this.s, this.know);
+        for (const need of prerequisites(action, this.s, this.know)) {
+            cost += this.condition(need, pursued);
+            if (cost === Infinity) break;
+        }
+        return cost;
+    }
 }
 
 /** True when the actions can be run in this order from this state and leave the goal true. */
@@ -90,15 +116,16 @@ export function plan(goal: Condition, state: State, know: Knowledge): PlanResult
         if (holds(c, sim, know)) return null;
         if (c.kind === 'all') {
             // Gather the materials of everything to be placed first, in one go.
-            const demand: Record<string, number> = {};
+            const demand = new Map<string, { blocks: readonly string[]; count: number }>();
             for (const atom of atoms(c)) {
-                if (atom.kind === 'block' && atom.block !== 'air' && !holds(atom, sim, know)) demand[atom.block] = (demand[atom.block] ?? 0) + 1;
+                if (atom.kind !== 'block' || atom.blocks.includes(AIR) || holds(atom, sim, know)) continue;
+                const name = atom.blocks.join('|');
+                demand.set(name, { blocks: atom.blocks, count: (demand.get(name)?.count ?? 0) + 1 });
             }
-            for (const [item, n] of Object.entries(demand)) {
-                const stuck = achieve({ kind: 'has', item, count: n });
+            for (const { blocks, count } of demand.values()) {
+                const stuck = achieve(has(blocks, count));
                 if (stuck) return stuck;
             }
-            // Reaching a later part may undo an earlier one: go round again, a few times at most.
             // A part that cannot be done yet (a block with nothing to rest on) is left for the next round,
             // when the parts around it are there. The rounds stop when one brings nothing new.
             let firstStuck: Atom | null = null;
@@ -120,12 +147,13 @@ export function plan(goal: Condition, state: State, know: Knowledge): PlanResult
         try {
             for (let repeat = 0; !holds(c, sim, know); repeat++) {
                 if (repeat >= MAX_REPEATS) return c;
+                const estimator = new Estimator(sim, know);
                 let chosen: Action | undefined;
                 let hopeless: Action | undefined;
                 let cheapest = Infinity;
                 for (const operator of allOperators()) {
                     for (const action of operator.propose(c, sim, know)) {
-                        const cost = actionCost(action, sim, know, pursued);
+                        const cost = estimator.action(action, pursued);
                         hopeless ??= action;
                         if (cost < cheapest) {
                             chosen = action;
@@ -147,9 +175,9 @@ export function plan(goal: Condition, state: State, know: Knowledge): PlanResult
 
     const perform = (action: Action): Atom | null => {
         for (let round = 0; round < 3; round++) {
-            const unmet = prerequisites(action, sim, know).filter(need => !holds(need, sim, know));
-            if (unmet.length === 0) break;
-            for (const need of unmet) {
+            const pending = prerequisites(action, sim, know).filter(need => !holds(need, sim, know));
+            if (pending.length === 0) break;
+            for (const need of pending) {
                 const stuck = achieve(need);
                 if (stuck) return stuck;
             }
@@ -162,7 +190,6 @@ export function plan(goal: Condition, state: State, know: Knowledge): PlanResult
     };
 
     const stuck = achieve(goal);
-    if (stuck) return { ok: false, stuck };
+    if (stuck) return { ok: false, stuck, actions };
     return { ok: true, actions: compress(actions, goal, state, know) };
 }
-

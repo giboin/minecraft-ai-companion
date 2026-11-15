@@ -1,6 +1,5 @@
 // Test double for the game: no Minecraft server, just the state the companion observes.
 import { createGameData } from './game_data.ts';
-import type { FillColumn } from './room.ts';
 import type { PlannedCell } from './shapes.ts';
 import type { BlockName, ItemName, Position, SkillOutcome, Skills, WorldView } from './types.ts';
 
@@ -28,6 +27,11 @@ export class FakeGame implements Skills, WorldView {
     broken = new Set<string>();
     /** When false, tossed items are left on the ground: the player does not pick them up. */
     playerCatches = true;
+    /** When set, the bot stands on the ground in the open: everything from this height up is air. */
+    surface: number | null = null;
+    private isOpen(position: Position): boolean {
+        return this.dug.has(`${position.x},${position.y},${position.z}`) || (this.surface !== null && position.y >= this.surface);
+    }
     /** Blocks already dug out; everything else is solid rock. */
     dug = new Set<string>();
     /** How many blocks one dig gesture clears, and whether lava is in the way. */
@@ -94,39 +98,30 @@ export class FakeGame implements Skills, WorldView {
         });
     }
 
-    dig(cells: readonly Position[]) {
-        if (this.lavaAhead) {
-            this.calls.push('dig');
-            return Promise.resolve({ interrupted: false, log: 'lava', code: 'hazard' as const });
-        }
-        return this.attempt('dig', () => {
-            if (!Object.keys(this.inv).some(item => item.endsWith('_pickaxe'))) return;
-            let left = this.digPerGesture;
-            for (const cell of cells) {
-                const key = `${cell.x},${cell.y},${cell.z}`;
-                if (this.dug.has(key)) continue;
-                if (left-- <= 0) break;
-                this.dug.add(key);
-            }
-        });
-    }
-
     /** Blocks placed by build gestures, by position; and the enclosed space the bot would perceive. */
     placed = new Map<string, string>();
     perceived: Position[] | null = [];
 
     build(cells: readonly PlannedCell[]) {
+        if (this.lavaAhead && cells.some(cell => cell.block === 'air')) {
+            this.calls.push('build');
+            return Promise.resolve({ interrupted: false, log: 'lava', code: 'hazard' as const });
+        }
         return this.attempt('build', () => {
+            let left = this.digPerGesture;
             for (const cell of cells) {
                 const key = `${cell.x},${cell.y},${cell.z}`;
                 if (cell.block === 'air') {
                     if (!Object.keys(this.inv).some(item => item.endsWith('_pickaxe'))) return;
+                    if (this.dug.has(key) && !this.placed.has(key)) continue;
+                    if (left-- <= 0) return;
                     this.dug.add(key);
                     this.placed.delete(key);
                 } else {
                     if ((this.inv[cell.block] ?? 0) === 0) return;
                     this.add(cell.block, -1);
                     this.placed.set(key, cell.block);
+                    if (!data.isWalkThrough(cell.block)) this.dug.delete(key);
                 }
             }
         });
@@ -134,35 +129,6 @@ export class FakeGame implements Skills, WorldView {
 
     openSpace() {
         return this.perceived;
-    }
-
-    /** Torches placed, by block. */
-    torches = new Set<string>();
-    /** Where the bot stood for each column it filled. */
-    stoodAt: Position[] = [];
-
-    placeTorches(spots: readonly Position[]) {
-        return this.attempt('light', () => {
-            for (const spot of spots) {
-                if ((this.inv.torch ?? 0) === 0) return;
-                this.add('torch', -1);
-                this.torches.add(`${spot.x},${spot.y},${spot.z}`);
-            }
-        });
-    }
-
-    fill(columns: readonly FillColumn[], materials: readonly ItemName[]) {
-        return this.attempt('fill', () => {
-            for (const column of columns) {
-                this.stoodAt.push(column.stand);
-                for (const cell of column.cells) {
-                    const material = materials.find(item => (this.inv[item] ?? 0) > 0);
-                    if (!material) return;
-                    this.add(material, -1);
-                    this.dug.delete(`${cell.x},${cell.y},${cell.z}`);
-                }
-            }
-        });
     }
 
     give(player: string, item: ItemName, count: number) {
@@ -242,31 +208,43 @@ export class FakeGame implements Skills, WorldView {
     playerPosition(player: string) {
         return this.player?.name === player ? this.playerAt : null;
     }
-    nearbyMobs() {
-        return [];
+    health = 20;
+    /** Hostile mobs around; fighting or fleeing gets rid of them. */
+    monsters: { id: number; kind: string; position: Position }[] = [];
+    threats() {
+        return this.monsters;
+    }
+    fight() {
+        return this.attempt('fight', () => {
+            this.monsters = [];
+        });
+    }
+    flee() {
+        return this.attempt('flee', () => {
+            this.monsters = [];
+        });
     }
     nearestBlock(blocks: readonly BlockName[]) {
         return blocks.some(block => this.visible.has(block)) ? this.nearestBlockAt : null;
     }
     blockAt(position: Position) {
         const key = `${position.x},${position.y},${position.z}`;
-        if (this.torches.has(key)) return 'torch';
         const placed = this.placed.get(key);
         if (placed) return placed;
-        return this.dug.has(key) ? 'air' : 'stone';
+        return this.isOpen(position) ? 'air' : 'stone';
     }
     solidCount(cells: readonly Position[]) {
         return cells.filter(cell => {
             const key = `${cell.x},${cell.y},${cell.z}`;
             const placed = this.placed.get(key);
             if (placed) return !data.isWalkThrough(placed);
-            return !this.dug.has(key);
+            return !this.isOpen(cell);
         }).length;
     }
     chestNearby() {
         return this.chest !== null;
     }
     vitals() {
-        return { health: 20, food: 20, night: false };
+        return { health: this.health, food: 20, night: false };
     }
 }

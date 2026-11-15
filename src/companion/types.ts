@@ -1,5 +1,5 @@
 // Shared vocabulary of the companion loop. Nothing here depends on mineflayer.
-import type { Facing, FillColumn, RoomSpec, Site } from './room.ts';
+import type { Facing, RoomSpec, Site } from './room.ts';
 import type { PlannedCell, Shape } from './shapes.ts';
 
 export type ItemName = string;
@@ -51,6 +51,8 @@ export interface GameData {
 
 export interface BlockLookup {
     has(block: BlockName): boolean;
+    /** How far the nearest one is, a level of height counting for three blocks. Null when unknown. */
+    distance?(block: BlockName): number | null;
 }
 
 /** What the planner needs to know about the surroundings. */
@@ -63,59 +65,12 @@ export interface Surroundings {
     readonly nearbyMobs: BlockLookup;
 }
 
-/** "Have `count` items among `items`" — several names when any variant will do. */
-export interface Goal {
-    readonly items: readonly ItemName[];
+/** What the bot is busy with while it obtains something, for the chat lines. */
+export interface StepInfo {
+    readonly kind: 'mine' | 'hunt' | 'craft' | 'smelt';
+    readonly item: ItemName;
     readonly count: number;
 }
-
-export type Step =
-    | {
-          readonly kind: 'mine';
-          readonly item: ItemName;
-          /** Number of items still to collect. */
-          readonly count: number;
-          /** Blocks that drop the item and that the planned tool can harvest. */
-          readonly blocks: readonly BlockName[];
-          /** `blocks` plus those of interchangeable variants, to look for while exploring. */
-          readonly searchFor: readonly BlockName[];
-          /** False when none of the blocks is in sight: explore first. */
-          readonly visible: boolean;
-      }
-    | {
-          readonly kind: 'hunt';
-          readonly item: ItemName;
-          /** Number of items still to collect. */
-          readonly count: number;
-          /** Animals that drop the item. */
-          readonly mobs: readonly MobName[];
-          /** `mobs` plus those of interchangeable variants (any meat), to look for while exploring. */
-          readonly searchFor: readonly MobName[];
-          /** False when none of the animals is in sight: explore first. */
-          readonly visible: boolean;
-      }
-    | {
-          readonly kind: 'craft';
-          readonly item: ItemName;
-          readonly times: number;
-          readonly needsTable: boolean;
-      }
-    | {
-          readonly kind: 'smelt';
-          readonly item: ItemName;
-          readonly input: ItemName;
-          readonly count: number;
-      };
-
-export type BlockedReason =
-    /** The planner has no way to produce the item (mob drop, trade, other dimension…). */
-    | 'unsupported'
-    /** The name is not an item of this game version. */
-    | 'unknown_item';
-
-export type PlanResult =
-    | { readonly ok: true; readonly steps: readonly Step[] }
-    | { readonly ok: false; readonly reason: BlockedReason; readonly item: ItemName };
 
 // ---- tasks, stance and reports ------------------------------------------------
 
@@ -208,7 +163,9 @@ export type FailureCode =
     | 'missing_blocks';
 
 export type TaskBlockReason =
-    | BlockedReason
+    /** There is no way to produce the item (trade, other dimension…). */
+    | 'unsupported'
+    | 'unknown_item'
     | FailureCode
     /** Explored around without finding the resource. */
     | 'not_found'
@@ -237,7 +194,7 @@ export type TaskReport =
 
 export type ExecutorEvent =
     | { readonly type: 'task_started'; readonly task: Task }
-    | { readonly type: 'step_started'; readonly step: Step }
+    | { readonly type: 'step_started'; readonly step: StepInfo }
     | { readonly type: 'progress'; readonly item: ItemName; readonly have: number }
     | { readonly type: 'exploring'; readonly searchFor: readonly string[] }
     | { readonly type: 'digging'; readonly remaining: number }
@@ -276,12 +233,10 @@ export interface Skills {
     explore(searchFor: readonly string[], kind: 'blocks' | 'mobs'): Promise<SkillOutcome>;
     /** Carry out planned cells in order: dig those marked air, place the others. */
     build(cells: readonly PlannedCell[]): Promise<SkillOutcome>;
-    /** Put a torch on each of these floor blocks that has none. */
-    placeTorches(spots: readonly Position[]): Promise<SkillOutcome>;
-    /** Put blocks back, column by column, taking them from `materials`. */
-    fill(columns: readonly FillColumn[], materials: readonly ItemName[]): Promise<SkillOutcome>;
-    /** Clear the given blocks, in order, skipping those already open. */
-    dig(cells: readonly Position[]): Promise<SkillOutcome>;
+    /** Fight the hostile mobs within this range until none is left. */
+    fight(range: number): Promise<SkillOutcome>;
+    /** Get this far away from where the bot stands. */
+    flee(distance: number): Promise<SkillOutcome>;
     give(player: string, item: ItemName, count: number): Promise<SkillOutcome>;
     store(item: ItemName, count: number): Promise<SkillOutcome>;
     goToPlayer(player: string): Promise<SkillOutcome>;
@@ -306,8 +261,8 @@ export interface WorldView {
     playerPosition(player: string): Position | null;
     /** Nearest block among these within scan range, null when there is none. */
     nearestBlock(blocks: readonly BlockName[]): Position | null;
-    /** Adult mobs of these kinds within hunting distance. */
-    nearbyMobs(kinds: readonly MobName[]): { readonly id: number; readonly kind: MobName; readonly position: Position }[];
+    /** Hostile mobs within this range. */
+    threats(range: number): { readonly id: number; readonly kind: MobName; readonly position: Position }[];
     chestNearby(): boolean;
     vitals(): Vitals;
     facing(): Facing;

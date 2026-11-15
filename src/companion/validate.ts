@@ -1,5 +1,6 @@
 import { resolveItem } from './items.ts';
-import { plan } from './planner.ts';
+import { dryRun } from './engine/engine.ts';
+import { has } from './engine/model.ts';
 import { roomProblem } from './room.ts';
 import { type Box, type Shape, shapeProblem } from './shapes.ts';
 import type { TaskRequest, Turn } from './schema.ts';
@@ -170,11 +171,12 @@ function resolveTask(request: TaskRequest, context: ValidationContext): Task | s
             const count = request.count ?? defaultCount(first, data);
             // Dry run: is there any way at all to produce this? It says nothing about
             // whether the resource exists nearby, only the executor finds that out.
-            const dryRun = plan([{ items: resolved.items, count }], world.inventory(), world.surroundings(), data);
-            if (!dryRun.ok) {
-                return dryRun.item === first
+            const { result } = dryRun(has(resolved.items, count), world, data);
+            if (!result.ok) {
+                const lacking = result.stuck.kind === 'has' ? (result.stuck.items[0] ?? first) : first;
+                return lacking === first
                     ? `I have no way to obtain "${first}" (it does not come from crafting, mining, hunting or smelting).`
-                    : `I have no way to obtain "${first}": it needs "${dryRun.item}", which does not come from crafting, mining, hunting or smelting.`;
+                    : `I have no way to obtain "${first}": it needs "${lacking}", which does not come from crafting, mining, hunting or smelting.`;
             }
             return { type: 'obtain', items: resolved.items, count };
         }

@@ -1,0 +1,142 @@
+// Reading the game into a state. Only what the conditions at hand can ask about is looked
+// up: the cells they name, and the kinds of blocks and animals their items can come from.
+import type { WorldView } from '../types.ts';
+import { indexOf, sturdyTools } from './knowledge.ts';
+import { AIR, type Atom, atoms, type Condition, key, type Knowledge, neighbours, type Pos, type State } from './model.ts';
+
+const THREAT_RANGE = 16;
+const STATIONS = ['crafting_table', 'furnace'] as const;
+
+export interface Relevant {
+    readonly blocks: readonly string[];
+    readonly mobs: readonly string[];
+}
+
+const relevantCache = new WeakMap<Knowledge, Map<string, Relevant>>();
+
+/** Every kind of block and animal the planner may look for to get these items: what they are made of, all the way down. */
+export function relevantKinds(conditions: readonly Condition[], know: Knowledge): Relevant {
+    const index = indexOf(know);
+    const start: string[] = [];
+    let digs = false;
+    for (const atom of conditions.flatMap(atoms)) {
+        if (atom.kind === 'has') start.push(...atom.items);
+        else if (atom.kind === 'delivered') start.push(atom.item);
+        else if (atom.kind === 'block') {
+            start.push(...atom.blocks.filter(block => block !== AIR));
+            digs ||= atom.blocks.includes(AIR);
+        }
+    }
+    // What digging rock asks for.
+    if (digs) start.push(...sturdyTools(index.tools.get('stone') ?? []));
+
+    const cacheKey = [...new Set(start)].sort().join('|');
+    let byGoal = relevantCache.get(know);
+    if (!byGoal) relevantCache.set(know, (byGoal = new Map()));
+    const cached = byGoal.get(cacheKey);
+    if (cached) return cached;
+
+    const blocks = new Set<string>();
+    const mobs = new Set<string>();
+    const seen = new Set<string>();
+    const queue = [...start];
+    for (let item = queue.pop(); item !== undefined; item = queue.pop()) {
+        if (seen.has(item)) continue;
+        seen.add(item);
+        for (const recipe of index.recipes.get(item) ?? []) {
+            queue.push(...Object.keys(know.recipes[recipe]!.ingredients));
+            if (know.recipes[recipe]!.table) queue.push('crafting_table');
+        }
+        for (const drop of index.drops.get(item) ?? []) {
+            blocks.add(drop.block);
+            queue.push(...drop.tools);
+        }
+        for (const mob of index.hunted.get(item) ?? []) {
+            mobs.add(mob);
+            queue.push(...Object.keys(know.weapons));
+        }
+        const inputs = know.smelting[item];
+        if (inputs) queue.push(...inputs, 'furnace', ...Object.keys(know.fuels));
+    }
+    const relevant = { blocks: [...blocks], mobs: [...mobs] };
+    byGoal.set(cacheKey, relevant);
+    return relevant;
+}
+
+export interface PerceptionDeps {
+    readonly world: WorldView;
+    readonly know: Knowledge;
+    readonly ledger: Readonly<Record<string, number>>;
+}
+
+/** What the planner works from, for the conditions at hand. */
+export function perceive(conditions: readonly Condition[], deps: PerceptionDeps): State {
+    const { world, know } = deps;
+    const at = world.position();
+    const all = conditions.flatMap(atoms);
+
+    const cells: Record<string, string> = {};
+    // A cell is what its goal names if it holds that, else rock or nothing: grass and water count as nothing.
+    const look = (p: Pos, wanted: readonly string[] = []): void => {
+        const name = world.blockAt(p) ?? AIR;
+        const torch = wanted.find(block => block.includes('torch') && name.includes('torch'));
+        cells[key(p)] = torch ?? (wanted.includes(name) ? name : world.solidCount([p]) === 0 ? AIR : name);
+    };
+    for (const atom of all) {
+        if (atom.kind !== 'block') continue;
+        look(atom.at, atom.blocks);
+        if (atom.blocks.includes(cells[key(atom.at)] ?? AIR)) continue;
+        // What a block to place could rest against.
+        if (!atom.blocks.includes(AIR)) for (const p of neighbours(atom.at)) if (cells[key(p)] === undefined) look(p);
+    }
+    // Where the bot could step to get out of a cell it must fill.
+    if (all.some(atom => atom.kind === 'block' && !atom.blocks.includes(AIR))) {
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+            for (const dy of [0, 1]) {
+                const p = { x: at.x + dx, y: at.y + dy, z: at.z + dz };
+                if (cells[key(p)] === undefined) look(p);
+            }
+        }
+    }
+
+    const visible: Record<string, number> = {};
+    const relevant = relevantKinds(conditions, know);
+    const surroundings = world.surroundings();
+    if (relevant.blocks.length > 0 || relevant.mobs.length > 0) {
+        for (const block of relevant.blocks) {
+            if (surroundings.nearbyBlocks.has(block)) visible[block] = surroundings.nearbyBlocks.distance?.(block) ?? 0;
+        }
+        for (const mob of relevant.mobs) if (surroundings.nearbyMobs.has(mob)) visible[mob] = 0;
+    }
+    const stations = all.some(needsStation) ? STATIONS.filter(station => surroundings.stations.has(station)) : [];
+
+    const players: State['players'] = {};
+    for (const atom of all) {
+        const name =
+            atom.kind === 'near' && atom.to !== 'self' && 'player' in atom.to
+                ? atom.to.player
+                : atom.kind === 'delivered' && atom.to !== 'chest'
+                  ? atom.to.player
+                  : null;
+        if (name === null || players[name]) continue;
+        const distance = world.distanceToPlayer(name);
+        if (distance !== null) players[name] = { at: world.playerPosition(name), distance };
+    }
+
+    return {
+        at,
+        health: world.vitals().health,
+        inventory: { ...world.inventory() },
+        cells,
+        visible,
+        stations,
+        threats: world.threats(THREAT_RANGE).map(threat => ({ id: threat.id, kind: threat.kind, at: threat.position })),
+        players,
+        chest: all.some(atom => atom.kind === 'delivered' && atom.to === 'chest') && world.chestNearby(),
+        ledger: { ...deps.ledger },
+        assumed: [],
+    };
+}
+
+/** Conditions that may lead to crafting or smelting, hence to asking whether a station is close. */
+const needsStation = (atom: Atom): boolean => atom.kind === 'has' || atom.kind === 'block' || atom.kind === 'delivered';

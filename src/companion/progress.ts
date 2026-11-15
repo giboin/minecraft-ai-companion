@@ -1,4 +1,4 @@
-import type { ExecutorEvent, Stance, Step, Task, TaskBlockReason, TaskReport } from './types.ts';
+import type { ExecutorEvent, Stance, Task, TaskBlockReason, TaskReport } from './types.ts';
 
 /** Chat lines said without the LLM. Each can be overridden in the profile under `progress_lines`. */
 export const DEFAULT_LINES = {
@@ -134,10 +134,6 @@ export function describeReport(report: TaskReport, dropped: readonly Task[]): st
     return text;
 }
 
-function stepLine(step: Step): LineKey {
-    return step.kind;
-}
-
 /** Turns executor events into occasional chat lines, so the player is never left guessing. */
 export class Progress {
     private readonly lines: Readonly<Record<LineKey, string>>;
@@ -179,7 +175,7 @@ export class Progress {
         let message: string | null = null;
         switch (event.type) {
             case 'step_started':
-                message = this.line(stepLine(event.step), { item: readable(event.step.item) });
+                message = this.line(event.step.kind, { item: readable(event.step.item) });
                 break;
             case 'exploring':
                 message = this.line('exploring');

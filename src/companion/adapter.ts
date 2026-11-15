@@ -2,6 +2,7 @@
 // rest of the companion sees of the game goes through the typed ports implemented here.
 import { Vec3 } from 'vec3';
 import * as skills from '../agent/library/skills.js';
+import { isHostile } from '../utils/mcdata.js';
 import * as gestures from './gestures.ts';
 import type { CompanionBot } from './gestures.ts';
 import type {
@@ -74,10 +75,9 @@ export function createSkills(agent: AgentHandle): Skills {
         smelt: (input, count) => act('smelt', MINUTES.long, () => skills.smeltItem(bot, input, count)),
         hunt: (mobs, item, count) => act('hunt', MINUTES.long, () => gestures.hunt(bot, mobs, item, count)),
         explore: (searchFor, kind) => act('explore', MINUTES.short, () => gestures.explore(bot, searchFor, kind)),
-        dig: cells => act('dig', MINUTES.dig, () => gestures.dig(bot, cells)),
         build: cells => act('build', MINUTES.dig, () => gestures.build(bot, cells)),
-        placeTorches: spots => act('light', MINUTES.long, () => gestures.placeTorches(bot, spots)),
-        fill: (columns, materials) => act('fill', MINUTES.dig, () => gestures.fill(bot, columns, materials)),
+        fight: range => act('fight', MINUTES.short, () => skills.defendSelf(bot, range)),
+        flee: distance => act('flee', MINUTES.short, () => skills.moveAway(bot, distance)),
         give: (player, item, count) =>
             act('give', MINUTES.short, async () => {
                 if (playerMissing(player)) return 'player_not_found';
@@ -109,17 +109,19 @@ export function createSkills(agent: AgentHandle): Skills {
 
 /** Lookup that asks the world once per block type, then remembers the answer. */
 function cachedLookup(bot: CompanionBot, range: number): BlockLookup {
-    const known = new Map<BlockName, boolean>();
-    return {
-        has(block) {
-            let present = known.get(block);
-            if (present === undefined) {
-                present = gestures.blockInRange(bot, block, range);
-                known.set(block, present);
+    const distances = new Map<BlockName, number | null>();
+    const distance = (block: BlockName): number | null => {
+            let found = distances.get(block);
+            if (found === undefined) {
+                const id = bot.registry.blocksByName[block]?.id;
+                const [nearest] = id === undefined ? [] : bot.findBlocks({ matching: id, maxDistance: range, count: 1 });
+                const here = bot.entity.position;
+                found = nearest ? Math.hypot(nearest.x - here.x, nearest.z - here.z) + 3 * Math.abs(nearest.y - here.y) : null;
+                distances.set(block, found);
             }
-            return present;
-        },
+            return found;
     };
+    return { has: block => distance(block) !== null, distance };
 }
 
 export function createWorldView(agent: AgentHandle): WorldView {
@@ -158,11 +160,10 @@ export function createWorldView(agent: AgentHandle): WorldView {
             const [nearest] = bot.findBlocks({ matching: ids, maxDistance: gestures.SCAN_RANGE, count: 1 });
             return nearest ? { x: nearest.x, y: nearest.y, z: nearest.z } : null;
         },
-        nearbyMobs(kinds) {
+        threats(range) {
             const here = bot.entity.position;
             return Object.values(bot.entities)
-                .filter(entity => entity.name !== undefined && kinds.includes(entity.name) && !entity.metadata[16])
-                .filter(entity => entity.position.distanceTo(here) <= gestures.HUNT_RANGE)
+                .filter(entity => entity !== bot.entity && isHostile(entity) && entity.position.distanceTo(here) <= range)
                 .map(entity => {
                     const { x, y, z } = entity.position;
                     return { id: entity.id, kind: entity.name ?? "", position: { x: Math.floor(x), y: Math.floor(y + 0.5), z: Math.floor(z) } };

@@ -1,0 +1,206 @@
+// The single model behind everything the bot does.
+//
+//   State      what the bot perceives, as plain data
+//   Condition  a question asked to a state; a goal is a condition to make true
+//   Action     one gesture, as plain data
+//   Operator   what a kind of action helps with, needs, costs and changes (operators.ts)
+//   Knowledge  what is known of the game once and for all: recipes, drops, mobs
+//
+// Everything here is plain data on purpose (tagged unions, no closures), so that the
+// planner can copy a state, simulate on it, and never touch the game.
+
+export interface Pos {
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+}
+
+export interface Threat {
+    readonly id: number;
+    readonly kind: string;
+    readonly at: Pos;
+}
+
+export interface PlayerSight {
+    /** Null when the player is around but their exact place is not known. */
+    readonly at: Pos | null;
+    readonly distance: number;
+}
+
+export interface State {
+    at: Pos;
+    health: number;
+    inventory: Record<string, number>;
+    /** Content of the cells the goals talk about, by "x,y,z"; "air" for anything one can walk through. */
+    cells: Record<string, string>;
+    /** Kinds of blocks and mobs in sight, with how far the nearest is (0 when unknown). Where exactly is the gesture's business. */
+    visible: Record<string, number>;
+    /** Crafting table and furnace close enough to be used. */
+    stations: string[];
+    /** Hostile mobs around. */
+    threats: Threat[];
+    /** Players in sight. */
+    players: Record<string, PlayerSight>;
+    /** True when a chest is close enough to store into. */
+    chest: boolean;
+    /** Counters the engine keeps for what leaves no trace in the world: items handed over, hops explored. */
+    ledger: Record<string, number>;
+    /** Planning only: kinds an exploration is expected to bring in sight. */
+    assumed: string[];
+}
+
+export type Target = 'self' | { readonly pos: Pos } | { readonly player: string };
+
+export type Atom =
+    /** Hold `count` items among `items`; several names when any variant will do (any log). */
+    | { readonly kind: 'has'; readonly items: readonly string[]; readonly count: number }
+    /** The cell holds one of these blocks; "air" means it is empty. */
+    | { readonly kind: 'block'; readonly at: Pos; readonly blocks: readonly string[] }
+    /** A block can be put in this cell: one of its six neighbours is solid. */
+    | { readonly kind: 'support'; readonly cell: Pos }
+    /** The bot stands neither in this cell nor with its head in it. */
+    | { readonly kind: 'off'; readonly cell: Pos }
+    /** One of these kinds of blocks or mobs is in sight. */
+    | { readonly kind: 'sees'; readonly what: readonly string[] }
+    | { readonly kind: 'near'; readonly to: Target; readonly within: number }
+    /** No hostile mob within this distance of the bot. */
+    | { readonly kind: 'clear'; readonly within: number }
+    /** Healthy enough, or out of reach of any hostile mob. */
+    | { readonly kind: 'safe'; readonly health: number; readonly within: number }
+    /** `count` of `item` handed to a player or put in a chest, counted in the ledger under `key`. */
+    | {
+          readonly kind: 'delivered';
+          readonly key: string;
+          readonly to: 'chest' | { readonly player: string };
+          readonly item: string;
+          readonly count: number;
+      }
+    /** That many exploration hops made, counted in the ledger under `key`. */
+    | { readonly kind: 'explored'; readonly key: string; readonly hops: number };
+
+export type Condition = Atom | { readonly kind: 'all'; readonly of: readonly Condition[] };
+
+export type Action =
+    | { readonly op: 'craft'; readonly recipe: number; readonly times: number }
+    | { readonly op: 'mine'; readonly block: string; readonly item: string; readonly count: number }
+    | {
+          readonly op: 'smelt';
+          readonly output: string;
+          readonly input: string;
+          readonly count: number;
+          readonly fuel: string;
+          readonly fuelCount: number;
+      }
+    /** `weapon` is the one to hold first, null to go with what is carried. */
+    | { readonly op: 'hunt'; readonly mob: string; readonly item: string; readonly count: number; readonly weapon: string | null }
+    /** `key` is set when the hop itself is what was asked for. */
+    | { readonly op: 'explore'; readonly what: readonly string[]; readonly key: string | null }
+    | { readonly op: 'place'; readonly block: string; readonly at: Pos }
+    | { readonly op: 'dig'; readonly at: Pos }
+    | { readonly op: 'move'; readonly to: Target; readonly within: number }
+    | { readonly op: 'give'; readonly key: string; readonly player: string; readonly item: string; readonly count: number }
+    | { readonly op: 'store'; readonly key: string; readonly item: string; readonly count: number }
+    | { readonly op: 'fight'; readonly within: number }
+    | { readonly op: 'flee'; readonly distance: number };
+
+// ---- what is known of the game ---------------------------------------------------
+
+export interface Recipe {
+    readonly item: string;
+    readonly count: number;
+    readonly ingredients: Readonly<Record<string, number>>;
+    readonly table: boolean;
+}
+
+export interface Drop {
+    readonly block: string;
+    readonly item: string;
+    /** Tools able to harvest the block, weakest first. Empty = bare hand. */
+    readonly tools: readonly string[];
+}
+
+export interface Mob {
+    readonly health: number;
+    readonly drops: Readonly<Record<string, number>>;
+}
+
+export interface Knowledge {
+    readonly recipes: readonly Recipe[];
+    readonly drops: readonly Drop[];
+    /** Animals worth hunting. */
+    readonly mobs: Readonly<Record<string, Mob>>;
+    /** Damage per hit; a bare hand does 1. */
+    readonly weapons: Readonly<Record<string, number>>;
+    /** Output -> the items that smelt into it. */
+    readonly smelting: Readonly<Record<string, readonly string[]>>;
+    /** Fuel -> how many items one unit smelts. */
+    readonly fuels: Readonly<Record<string, number>>;
+    /** Blocks one can walk through once placed (a torch). */
+    readonly passable: ReadonlySet<string>;
+}
+
+// ---- reading a state -------------------------------------------------------------
+
+export const AIR = 'air';
+
+export const key = (p: Pos): string => `${p.x},${p.y},${p.z}`;
+export const dist = (a: Pos, b: Pos): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+export const cellAt = (s: State, p: Pos): string => s.cells[key(p)] ?? AIR;
+export const count = (s: State, item: string): number => s.inventory[item] ?? 0;
+export const held = (s: State, items: readonly string[]): number => items.reduce((sum, item) => sum + count(s, item), 0);
+export const all = (of: readonly Condition[]): Condition => ({ kind: 'all', of });
+export const has = (items: readonly string[], n: number): Atom => ({ kind: 'has', items, count: n });
+
+export const neighbours = (p: Pos): Pos[] => [
+    { ...p, y: p.y - 1 },
+    { ...p, x: p.x + 1 },
+    { ...p, x: p.x - 1 },
+    { ...p, z: p.z + 1 },
+    { ...p, z: p.z - 1 },
+    { ...p, y: p.y + 1 },
+];
+
+export const threatsWithin = (s: State, within: number): Threat[] =>
+    s.threats.filter(threat => dist(threat.at, s.at) <= within).sort((a, b) => dist(a.at, s.at) - dist(b.at, s.at));
+
+export function holds(c: Condition, s: State, know: Knowledge): boolean {
+    switch (c.kind) {
+        case 'all':
+            return c.of.every(sub => holds(sub, s, know));
+        case 'has':
+            return held(s, c.items) >= c.count;
+        case 'block':
+            return c.blocks.includes(cellAt(s, c.at));
+        case 'support':
+            return neighbours(c.cell).some(p => {
+                const block = cellAt(s, p);
+                return block !== AIR && !know.passable.has(block);
+            });
+        case 'off':
+            return key(s.at) !== key(c.cell) && key({ ...s.at, y: s.at.y + 1 }) !== key(c.cell);
+        case 'sees':
+            return c.what.some(kind => s.visible[kind] !== undefined || s.assumed.includes(kind));
+        case 'near': {
+            if (c.to === 'self') return true;
+            if ('pos' in c.to) return dist(s.at, c.to.pos) <= c.within;
+            const player = s.players[c.to.player];
+            return player !== undefined && player.distance <= c.within;
+        }
+        case 'clear':
+            return threatsWithin(s, c.within).length === 0;
+        case 'safe':
+            return s.health >= c.health || threatsWithin(s, c.within).length === 0;
+        case 'delivered':
+        case 'explored':
+            return (s.ledger[c.key] ?? 0) >= (c.kind === 'delivered' ? c.count : c.hops);
+    }
+}
+
+export function atoms(c: Condition): Atom[] {
+    return c.kind === 'all' ? c.of.flatMap(atoms) : [c];
+}
+
+/** How many of its atoms a condition still misses: the measure of what is left to do. */
+export function unmet(c: Condition, s: State, know: Knowledge): number {
+    return atoms(c).filter(atom => !holds(atom, s, know)).length;
+}

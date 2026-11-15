@@ -3,7 +3,7 @@
         "self_preservation": true,
         "unstuck": true,
         "cowardice": false,
-        "self_defense": true,
+        "self_defense": false,
         "hunting": false,
         "item_collecting": true,
         "torch_placing": false,
