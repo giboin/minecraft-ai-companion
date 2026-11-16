@@ -6,7 +6,7 @@
 // ask (the builder steps aside before digging where it stands). When it does not, the
 // refusal comes back as a failure with the name of the rule, never as a silent retry.
 import type { Block } from 'prismarine-block';
-import { type Crop, cropOfBlock, stageOf } from '../crops.ts';
+import { type Crop, CROPS, cropOfBlock, inAField, stageOf } from '../crops.ts';
 import { BREEDERS_KEPT, LIVESTOCK, PEN_BLOCK, PEN_REACH } from '../livestock.ts';
 import { Vec3 } from 'vec3';
 import { type Act, addRule, hasPermit, type Movements, type Rule } from './hands.ts';
@@ -262,8 +262,37 @@ export const replant: Rule = {
     },
 };
 
-/** How much longer a way has to be before it is taken rather than one across tilled earth. */
-const FIELD_DETOUR = 10;
+/** Nothing is put down in a field but what is sown there: a crafting table on tilled earth spoils the row. */
+export const field: Rule = {
+    name: 'field',
+    before(bot, act) {
+        if (act.kind !== 'place') return null;
+        const held = bot.heldItem?.name;
+        const target = act.against.position.plus(act.face);
+        const ground = nameAt(bot, target.offset(0, -1, 0));
+        if (held !== undefined && fieldWater(bot, target)) return `that water keeps a field moist, no place for ${held}`;
+        if (held === undefined || !inAField(nameAt(bot, target), ground)) return null;
+        const sows = CROPS.some(crop => crop.seed === held && ground !== null && crop.ground.includes(ground));
+        return sows ? null : `that is a field, no place for ${held}`;
+    },
+    // The way out of a field goes over it or round it, never through a plant: the path-finder
+    // would ask for it to be broken, be refused by \`unripe\`, and ask again.
+    movements(bot, movements) {
+        for (const name of [...CROPS.map(crop => crop.block), 'farmland']) {
+            const id = bot.registry.blocksByName[name]?.id;
+            if (id !== undefined) movements.blocksCantBreak.add(id);
+        }
+    },
+};
+
+/**
+ * How much longer a way has to be before it is taken rather than one across tilled earth.
+ * Small: walking on it does no harm, and a field the bot stands in the middle of must not look
+ * so hard to cross that bridging its water looks cheaper.
+ */
+const FIELD_DETOUR = 1;
+/** What the path-finder is never to put a block in: past this, it gives up a way. */
+const NEVER = 1000;
 /** The cost functions this file adds to the path-finder, so that one is not added twice. */
 const keepingOff = new WeakSet<StepCost>();
 const keepingClear = new WeakSet<StepCost>();
@@ -271,16 +300,63 @@ type StepCost = Movements['exclusionAreasStep'][number];
 /** Declared as a one-element tuple by the library, used as a list by it and here. */
 const stepCosts = (movements: Movements): StepCost[] => movements.exclusionAreasStep;
 
-/** Tilled earth is walked round: a jump onto it turns it back into dirt and kills what grows there. */
+/** How far water keeps tilled earth moist, across. */
+const WATER_REACH = 4;
+
+/**
+ * Water with tilled earth within its reach: what keeps a field moist. Not only the earth right
+ * beside it, which may not be tilled yet while the rest of the field is.
+ */
+const fieldWater = (bot: BrickBot, at: Vec3): boolean => {
+    if (nameAt(bot, at) !== 'water') return false;
+    for (let dx = -WATER_REACH; dx <= WATER_REACH; dx++) {
+        for (let dz = -WATER_REACH; dz <= WATER_REACH; dz++) if (nameAt(bot, at.offset(dx, 0, dz)) === 'farmland') return true;
+    }
+    return false;
+};
+
+/** The moves of the path-finder that end with a jump or a fall, and the cell they land on. */
+const LANDING_MOVES = ['getMoveJumpUp', 'getMoveDropDown', 'getMoveDown', 'getMoveUp'] as const;
+const keptOffFields = new WeakSet<Movements>();
+
+/**
+ * Tilled earth is walked on, never jumped or dropped on: landing on it turns it back into dirt
+ * and kills what grows there. Walking across it is fine, so the way out of a field goes over
+ * it rather than through its water, which is never filled in to make a bridge.
+ */
 export const trample: Rule = {
     name: 'trample',
     movements(bot, movements) {
         const steps = stepCosts(movements);
         if (!Array.isArray(steps) || steps.some(step => keepingOff.has(step))) return;
         // The path-finder also asks about cells it has no block for (unloaded, or out of the world): nothing to keep off there.
-        const keepOff = (block: { position?: Vec3 } | null | undefined) => (block?.position && nameAt(bot, block.position.offset(0, -1, 0)) === 'farmland' ? FIELD_DETOUR : 0);
+        // The water of a field is no place to stand: stepping into it is never worth it, stepping out is free.
+        // The path-finder hands over the cell the feet end up in: the water is that cell (wading
+        // in) or the one under it (a block put in it to walk across).
+        const overWater = (at: Vec3) => fieldWater(bot, at) || fieldWater(bot, at.offset(0, -1, 0));
+        const keepOff = (block: { position?: Vec3 } | null | undefined) =>
+            !block?.position ? 0 : overWater(block.position) ? NEVER : nameAt(bot, block.position.offset(0, -1, 0)) === 'farmland' ? FIELD_DETOUR : 0;
         keepingOff.add(keepOff);
         steps.push(keepOff);
+        const places = movements.exclusionAreasPlace as unknown as StepCost[];
+        if (Array.isArray(places)) places.push(block => (block?.position && overWater(block.position) ? NEVER : 0));
+        if (keptOffFields.has(movements)) return;
+        keptOffFields.add(movements);
+        // The moves that land with a jump or a fall: those that land on tilled earth are not offered.
+        const library = movements as unknown as Record<string, (...args: unknown[]) => void>;
+        for (const name of LANDING_MOVES) {
+            const original = library[name];
+            if (typeof original !== 'function') continue;
+            library[name] = function (this: unknown, ...args: unknown[]) {
+                const neighbors = args[args.length - 1] as { x: number; y: number; z: number }[];
+                const before = neighbors.length;
+                original.apply(this, args);
+                for (let index = neighbors.length - 1; index >= before; index--) {
+                    const move = neighbors[index]!;
+                    if (nameAt(bot, new Vec3(move.x, move.y - 1, move.z)) === 'farmland') neighbors.splice(index, 1);
+                }
+            };
+        }
     },
 };
 
@@ -352,7 +428,7 @@ export const torch: Rule = {
 };
 
 /** The rules of caution, in the order they are asked. */
-export const CAUTION: readonly Rule[] = [footing, flood, caveIn, belongings, body, kindling, unripe, allies, breeders, hazard, carefulWalk, trample, wary, torch, replant];
+export const CAUTION: readonly Rule[] = [footing, flood, caveIn, belongings, body, kindling, unripe, field, allies, breeders, hazard, carefulWalk, trample, wary, torch, replant];
 
 let enforced = false;
 

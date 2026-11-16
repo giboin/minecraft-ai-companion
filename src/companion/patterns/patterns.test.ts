@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { Engine } from '../engine/engine.ts';
 import { data, FakeGame } from '../fake_game.ts';
 import { parseAs, turnSchemaFor } from '../schema.ts';
+import { shapeCells } from '../shapes.ts';
 import type { ExecutorEvent, ExecutorState, Position, Task } from '../types.ts';
 import { resolveTask, validateTurn } from '../validate.ts';
 import { BLANK_WORLD } from './blank_world.ts';
@@ -10,7 +11,7 @@ import { checkPattern } from './check.ts';
 import { evaluate } from './expr.ts';
 import { expand } from './expand.ts';
 import { catalogue, DEFAULT_LIBRARY, examples, loadLibrary } from './library.ts';
-import type { Pattern } from './schema.ts';
+import type { Arg, Pattern } from './schema.ts';
 import { layOut, materialsOf } from './structure.ts';
 
 const library = loadLibrary(DEFAULT_LIBRARY, data);
@@ -75,7 +76,7 @@ const known = (name: string): Pattern => {
     return pattern;
 };
 const messages = (raw: unknown) => checkPattern(raw, { data, library: patterns }).map(problem => `${problem.path}: ${problem.message}`);
-const call = (pattern: Pattern, args: Record<string, number | string | null> = {}, direction: 'north' | null = null, exact = false) =>
+const call = (pattern: Pattern, args: Record<string, Arg> = {}, direction: 'north' | null = null, exact = false) =>
     expand(pattern, args, {
         data,
         library: patterns,
@@ -124,33 +125,55 @@ test('every pattern of the library passes the checker, and so do the fixtures', 
 
 test('a choice parameter: a name from a list, written "=param" where a block goes', () => {
     const field = known('field');
-    assert.match(catalogue(library.patterns)[0] ?? '', /^field \(crop one of wheat\|carrots\|potatoes\|beetroots, default wheat; width 3-9, default 5; length 3-9, default 5\): /);
-    const crops = (args: Record<string, number | string | null>) => {
+    assert.match(catalogue(library.patterns)[0] ?? '', /^field \(crop one of wheat\|carrots\|potatoes\|beetroots\|sugar_cane, default wheat; width 2-15, default 5; length 2-15, default 5; irrigate true\|false, default true\): /);
+    const crops = (args: Record<string, number | string | boolean | null>) => {
         const expansion = call(field, args);
         if (!expansion.ok) return expansion.errors.map(error => error.message);
         const [build] = expansion.tasks;
-        return build?.type === 'build' && build.shape.kind === 'boxes' ? [...new Set(build.shape.boxes.map(box => box.block))].sort() : [];
+        return build?.type === 'build' ? [`${build.block} ${JSON.stringify(build.shape)}`] : [];
     };
-    assert.deepEqual(crops({}), ['air', 'water', 'wheat']);
+    assert.deepEqual(crops({}), ['wheat {"kind":"floor","width":5,"length":5}']);
     // Said the way a player says it.
-    assert.deepEqual(crops({ crop: 'Carrots', width: 3 }), ['air', 'carrots', 'water']);
-    assert.deepEqual(crops({ crop: 'cactus' }), ['"crop" of "field" is one of wheat, carrots, potatoes, beetroots, not "cactus".']);
-    assert.deepEqual(crops({ width: 'wide' }), ['"width" of "field" is a number from 3 to 9, not "wide".']);
+    assert.deepEqual(crops({ crop: 'Carrots', width: 3 }), ['carrots {"kind":"floor","width":3,"length":5}']);
+    assert.deepEqual(crops({ crop: 'cactus' }), ['"crop" of "field" is one of wheat, carrots, potatoes, beetroots, sugar_cane, not "cactus".']);
+    assert.deepEqual(crops({ width: 'wide' }), ['"width" of "field" is a number from 2 to 15, not "wide".']);
 
     // The checker: the default is a choice, a choice is something of the game, a choice is not a number.
     const crop = { default: 'wheat', choices: ['wheat', 'carrots'] };
-    const withCrop = (params: object, block = '=crop') => messages({ ...field, params, structures: { field: { boxes: [{ block, from: [0, 0, 0], to: [2, 0, 2] }] } } });
+    const withCrop = (params: object, block = '=crop') => messages({ ...field, params, structures: { field: { boxes: [{ block, from: [0, 0, 0], to: [2, 0, 2] }] } }, steps: [{ type: 'structure', name: 'field' }] });
     assert.deepEqual(withCrop({ crop: { ...crop, default: 'melon' } }), ['/params/crop/default: "melon" is not one of the choices (wheat, carrots)']);
     assert.match(withCrop({ crop: { ...crop, choices: ['wheat', 'carots'] } })[0] ?? '', /^\/params\/crop\/choices\/1: "carots" is neither a block nor an item\. Closest names: carrot/);
     assert.equal(withCrop({ crop }, '=kind')[0], '/structures/field/boxes/0/block: "=kind" names no choice parameter: a block is written as its name, or "=param" for a parameter with "choices"');
-    assert.match(messages({ ...field, steps: [{ type: 'structure', name: 'field' }, { type: 'obtain', item: 'torch', count: '=crop + 1' }] })[0] ?? '', /"crop" is a choice \(here "wheat"\), not a number/);
+    assert.match(messages({ ...field, steps: [{ type: 'obtain', item: 'torch', count: '=crop + 1' }] })[0] ?? '', /"crop" is a choice \(here "wheat"\), not a number/);
 
     // The model sees the choices, and nothing else gets through.
     const schema = turnSchemaFor(library.patterns.values());
     const turn = (args: object) => parseAs(schema, JSON.stringify({ queue: 'replace', tasks: [{ type: 'do', pattern: 'field', args, at: null, direction: null, site: null, terrain: null }], stance: 'keep', remember: [], reply: '' }));
-    assert.equal(turn({ crop: 'potatoes', width: null, length: 7 }).ok, true);
-    assert.equal(turn({ crop: 'cactus', width: null, length: null }).ok, false);
-    assert.equal(turn({ crop: 5, width: null, length: null }).ok, false);
+    assert.equal(turn({ crop: 'potatoes', width: null, length: 7, irrigate: null }).ok, true);
+    assert.equal(turn({ crop: 'cactus', width: null, length: null, irrigate: null }).ok, false);
+    assert.equal(turn({ crop: 5, width: null, length: null, irrigate: null }).ok, false);
+});
+
+test('a flag parameter: true or false, written "=param" where a task takes one', () => {
+    const field = known('field');
+    const shape = (args: Record<string, number | string | boolean | null>) => {
+        const expansion = call(field, args);
+        if (!expansion.ok) return expansion.errors.map(error => error.message).join(' ');
+        const [build] = expansion.tasks;
+        return build?.type === 'build' ? JSON.stringify(build.shape) : '';
+    };
+    assert.equal(shape({ irrigate: false }), '{"kind":"floor","width":5,"length":5,"dry":true}');
+    // A small model writes a no in many ways.
+    assert.equal(shape({ irrigate: 'no' }), '{"kind":"floor","width":5,"length":5,"dry":true}');
+    assert.equal(shape({ irrigate: 1 }), '{"kind":"floor","width":5,"length":5}');
+    assert.equal(shape({ irrigate: 'maybe' }), '"irrigate" of "field" is true or false, not "maybe".');
+    assert.equal(shape({ width: true }), '"width" of "field" is a number from 2 to 15, not true.');
+    // A flag is no number.
+    assert.match(messages({ ...field, steps: [{ type: 'obtain', item: 'torch', count: '=irrigate + 1' }] })[0] ?? '', /"irrigate" is a flag \(here true\), not a number/);
+    // Dry, tilled earth gets no water; sugar cane gets its channels all the same.
+    const blocks = (crop: string) => shapeCells({ kind: 'floor', width: 5, length: 5, dry: true }, { origin: { x: 0, y: 64, z: 0 }, facing: 'north' }, crop, true).map(cell => cell.block);
+    assert.equal(blocks('wheat').includes('water'), false);
+    assert.equal(blocks('sugar_cane').includes('water'), true);
 });
 
 test('a field of carrots, built: tilled, sown, and watered in its middle', async () => {

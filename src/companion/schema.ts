@@ -55,6 +55,8 @@ export const TASK_REQUESTS = [
             height: Count,
             at: Type.Union([Type.String(), Type.Null()]),
             direction: Direction,
+            // Left out by the model: a field without water is asked for through the "field" pattern.
+            irrigate: Type.Optional(Type.Boolean()),
             boxes: Type.Array(
                 Type.Object(
                     {
@@ -74,8 +76,8 @@ export const TASK_REQUESTS = [
         {
             type: Type.Literal('do'),
             pattern: Type.String(),
-            // A number, or a name for a parameter that is a choice.
-            args: Type.Record(Type.String(), Type.Union([Type.Integer(), Type.String(), Type.Null()])),
+            // A number, a name for a parameter that is a choice, true or false for a flag.
+            args: Type.Record(Type.String(), Type.Union([Type.Integer(), Type.String(), Type.Boolean(), Type.Null()])),
             at: Type.Union([Type.String(), Type.Null()]),
             direction: Direction,
             site: Site,
@@ -123,7 +125,7 @@ export const TurnSchema = turnOf(TaskRequest);
 /** What a turn needs to know of a pattern: its name, and the range of each parameter. */
 export interface PatternSignature {
     readonly name: string;
-    readonly params?: Readonly<Record<string, { readonly min: number; readonly max: number } | { readonly choices: readonly string[] }>>;
+    readonly params?: Readonly<Record<string, { readonly min: number; readonly max: number } | { readonly choices: readonly string[] } | { readonly default: boolean }>>;
 }
 
 /**
@@ -143,7 +145,9 @@ export function turnSchemaFor(patterns: Iterable<PatternSignature>): typeof Turn
                             name,
                             'choices' in param
                                 ? Type.Union([...param.choices.map(choice => Type.Literal(choice)), Type.Null()])
-                                : Type.Union([Type.Integer({ minimum: param.min, maximum: param.max }), Type.Null()]),
+                                : 'min' in param
+                                  ? Type.Union([Type.Integer({ minimum: param.min, maximum: param.max }), Type.Null()])
+                                  : Type.Union([Type.Boolean(), Type.Null()]),
                         ]),
                     ),
                     strict,

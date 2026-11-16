@@ -101,6 +101,8 @@ function refusal(bot: BrickBot, act: Act): Refused | null {
         // The third time, its walk is called off: whoever started it gets a failure to deal with.
         const at = 'block' in act ? act.block.position : 'against' in act ? act.against.position : 'entity' in act ? act.entity.position : null;
         const key = `${rule.name} ${act.kind} ${at ? `${at.x},${at.y},${at.z}` : ''}`;
+        // Refusals are silent to whoever asked (it only sees the act not happen): say them in the log.
+        console.log(`[rule] ${rule.name} refused ${act.kind}${at ? ` at ${at.x},${at.y},${at.z}` : ''} holding ${bot.heldItem?.name ?? 'nothing'}: ${reason}`);
         const now = Date.now();
         const { repeated } = state;
         if (repeated.key === key && now - repeated.at < STUBBORN_WINDOW_MS) repeated.times++;
@@ -151,6 +153,9 @@ async function afterwards(bot: BrickBot, act: Act): Promise<void> {
 
 type Method = (...args: never[]) => unknown;
 
+/** What is put down as a seed: not worth a line in the log each. */
+const SOWN = /seeds$|^carrot$|^potato$|^sugar_cane$|^nether_wart$|^cocoa_beans$/;
+
 /**
  * Wrap the hands of a bot. Safe to call again: it is done once. From then on every dig,
  * placement, click and blow of this bot passes the rules in force, whoever asks for it.
@@ -175,6 +180,12 @@ export function installHands(bot: BrickBot): void {
             if (refused) return settles ? Promise.reject(refused) : undefined;
             const result = (original as (...all: unknown[]) => unknown).apply(bot, args);
             if (!act) return result;
+            // Every block put down that is not sown, and who asked for it: what changes the world unasked shows up here.
+            if (act.kind === 'place' && act.face && !SOWN.test(bot.heldItem?.name ?? '')) {
+                const at = act.against.position.plus(act.face);
+                const caller = (new Error().stack ?? '').split('\n').slice(2).find(line => !line.includes('hands.ts'))?.trim() ?? '?';
+                console.log(`[hand] ${bot.heldItem?.name ?? 'nothing'} put at ${at.x},${at.y},${at.z} (was ${bot.blockAt?.(at)?.name ?? '?'}), by ${caller}`);
+            }
             if (settles) {
                 return Promise.resolve(result).then(async value => {
                     await afterwards(bot, act);

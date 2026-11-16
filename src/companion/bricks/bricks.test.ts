@@ -24,6 +24,7 @@ function stub(): Stub {
         const name = blocks.get(keyOf(p)) ?? 'air';
         return { name, position: p.floored(), boundingBox: name === 'air' || name === 'water' ? 'empty' : 'block', light: 7, skyLight: 0 };
     };
+    let looked: Vec3 | null = null;
     const bot = {
         interrupt_code: false,
         output: '',
@@ -44,13 +45,18 @@ function stub(): Stub {
             bot.heldItem = item;
         },
         unequip: async () => void calls.push('unequip'),
-        lookAt: async () => {},
+        // Where the look was last put: a bucket is emptied into the cell in front of it.
+        lookAt: async (at: Vec3) => void (looked = at),
         placeBlock: async (against: { position: Vec3 }, face: Vec3) => {
             calls.push(`place against ${keyOf(against.position)} face ${face.x},${face.y},${face.z}`);
             blocks.set(keyOf(against.position.plus(face)), bot.heldItem?.name ?? '?');
         },
         activateBlock: async (block: { position: Vec3 }) => void calls.push(`activate ${keyOf(block.position)}`),
-        activateItem: () => void calls.push('activate item'),
+        activateItem: () => {
+            calls.push('activate item');
+            // Looking at the middle of a top face: the water goes into the cell above it.
+            if (bot.heldItem?.name === 'water_bucket' && looked) blocks.set(keyOf(new Vec3(Math.floor(looked.x), Math.round(looked.y), Math.floor(looked.z))), 'water');
+        },
         deactivateItem: () => void calls.push('release item'),
         consume: async () => void calls.push('consume'),
         recipesFor: () => [],

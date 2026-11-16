@@ -108,7 +108,7 @@ test('asked too early, the model is told before it promises anything', () => {
     // Nothing sown: a field first.
     assert.match(check([], bread)[0] ?? '', /^No wheat is growing around here, so there is none to harvest for bread \(it takes wheat\)\. A field has to be sown first \(\{"type":"build","shape":"floor","block":"wheat",\.\.\.\}\)/);
     // The field and its harvest in the same breath: the field alone.
-    assert.deepEqual(check([], field('wheat'), bread), ['The wheat sown in this turn needs time to grow: send the field alone, without asking for bread (it takes wheat) yet, and tell the player to ask for it later.']);
+    assert.deepEqual(check([], field('wheat'), bread), ['The wheat sown in this turn needs time to grow: drop the task asking for bread (it takes wheat), keep the other tasks, and tell the player to ask for it later.']);
     // The field alone is fine, and so is one named after what it gives.
     assert.deepEqual(check([], field('wheat')), ['build']);
     assert.deepEqual(check([], field('carrot')), ['build']);
@@ -374,16 +374,36 @@ test('clearing the ground where something was asked for takes the plants with it
     assert.deepEqual(calls, ['dig wheat']);
 });
 
-test('tilled earth is walked round when there is another way', () => {
-    const { bot } = farm({ '2,63,2': { name: 'farmland' }, '3,63,2': { name: 'dirt' } });
-    const movements = { maxDropDown: 4, infiniteLiquidDropdownDistance: true, allowParkour: true, blocksToAvoid: new Set<number>(), exclusionAreasStep: [] as ((block: { position: Vec3 }) => number)[] };
+test('tilled earth is walked on, never jumped or dropped on, and its water is no bridge', () => {
+    const { bot } = farm({ '2,63,2': { name: 'farmland' }, '3,63,2': { name: 'dirt' }, '4,63,2': { name: 'water' }, '4,63,3': { name: 'farmland' } });
+    type Neighbour = { x: number; y: number; z: number };
+    const movements = {
+        maxDropDown: 4,
+        infiniteLiquidDropdownDistance: true,
+        allowParkour: true,
+        blocksToAvoid: new Set<number>(),
+        blocksCantBreak: new Set<number>(),
+        exclusionAreasStep: [] as ((block: { position: Vec3 }) => number)[],
+        exclusionAreasPlace: [] as ((block: { position: Vec3 }) => number)[],
+        // A jump up that would land on the tilled earth, and one that lands on the dirt.
+        getMoveJumpUp: (_node: unknown, _dir: unknown, neighbors: Neighbour[]) => void neighbors.push({ x: 2, y: 64, z: 2 }, { x: 3, y: 64, z: 2 }),
+    };
     bot.pathfinder.setMovements(movements as never);
     bot.pathfinder.setMovements(movements as never);
     // Added once, however often the rules of walking are handed over.
     assert.equal(movements.exclusionAreasStep.length, 1);
     const cost = movements.exclusionAreasStep[0]!;
-    assert.equal(cost({ position: new Vec3(2, 64, 2) }), 10);
+    // A little dearer than plain ground, so that a way round of the same length is taken, no more.
+    assert.equal(cost({ position: new Vec3(2, 64, 2) }), 1);
     assert.equal(cost({ position: new Vec3(3, 64, 2) }), 0);
+    // Nor is its water stepped into.
+    assert.ok(cost({ position: new Vec3(4, 63, 2) }) >= 100);
+    const landed: Neighbour[] = [];
+    movements.getMoveJumpUp(null, null, landed);
+    assert.deepEqual(landed, [{ x: 3, y: 64, z: 2 }]);
+    // The water of a field is never filled in.
+    assert.ok(movements.exclusionAreasPlace[0]!({ position: new Vec3(4, 63, 2) }) >= 100);
+    assert.equal(movements.exclusionAreasPlace[0]!({ position: new Vec3(3, 63, 2) }), 0);
 });
 
 test('sowing a field: the grass its seeds come from is looked at', async () => {

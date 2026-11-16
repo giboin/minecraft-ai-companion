@@ -1,5 +1,6 @@
 // Where a single thing goes down: a fire, a piece of furniture, a station. Read from the world
 // around a frame or around the bot; nothing is decided here about what to put.
+import { inAField } from '../crops.ts';
 import { type Frame, toWorld } from '../shapes.ts';
 import type { Position, WorldView } from '../types.ts';
 import { AIR } from './model.ts';
@@ -43,7 +44,9 @@ export function spotBeside(world: WorldView, turn: number): { at: Position; clea
     const here = world.position();
     const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx = 0, dz = 0]) => ({ x: here.x + dx, y: here.y, z: here.z + dz }));
     const solid = (position: Position) => world.solidCount([position]) === 1;
-    const free = sides.filter(side => !solid(side) && solid({ ...side, y: side.y - 1 }));
+    // A station is not put down in a field: the `field` rule would refuse it, and the crop with it.
+    const field = (position: Position) => inAField(world.blockAt(position), world.blockAt({ ...position, y: position.y - 1 }));
+    const free = sides.filter(side => !solid(side) && solid({ ...side, y: side.y - 1 }) && !field(side));
     const chosen = free[turn % Math.max(1, free.length)];
     if (chosen) return { at: chosen, clear: [] };
     const walled = sides.find(solid) ?? sides[0]!;

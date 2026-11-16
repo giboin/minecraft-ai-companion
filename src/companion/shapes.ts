@@ -32,8 +32,11 @@ export type Shape =
     | { readonly kind: 'single' }
     /** Upright, right in front, centred, facing the spot. */
     | { readonly kind: 'wall'; readonly width: number; readonly height: number }
-    /** Replaces the ground, centred on the spot. */
-    | { readonly kind: 'floor'; readonly width: number; readonly length: number }
+    /**
+     * Replaces the ground, centred on the spot. Of a crop, a field: `dry` leaves out the water of
+     * tilled earth (what is sown still grows, slower); a crop that cannot grow without water ignores it.
+     */
+    | { readonly kind: 'floor'; readonly width: number; readonly length: number; readonly dry?: true }
     | { readonly kind: 'pillar'; readonly height: number }
     /** Dug in front of the spot, going down. */
     | { readonly kind: 'hole'; readonly width: number; readonly length: number; readonly depth: number }
@@ -56,7 +59,7 @@ const WATER_RUN = 8;
  * The plan of a field: the ground under each plant, the water it needs, and the plant.
  * `width` runs across, `length` away from the builder; the field starts right in front.
  */
-function fieldCells(crop: Crop, frame: Frame, width: number, length: number): PlannedCell[] {
+function fieldCells(crop: Crop, frame: Frame, width: number, length: number, irrigated: boolean): PlannedCell[] {
     const left = leftOf(width);
     const cells: PlannedCell[] = [];
     const plant = (across: number, along: number) => cells.push({ ...toWorld(frame, left + across, 0, 1 + along), block: crop.block });
@@ -67,7 +70,7 @@ function fieldCells(crop: Crop, frame: Frame, width: number, length: number): Pl
         const [wetAcross, wetAlong] = [wet(width), wet(length)];
         for (let across = 0; across < width; across++) {
             for (let along = 0; along < length; along++) {
-                const water = wetAcross(across) && wetAlong(along);
+                const water = irrigated && wetAcross(across) && wetAlong(along);
                 cells.push({ ...under(across, along), block: water ? 'water' : 'farmland' });
                 if (!water) plant(across, along);
             }
@@ -165,6 +168,21 @@ export function shapeProblem(shape: Shape): string | null {
 }
 
 /**
+ * The box a shape takes up, in frame coordinates [right, up, forward], both corners included:
+ * what is looked for room for before building it. Null for a single block, which goes beside
+ * the bot wherever it stands.
+ */
+export function shapeExtent(shape: Exclude<Shape, { kind: 'space' }>, block: BlockName): { min: [number, number, number]; max: [number, number, number] } | null {
+    if (shape.kind === 'single') return null;
+    // Facing north from the origin, right is +x, up is +y and forward is -z.
+    const cells = shapeCells(shape, { origin: { x: 0, y: 0, z: 0 }, facing: 'north' }, block, false);
+    if (cells.length === 0) return null;
+    const coords = cells.map(cell => [cell.x, cell.y, -cell.z] as const);
+    const bound = (pick: (...values: number[]) => number) => [0, 1, 2].map(axis => pick(...coords.map(c => c[axis]!))) as [number, number, number];
+    return { min: bound(Math.min), max: bound(Math.max) };
+}
+
+/**
  * The cells of a shape. `block` is what the shape is made of; `passable` tells whether that
  * block can be walked through (a torch), which decides if a single block goes at the spot or in front.
  * Not for "space": that one comes from what the bot perceives, see `spaceCells`.
@@ -182,7 +200,7 @@ export function shapeCells(shape: Exclude<Shape, { kind: 'space' }>, frame: Fram
             const left = leftOf(shape.width);
             // A floor of a crop is a field: its ground, its water and its plants.
             const crop = cropOfBlock(block);
-            if (crop?.plot) return fieldCells(crop, frame, shape.width, shape.length);
+            if (crop?.plot) return fieldCells(crop, frame, shape.width, shape.length, shape.dry !== true);
             const back = leftOf(shape.length);
             return box([left, -1, back], [left + shape.width - 1, -1, back + shape.length - 1]);
         }

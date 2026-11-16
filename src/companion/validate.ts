@@ -163,7 +163,7 @@ function resolveBuild(request: Extract<TaskRequest, { type: 'build' }>, context:
         case 'floor': {
             const dims = sizes('width', 'length');
             if (typeof dims === 'string') return dims;
-            shape = { kind: 'floor', width: dims[0]!, length: dims[1]! };
+            shape = { kind: 'floor', width: dims[0]!, length: dims[1]!, ...(request.irrigate === false ? { dry: true as const } : {}) };
             break;
         }
         case 'pillar': {
@@ -245,9 +245,11 @@ function standsInTheWay(item: ItemName, obstacle: Obstacle, context: ValidationC
     }
     const { gives, block } = obstacle.crop;
     const what = item === gives ? gives : `${item} (it takes ${gives})`;
-    if (context.sown?.has(block)) return `The ${gives} sown in this turn needs time to grow: send the field alone, without asking for ${what} yet, and tell the player to ask for it later.`;
+    // The other tasks of the turn (the pen of a farm, say) still stand: only the one that needs
+    // the harvest goes, or the model drops everything but the field.
+    if (context.sown?.has(block)) return `The ${gives} sown in this turn needs time to grow: drop the task asking for ${what}, keep the other tasks, and tell the player to ask for it later.`;
     if (obstacle.kind === 'not_ready') return `Nothing to do for now for ${what}: the ${gives} around here is sown and still growing. Send no task for it; tell the player it is not ripe yet and to ask again later.`;
-    return `No ${gives} is growing around here, so there is none to harvest for ${what}. A field has to be sown first ({"type":"build","shape":"floor","block":"${block}",...}), and then it takes time to grow: send the field alone and tell the player to ask again later.`;
+    return `No ${gives} is growing around here, so there is none to harvest for ${what}. A field has to be sown first ({"type":"build","shape":"floor","block":"${block}",...}), and then it takes time to grow: put the field in place of the task asking for ${what}, keep the other tasks, and tell the player to ask again later.`;
 }
 
 /**

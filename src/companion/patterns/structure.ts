@@ -43,7 +43,8 @@ export function layOut(structures: Readonly<Record<string, Structure>>, env: Env
         /** A block, or "=name" for the one a choice parameter holds. */
         const blockOf = (written: string, path: string): string => {
             if (!written.startsWith('=')) return written;
-            const chosen = nameOf(written, env);
+            const named = nameOf(written, env);
+            const chosen = typeof named === 'string' ? named : null;
             if (chosen === null) problems.push({ path, message: `"${written}" names no choice parameter: a block is written as its name, or "=param" for a parameter with "choices"` });
             return chosen ?? KEEP;
         };

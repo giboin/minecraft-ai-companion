@@ -2,7 +2,7 @@ import * as skills from '../../agent/library/skills.js';
 import type { PlannedCell } from '../shapes.ts';
 import * as bricks from '../bricks/index.ts';
 import type { BlockName, FailureCode, Position } from '../types.ts';
-import { type CompanionBot, held, wait } from './shared.ts';
+import { type CompanionBot, held, nearestInSight, wait } from './shared.ts';
 import { isDiggable } from './dig.ts';
 import { build } from './build.ts';
 import { SPIRAL_RESET_MS } from './explore.ts';
@@ -81,8 +81,9 @@ async function dropRubble(bot: CompanionBot): Promise<void> {
  * One call does a stretch of it and returns as soon as one of the blocks is close by.
  */
 export async function tunnel(bot: CompanionBot, searchFor: readonly BlockName[], level: number): Promise<FailureCode | undefined> {
-    const ids = searchFor.flatMap(name => bot.registry.blocksByName[name]?.id ?? []);
-    const found = () => bot.findBlocks({ matching: ids, maxDistance: TUNNEL_SIGHT, count: 1 })[0];
+    // Found means what the engine will see once this returns: a block beside water does not count.
+    // Stopping on one the engine then ignores sends it back here at once, for ever.
+    const found = () => searchFor.map(name => nearestInSight(bot, name, TUNNEL_SIGHT)).find(spot => spot !== undefined);
     const feet = () => {
         const { x, y, z } = bot.entity.position;
         return { x: Math.floor(x), y: Math.floor(y + 0.5), z: Math.floor(z) };

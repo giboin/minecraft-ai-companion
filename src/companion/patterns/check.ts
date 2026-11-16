@@ -9,7 +9,7 @@ import { resolveTask } from '../validate.ts';
 import { BLANK_WORLD } from './blank_world.ts';
 import type { Env } from './expr.ts';
 import { expand } from './expand.ts';
-import { AIR, type Diagnostic, isChoice, KEEP, type Pattern, PatternSchema, ScriptStep } from './schema.ts';
+import { AIR, type Diagnostic, isChoice, isFlag, KEEP, type Pattern, PatternSchema, ScriptStep } from './schema.ts';
 import { layOut } from './structure.ts';
 
 /** First word of a script line: the elementary bricks, as the brick console names them. */
@@ -34,9 +34,15 @@ export interface CheckContext {
 export function sampleEnvs(pattern: Pattern): Env[] {
     const params = Object.entries(pattern.params ?? {});
     if (params.length === 0) return [{}];
-    const pick = (which: 'default' | 'min' | 'max'): Env => Object.fromEntries(params.map(([name, param]) => [name, isChoice(param) ? param.default : param[which]]));
+    const pick = (which: 'default' | 'min' | 'max'): Env => Object.fromEntries(params.map(([name, param]) => [name, isChoice(param) || isFlag(param) ? param.default : param[which]]));
     const defaults = pick('default');
-    const choices = params.flatMap(([name, param]) => (isChoice(param) ? param.choices.filter(choice => choice !== param.default).map(choice => ({ ...defaults, [name]: choice })) : []));
+    const choices = params.flatMap(([name, param]) =>
+        isChoice(param)
+            ? param.choices.filter(choice => choice !== param.default).map(choice => ({ ...defaults, [name]: choice }))
+            : isFlag(param)
+              ? [{ ...defaults, [name]: !param.default }]
+              : [],
+    );
     return [defaults, pick('min'), pick('max'), ...choices];
 }
 
@@ -104,6 +110,7 @@ export function checkPattern(raw: unknown, context: CheckContext): Diagnostic[] 
             });
             continue;
         }
+        if (isFlag(param)) continue;
         if (param.min > param.max) report(path, `min (${param.min}) is above max (${param.max})`);
         else if (param.default < param.min || param.default > param.max) report(path, `default (${param.default}) is outside ${param.min}..${param.max}`);
         if (param.min < 0 || param.max > MAX_PARAM) report(path, `a parameter stays between 0 and ${MAX_PARAM}`);

@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { GameData } from '../types.ts';
 import { checkPattern } from './check.ts';
-import { type Diagnostic, isChoice, type Pattern } from './schema.ts';
+import { type Diagnostic, isChoice, isFlag, type Pattern } from './schema.ts';
 
 export const DEFAULT_LIBRARY = join(import.meta.dirname, 'library');
 
@@ -18,7 +18,11 @@ export interface Library {
 export function catalogue(patterns: ReadonlyMap<string, Pattern>): string[] {
     return [...patterns.values()].map(pattern => {
         const params = Object.entries(pattern.params ?? {}).map(([name, param]) =>
-            isChoice(param) ? `${name} one of ${param.choices.join('|')}, default ${param.default}` : `${name} ${param.min}-${param.max}, default ${param.default}`,
+            isChoice(param)
+                ? `${name} one of ${param.choices.join('|')}, default ${param.default}`
+                : isFlag(param)
+                  ? `${name} true|false, default ${param.default}`
+                  : `${name} ${param.min}-${param.max}, default ${param.default}`,
         );
         return `${pattern.name}${params.length > 0 ? ` (${params.join('; ')})` : ''}: ${pattern.doc}`;
     });

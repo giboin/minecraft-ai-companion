@@ -42,6 +42,22 @@ test('a hole, water or an unloaded area are not ground to build on', () => {
     assert.deepEqual(edge, { x: 0, y: 64, z: 1 });
 });
 
+test('up a tree: the build goes down to the ground, beside the trunk, not onto the canopy', () => {
+    const tree: Record<string, string> = {};
+    for (let y = 64; y <= 69; y++) tree[`0,${y},0`] = 'oak_log';
+    for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) if (x !== 0 || z !== 0) tree[`${x},69,${z}`] = 'oak_leaves';
+    const top = { x: 0, y: 70, z: 0 };
+    const site = chooseSite(ground(tree), top, 'north', footprint);
+    assert.equal(site.y, 64);
+    // Under the leaves there is room enough: the trunk is all that stands in the way.
+    assert.ok(Math.hypot(site.x, site.z) <= 3, JSON.stringify(site));
+});
+
+test('a field is taken ground: nothing is built over it', () => {
+    assert.notDeepEqual(chooseSite(ground({ '0,63,-2': 'farmland', '0,64,-2': 'wheat' }), start, 'north', footprint), start);
+    assert.notDeepEqual(chooseSite(ground({ '1,63,-3': 'farmland' }), start, 'north', footprint), start);
+});
+
 test('the footprint turns with the way the build faces', () => {
     // Something to the east only bothers a build that faces east.
     const things = { '3,64,0': 'cobblestone' };

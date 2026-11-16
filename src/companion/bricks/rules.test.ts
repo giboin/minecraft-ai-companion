@@ -169,6 +169,19 @@ test('kindling: nothing that burns is put down within reach of lava or of a fire
     assert.equal(await world({ '3,63,0': 'stone', '4,64,0': 'lava' }).place('crimson_planks', [3, 63, 0], [0, 1, 0]), null);
 });
 
+test('field: nothing goes down on tilled earth but the seed sown there', async () => {
+    assert.equal(await world({ '3,63,0': 'farmland' }).place('crafting_table', [3, 63, 0], [0, 1, 0]), 'field: that is a field, no place for crafting_table');
+    assert.equal(await world({ '3,63,0': 'farmland' }).place('wheat_seeds', [3, 63, 0], [0, 1, 0]), null);
+    // Beside a plant, against the dirt it stands on: the cell holds the plant.
+    assert.equal(await world({ '3,63,0': 'dirt', '3,64,0': 'sugar_cane', '4,64,0': 'stone' }).place('crafting_table', [4, 64, 0], [-1, 0, 0]), 'field: that is a field, no place for crafting_table');
+    // Nor in the water that keeps it moist: no bridge across a field.
+    assert.equal(await world({ '3,62,0': 'dirt', '3,63,0': 'water', '4,63,0': 'farmland' }).place('dirt', [3, 62, 0], [0, 1, 0]), 'field: that water keeps a field moist, no place for dirt');
+    // Even before the earth right beside it is tilled: the field is what it waters.
+    assert.equal(await world({ '3,62,0': 'dirt', '3,63,0': 'water', '6,63,2': 'farmland' }).place('dirt', [3, 62, 0], [0, 1, 0]), 'field: that water keeps a field moist, no place for dirt');
+    // Plain ground next to a field is fine.
+    assert.equal(await world({ '3,63,0': 'grass_block', '4,63,0': 'farmland' }).place('crafting_table', [3, 63, 0], [0, 1, 0]), null);
+});
+
 test('allies: a blow at a player or a villager does not land, and the brick can tell', () => {
     const { bot, calls } = world();
     bot.attack({ name: 'zombie', type: 'hostile', position: new Vec3(1, 64, 0) } as never);

@@ -1,10 +1,78 @@
 // Bricks 2 to 5: what a player does to a block within reach.
+import type { Block } from 'prismarine-block';
 import { Vec3 } from 'vec3';
 import { type BrickBot, type Cell, type Done, done, failed, REACH, sleep } from './types.ts';
 
 const vec = (cell: Cell) => new Vec3(cell.x, cell.y, cell.z);
 const FACES: readonly Vec3[] = [new Vec3(0, -1, 0), new Vec3(0, 1, 0), new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
 export const TOP = new Vec3(0, 1, 0);
+
+/** The faces as the game numbers them: below, above, north, south, west, east. */
+const FACE_OF_NUMBER: readonly Vec3[] = [new Vec3(0, -1, 0), new Vec3(0, 1, 0), new Vec3(0, 0, -1), new Vec3(0, 0, 1), new Vec3(-1, 0, 0), new Vec3(1, 0, 0)];
+
+/**
+ * Look so that what is emptied lands in `into`: at a face of a solid block around it, the floor
+ * first, then the sides. What the look really meets is checked, since anything in between takes
+ * the water instead. False when no face of it is in sight from here.
+ */
+async function aimInto(bot: BrickBot, into: Vec3): Promise<boolean> {
+    for (const towards of [new Vec3(0, -1, 0), ...SIDES_AROUND]) {
+        const against = bot.blockAt(into.plus(towards));
+        if (against?.boundingBox !== 'block') continue;
+        const face = towards.scaled(-1);
+        await bot.lookAt(against.position.offset(0.5 + face.x * 0.5, 0.5 + face.y * 0.5, 0.5 + face.z * 0.5), true);
+        // The new look reaches the server with the next tick: a click before it is aimed with the old one.
+        await bot.waitForTicks?.(2);
+        // The ray-cast block also says which face it hit; the type declarations leave that out.
+        const seen = bot.blockAtCursor?.(REACH + 1) as (Block & { face?: number }) | null | undefined;
+        // No ray-casting (a world made up for the tests): the look is taken at its word.
+        if (seen === undefined) return true;
+        const hit = seen?.face !== undefined ? FACE_OF_NUMBER[seen.face] : undefined;
+        if (seen && hit && seen.position.plus(hit).equals(into)) return true;
+        console.log(`[brick] aiming into ${into.x},${into.y},${into.z} past the ${against.name} below/beside it, the look meets ${seen ? `${seen.name} at ${seen.position.x},${seen.position.y},${seen.position.z} face ${seen.face}` : 'nothing'}`);
+    }
+    return false;
+}
+
+const isSource = (block: Block | null, liquid: string): boolean => {
+    if (block?.name !== liquid) return false;
+    // Optional call: blocks made up by hand (tests) may have no properties.
+    const level: unknown = block.getProperties?.().level;
+    return level === undefined || Number(level) === 0;
+};
+
+/** The source blocks of a liquid within two blocks of a cell, as "x,y,z". */
+function sourcesAround(bot: BrickBot, at: Vec3, liquid: string): Set<string> {
+    const found = new Set<string>();
+    for (let dx = -2; dx <= 2; dx++) {
+        for (let dy = -1; dy <= 2; dy++) {
+            for (let dz = -2; dz <= 2; dz++) {
+                const p = at.offset(dx, dy, dz);
+                if (isSource(bot.blockAt(p), liquid)) found.add(`${p.x},${p.y},${p.z}`);
+            }
+        }
+    }
+    return found;
+}
+
+/** Take a source of liquid back into the bucket just emptied. */
+async function scoop(bot: BrickBot, spot: string): Promise<void> {
+    const [x = 0, y = 0, z = 0] = spot.split(',').map(Number);
+    const bucket = carried(bot, 'bucket');
+    if (!bucket) return;
+    try {
+        await bot.equip(bucket, 'hand');
+        await bot.lookAt(new Vec3(x + 0.5, y + 0.5, z + 0.5), true);
+        await bot.waitForTicks(2);
+        bot.activateItem();
+        await sleep(250);
+        bot.deactivateItem();
+    } catch {
+        // Out of sight or reach: the stray water stays, and the failure says where it went.
+    }
+}
+
+const SIDES_AROUND: readonly Vec3[] = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
 
 function withinReach(bot: BrickBot, cell: Cell): boolean {
     return bot.entity.position.offset(0, bot.entity.height, 0).distanceTo(vec(cell).offset(0.5, 0.5, 0.5)) <= REACH + 1;
@@ -64,9 +132,30 @@ export async function useOnBlock(bot: BrickBot, item: string, cell: Cell, face: 
         await bot.lookAt(block.position.offset(0.5 + face.x * 0.5, 0.5 + face.y * 0.5, 0.5 + face.z * 0.5), true);
         // A bucket is emptied or filled where the bot looks; anything else is applied to the block's face.
         if (item.endsWith('bucket')) {
+            // Emptied where the look lands: on the block in front of a hole at the bottom of it, a
+            // block higher, water then runs over the field. Not emptied at all rather than there.
+            const into = block.position.plus(face);
+            if (item !== 'bucket' && !(await aimInto(bot, into))) {
+                const why = `no face around ${into.x},${into.y},${into.z} in sight to empty it against`;
+                console.log(`[brick] ${item} not emptied: ${why}`);
+                return failed('hidden', why);
+            }
+            const liquid = item === 'water_bucket' ? 'water' : item === 'lava_bucket' ? 'lava' : null;
+            const before = liquid ? sourcesAround(bot, into, liquid) : new Set<string>();
             bot.activateItem();
             await sleep(250);
             bot.deactivateItem();
+            // Where the source really is, not water that ran in from elsewhere: if it is not where
+            // it was meant to go, it is taken back up before it floods what is around.
+            if (liquid) {
+                await sleep(250);
+                if (!isSource(bot.blockAt(into), liquid)) {
+                    const stray = [...sourcesAround(bot, into, liquid)].find(spot => !before.has(spot));
+                    console.log(`[brick] ${item} emptied, but no ${liquid} source at ${into.x},${into.y},${into.z}${stray ? `: it went to ${stray}, taking it back` : ''}`);
+                    if (stray) await scoop(bot, stray);
+                    return failed('hidden', `the ${liquid} did not land at ${into.x},${into.y},${into.z}${stray ? ` but at ${stray}` : ''}`);
+                }
+            }
         } else {
             await bot.activateBlock(block, face);
         }

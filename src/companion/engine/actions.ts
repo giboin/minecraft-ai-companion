@@ -3,7 +3,7 @@
 // orderings the engine applies to a plan before doing its first action.
 import type { StepInfo } from '../types.ts';
 import { indexOf } from './knowledge.ts';
-import { type Action, AIR, cellAt, type Condition, count, type Knowledge, type State } from './model.ts';
+import { type Action, AIR, cellAt, type Condition, count, type Knowledge, neighbours, type Pos, type State } from './model.ts';
 import { relevantKinds } from './perception.ts';
 
 /** Two actions with the same key are the same attempt, whatever the quantities. */
@@ -47,6 +47,62 @@ export function sowFirst(actions: readonly Action[], s: State, know: Knowledge):
     );
     if (ready <= 0) return actions;
     return [actions[ready]!, ...actions.slice(0, ready), ...actions.slice(ready + 1)];
+}
+
+/**
+ * A field in the order a player works it once the water is at hand: the ground first (holes
+ * dug or filled, channels dug), then the water, poured once nothing is left open for it to run
+ * into, then the tilling, then the sowing. Each kind of gesture comes in one go, without going
+ * back and forth between the hoe and the seeds, and nothing tilled dries out on the way since
+ * the water is already there. Without water in the bags (it is at the end of a long trip for
+ * iron), or for a field with no water at all, this does nothing: then a seed goes in as soon
+ * as it can (see `sowFirst`).
+ * Only what can be done right now is brought forward: the item or the tool is in the bags.
+ */
+export function fieldOrder(actions: readonly Action[], s: State, know: Knowledge): readonly Action[] {
+    const pours = (action: Action) => action.op === 'use' && action.at !== null && (know.uses[action.use]?.change?.into.includes('water') ?? false);
+    // Ground is what something grows on (earth to fill a hole with); a fence or a wall keeps its place in the plan.
+    const ground = new Set(Object.values(know.growsOn).flat());
+    const phase = (action: Action): number | null => {
+        if (action.op === 'dig') return 0;
+        if (action.op === 'place') return know.placedWith[action.block] !== undefined ? 3 : ground.has(action.block) ? 0 : null;
+        if (action.op === 'use' && action.at !== null) return pours(action) ? 1 : 2;
+        return null;
+    };
+    const first = actions[0];
+    if (!first || phase(first) === null) return actions;
+    const water = actions.find(pours);
+    const tools = (action: Action) => (action.op === 'use' ? (know.uses[action.use]?.tools ?? []) : []);
+    // The water of the field already poured: a cell of the goal that is to hold water does.
+    const poured = Object.values(s.cells).includes('water');
+    if (!poured && (!water || !tools(water).some(tool => count(s, tool) > 0))) return actions;
+    const ready = (action: Action): boolean => {
+        if (action.op === 'place') return count(s, know.placedWith[action.block] ?? action.block) > 0;
+        if (action.op === 'use') return tools(action).some(tool => count(s, tool) > 0);
+        return true;
+    };
+    let best = 0;
+    actions.forEach((action, index) => {
+        const of = phase(action);
+        if (of !== null && of < phase(actions[best]!)! && ready(action)) best = index;
+    });
+    return best === 0 ? actions : [actions[best]!, ...actions.slice(0, best), ...actions.slice(best + 1)];
+}
+
+/**
+ * What only takes with water right beside its ground (sugar cane) waits for that water: the
+ * channel is dug and filled by other actions of the plan, and water reaches its far end by
+ * running down it. Until then such a sowing goes after everything else. `blockAt` reads the
+ * world: running water is not a state the planner keeps.
+ */
+export function waterFirst(actions: readonly Action[], know: Knowledge, blockAt: (at: Pos) => string | null): readonly Action[] {
+    const waiting = (action: Action): boolean => {
+        if (action.op !== 'place' || !know.wetBeside.includes(action.block)) return false;
+        const ground = { ...action.at, y: action.at.y - 1 };
+        return !neighbours(ground).some(p => p.y === ground.y && blockAt(p) === 'water');
+    };
+    if (!actions[0] || !waiting(actions[0])) return actions;
+    return [...actions.filter(action => !waiting(action)), ...actions.filter(waiting)];
 }
 
 /**

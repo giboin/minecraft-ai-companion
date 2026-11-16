@@ -1,15 +1,16 @@
 // Formulas over the parameters of a pattern, written after an "=": whole numbers,
 // parameter names, + - * / % and parentheses. Division rounds down. Nothing else: no comparison, no condition, no call.
 // A parameter that is a choice holds a name, not a number: "=crop" alone stands for that name.
+// A flag holds true or false, and likewise only stands alone: "=irrigate".
 import type { Expr } from './schema.ts';
 
-export type Env = Readonly<Record<string, number | string>>;
+export type Env = Readonly<Record<string, number | string | boolean>>;
 
-/** The name a choice parameter holds, when `text` is nothing but a reference to one ("=crop"); else null. */
-export function nameOf(text: string, env: Env): string | null {
+/** What a choice or a flag holds, when `text` is nothing but a reference to one ("=crop", "=irrigate"); else null. */
+export function nameOf(text: string, env: Env): string | boolean | null {
     const match = /^=\s*([a-z][a-z0-9_]*)\s*$/.exec(text);
     const value = match ? env[match[1]!] : undefined;
-    return typeof value === 'string' ? value : null;
+    return typeof value === 'string' || typeof value === 'boolean' ? value : null;
 }
 
 export type Evaluated = { readonly ok: true; readonly value: number } | { readonly ok: false; readonly error: string };
@@ -57,6 +58,7 @@ export function evaluate(expr: Expr, env: Env): Evaluated {
         if (/^[a-z]/.test(token)) {
             const value = env[token];
             if (typeof value === 'string') return fail(`"${token}" is a choice (here "${value}"), not a number: it can only stand alone, as "=${token}"`);
+            if (typeof value === 'boolean') return fail(`"${token}" is a flag (here ${value}), not a number: it can only stand alone, as "=${token}"`);
             return value === undefined ? fail(`"${token}" is not a parameter`) : value;
         }
         return fail(`unexpected "${token}"`);

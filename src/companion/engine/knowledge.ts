@@ -133,8 +133,9 @@ function build(data: GameData): Knowledge {
     const entityUses = everyEntityUse.filter(entry => entry.tools.some(tool => data.hasItem(tool)));
     const placedWith = Object.fromEntries(grown.map(crop => [crop.block, crop.seed]));
     const growsOn = Object.fromEntries(grown.map(crop => [crop.block, crop.ground]));
+    const wetBeside = grown.filter(crop => crop.wetBeside).map(crop => crop.block);
     const foods = Object.fromEntries(Object.entries(FOODS).filter(([item]) => data.hasItem(item)));
-    return { recipes, drops, mobs, weapons, smelting, uses, entityUses, placedWith, growsOn, foods, fuels, underground, passable };
+    return { recipes, drops, mobs, weapons, smelting, uses, entityUses, placedWith, growsOn, wetBeside, foods, fuels, underground, passable };
 }
 
 // ---- lookups ---------------------------------------------------------------------

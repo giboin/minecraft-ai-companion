@@ -2,6 +2,7 @@
 // across a tree or a pond: they look around for a clear, level patch and build there. This
 // looks at the ground around a starting point and picks the nearest patch where the whole
 // footprint fits, at the level the bot stands on. Pure: it only reads blocks.
+import { inAField } from './crops.ts';
 import type { Facing } from './room.ts';
 import { type Frame, type PlannedCell, toWorld } from './shapes.ts';
 import type { BlockName, Position } from './types.ts';
@@ -60,26 +61,52 @@ export function terrainCells(ground: Ground, frame: Frame, footprint: Footprint,
     return cells;
 }
 
+/** How far above and below the starting point the ground of a column is looked for: down from a tree top, up a small rise. */
+const CLIMB = 4;
+const DROP = 24;
+/** Solid, but standing on the ground rather than being it: a trunk is walked round, not built on. */
+const GROWS = /_(log|wood|stem|hyphae)$/;
+
 /**
  * The spot to stand on so that the footprint, laid out from there facing `facing`, lies on
- * level ground with nothing in the way. The starting point itself when it will do; otherwise
- * the nearest spot that does; when none is clear, the one with the least in the way.
+ * level ground with nothing in the way. Each column is judged on its own ground, wherever that
+ * is: from a tree top the build goes down to the forest floor, not onto the canopy. The
+ * starting point itself when it will do; otherwise the nearest spot that does; when none is
+ * clear, the one with the least in the way.
  */
 export function chooseSite(ground: Ground, start: Position, facing: Facing, footprint: Footprint, radius = SITE_RADIUS): Position {
     const height = Math.max(footprint.max[1] + 1, 2);
     const free = (block: BlockName | null) => isFree(ground, block);
-    // One look per column, kept: candidates overlap a lot.
-    const columns = new Map<string, boolean>();
-    const blocked = (x: number, z: number): boolean => {
+    // The level a column is walked on (the block above its ground), null when it has none: water,
+    // a hole too deep, an area not loaded. One look per column, kept: candidates overlap a lot.
+    const levels = new Map<string, number | null>();
+    const levelOf = (x: number, z: number): number | null => {
         const key = `${x},${z}`;
-        let bad = columns.get(key);
-        if (bad === undefined) {
-            const under = ground.blockAt({ x, y: start.y - 1, z });
-            bad = under === null || free(under) || LIQUIDS.has(under) || NOT_GROUND.test(under);
-            for (let up = 0; !bad && up < height; up++) bad = !free(ground.blockAt({ x, y: start.y + up, z }));
-            columns.set(key, bad);
+        if (levels.has(key)) return levels.get(key)!;
+        let level: number | null = null;
+        // Ground has room above it: what lies inside the rock is no surface.
+        let open = false;
+        for (let y = start.y + CLIMB; y >= start.y - DROP; y--) {
+            const block = ground.blockAt({ x, y, z });
+            if (block === null || LIQUIDS.has(block)) break;
+            // A canopy and what holds it up are looked through, down to the ground under them.
+            if (free(block) || NOT_GROUND.test(block) || GROWS.test(block)) {
+                open = true;
+                continue;
+            }
+            if (open) level = y + 1;
+            break;
         }
-        return bad;
+        levels.set(key, level);
+        return level;
+    };
+    // In the way at a level: no ground right under it, or something standing where the build goes.
+    const blocked = (x: number, z: number, level: number): boolean => {
+        if (levelOf(x, z) !== level) return true;
+        // A field is taken ground, though what grows on it can be walked through.
+        if (inAField(ground.blockAt({ x, y: level, z }), ground.blockAt({ x, y: level - 1, z }))) return true;
+        for (let up = 0; up < height; up++) if (!free(ground.blockAt({ x, y: level + up, z }))) return true;
+        return false;
     };
 
     const inTheWay = (origin: Position): number => {
@@ -87,18 +114,23 @@ export function chooseSite(ground: Ground, start: Position, facing: Facing, foot
         const a = toWorld(frame, footprint.min[0] - MARGIN, 0, footprint.min[2] - MARGIN);
         const b = toWorld(frame, footprint.max[0] + MARGIN, 0, footprint.max[2] + MARGIN);
         // The bot has to be able to stand where it builds from.
-        let count = blocked(origin.x, origin.z) ? 1 : 0;
+        let count = blocked(origin.x, origin.z, origin.y) ? 1 : 0;
         for (let x = Math.min(a.x, b.x); x <= Math.max(a.x, b.x); x++) {
-            for (let z = Math.min(a.z, b.z); z <= Math.max(a.z, b.z); z++) if (blocked(x, z)) count++;
+            for (let z = Math.min(a.z, b.z); z <= Math.max(a.z, b.z); z++) if (blocked(x, z, origin.y)) count++;
         }
         return count;
     };
 
     const candidates: Position[] = [];
     for (let dx = -radius; dx <= radius; dx++) {
-        for (let dz = -radius; dz <= radius; dz++) candidates.push({ x: start.x + dx, y: start.y, z: start.z + dz });
+        for (let dz = -radius; dz <= radius; dz++) {
+            const x = start.x + dx;
+            const z = start.z + dz;
+            const level = levelOf(x, z);
+            if (level !== null) candidates.push({ x, y: level, z });
+        }
     }
-    const far = (spot: Position) => Math.hypot(spot.x - start.x, spot.z - start.z);
+    const far = (spot: Position) => Math.hypot(spot.x - start.x, spot.z - start.z) + Math.abs(spot.y - start.y) * 0.5;
     candidates.sort((one, other) => far(one) - far(other));
 
     let best = start;

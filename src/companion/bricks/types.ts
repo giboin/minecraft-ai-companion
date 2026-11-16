@@ -38,6 +38,8 @@ export type Failure =
     | 'no_item'
     /** The target is further than an arm's length. */
     | 'out_of_reach'
+    /** Within reach, but something else is in the line of sight: what is emptied would land on it. */
+    | 'hidden'
     /** No path to the destination. */
     | 'no_way'
     /** The game did not let it happen. */

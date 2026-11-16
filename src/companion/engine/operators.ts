@@ -97,14 +97,15 @@ const missing = (need: Extract<Atom, { kind: 'has' }>, s: State): number => need
 
 /** A free cell to step into right next to the bot, undefined when it is walled in. */
 function freeNeighbour(s: State, avoid: Pos): Pos | undefined {
-    return [
+    const sides = [
         { x: 1, z: 0 },
         { x: -1, z: 0 },
         { x: 0, z: 1 },
         { x: 0, z: -1 },
-    ]
-        .map(d => ({ x: s.at.x + d.x, y: s.at.y, z: s.at.z + d.z }))
-        .find(p => key(p) !== key(avoid) && cellAt(s, p) === AIR && cellAt(s, { ...p, y: p.y + 1 }) === AIR);
+    ].map(d => ({ x: s.at.x + d.x, y: s.at.y, z: s.at.z + d.z }));
+    const roomAt = (p: Pos) => key(p) !== key(avoid) && cellAt(s, p) === AIR && cellAt(s, { ...p, y: p.y + 1 }) === AIR;
+    // Level with the bot, else one step up: down a hole it has to fill, the sides are the ground around.
+    return sides.find(roomAt) ?? sides.map(p => ({ ...p, y: p.y + 1 })).find(p => cellAt(s, { ...p, y: p.y - 1 }) !== AIR && roomAt(p));
 }
 
 const craft: Operator<Of<'craft'>> = {
@@ -321,8 +322,9 @@ const place: Operator<Of<'place'>> = {
         // A block needs something to rest against. Nothing provides it: a cell in mid-air waits
         // for its neighbours to be built, and is reported when it never gets one.
         requires.push({ kind: 'support', cell: action.at });
-        // Never wall oneself in: step out of a cell before filling it. A torch can go at one's feet.
-        if (!know.passable.has(action.block)) requires.push({ kind: 'off', cell: action.at });
+        // Never wall oneself in: step out of a cell before filling it. A torch can go at one's feet,
+        // but not a seed: sowing under one's own feet takes a jump, and landing on tilled earth tramples it.
+        if (!know.passable.has(action.block) || know.growsOn[action.block] !== undefined) requires.push({ kind: 'off', cell: action.at });
         // What grows needs its ground: wheat goes on farmland.
         const ground = know.growsOn[action.block];
         if (ground) requires.push({ kind: 'block', at: { ...action.at, y: action.at.y - 1 }, blocks: ground });

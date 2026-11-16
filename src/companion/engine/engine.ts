@@ -29,7 +29,7 @@ import type {
 } from '../types.ts';
 import { indexOf, knowledgeOf } from './knowledge.ts';
 import { type Action, AIR, all, type Atom, type Condition, count, has, held, holds, type Knowledge, type State, unmet } from './model.ts';
-import { actionKey, describeAction, searchFor as lookingFor, sowFirst, stepInfo, subjectOf, withoutChurn } from './actions.ts';
+import { actionKey, describeAction, fieldOrder, searchFor as lookingFor, sowFirst, stepInfo, subjectOf, waterFirst, withoutChurn } from './actions.ts';
 import { perceive } from './perception.ts';
 import { plan } from './planner.ts';
 import { freeSpot, hearth, spotBeside } from './spots.ts';
@@ -49,6 +49,8 @@ export interface EngineDeps {
 
 /** Shortest pause between two gestures. The action manager kills the process on faster loops. */
 const STEP_PAUSE_MS = 500;
+/** What a plan does to get things: such a plan is worked out with what is in sight. */
+const FETCHES: ReadonlySet<string> = new Set(['explore', 'prospect', 'mine', 'hunt', 'put', 'craft', 'smelt', 'collect']);
 const FAILURE_PAUSE_MS = 1500;
 /** Time left to a reflex of the body (drowning, fire) to take over after it interrupted a gesture. */
 const INTERRUPTION_PAUSE_MS = 1000;
@@ -524,8 +526,20 @@ export class Engine {
 
     // ---- tasks: what was asked, as a condition -----------------------------------
 
-    private perceive(conditions: readonly Condition[]): State {
-        return perceive(conditions, { world: this.deps.world, know: this.know, ledger: this.ledger, placed: this.stations.map(station => station.block), stationsFromBags: this.clumsy, far: this.far });
+    private perceive(conditions: readonly Condition[], sight = true): State {
+        return perceive(conditions, { world: this.deps.world, know: this.know, ledger: this.ledger, placed: this.stations.map(station => station.block), stationsFromBags: this.clumsy, far: this.far, sight });
+    }
+
+    /**
+     * Perceive and plan, looking around only when the plan needs to: first from the bags and the
+     * cells alone, and again with what is in sight when that plan has something to fetch or make.
+     */
+    private perceiveAndPlan(goal: Condition): { state: State; planned: ReturnType<typeof plan> } {
+        const blind = this.perceive([goal], false);
+        const first = plan(goal, blind, this.know);
+        if (first.ok && !first.actions.some(action => FETCHES.has(action.op))) return { state: blind, planned: first };
+        const state = this.perceive([goal]);
+        return { state, planned: plan(goal, state, this.know) };
     }
 
     /** A fresh counter in the ledger. */
@@ -961,19 +975,26 @@ export class Engine {
         let hops = 0;
         let litAt = '';
 
+        // Where the time of a step goes, for the log: waiting for the bot, thinking, acting.
+        let lapStart = Date.now();
         while (true) {
+            const waitStart = Date.now();
             if (!(await this.waitIdle(run))) return 'cancelled';
+            const waited = Date.now() - waitStart;
             const urgent = await this.survive(run);
             if (urgent === 'cancelled') return 'cancelled';
             if (urgent === 'acted') continue;
 
-            const state = this.perceive([goal]);
+            const thinkStart = Date.now();
+            const { state, planned } = this.perceiveAndPlan(goal);
             if (holds(goal, state, this.know)) return 'done';
-            const planned = plan(goal, state, this.know);
             // Walled in by its own work: do everything else, the cells it stands in stay open.
             const partial = !planned.ok && planned.stuck.kind === 'off' && planned.actions.length > 0;
             if (!planned.ok && !partial) return whyStuck(planned.stuck, state, options.subject, this.deps.world, this.know);
-            const actions = sowFirst(withoutChurn(planned.actions), state, this.know);
+            // Sowing comes early, but not before the water a crop needs beside it; with water in the
+            // bags, a field goes ground, water, tilling, sowing.
+            const sown = waterFirst(sowFirst(withoutChurn(planned.actions), state, this.know), this.know, at => this.deps.world.blockAt(at));
+            const actions = fieldOrder(sown, state, this.know);
             const first = actions[0];
             if (!first) return 'done';
             // What the bot is about to do and why, whenever it changes: the first thing to read when it does something odd.
@@ -1043,8 +1064,13 @@ export class Engine {
 
             const before = this.fingerprint(goal, state, first);
             const carried = this.movedItem(first);
+            const thought = Date.now() - thinkStart;
+            const actStart = Date.now();
             const outcome = await this.gesture(run, () => this.perform(first, actions, state));
             if (!outcome) return 'cancelled';
+            const acted = Date.now() - actStart;
+            console.log(`[step] ${describeAction(first, this.know)}: ${acted} ms acting, ${thought} ms thinking, ${waited} ms waiting for the bot, ${Date.now() - lapStart} ms since the previous step`);
+            lapStart = Date.now();
             // What was really handed over is what left the inventory.
             if ((first.op === 'give' || first.op === 'store') && !outcome.code) {
                 const moved = carried - (world.inventory()[first.item] ?? 0);
@@ -1052,7 +1078,8 @@ export class Engine {
             }
             if (outcome.code) return blocked(outcome.code, subjectOf(first, options.subject, this.know), outcome.log);
 
-            const now = this.perceive([goal]);
+            // What tells whether the gesture did anything is in the bags and the cells: no need to look around.
+            const now = this.perceive([goal], false);
             if (this.fingerprint(goal, now, first) !== before) {
                 failures.delete(attempt);
                 hops = 0;
@@ -1086,7 +1113,9 @@ export class Engine {
      */
     private fingerprint(goal: Condition, state: State, action: Action): string {
         const where = action.op === 'move' ? [state.at, state.players] : null;
-        return JSON.stringify([state.inventory, unmet(goal, state, this.know), state.ledger, where]);
+        // The cell worked on, read from the world: tilled earth is no cell of the goal, the wheat on it is.
+        const cell = 'at' in action && action.at !== null ? this.deps.world.blockAt(action.at) : null;
+        return JSON.stringify([state.inventory, unmet(goal, state, this.know), state.ledger, where, cell]);
     }
 
     /** Carry one action out with a gesture. Consecutive cells to dig or fill go in one gesture. */

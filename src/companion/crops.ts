@@ -22,6 +22,8 @@ export interface Crop {
     readonly gives: ItemName;
     /** The ground it is sown on; empty when the bot does not know how to sow it. */
     readonly ground: readonly BlockName[];
+    /** True when it only takes with water right beside its ground: it cannot be sown before that water is there. */
+    readonly wetBeside?: true;
     /**
      * How a field of it is laid out, null when the bot does not know how to grow it:
      *   tilled  earth turned with a hoe, a block of water every nine (wheat)
@@ -50,9 +52,18 @@ export const CROPS: readonly Crop[] = [
         gives: 'sugar_cane',
         ground: ['dirt', 'grass_block', 'coarse_dirt', 'podzol', 'rooted_dirt', 'mud', 'moss_block', 'sand', 'red_sand'],
         plot: 'bank',
+        wetBeside: true,
         wild: true,
     },
 ];
+
+/**
+ * Is this cell part of a field: a plant of a crop stands in it, or tilled earth lies under it?
+ * Then nothing but that crop's seed goes there. Plain ground under sugar cane does not say so
+ * by itself: the cane standing on it does.
+ */
+export const inAField = (cell: string | null, ground: string | null): boolean =>
+    ground === 'farmland' || (cell !== null && CROPS.some(crop => crop.block === cell));
 
 export type Stage = 'ripe' | 'growing';
 

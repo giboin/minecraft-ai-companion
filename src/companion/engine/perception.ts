@@ -84,6 +84,12 @@ export interface PerceptionDeps {
     readonly stationsFromBags?: boolean;
     /** A long search was agreed to. */
     readonly far?: boolean;
+    /**
+     * False to leave out what is seen around (blocks and animals to gather, stations): looking
+     * for them is most of the cost of a perception, and a plan worked out of the bags alone does
+     * not need it.
+     */
+    readonly sight?: boolean;
 }
 
 /** What the planner works from, for the conditions at hand. */
@@ -121,10 +127,11 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
             }
         }
     }
-    // Around the bot: where it could step out of a cell it must fill, or put a crafting table down.
+    // Around the bot: where it could step out of a cell it must fill (level with it, or a step
+    // up out of a hole), or put a crafting table down.
     if (all.some(atom => atom.kind === 'block' && !atom.blocks.includes(AIR))) {
         for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-            for (const dy of [0, 1]) {
+            for (const dy of [0, 1, 2]) {
                 const p = { x: at.x + dx, y: at.y + dy, z: at.z + dz };
                 if (cells[key(p)] === undefined) look(p);
             }
@@ -132,7 +139,8 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
     }
 
     const visible: Record<string, number> = {};
-    const relevant = relevantKinds(conditions, know);
+    const sight = deps.sight !== false;
+    const relevant = sight ? relevantKinds(conditions, know) : { blocks: [], mobs: [] };
     const surroundings = world.surroundings();
     if (relevant.blocks.length > 0 || relevant.mobs.length > 0) {
         for (const block of relevant.blocks) {
@@ -140,7 +148,7 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         }
         for (const mob of relevant.mobs) if (surroundings.nearbyMobs.has(mob)) visible[mob] = 0;
     }
-    const stations = all.some(needsStation)
+    const stations = sight && all.some(needsStation)
         ? STATIONS.filter(station => surroundings.stations.has(station) || (deps.stationsFromBags === true && (inventory[station] ?? 0) > 0))
         : [];
 

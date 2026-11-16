@@ -4,9 +4,10 @@ import { Value } from '@sinclair/typebox/value';
 import { resolveItem } from '../items.ts';
 import type { Facing } from '../room.ts';
 import { explainVariant, TASK_REQUESTS, type TaskRequest } from '../schema.ts';
+import { shapeExtent } from '../shapes.ts';
 import { INSIDE, OUTSIDE, type GameData, type Task } from '../types.ts';
 import { type Env, evaluate, nameOf } from './expr.ts';
-import { type Arg, type Diagnostic, type Expr, isChoice, markPlace, type Pattern, ScriptStep, StructureStep } from './schema.ts';
+import { type Arg, type Diagnostic, type Expr, isChoice, isFlag, markPlace, type Pattern, ScriptStep, StructureStep } from './schema.ts';
 import type { Terrain } from '../site.ts';
 import { layOut } from './structure.ts';
 
@@ -41,16 +42,27 @@ export const STEP_TYPES: readonly string[] = [...TASK_REQUESTS.map(variant => va
 
 let sites = 0;
 
+const FLAG_WORDS: ReadonlyMap<string, boolean> = new Map([
+    ['true', true], ['yes', true], ['1', true],
+    ['false', false], ['no', false], ['0', false],
+]);
+
 /** The parameters of a call: the defaults, overridden by the arguments given. */
 export function bind(pattern: Pattern, args: Readonly<Record<string, Arg>>): { env: Env; errors: string[] } {
     const errors: string[] = [];
     const params = pattern.params ?? {};
-    const env: Record<string, number | string> = Object.fromEntries(Object.entries(params).map(([name, param]) => [name, param.default]));
+    const env: Record<string, number | string | boolean> = Object.fromEntries(Object.entries(params).map(([name, param]) => [name, param.default]));
     const known = Object.keys(params);
     for (const [name, value] of Object.entries(args)) {
         if (value === null) continue;
         const param = params[name];
         if (!param) errors.push(`"${pattern.name}" has no parameter "${name}"${known.length > 0 ? ` (it has: ${known.join(', ')})` : ' (it has none)'}.`);
+        else if (isFlag(param)) {
+            // Small models write a yes or a no in many ways.
+            const flag = typeof value === 'boolean' ? value : FLAG_WORDS.get(String(value).trim().toLowerCase());
+            if (flag === undefined) errors.push(`"${name}" of "${pattern.name}" is true or false, not ${JSON.stringify(value)}.`);
+            else env[name] = flag;
+        } else if (typeof value === 'boolean') errors.push(`"${name}" of "${pattern.name}" is ${isChoice(param) ? `one of ${param.choices.join(', ')}` : `a number from ${param.min} to ${param.max}`}, not ${value}.`);
         else if (isChoice(param)) {
             // Written the way a player says it: "Sugar Cane" is sugar_cane.
             const chosen = String(value).trim().toLowerCase().replace(/[\s-]+/g, '_');
@@ -74,7 +86,8 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
     const markNames = new Set(Object.values(pattern.structures ?? {}).flatMap(structure => Object.keys(structure.marks ?? {})));
     const place = (mark: string) => markPlace(pattern.name, mark);
     // All the structures of this call share one frame, fixed by the first one built.
-    const site = `${pattern.name}#${++sites}`;
+    // Unique across restarts too: a queue saved before one must not share its frame with a call made after.
+    const site = `${pattern.name}#${Date.now().toString(36)}.${++sites}`;
     // Room is looked for once, for everything the pattern builds.
     const every = Object.values(laid.structures).flat();
     const bound = (pick: (...values: number[]) => number) => [0, 1, 2].map(axis => pick(...every.map(cell => cell.at[axis]!))) as [number, number, number];
@@ -198,7 +211,8 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
         const request: Record<string, unknown> = Object.fromEntries(Object.entries(step).map(([key, entry]) => [key, filled(entry, `${path}/${key}`)]));
         if (errors.length > before) return;
         for (const [key, schema] of Object.entries(variant.properties)) {
-            if (request[key] !== undefined) continue;
+            // An optional field ("irrigate") stays out rather than null, which it does not take.
+            if (request[key] !== undefined || !((variant.required ?? []) as readonly string[]).includes(key)) continue;
             request[key] = schema.type === 'array' ? [] : schema.type === 'object' ? {} : null;
         }
         if ('at' in variant.properties) request.at ??= context.at;
@@ -223,8 +237,17 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
             places.splice(0, places.length, ...inner.places);
             return;
         }
-        const task = resolve(typed);
+        let task = resolve(typed);
         if (!task) return;
+        // A build of the pattern at the spot of the call is put where there is room for it, like
+        // a structure, and in the same frame as the other builds of the pattern.
+        if (task.type === 'build' && typed.type === 'build' && typed.at === context.at && task.shape.kind !== 'space' && task.where.kind !== 'room' && task.block !== null) {
+            const own = shapeExtent(task.shape, task.block);
+            const extent = own && footprint
+                ? { min: [0, 1, 2].map(axis => Math.min(own.min[axis]!, footprint.min[axis]!)) as [number, number, number], max: [0, 1, 2].map(axis => Math.max(own.max[axis]!, footprint.max[axis]!)) as [number, number, number] }
+                : (own ?? footprint);
+            task = { ...task, site: { key: site, frame: null, ...(extent ? { footprint: extent } : {}), ...(context.exact ? { exact: true } : {}) } };
+        }
         tasks.push(task);
         if (task.type === 'mark') places.push(task.place);
         // A shelter has an inside and an outside, for the steps after it.

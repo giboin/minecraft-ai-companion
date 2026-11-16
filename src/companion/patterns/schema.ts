@@ -36,7 +36,16 @@ const ChoiceParam = Type.Object(
     strict,
 );
 
-const Param = Type.Union([NumberParam, ChoiceParam]);
+/** Yes or no: whether to water a field. Written "=irrigate" where a task takes true or false. */
+const FlagParam = Type.Object(
+    {
+        default: Type.Boolean(),
+        doc: Type.Optional(Type.String()),
+    },
+    strict,
+);
+
+const Param = Type.Union([NumberParam, ChoiceParam, FlagParam]);
 
 const Char = Type.String({ minLength: 1, maxLength: 1 });
 
@@ -104,10 +113,13 @@ export type Ensures = Static<typeof Ensures>;
 export type Expr = Static<typeof Expr>;
 export type Param = Static<typeof Param>;
 export type ChoiceParam = Static<typeof ChoiceParam>;
+export type FlagParam = Static<typeof FlagParam>;
+export type NumberParam = Static<typeof NumberParam>;
 export const isChoice = (param: Param): param is ChoiceParam => 'choices' in param;
+export const isFlag = (param: Param): param is FlagParam => typeof param.default === 'boolean';
 
-/** What a call gives a parameter: a number, a name for a choice, or null for the default. */
-export type Arg = number | string | null;
+/** What a call gives a parameter: a number, a name for a choice, true or false for a flag, or null for the default. */
+export type Arg = number | string | boolean | null;
 
 /** Something wrong with a pattern: where in the JSON, and what. */
 export interface Diagnostic {
