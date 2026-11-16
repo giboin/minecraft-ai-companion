@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { chooseSite, type Footprint, type Ground, terrainCells } from './site.ts';
+import type { Position } from './types.ts';
+
+/** Flat ground at level 63, with whatever is put on it. */
+function ground(things: Record<string, string> = {}, loaded: (position: Position) => boolean = () => true): Ground {
+    return {
+        blockAt: position => (!loaded(position) ? null : (things[`${position.x},${position.y},${position.z}`] ?? (position.y >= 64 ? 'air' : 'stone'))),
+        isWalkThrough: block => block === 'air' || block === 'short_grass' || block === 'water',
+    };
+}
+
+const start = { x: 0, y: 64, z: 0 };
+/** Three wide, three deep, two high, one block ahead: facing north it covers x -1..1, z -3..-1. */
+const footprint: Footprint = { min: [-1, 0, 1], max: [1, 1, 3] };
+
+test('clear, level ground: the build goes right where the bot stands', () => {
+    assert.deepEqual(chooseSite(ground(), start, 'north', footprint), start);
+    // Grass is not in the way.
+    assert.deepEqual(chooseSite(ground({ '0,64,-2': 'short_grass' }), start, 'north', footprint), start);
+});
+
+test('something in the way: the nearest spot where everything fits, margin included', () => {
+    // A block on the far edge of the margin (z -4): two steps back clear it, nothing nearer does.
+    const moved = chooseSite(ground({ '0,64,-4': 'cobblestone' }), start, 'north', footprint);
+    assert.equal(Math.hypot(moved.x, moved.z), 1);
+    assert.deepEqual(moved, { x: 0, y: 64, z: 1 });
+    // A tree trunk in the middle of it: aside, by the shortest way.
+    const aside = chooseSite(ground({ '0,64,-2': 'oak_log', '0,65,-2': 'oak_log' }), start, 'north', footprint);
+    assert.equal(Math.hypot(aside.x, aside.z), 3);
+});
+
+test('a hole, water or an unloaded area are not ground to build on', () => {
+    assert.notDeepEqual(chooseSite(ground({ '1,63,-2': 'air' }), start, 'north', footprint), start);
+    assert.notDeepEqual(chooseSite(ground({ '1,63,-2': 'water' }), start, 'north', footprint), start);
+    assert.notDeepEqual(chooseSite(ground({ '1,64,-2': 'water' }), start, 'north', footprint), start);
+    // A tree top is solid, but no ground: nothing down there reaches it.
+    assert.notDeepEqual(chooseSite(ground({ '1,63,-2': 'birch_leaves' }), start, 'north', footprint), start);
+    // Nothing is known beyond z -4, where the margin reaches: one step back.
+    const edge = chooseSite(ground({}, position => position.z > -4), start, 'north', footprint);
+    assert.deepEqual(edge, { x: 0, y: 64, z: 1 });
+});
+
+test('the footprint turns with the way the build faces', () => {
+    // Something to the east only bothers a build that faces east.
+    const things = { '3,64,0': 'cobblestone' };
+    assert.deepEqual(chooseSite(ground(things), start, 'north', footprint), start);
+    assert.notDeepEqual(chooseSite(ground(things), start, 'east', footprint), start);
+});
+
+test('nowhere clear: the spot with the least in the way, the starting point when all are alike', () => {
+    const rock: Ground = { blockAt: () => 'stone', isWalkThrough: () => false };
+    assert.deepEqual(chooseSite(rock, start, 'north', footprint), start);
+});
+
+test('making room: what stands in the footprint goes, what the build decides on stays its own', () => {
+    const frame = { origin: start, facing: 'north' } as const;
+    const things = { '0,64,-2': 'oak_log', '0,65,-2': 'oak_log', '0,66,-2': 'oak_leaves', '1,64,-1': 'short_grass', '-1,64,-3': 'cobblestone', '5,64,-2': 'cobblestone' };
+    // The cell at right -1, up 0, forward 3 is one the build writes itself.
+    const cleared = terrainCells(ground(things), frame, footprint, new Set(['-1,0,3']), 'clear');
+    // Up to the top of the footprint (two high): the leaves above and the block outside are not its business.
+    assert.deepEqual(cleared, [
+        { x: 0, y: 64, z: -2, block: 'air' },
+        { x: 0, y: 65, z: -2, block: 'air' },
+    ]);
+});
+
+test('levelling: holes and water under the footprint are filled, the ground that is there is kept', () => {
+    const frame = { origin: start, facing: 'north' } as const;
+    const levelled = terrainCells(ground({ '1,63,-1': 'air', '0,63,-2': 'water', '0,64,-1': 'cobblestone' }), frame, footprint, new Set(), 'level');
+    assert.deepEqual(levelled, [
+        { x: 0, y: 63, z: -2, block: 'dirt' },
+        { x: 1, y: 63, z: -1, block: 'dirt' },
+        { x: 0, y: 64, z: -1, block: 'air' },
+    ].sort((a, b) => a.x - b.x || b.z - a.z || a.y - b.y));
+    // Nothing can be said of ground that is not loaded.
+    assert.equal(terrainCells(ground({}, position => position.z > -3), frame, footprint, new Set(), 'clear'), null);
+});

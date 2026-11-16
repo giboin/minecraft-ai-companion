@@ -1,0 +1,97 @@
+import { Vec3 as Vec3Class } from 'vec3';
+import * as skills from '../../agent/library/skills.js';
+import type { PlannedCell } from '../shapes.ts';
+import * as bricks from '../bricks/index.ts';
+import type { FailureCode, Position } from '../types.ts';
+import { type CompanionBot, NEIGHBOURS, held, isLiquid } from './shared.ts';
+import { isDiggable } from './dig.ts';
+
+// ---- build -----------------------------------------------------------------------
+
+/** True when the cell holds the block that carries the bot. */
+function standsOn(bot: CompanionBot, cell: Position): boolean {
+    const { x, y, z } = bot.entity.position;
+    return bot.entity.onGround && Math.floor(x) === cell.x && Math.floor(z) === cell.z && Math.floor(y - 0.01) === cell.y;
+}
+
+/**
+ * Step off the block the bot stands on, onto a spot beside it: one with ground that is not
+ * about to be dug when there is one. False when there is nowhere to go.
+ */
+async function stepOff(bot: CompanionBot, toDig: ReadonlySet<string>): Promise<boolean> {
+    const { x, y, z } = bot.entity.position;
+    const feet = { x: Math.floor(x), y: Math.floor(y + 0.01), z: Math.floor(z) };
+    const at = (cell: Position) => bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z));
+    const open = (cell: Position) => {
+        const block = at(cell);
+        return block !== null && block.boundingBox === 'empty' && !isLiquid(block);
+    };
+    const spots = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
+        .map(([dx, dz]) => ({ x: feet.x + dx!, y: feet.y, z: feet.z + dz! }))
+        .filter(spot => at({ ...spot, y: spot.y - 1 })?.boundingBox === 'block' && open(spot) && open({ ...spot, y: spot.y + 1 }));
+    const lasting = spots.filter(spot => !toDig.has(`${spot.x},${spot.y - 1},${spot.z}`));
+    for (const spot of [...lasting, ...spots.filter(spot => !lasting.includes(spot))]) {
+        await bricks.goTo(bot, { cell: spot, within: 0 }, bricks.LIGHT_FOOTED);
+        const now = bot.entity.position;
+        if (Math.floor(now.x) !== feet.x || Math.floor(now.z) !== feet.z) return true;
+        if (bot.interrupt_code) return false;
+    }
+    return false;
+}
+
+/** Carry out planned cells in the given order: dig those marked air, place the others. */
+export async function build(bot: CompanionBot, cells: readonly PlannedCell[]): Promise<FailureCode | undefined> {
+    let dug = 0;
+    let placed = 0;
+    const toDig = new Set(cells.filter(cell => cell.block === 'air').map(cell => `${cell.x},${cell.y},${cell.z}`));
+    for (const cell of cells) {
+        if (bot.interrupt_code) break;
+        const position = new Vec3Class(cell.x, cell.y, cell.z);
+        const present = bot.blockAt(position);
+        if (cell.block === 'air') {
+            if (!isDiggable(bot, cell)) continue;
+            const liquid = NEIGHBOURS.map(([dx, dy, dz]) => bot.blockAt(position.offset(dx, dy, dz))).find(isLiquid);
+            if (liquid) {
+                skills.log(bot, `Stopped digging: ${liquid.name} next to x:${cell.x} y:${cell.y} z:${cell.z}.`);
+                return 'hazard';
+            }
+            // The block one stands on is not dug from under one's feet: step off it first. Walking up to a
+            // far cell may end on top of it; the rule then refuses, and the same answer applies.
+            const nowhere = (): 'unsafe' => {
+                skills.log(bot, `Stopped digging: x:${cell.x} y:${cell.y} z:${cell.z} is under my feet and there is nowhere to step aside.`);
+                return 'unsafe';
+            };
+            if (standsOn(bot, cell) && !(await stepOff(bot, toDig))) return nowhere();
+            let broken: boolean;
+            try {
+                broken = await skills.breakBlockAt(bot, cell.x, cell.y, cell.z);
+            } catch (err) {
+                if (!(err instanceof bricks.Refused) || err.rule !== 'footing') throw err;
+                if (!(await stepOff(bot, toDig))) return nowhere();
+                broken = await skills.breakBlockAt(bot, cell.x, cell.y, cell.z);
+            }
+            if (!broken) break;
+            dug++;
+            continue;
+        }
+        if (present?.name === cell.block) continue;
+        if (held(bot, cell.with ?? cell.block) === 0) {
+            skills.log(bot, `Out of ${cell.with ?? cell.block}.`);
+            break;
+        }
+        if (cell.with !== undefined) {
+            // Put down with an item of another name (seeds for wheat): the brick does it, once within reach.
+            await bricks.goTo(bot, { cell, within: 3 });
+            if (present && present.name !== 'air' && present.boundingBox === 'empty' && !isLiquid(present)) await bricks.breakBlock(bot, cell);
+            if ((await bricks.placeBlock(bot, cell.with, cell)).ok) placed++;
+            continue;
+        }
+        try {
+            if (await skills.placeBlock(bot, cell.block, cell.x, cell.y, cell.z, 'bottom')) placed++;
+        } catch (err) {
+            skills.log(bot, `Could not place ${cell.block} at x:${cell.x} y:${cell.y} z:${cell.z}: ${err instanceof Error ? err.message : String(err)}.`);
+        }
+    }
+    console.log(`[build] ${placed} placed, ${dug} dug`);
+    return undefined;
+}

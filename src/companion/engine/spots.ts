@@ -1,0 +1,51 @@
+// Where a single thing goes down: a fire, a piece of furniture, a station. Read from the world
+// around a frame or around the bot; nothing is decided here about what to put.
+import { type Frame, toWorld } from '../shapes.ts';
+import type { Position, WorldView } from '../types.ts';
+import { AIR } from './model.ts';
+
+const HEARTH_REACH = 6;
+
+/** Where a fire is lit: on the nearest obsidian with room above it (the foot of a portal frame), else on the ground in front. */
+export function hearth(world: WorldView, frame: Frame): Position {
+    const here = frame.origin;
+    let best: { at: Position; distance: number } | null = null;
+    for (let dx = -HEARTH_REACH; dx <= HEARTH_REACH; dx++) {
+        for (let dz = -HEARTH_REACH; dz <= HEARTH_REACH; dz++) {
+            for (let dy = -2; dy <= 2; dy++) {
+                const under = { x: here.x + dx, y: here.y + dy - 1, z: here.z + dz };
+                const at = { ...under, y: under.y + 1 };
+                if (world.blockAt(under) !== 'obsidian' || world.solidCount([at]) === 1) continue;
+                const distance = Math.hypot(dx, dy, dz);
+                if (!best || distance < best.distance) best = { at, distance };
+            }
+        }
+    }
+    return best?.at ?? toWorld(frame, 0, 0, 1);
+}
+
+/** A free cell in front of the frame, the nearest first: empty, with ground under it and headroom over it. */
+export function freeSpot(world: WorldView, frame: Frame, long: boolean): Position {
+    const solid = (position: Position) => world.solidCount([position]) === 1;
+    const free = (position: Position) => !solid(position) && !solid({ ...position, y: position.y + 1 }) && (world.blockAt(position) ?? AIR).endsWith(AIR);
+    for (const forward of [1, 2, 3]) {
+        for (const right of [0, 1, -1, 2, -2]) {
+            const spot = toWorld(frame, right, 0, forward);
+            // A bed takes a second cell beyond its foot.
+            if (free(spot) && solid({ ...spot, y: spot.y - 1 }) && (!long || free(toWorld(frame, right, 0, forward + 1)))) return spot;
+        }
+    }
+    return toWorld(frame, 0, 0, 1);
+}
+
+/** Where to put a station down: a free cell beside the bot with ground under it, or failing that one to dig out. */
+export function spotBeside(world: WorldView, turn: number): { at: Position; clear: Position[] } {
+    const here = world.position();
+    const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx = 0, dz = 0]) => ({ x: here.x + dx, y: here.y, z: here.z + dz }));
+    const solid = (position: Position) => world.solidCount([position]) === 1;
+    const free = sides.filter(side => !solid(side) && solid({ ...side, y: side.y - 1 }));
+    const chosen = free[turn % Math.max(1, free.length)];
+    if (chosen) return { at: chosen, clear: [] };
+    const walled = sides.find(solid) ?? sides[0]!;
+    return { at: walled, clear: [walled] };
+}

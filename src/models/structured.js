@@ -5,6 +5,9 @@ import { strictFormat } from '../utils/text.js';
  * Streams the answer so that aborting `signal` closes the connection and stops the generation
  * on the server, and returns the raw JSON text.
  */
+/** Several times the longest turn seen: a full set of tasks with free-form boxes. */
+const MAX_ANSWER_TOKENS = 2000;
+
 export async function streamStructured(openai, model, turns, systemMessage, schema, params, signal) {
     const messages = [{ role: 'system', content: systemMessage }].concat(strictFormat(turns));
     const stream = await openai.chat.completions.create({
@@ -12,6 +15,9 @@ export async function streamStructured(openai, model, turns, systemMessage, sche
         messages,
         response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema } },
         stream: true,
+        // A structured answer is short. Without a ceiling, a model that starts repeating itself
+        // inside the JSON never stops, and every request behind it waits. The profile may set its own.
+        max_tokens: MAX_ANSWER_TOKENS,
         ...(params || {}),
     }, { signal });
     let text = '';

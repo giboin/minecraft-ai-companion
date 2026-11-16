@@ -1,11 +1,16 @@
 import { AbortedError, Brain, type ChatModel, type ChatTurn } from './brain.ts';
-import { describeAction, dryRun, Engine } from './engine/engine.ts';
+import { describeAction } from './engine/actions.ts';
+import { dryRun } from './engine/dry_run.ts';
+import { Engine } from './engine/engine.ts';
 import { has } from './engine/model.ts';
 import { resolveItem } from './items.ts';
 import { CONSOLIDATED_FACTS, MAX_FACTS, type Memory } from './memory.ts';
 import { describeReport, describeStance, describeTask, Progress, type ProgressLines } from './progress.ts';
 import type { TaskRequest, Turn } from './schema.ts';
 import type { ExecutorEvent, GameData, Position, Skills, Task, TaskReport, WorldView } from './types.ts';
+import { catalogue, examples } from './patterns/library.ts';
+import type { Pattern } from './patterns/schema.ts';
+import { turnSchemaFor } from './schema.ts';
 import { validateTurn } from './validate.ts';
 
 /** The conversation window kept by Mindcraft's History class. */
@@ -28,6 +33,8 @@ export interface CompanionOptions {
     /** The `companion` prompt template and the persona text of the profile. */
     readonly template: string;
     readonly persona: string;
+    /** The patterns the bot was taught, by name. */
+    readonly patterns?: ReadonlyMap<string, Pattern>;
     readonly progressLines?: ProgressLines;
     readonly say: (message: string) => void;
     readonly logPrompt?: (system: string, turns: readonly ChatTurn[], answer: string) => void;
@@ -65,6 +72,20 @@ const NOTABLE_BLOCKS: readonly (readonly [label: string, blocks: readonly string
 const MAX_UNPROMPTED_TASK_TURNS = 0;
 /** Beyond this many blocks, what was dropped on dying is left where it lies. */
 const MAX_RECOVERY_DISTANCE = 300;
+/**
+ * The outcomes of the last tasks, as the journal wrote them the moment each one ended. The
+ * summary of the conversation lags behind and gets cut: this says what is done and what is not.
+ */
+const JOURNAL_SHOWN = 5;
+
+/** Dying this many times within this long means the bot is out of its depth: it stops instead of going back for more. */
+export const DEATHS_TOO_MANY = 2;
+export const DEATHS_WINDOW_MS = 10 * 60_000;
+
+/** The deaths that still count, the latest included. */
+export function recentDeaths(times: readonly number[], now: number): number[] {
+    return [...times, now].filter(time => now - time <= DEATHS_WINDOW_MS);
+}
 
 /** What is left to do after a death: first the trip back, unless that trip is what killed the bot. */
 export function queueAfterDeath(queue: readonly Task[], at: Position): Task[] {
@@ -90,6 +111,11 @@ export class Companion {
 
     /** Reports the player has not been told about yet. */
     private unreported: TaskReport[] = [];
+    /** When the bot died lately: two deaths close together stop everything. */
+    private deaths: number[] = [];
+    /** Player messages so far, and the long searches the player was told about, by the message they came after. */
+    private playerTurns = 0;
+    private readonly offeredSearches = new Map<string, number>();
     /** True when the running tasks were typed as debug commands: reports are then canned lines. */
     private debugOrigin = false;
     private reportTimer: ReturnType<typeof setTimeout> | null = null;
@@ -104,6 +130,7 @@ export class Companion {
             name: options.name,
             template: options.template,
             persona: options.persona,
+            turnSchema: turnSchemaFor((options.patterns ?? new Map<string, Pattern>()).values()),
             ...(options.logPrompt ? { log: options.logPrompt } : {}),
         });
         this.progress = new Progress({
@@ -143,6 +170,7 @@ export class Companion {
             return;
         }
         this.speaker = player;
+        this.playerTurns++;
         this.unpromptedTaskTurns = 0;
         await this.options.history.add(player, text);
         this.request('player');
@@ -153,6 +181,18 @@ export class Companion {
      * Dying again on the way back means the place is too dangerous: the things stay there.
      */
     async onDeath(at: Position, description: string): Promise<void> {
+        // A circuit breaker: the second death in a few minutes is not bad luck, it is the bot doing
+        // again what just killed it. Everything is dropped, and the player is told what would help.
+        this.executor.died();
+        this.deaths = recentDeaths(this.deaths, Date.now());
+        if (this.deaths.length >= DEATHS_TOO_MANY) {
+            this.carriedBeforeDeath = 0;
+            await this.executor.submit('replace', []);
+            await this.onGameEvent(
+                `${description} That is ${this.deaths.length} deaths in a few minutes: you are out of your depth here. Everything you were doing has been dropped, your things included, and you stay where you are. Tell the player you keep getting killed and what would help (daylight, a weapon, armor, somewhere safe), and send no task until they answer.`,
+            );
+            return;
+        }
         const { queue } = this.executor.state();
         const again = queue[0]?.type === 'recover';
         // Nothing to go back for when the bags were empty, or when the place is a journey away.
@@ -187,6 +227,11 @@ export class Companion {
             const text = describeReport(event.report, event.dropped);
             this.options.memory.log(text);
             this.unreported.push(event.report);
+            // A task that ran into something scarce: the player is about to be told, which counts as the offer.
+            if (event.report.outcome === 'blocked' && event.report.reason === 'scarce') {
+                const item = event.report.subject.split(',')[0] ?? '';
+                if (!this.offeredSearches.has(item)) this.offeredSearches.set(item, this.playerTurns);
+            }
             void this.options.history.add('system', text);
         } else if (event.type === 'queue_empty') {
             if (this.unreported.length === 0) this.checkSettled();
@@ -283,6 +328,8 @@ export class Companion {
             summary: history.memory,
             facts: this.speaker ? memory.facts(this.speaker) : [],
             places: memory.placeNames(),
+            patterns: catalogue(this.options.patterns ?? new Map()),
+            patternExamples: examples(this.options.patterns ?? new Map()),
             state: this.stateText(),
         };
     }
@@ -306,6 +353,7 @@ export class Companion {
             `Current task: ${current ? describeTask(current) : 'none'}${queued.length > 0 ? `, then: ${queued.map(describeTask).join('; ')}` : ''}.`,
             `Stance: ${describeStance(stance)}.`,
             `In sight: ${inSight || 'nothing notable'}.`,
+            `Lately, oldest first: ${this.options.memory.recentJournal(JOURNAL_SHOWN).join(' | ') || 'nothing yet'}`,
         ].join('\n');
     }
 
@@ -319,6 +367,13 @@ export class Companion {
             player: this.speaker,
             knownPlaces: memory.placeNames(),
             hasRoom: memory.last() !== undefined,
+            placeAt: place => memory.get(place),
+            // A search is agreed to when the player was told of it before their last message.
+            searches: {
+                agreed: item => (this.offeredSearches.get(item) ?? Infinity) < this.playerTurns,
+                offered: item => void (this.offeredSearches.has(item) || this.offeredSearches.set(item, this.playerTurns)),
+            },
+            ...(this.options.patterns ? { patterns: this.options.patterns } : {}),
         });
 
         this.options.observe?.({ type: 'turn', trigger: trigger.kind, turn });
@@ -414,6 +469,7 @@ export class Companion {
             case 'obtain':
             case 'give':
             case 'store':
+            case 'search':
                 tasks.push({ type: command, item: first, count });
                 break;
             case 'goto':
@@ -424,6 +480,32 @@ export class Companion {
             case 'explore':
                 tasks.push({ type: command });
                 break;
+            case 'breed':
+                tasks.push({ type: 'breed', animal: first, count });
+                break;
+            case 'herd':
+                // !herd <animal> <count> <place>
+                tasks.push({ type: 'herd', animal: first, count, to: args[2] ?? '' });
+                break;
+            case 'do': {
+                // !do <pattern> [name=value…] [where] [direction] [exact] [clear|level|none]
+                const directions = ['north', 'south', 'east', 'west'] as const;
+                const terrains = ['none', 'clear', 'level'] as const;
+                const rest = args.slice(1);
+                const given: Record<string, number | string> = {};
+                for (const word of rest) {
+                    // A number, or a name for a parameter that is a choice: crop=carrots.
+                    const pair = /^(\w+)=(\w+)$/.exec(word);
+                    if (pair) given[pair[1]!] = /^\d+$/.test(pair[2]!) ? Number(pair[2]) : pair[2]!;
+                }
+                const words = rest.filter(word => !word.includes('='));
+                const direction = directions.find(name => words.includes(name)) ?? null;
+                const terrain = terrains.find(name => words.includes(name)) ?? null;
+                const site = words.includes('exact') ? 'exact' : null;
+                const at = words.find(word => word !== 'exact' && !directions.some(name => name === word) && !terrains.some(name => name === word)) ?? null;
+                tasks.push({ type: 'do', pattern: first, args: given, at, direction, site, terrain });
+                break;
+            }
             case 'build': {
                 // !build <shape> [block] [numbers…] [player|place|block|room] [direction]
                 const shapes = ['single', 'wall', 'floor', 'pillar', 'hole', 'box', 'hollow_box', 'frame', 'fill_space', 'light_space'] as const;
@@ -502,13 +584,21 @@ export class Companion {
                 this.say(this.stateText().replaceAll('\n', ' '));
                 return;
             default:
-                this.say('Commands: !obtain !give !store !come !goto !mark !explore !dig !build !stance !stop !plan !state !say !brick');
+                this.say('Commands: !obtain !search !breed !herd !give !store !come !goto !mark !explore !dig !build !do !stance !stop !plan !state !say !brick');
                 return;
         }
 
         const validation = validateTurn(
             { queue, tasks, stance, remember: [], reply: '' },
-            { data, world, player, knownPlaces: memory.placeNames(), hasRoom: memory.last() !== undefined },
+            {
+                data,
+                world,
+                player,
+                knownPlaces: memory.placeNames(),
+                hasRoom: memory.last() !== undefined,
+                placeAt: place => memory.get(place),
+                ...(this.options.patterns ? { patterns: this.options.patterns } : {}),
+            },
         );
         if (!validation.ok) {
             this.say(validation.errors.join(' '));

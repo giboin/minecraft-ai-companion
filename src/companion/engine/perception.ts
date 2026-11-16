@@ -57,6 +57,9 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
             queue.push(...Object.keys(know.weapons));
         }
         if (item === 'obsidian') queue.push('water_bucket');
+        // A crop is put down as its seed: the grass the seeds come from is worth looking at.
+        const seed = know.placedWith[item];
+        if (seed) queue.push(seed);
         // Whoever goes down for ore takes meals along.
         if (index.drops.get(item)?.some(drop => know.underground[drop.block] !== undefined && drop.block !== 'stone')) queue.push(...Object.keys(know.foods));
         if (item === 'water_bucket') queue.push('bucket');
@@ -79,6 +82,8 @@ export interface PerceptionDeps {
     readonly placed?: readonly string[];
     /** True when putting a station down by hand failed here: the crafting gestures then do it from the bags. */
     readonly stationsFromBags?: boolean;
+    /** A long search was agreed to. */
+    readonly far?: boolean;
 }
 
 /** What the planner works from, for the conditions at hand. */
@@ -169,6 +174,7 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         ledger: { ...deps.ledger },
         lastResort: false,
         assumed: [],
+        far: deps.far === true,
     };
 }
 

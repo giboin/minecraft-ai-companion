@@ -2,6 +2,8 @@
 // which ones would help with an unmet condition, what each needs before it can run,
 // what it costs, and what it is expected to change. The planner knows nothing else.
 // Giving the bot a new capability means adding an operator here.
+import { cropKind } from '../crops.ts';
+import { scarceKind } from '../scarce.ts';
 import { indexOf, sturdyTools } from './knowledge.ts';
 import {
     type Action,
@@ -42,6 +44,18 @@ export interface Operator<A extends Action> {
 
 type Of<K extends Action['op']> = Extract<Action, { op: K }>;
 
+/**
+ * Is this kind of thing looked for by walking around? What is scarce is not, unless a long
+ * search was agreed to, and never when it lies where the bot cannot go. What grows is not
+ * either: it is harvested where it was sown, when it is ripe; only what also grows wild is.
+ */
+function soughtOnFoot(kind: string, s: State): boolean {
+    const rare = scarceKind(kind);
+    if (rare) return s.far === true && rare.beyond === undefined;
+    const crop = cropKind(kind)?.crop;
+    return crop === undefined || crop.wild;
+}
+
 const NOTHING: Needs = { requires: [], consumes: {} };
 /** Mobs to keep away from rather than fight. */
 const AVOIDED = new Set(['creeper']);
@@ -53,6 +67,8 @@ const LEFT_BY_SOMEONE: ReadonlySet<string> = new Set(['cobblestone', 'cobbled_de
 export const STATIONS: ReadonlySet<string> = new Set(['crafting_table', 'furnace']);
 const PROVISIONS = 3;
 const SPARE_STICKS = 2;
+const LOGS_PER_TRIP = 4;
+const isLog = (block: string): boolean => /^(?!stripped_).*_(log|stem)$/.test(block);
 
 /**
  * What work with a tool asks for: the tool, and the makings of the next one. Tools wear out,
@@ -123,8 +139,11 @@ const mine: Operator<Of<'mine'>> = {
     propose(need, s, know) {
         if (need.kind !== 'has') return [];
         const gap = missing(need, s);
+        // Wood out of sight is a trip (often from deep down, for sticks and torches): a few logs
+        // come back from it, not the one asked for, or the next stick means the same trip again.
+        const count = (block: string): number => (isLog(block) && s.visible[block] === undefined ? Math.max(gap, LOGS_PER_TRIP) : gap);
         return need.items.flatMap(item =>
-            (indexOf(know).drops.get(item) ?? []).map(drop => ({ op: 'mine' as const, block: drop.block, item, count: gap })),
+            (indexOf(know).drops.get(item) ?? []).map(drop => ({ op: 'mine' as const, block: drop.block, item, count: count(drop.block) })),
         );
     },
     needs(action, s, know) {
@@ -235,11 +254,11 @@ const hunt: Operator<Of<'hunt'>> = {
 };
 
 const explore: Operator<Of<'explore'>> = {
-    propose(need, _s, know) {
+    propose(need, s, know) {
         // Ore is not found by walking around: that is the prospector's job.
         // Nor are blocks that only exist where someone left them: nobody goes looking for loose cobblestone.
         if (need.kind === 'sees') {
-            const walkable = need.what.some(kind => know.underground[kind] === undefined && !LEFT_BY_SOMEONE.has(kind));
+            const walkable = need.what.some(kind => know.underground[kind] === undefined && !LEFT_BY_SOMEONE.has(kind) && soughtOnFoot(kind, s));
             return walkable ? [{ op: 'explore', what: need.what, key: null }] : [];
         }
         if (need.kind === 'explored') return [{ op: 'explore', what: [], key: need.key }];
@@ -265,7 +284,10 @@ const prospect: Operator<Of<'prospect'>> = {
         const requires: Condition[] = [];
         // Digging through rock takes a pickaxe, and one that lasts. Reaching the first stone takes
         // none: there is only earth above it.
-        const tools = action.what.includes('stone') ? [] : sturdyTools(indexOf(know).tools.get('stone') ?? []);
+        // A stone pickaxe for the rock (the digging spares the better ones, see breakBlockAt): an
+        // iron one wears out in a single descent to the diamonds, and costs a trip for ore.
+        const sturdy = action.what.includes('stone') ? [] : sturdyTools(indexOf(know).tools.get('stone') ?? []);
+        const tools = sturdy.includes('stone_pickaxe') ? ['stone_pickaxe'] : sturdy;
         requires.push(...toolKit(s, tools));
         // Nothing to eat down there either: a few meals go along.
         if (tools.length > 0) requires.push(has(Object.keys(know.foods), PROVISIONS));
@@ -308,8 +330,9 @@ const place: Operator<Of<'place'>> = {
         return { requires, consumes: { [know.placedWith[action.block] ?? action.block]: 1 } };
     },
     cost: () => 1,
-    apply(action, s) {
-        add(s, action.block, -1);
+    apply(action, s, know) {
+        // What leaves the bags is what the block is put down with: seeds, not wheat.
+        add(s, know.placedWith[action.block] ?? action.block, -1);
         s.cells[key(action.at)] = action.block;
         if (action.block === 'torch') s.light = 14;
     },
@@ -445,6 +468,9 @@ const use: Operator<Of<'use'>> = {
         } else if (entry.change?.cell === 'itself') {
             // Only the right ground can be worked: anything else there is replaced first.
             if (entry.on !== 'any' && !entry.on.includes(cellAt(s, action.at))) requires.push({ kind: 'block', at: action.at, blocks: entry.on });
+            // Worked from above: whatever solid stands on it goes first.
+            const top = { x: action.at.x, y: action.at.y + 1, z: action.at.z };
+            if (entry.open && cellAt(s, top) !== AIR && !(know.placedWith[cellAt(s, top)] !== undefined)) requires.push({ kind: 'block', at: top, blocks: [AIR] });
         } else if (cellAt(s, action.at) !== AIR) {
             requires.push({ kind: 'block', at: action.at, blocks: [AIR] });
         }
@@ -470,12 +496,16 @@ const useOnEntity: Operator<Of<'useOnEntity'>> = {
     },
     needs(action, s, know) {
         const entry = know.entityUses[action.use]!;
-        const requires: Condition[] = held(s, entry.tools) === 0 ? [has(entry.tools, 1)] : [];
+        // As for a block: an item used up is counted with what the use takes, not asked for in hand.
+        const usedUp = entry.tools.some(tool => (entry.takes[tool] ?? 0) > 0);
+        const requires: Condition[] = !usedUp && held(s, entry.tools) === 0 ? [has(entry.tools, 1)] : [];
         requires.push({ kind: 'sees', what: [entry.on] });
-        return { requires, consumes: {} };
+        return { requires, consumes: Object.fromEntries(Object.entries(entry.takes).map(([item, n]) => [item, n * action.count])) };
     },
     cost: () => 1.5,
-    apply(action, s) {
+    apply(action, s, know) {
+        const entry = know.entityUses[action.use]!;
+        for (const [item, n] of Object.entries(entry.takes)) add(s, item, -n * action.count);
         add(s, action.item, action.count);
     },
     merge: (a, b) => (a.use === b.use && a.item === b.item ? { ...a, count: a.count + b.count } : null),

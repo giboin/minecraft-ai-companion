@@ -2,6 +2,7 @@
 // doing one thing, with data (which block, which item, which creature) as its only
 // parameters and no idea of what it is for. Everything the bot does is a sequence of these.
 //
+//   hands.ts     the one door every act goes through, where rules are put in force
 //   move.ts      1  go to
 //   blocks.ts    2  break      3  place        4  use the held item on a block   5  activate a block
 //   entities.ts  6  attack     7  use the held item on an entity

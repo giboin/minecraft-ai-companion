@@ -1,6 +1,7 @@
 // Everything the bot can build comes down to one thing: a list of cells, each with the block
 // it must hold ("air" = dug out). The functions here produce such lists; the executor only
 // knows how to carry a list out. Adding a shape means adding a function here.
+import { type Crop, CROPS as ALL_CROPS, cropOfBlock } from './crops.ts';
 import type { Facing } from './room.ts';
 import type { BlockName, Position } from './types.ts';
 
@@ -9,6 +10,8 @@ export interface PlannedCell extends Position {
     readonly block: BlockName;
     /** The item to put it down with, when it is not the block itself (wheat is sown with seeds). */
     readonly with?: string;
+    /** Blocks the cell is just as good holding: ground that is fine as it is (grass or sand for sugar cane). */
+    readonly accept?: readonly BlockName[];
 }
 
 /** Where a shape is laid out: a starting block and the way "forward" points. */
@@ -43,8 +46,58 @@ export type Shape =
     /** The enclosed space the bot perceives around the spot, filled in or lit. */
     | { readonly kind: 'space'; readonly mode: 'fill' | 'light' };
 
-/** What is sown rather than placed. */
-export const CROPS: ReadonlySet<BlockName> = new Set(['wheat']);
+/** What is sown rather than placed, in a field the bot knows how to lay out. */
+export const CROPS: ReadonlySet<BlockName> = new Set(ALL_CROPS.filter(crop => crop.plot !== null).map(crop => crop.block));
+
+/** How far water runs along a level channel from where it was poured. */
+const WATER_RUN = 8;
+
+/**
+ * The plan of a field: the ground under each plant, the water it needs, and the plant.
+ * `width` runs across, `length` away from the builder; the field starts right in front.
+ */
+function fieldCells(crop: Crop, frame: Frame, width: number, length: number): PlannedCell[] {
+    const left = leftOf(width);
+    const cells: PlannedCell[] = [];
+    const plant = (across: number, along: number) => cells.push({ ...toWorld(frame, left + across, 0, 1 + along), block: crop.block });
+    const under = (across: number, along: number) => toWorld(frame, left + across, -1, 1 + along);
+    if (crop.plot === 'tilled') {
+        // Tilled earth needs water within four blocks: one block of it every nine, in the middle when the field is small.
+        const wet = (size: number) => (index: number) => (size <= 9 ? index === Math.floor((size - 1) / 2) : index % 9 === 4);
+        const [wetAcross, wetAlong] = [wet(width), wet(length)];
+        for (let across = 0; across < width; across++) {
+            for (let along = 0; along < length; along++) {
+                const water = wetAcross(across) && wetAlong(along);
+                cells.push({ ...under(across, along), block: water ? 'water' : 'farmland' });
+                if (!water) plant(across, along);
+            }
+        }
+        return cells;
+    }
+    if (crop.plot === 'bank') {
+        // It only grows with water right beside its ground: a channel every third column, a row on
+        // either side. The channel is dug, and water poured in at its near end runs down it; a
+        // long channel gets more. One column wide would leave no room for water: it takes two.
+        for (let across = 0; across < Math.max(2, width); across++) {
+            for (let along = 0; along < length; along++) {
+                if (across % 3 === 1) cells.push({ ...under(across, along), block: along % WATER_RUN === 0 ? 'water' : 'air' });
+                else {
+                    cells.push({ ...under(across, along), block: crop.ground[0] ?? 'dirt', accept: crop.ground });
+                    plant(across, along);
+                }
+            }
+        }
+        return cells;
+    }
+    // A bed: the ground it needs under every plant, and nothing else.
+    for (let across = 0; across < width; across++) {
+        for (let along = 0; along < length; along++) {
+            cells.push({ ...under(across, along), block: crop.ground[0] ?? 'dirt', accept: crop.ground });
+            plant(across, along);
+        }
+    }
+    return cells;
+}
 
 export const BUILD_LIMITS = { size: 16, cells: 600 } as const;
 
@@ -127,21 +180,9 @@ export function shapeCells(shape: Exclude<Shape, { kind: 'space' }>, frame: Fram
         }
         case 'floor': {
             const left = leftOf(shape.width);
-            // A floor of a crop is a field: it grows on tilled earth, which needs water within four blocks.
-            if (CROPS.has(block)) {
-                // One block of water every nine, in the middle when the field is small.
-                const wet = (size: number) => (index: number) => (size <= 9 ? index === Math.floor((size - 1) / 2) : index % 9 === 4);
-                const [wetAcross, wetAlong] = [wet(shape.width), wet(shape.length)];
-                const cells: PlannedCell[] = [];
-                for (let across = 0; across < shape.width; across++) {
-                    for (let along = 0; along < shape.length; along++) {
-                        const water = wetAcross(across) && wetAlong(along);
-                        cells.push({ ...toWorld(frame, left + across, -1, 1 + along), block: water ? 'water' : 'farmland' });
-                        if (!water) cells.push({ ...toWorld(frame, left + across, 0, 1 + along), block });
-                    }
-                }
-                return cells;
-            }
+            // A floor of a crop is a field: its ground, its water and its plants.
+            const crop = cropOfBlock(block);
+            if (crop?.plot) return fieldCells(crop, frame, shape.width, shape.length);
             const back = leftOf(shape.length);
             return box([left, -1, back], [left + shape.width - 1, -1, back + shape.length - 1]);
         }

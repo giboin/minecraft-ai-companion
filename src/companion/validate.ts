@@ -1,10 +1,17 @@
-import { resolveItem } from './items.ts';
-import { dryRun } from './engine/engine.ts';
+import { type Family, familyNamed, resolveItem } from './items.ts';
+import { dryRun } from './engine/dry_run.ts';
+import { cropNamed, CROPS } from './crops.ts';
+import { LIVESTOCK, livestockNamed } from './livestock.ts';
+import { knowledgeOf } from './engine/knowledge.ts';
+import { type Obstacle, obstacleTo, scarceBehind } from './engine/obstacle.ts';
 import { has } from './engine/model.ts';
+import { expand, type PlainRequest } from './patterns/expand.ts';
+import { isScript, type Pattern } from './patterns/schema.ts';
+import { CLEAR_LIMIT, terrainCells } from './site.ts';
 import { roomProblem } from './room.ts';
 import { type Box, type Shape, shapeProblem } from './shapes.ts';
 import type { TaskRequest, Turn } from './schema.ts';
-import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type DigLocation, type GameData, type ItemName, type Stance, type Task, type WorldView } from './types.ts';
+import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type DigLocation, type GameData, type ItemName, type Position, type Stance, type Task, type WorldView } from './types.ts';
 
 export interface ValidationContext {
     readonly data: GameData;
@@ -14,6 +21,22 @@ export interface ValidationContext {
     readonly knownPlaces: readonly string[];
     /** True once the bot has dug a room it can light or fill. */
     readonly hasRoom: boolean;
+    /** The patterns the bot was taught, by name. */
+    readonly patterns?: ReadonlyMap<string, Pattern>;
+    /** Where a named place is, to look at the ground there before promising to build on it. */
+    readonly placeAt?: (name: string) => Position | undefined;
+    /** Variants already picked in this turn; filled as the turn is checked. */
+    readonly choices?: Choices;
+    /** Crops sown by a field earlier in this turn: not there to harvest yet. */
+    readonly sown?: Set<string>;
+    /** Animals led to a place earlier in this turn: they will be there to breed, though not in sight yet. */
+    readonly herded?: Set<string>;
+    /**
+     * Long searches the player was told about. One is only accepted once the player has
+     * answered: `agreed` says whether they were told of it at an earlier turn, `offered`
+     * records that they are being told now. Left out, any search is accepted (a command typed by hand).
+     */
+    readonly searches?: { agreed(item: ItemName): boolean; offered(item: ItemName): void };
 }
 
 export type Validation =
@@ -21,6 +44,8 @@ export type Validation =
     | { readonly ok: false; readonly errors: readonly string[] };
 
 const MAX_TASKS = 10;
+/** How far animals are counted from. */
+const HERD_RANGE = 48;
 const EVERYTHING = new Set(['all', 'everything', 'tout', 'inventory']);
 
 const DEFAULT_COUNT = { unstackable: 1, block: 16, other: 4 } as const;
@@ -57,22 +82,60 @@ function resolveDigLocation(at: string | null, context: ValidationContext): DigL
 
 const AT_ROOM = new Set(['room', 'the_room', 'piece', 'la_piece', 'salle']);
 
+/**
+ * The variant picked for each family in a turn, and the colour and the wood that went with
+ * it, so that everything built in one go matches: a pen is not half oak, half birch.
+ */
+export type Choices = Map<string, string>;
+
+/** Among interchangeable blocks, the one that takes the least to get, given what is carried and around. */
+function cheapest(blocks: readonly BlockName[], family: Family | undefined, context: ValidationContext, choices: Choices): BlockName {
+    const key = family ? `family:${family.name}` : blocks.join('|');
+    const known = choices.get(key);
+    if (known) return known;
+    let pick: BlockName | undefined;
+    // Same wood or same colour as what was already picked this turn, when that variant exists.
+    const matching = family ? family.members.get(choices.get(family.kind) ?? '') : undefined;
+    if (matching && blocks.includes(matching)) pick = matching;
+    else {
+        let least = Infinity;
+        for (const block of blocks) {
+            const { result } = dryRun(has([block], 1), context.world, context.data);
+            const steps = result.ok ? result.actions.length : Infinity;
+            if (steps < least) [pick, least] = [block, steps];
+            if (steps === 0) break;
+        }
+    }
+    const chosen = pick ?? blocks[0] ?? '';
+    choices.set(key, chosen);
+    if (family) {
+        const prefix = [...family.members].find(([, item]) => item === chosen)?.[0];
+        if (prefix && !choices.has(family.kind)) choices.set(family.kind, prefix);
+    }
+    return chosen;
+}
+
 /** A block name as the model wrote it, turned into a block of this game version. */
-function resolveBlock(name: string, context: ValidationContext): BlockName | string {
+function resolveBlock(name: string, context: ValidationContext, choices: Choices): BlockName | string {
     if (name.trim().toLowerCase() === 'air') return 'air';
     // Not an item, yet something one can ask for: it is lit with flint and steel.
     if (name.trim().toLowerCase() === 'fire') return 'fire';
+    // Not an item either: it is poured from a bucket.
+    if (name.trim().toLowerCase() === 'water') return 'water';
+    // What grows is named after what it gives as often as after the plant: "carrot" for a field of carrots.
+    const crop = cropNamed(name);
+    if (crop?.plot && context.data.isBlock(crop.block)) return crop.block;
     const resolved = resolveItem(name, context.data);
     if (!resolved.ok) return unknownItem(name, resolved.suggestions);
     const blocks = resolved.items.filter(item => context.data.isBlock(item));
     if (blocks.length === 0) return `"${name}" is not a block, it cannot be placed.`;
-    // Any plank will do: prefer the variant already carried.
-    const inventory = context.world.inventory();
-    return blocks.find(block => (inventory[block] ?? 0) > 0) ?? blocks[0] ?? name;
+    if (blocks.length === 1) return blocks[0] ?? name;
+    // Any plank, any bed will do: the one that costs the least.
+    return cheapest(blocks, familyNamed(name, context.data), context, choices);
 }
 
 function resolveBuild(request: Extract<TaskRequest, { type: 'build' }>, context: ValidationContext): Task | string {
-    const { width, length, height } = request;
+    const choices: Choices = context.choices ?? new Map();
     const need = (label: string, value: number | null): number | string =>
         value === null ? `a ${request.shape} needs "${label}".` : value;
     const sizes = (...labels: ('width' | 'length' | 'height')[]): number[] | string => {
@@ -86,7 +149,7 @@ function resolveBuild(request: Extract<TaskRequest, { type: 'build' }>, context:
     };
 
     let shape: Shape;
-    let block: BlockName | null | string = request.block === null ? null : resolveBlock(request.block, context);
+    let block: BlockName | null | string = request.block === null ? null : resolveBlock(request.block, context, choices);
     switch (request.shape) {
         case 'single':
             shape = { kind: 'single' };
@@ -139,8 +202,9 @@ function resolveBuild(request: Extract<TaskRequest, { type: 'build' }>, context:
         case 'boxes': {
             const boxes: Box[] = [];
             for (const entry of request.boxes) {
-                const of = resolveBlock(entry.block, context);
-                if (context.data.hasItem(of) || of === 'air') {
+                const of = resolveBlock(entry.block, context, choices);
+                // What resolveBlock gives back is a block, or else why not; a crop block (carrots) is no item.
+                if (context.data.isBlock(of) || context.data.hasItem(of) || of === 'air' || of === 'water') {
                     const [r0 = 0, u0 = 0, f0 = 0] = entry.from;
                     const [r1 = 0, u1 = 0, f1 = 0] = entry.to;
                     boxes.push({ block: of, from: [r0, u0, f0], to: [r1, u1, f1] });
@@ -167,7 +231,97 @@ function resolveBuild(request: Extract<TaskRequest, { type: 'build' }>, context:
     return { type: 'build', shape, block, where, direction: request.direction, cells: null };
 }
 
-function resolveTask(request: TaskRequest, context: ValidationContext): Task | string {
+/**
+ * What cannot be done right now, and what to tell the player instead of promising it: still
+ * growing, just sown in this very turn, never sown, a long way off, or out of reach.
+ */
+function standsInTheWay(item: ItemName, obstacle: Obstacle, context: ValidationContext): string {
+    if (obstacle.kind === 'scarce' || obstacle.kind === 'beyond') {
+        const { rare } = obstacle;
+        const what = item === rare.item ? rare.item : `${item} (it takes ${rare.item})`;
+        if (obstacle.kind === 'beyond') return `There is no way to get ${what} for now: ${rare.item} only comes from ${rare.where}, and ${rare.beyond}. Send no task; tell the player it cannot be done yet.`;
+        context.searches?.offered(rare.item);
+        return `Getting ${what} means a long search: ${rare.item} only comes from ${rare.where}, and none is in sight. I am not good at long searches yet: it can take a long time and find nothing. Send no task. Tell the player so and ask whether to go looking anyway; only if they then say yes, send {"type":"search","item":"${rare.item}","count":...}.`;
+    }
+    const { gives, block } = obstacle.crop;
+    const what = item === gives ? gives : `${item} (it takes ${gives})`;
+    if (context.sown?.has(block)) return `The ${gives} sown in this turn needs time to grow: send the field alone, without asking for ${what} yet, and tell the player to ask for it later.`;
+    if (obstacle.kind === 'not_ready') return `Nothing to do for now for ${what}: the ${gives} around here is sown and still growing. Send no task for it; tell the player it is not ripe yet and to ask again later.`;
+    return `No ${gives} is growing around here, so there is none to harvest for ${what}. A field has to be sown first ({"type":"build","shape":"floor","block":"${block}",...}), and then it takes time to grow: send the field alone and tell the player to ask again later.`;
+}
+
+/**
+ * Why an item cannot be obtained, and above all what to ask for instead: the model reads this
+ * and answers again, so a bare "no" only invites another wrong guess.
+ */
+function unobtainable(item: ItemName, lacking: ItemName, context: ValidationContext): string {
+    const { data } = context;
+    const start = `I have no way to obtain "${item}"`;
+    // A pattern that is there to produce it: the way to get it exists, under another task.
+    for (const pattern of context.patterns?.values() ?? []) {
+        const makes = pattern.steps.some(step => isScript(step) && 'has' in step.ensures && step.ensures.has === item);
+        if (makes) return `${start} with "obtain", but the pattern "${pattern.name}" gets it: use {"type":"do","pattern":"${pattern.name}",...} instead.`;
+    }
+    // A block of the ground that never ends up in the bags as such: mining it gives something else.
+    const gives = data.isBlock(item) ? data.itemNames().filter(other => other !== item && data.blockSources(other).some(source => source.block === item)) : [];
+    if (gives.length > 0) {
+        return `${start}: it is a block in the ground, and mining it gives ${gives.join(' or ')}, not the block. Do not ask for what a thing is made of: ask for the finished thing the player wants (the tool, the armor, the ingot), in one "obtain", and the mining and smelting are worked out for you.`;
+    }
+    if (lacking !== item) {
+        return `${start}: it needs "${lacking}", which does not come from crafting, mining, hunting or smelting. Asking for "${lacking}" will not work either: tell the player it cannot be done.`;
+    }
+    return `${start}: it does not come from crafting, mining, hunting or smelting (it may come from trading, fishing, looting or another dimension). Asking for what it is made of will not work either: tell the player it cannot be done.`;
+}
+
+/**
+ * Building right on a spot means removing what stands there. When the spot is known and in
+ * sight, count now, and refuse before anything is said rather than once the bot is at it.
+ */
+function clearingProblem(tasks: readonly Task[], request: Extract<TaskRequest, { type: 'do' }>, context: ValidationContext): string | null {
+    const { world, data } = context;
+    const first = tasks.find(task => task.type === 'build' && task.terrain !== undefined);
+    if (first?.type !== 'build' || !first.terrain || !first.site?.exact || !first.site.footprint) return null;
+    const { where } = first;
+    const spot =
+        where.kind === 'here' ? world.position() : where.kind === 'player' ? world.playerPosition(where.player) : where.kind === 'place' ? context.placeAt?.(where.place) : where.kind === 'block' ? world.nearestBlock(where.blocks) : null;
+    if (!spot) return null;
+    const taken = new Set<string>();
+    for (const task of tasks) {
+        if (task.type !== 'build' || task.site?.key !== first.site.key || task.shape.kind !== 'boxes') continue;
+        // Structures are written one cell per box.
+        for (const box of task.shape.boxes) taken.add(box.from.join(','));
+    }
+    const frame = { origin: { x: Math.floor(spot.x), y: Math.floor(spot.y), z: Math.floor(spot.z) }, facing: request.direction ?? world.facing() };
+    const cells = terrainCells({ blockAt: position => world.blockAt(position), isWalkThrough: block => data.isWalkThrough(block) }, frame, first.site.footprint, taken, first.terrain);
+    if (cells === null || cells.length <= CLEAR_LIMIT) return null;
+    return `Building "${request.pattern}" right there means changing ${cells.length} blocks of what is already there, and I stop at ${CLEAR_LIMIT}. Tell the player, and offer another spot or "site": null to use the nearest clear one.`;
+}
+
+/** A pattern asked for by name: the tasks it stands for. */
+function resolvePattern(request: Extract<TaskRequest, { type: 'do' }>, context: ValidationContext): readonly Task[] | string {
+    const library = context.patterns ?? new Map<string, Pattern>();
+    const name = request.pattern.trim().toLowerCase().replace(/[\s-]+/g, '_');
+    const pattern = library.get(name);
+    if (!pattern) return `I know no pattern called "${request.pattern}". Patterns: ${library.size > 0 ? [...library.keys()].join(', ') : 'none yet'}.`;
+    const expansion = expand(pattern, request.args, {
+        data: context.data,
+        library,
+        at: request.at,
+        direction: request.direction,
+        // Every step goes through the check a task of a turn goes through, dry run included.
+        resolve: (step, places) => resolveTask(step, { ...context, knownPlaces: [...context.knownPlaces, ...places] }),
+        ...(request.site === 'exact' ? { exact: true } : {}),
+        ...(request.terrain ? { terrain: request.terrain } : {}),
+    });
+    if (expansion.ok) {
+        const problem = clearingProblem(expansion.tasks, request, context);
+        return problem ?? expansion.tasks;
+    }
+    // Wrong arguments are the caller's doing; anything else is the pattern's.
+    return expansion.errors.map(error => (error.path === '/args' ? error.message : `"${name}" cannot be done here (${error.path}): ${error.message}`)).join(' ');
+}
+
+export function resolveTask(request: PlainRequest, context: ValidationContext): Task | string {
     const { data, world, player } = context;
     switch (request.type) {
         case 'obtain': {
@@ -181,10 +335,10 @@ function resolveTask(request: TaskRequest, context: ValidationContext): Task | s
             // whether the resource exists nearby, only the executor finds that out.
             const { result } = dryRun(has(resolved.items, count), world, data);
             if (!result.ok) {
+                const obstacle = obstacleTo(result.stuck, world, knowledgeOf(data));
+                if (obstacle) return standsInTheWay(first, obstacle, context);
                 const lacking = result.stuck.kind === 'has' ? (result.stuck.items[0] ?? first) : first;
-                return lacking === first
-                    ? `I have no way to obtain "${first}" (it does not come from crafting, mining, hunting or smelting).`
-                    : `I have no way to obtain "${first}": it needs "${lacking}", which does not come from crafting, mining, hunting or smelting.`;
+                return unobtainable(first, lacking, context);
             }
             return { type: 'obtain', items: resolved.items, count };
         }
@@ -217,6 +371,60 @@ function resolveTask(request: TaskRequest, context: ValidationContext): Task | s
         }
         case 'explore':
             return { type: 'explore' };
+        case 'breed': {
+            const animal = livestockNamed(request.animal);
+            if (!animal) return `"${request.animal}" is not an animal I know how to breed. I breed: ${LIVESTOCK.map(kept => kept.mob).join(', ')}.`;
+            if (request.count !== null && request.count < 1) return `count for "breed" is a number of pairs, at least 1.`;
+            // Led to a pen by an earlier task of this turn: they will be there by then.
+            const herded = context.herded?.has(animal.mob) ?? false;
+            const { adults } = world.creatures(animal.mob, null, HERD_RANGE);
+            if (adults < 2 && !herded) return `Breeding takes two grown ${animal.mob}s, and I see ${adults} around. Send no task for it; tell the player, who may want some brought here first ({"type":"herd",...} leads animals to a named place).`;
+            const pairs = herded ? (request.count ?? 1) : Math.min(request.count ?? 1, Math.floor(adults / 2));
+            const { result } = dryRun(has(animal.food, pairs * 2), world, data);
+            if (!result.ok) {
+                const obstacle = obstacleTo(result.stuck, world, knowledgeOf(data));
+                const food = animal.food[0] ?? '';
+                return obstacle ? `${animal.mob}s are fed with ${food} to breed. ${standsInTheWay(food, obstacle, context)}` : unobtainable(food, food, context);
+            }
+            return { type: 'breed', mob: animal.mob, pairs };
+        }
+        case 'herd': {
+            const animal = livestockNamed(request.animal);
+            if (!animal) return `"${request.animal}" is not an animal I know how to lead. I lead: ${LIVESTOCK.map(kept => kept.mob).join(', ')}.`;
+            if (request.count !== null && request.count < 1) return `count for "herd" must be at least 1.`;
+            const place = request.to.trim().toLowerCase().replace(/\s+/g, '_');
+            if (!context.knownPlaces.includes(place)) {
+                const known = context.knownPlaces.length > 0 ? context.knownPlaces.join(', ') : 'none yet';
+                return `I do not know a place called "${request.to}" to lead the ${animal.mob}s to. Known places: ${known}. A pen that was built has one ("pen.center"); {"type":"mark",...} names the spot where I stand.`;
+            }
+            // None in sight is no reason to refuse: they are looked for around, as prey is when hunting.
+            const { result } = dryRun(has(animal.food, 1), world, data);
+            if (!result.ok) {
+                const obstacle = obstacleTo(result.stuck, world, knowledgeOf(data));
+                const food = animal.food[0] ?? '';
+                return obstacle ? `${animal.mob}s follow whoever holds ${food}. ${standsInTheWay(food, obstacle, context)}` : unobtainable(food, food, context);
+            }
+            context.herded?.add(animal.mob);
+            return { type: 'herd', mob: animal.mob, count: request.count ?? 2, place };
+        }
+        case 'search': {
+            const resolved = resolveItem(request.item, data);
+            if (!resolved.ok) return unknownItem(request.item, resolved.suggestions);
+            const first = resolved.items[0] ?? request.item;
+            if (request.count !== null && request.count < 1) return `count for "${request.item}" must be at least 1.`;
+            const rare = scarceBehind(resolved.items, knowledgeOf(data));
+            if (!rare) return `"search" is only for what is not found around here and takes a long search far away. For "${first}", use {"type":"obtain","item":"${first}",...}.`;
+            if (rare.beyond) return `There is no way to get ${first} for now: it only comes from ${rare.where}, and ${rare.beyond}. Send no task; tell the player it cannot be done yet.`;
+            // Never on the bot's own initiative: the player has to have been told, and to have answered.
+            if (context.searches && !context.searches.agreed(rare.item)) {
+                context.searches.offered(rare.item);
+                return `The player has not agreed to a search yet. ${rare.item} only comes from ${rare.where}: finding it means a long search, which I am not good at yet, and it can take a long time and find nothing. Send no task. Tell the player so and ask whether to go looking anyway; send "search" only once they have answered yes.`;
+            }
+            const count = request.count ?? defaultCount(first, data);
+            const { result } = dryRun(has(resolved.items, count), world, data, true);
+            if (!result.ok) return unobtainable(first, first, context);
+            return { type: 'search', items: resolved.items, count };
+        }
         case 'build':
             return resolveBuild(request, context);
         case 'dig': {
@@ -248,12 +456,26 @@ export function validateTurn(turn: Turn, context: ValidationContext): Validation
     const errors: string[] = [];
     const tasks: Task[] = [];
     if (turn.tasks.length > MAX_TASKS) errors.push(`At most ${MAX_TASKS} tasks per turn.`);
+    // What is picked for one task holds for the next: the same wood, the same colour all along.
+    context = { ...context, choices: context.choices ?? new Map(), sown: context.sown ?? new Set(), herded: context.herded ?? new Set() };
     // A `mark` earlier in the same turn makes its place known to the tasks after it.
     const knownPlaces = [...context.knownPlaces];
     for (const request of turn.tasks.slice(0, MAX_TASKS)) {
+        if (request.type === 'do') {
+            const expanded = resolvePattern(request, { ...context, knownPlaces });
+            if (typeof expanded === 'string') errors.push(expanded);
+            else {
+                tasks.push(...expanded);
+                // The marks of what it builds are places for the tasks after it.
+                for (const task of expanded) if (task.type === 'build') knownPlaces.push(...(task.marks ?? []).map(mark => mark.place));
+            }
+            continue;
+        }
         const task = resolveTask(request, { ...context, knownPlaces });
         if (typeof task === 'string') errors.push(task);
         else {
+            // A field laid out in this turn: what it is sown with is not there to harvest yet.
+            if (task.type === 'build' && task.shape.kind === 'floor' && task.block && CROPS.some(crop => crop.plot !== null && crop.block === task.block)) context.sown?.add(task.block);
             tasks.push(task);
             if (task.type === 'mark') knownPlaces.push(task.place);
             // A shelter built earlier in the same turn has an inside the next tasks can be sent to.

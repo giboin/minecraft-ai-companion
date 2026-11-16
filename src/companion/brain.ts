@@ -18,6 +18,8 @@ export interface BrainOptions {
     /** The `companion` prompt template of the profile. */
     readonly template: string;
     readonly persona: string;
+    /** The turn schema for the patterns the bot knows; the plain one when left out. */
+    readonly turnSchema?: typeof TurnSchema;
     readonly log?: (system: string, turns: readonly ChatTurn[], answer: string) => void;
 }
 
@@ -28,6 +30,10 @@ export interface ThinkInput {
     readonly summary: string;
     readonly facts: readonly string[];
     readonly places: readonly string[];
+    /** One line per pattern the bot was taught. */
+    readonly patterns?: readonly string[];
+    /** Example exchanges that call a pattern, one per line pair. */
+    readonly patternExamples?: readonly string[];
     /** Volatile state, placed last so the stable part of the prompt stays cached. */
     readonly state: string;
 }
@@ -45,12 +51,14 @@ export class Brain {
     }
 
     /** Stable first, volatile last: an inference server reuses its cache for the unchanged prefix. */
-    private system(input: Pick<ThinkInput, 'summary' | 'facts' | 'places'>): string {
+    private system(input: Pick<ThinkInput, 'summary' | 'facts' | 'places' | 'patterns' | 'patternExamples'>): string {
         return this.options.template
             .replaceAll('$NAME', this.options.name)
             .replaceAll('$PERSONA', this.options.persona)
             .replaceAll('$FACTS', list(input.facts, 'nothing yet'))
             .replaceAll('$PLACES', list(input.places, 'none yet'))
+            .replaceAll('$PATTERN_EXAMPLES', (input.patternExamples ?? []).map(line => `\n${line}`).join(''))
+            .replaceAll('$PATTERNS', (input.patterns ?? []).length > 0 ? (input.patterns ?? []).map(line => `\n- ${line}`).join('') : 'none yet')
             .replaceAll('$SUMMARY', input.summary || 'nothing yet');
     }
 
@@ -94,7 +102,7 @@ export class Brain {
 
     think(input: ThinkInput, signal?: AbortSignal): Promise<Turn> {
         const turns: ChatTurn[] = [...input.turns, { role: 'system', content: input.state }];
-        return this.ask(TurnSchema, this.system(input), turns, signal);
+        return this.ask(this.options.turnSchema ?? TurnSchema, this.system(input), turns, signal);
     }
 
     /** Merge a long list of facts about a player into a shorter one. */

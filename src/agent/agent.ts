@@ -1,8 +1,10 @@
 import type { EventEmitter } from 'node:events';
 import { createSkills, createWorldView, type AgentHandle } from '../companion/adapter.ts';
 import type { ChatModel } from '../companion/brain.ts';
+import { keepOwnBlocks, type BrickBot } from '../companion/bricks/index.ts';
 import { Companion } from '../companion/companion.ts';
 import { createGameData } from '../companion/game_data.ts';
+import { DEFAULT_LIBRARY, loadLibrary } from '../companion/patterns/library.ts';
 import type { CompanionBot } from '../companion/compositions.ts';
 import { Memory } from '../companion/memory.ts';
 import type { ProgressLines } from '../companion/progress.ts';
@@ -17,8 +19,18 @@ import { initModes } from './modes.js';
 import rawSettings from './settings.js';
 import { speak } from './speak.js';
 
-// settings.js is filled at runtime from the MindServer: its shape is not known statically.
-const settings = rawSettings as Record<string, any>;
+// settings.js is filled at runtime from the MindServer, so its type cannot be inferred: these are
+// the fields read here, as the MindServer fills them.
+interface AgentSettings {
+    /** The profile, as JSON or as a path; Prompter reads it. */
+    profile: unknown;
+    spawn_timeout: number;
+    render_bot_view: boolean;
+    only_chat_with: string[];
+    speak: boolean;
+    chat_ingame: boolean;
+}
+const settings = rawSettings as AgentSettings;
 
 /** The mineflayer bot with the plugins and fields Mindcraft adds to it. */
 type MindcraftBot = CompanionBot & {
@@ -147,12 +159,21 @@ export class Agent {
             actions: this.actions as unknown as AgentHandle['actions'],
             isIdle: () => this.isIdle(),
         };
+        const data = createGameData(this.bot.version);
+        const library = loadLibrary(DEFAULT_LIBRARY, data);
+        for (const { file, problems } of library.rejected) {
+            console.warn(`Pattern ${file} left out:`, problems.map(problem => `${problem.path} ${problem.message}`).join('; '));
+        }
+        const memory = new Memory(`./bots/${this.name}/companion.json`);
+        // What the bot put down stays its own across restarts: it may break it again.
+        keepOwnBlocks(this.bot as unknown as BrickBot, { load: () => memory.ownBlocks(), save: keys => memory.saveOwnBlocks(keys) });
         return new Companion({
             name: this.name,
-            data: createGameData(this.bot.version),
+            data,
+            patterns: library.patterns,
             world: createWorldView(handle),
             skills: createSkills(handle),
-            memory: new Memory(`./bots/${this.name}/companion.json`),
+            memory,
             history: this.history,
             model: this.prompter.chat_model as ChatModel,
             template: this.profile.companion,

@@ -5,6 +5,8 @@
 //
 // Exit code 0 when the bot settled, 2 on timeout, 1 when the MindServer cannot be reached.
 import { io } from 'socket.io-client';
+import type { ObserverEvent } from '../src/companion/companion.ts';
+import type { Task } from '../src/companion/types.ts';
 
 const args = process.argv.slice(2);
 function option(name: string, fallback: string): string {
@@ -23,33 +25,32 @@ if (!message) {
     process.exit(1);
 }
 
-type Event = { type: string; [key: string]: unknown };
+// What the companion reports (companion.ts, the `observe` option), as it arrives over the socket.
+type Event = ObserverEvent;
 
 const started = Date.now();
 const stamp = () => `${((Date.now() - started) / 1000).toFixed(1).padStart(6)}s`;
 
 function describe(event: Event): string | null {
-    const task = (t: any) => (t ? JSON.stringify(t) : '');
+    const task = (t: Task) => JSON.stringify(t);
     switch (event.type) {
         case 'turn': {
-            const turn = event.turn as any;
-            const tasks = turn.tasks.map((t: any) => Object.values(t).join(' ')).join(', ');
+            const { turn } = event;
+            const tasks = turn.tasks.map(t => Object.values(t).join(' ')).join(', ');
             return `LLM (${event.trigger}) queue=${turn.queue} stance=${turn.stance} tasks=[${tasks}]${turn.remember.length ? ` remember=${JSON.stringify(turn.remember)}` : ''}`;
         }
         case 'rejected':
-            return `rejected: ${(event.errors as string[]).join(' ')}`;
+            return `rejected: ${event.errors.join(' ')}`;
         case 'said':
             return `says: ${event.text}`;
         case 'task_started':
             return `task started: ${task(event.task)}`;
-        case 'step_started': {
-            const step = event.step as any;
-            return `step: ${step.kind} ${step.item} x${step.times ?? step.count}`;
-        }
+        case 'step_started':
+            return `step: ${event.step.kind} ${event.step.item} x${event.step.count}`;
         case 'progress':
             return `progress: ${event.item} = ${event.have}`;
         case 'exploring':
-            return `exploring for ${(event.searchFor as string[]).slice(0, 4).join(', ')}`;
+            return `exploring for ${event.searchFor.slice(0, 4).join(', ')}`;
         case 'digging':
             return `digging: ${event.remaining} blocks left`;
         case 'building':
@@ -58,19 +59,19 @@ function describe(event: Event): string | null {
             return `lighting: ${event.remaining} torches to place`;
         case 'filling':
             return `filling: ${event.remaining} blocks to put back`;
+        case 'sheltering':
+            return `sheltering: ${event.why}`;
         case 'task_finished': {
-            const report = event.report as any;
+            const { report } = event;
             return report.outcome === 'done'
                 ? `task done: ${task(report.task)}`
-                : `task BLOCKED (${report.reason}, ${report.subject}): ${task(report.task)} ${report.detail ?? ''}`;
+                : `task BLOCKED (${report.reason}, ${report.subject}): ${task(report.task)} ${report.detail}`;
         }
         case 'interrupted':
         case 'resumed':
         case 'queue_empty':
         case 'settled':
             return event.type;
-        default:
-            return JSON.stringify(event);
     }
 }
 

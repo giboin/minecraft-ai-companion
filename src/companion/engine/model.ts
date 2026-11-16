@@ -57,6 +57,8 @@ export interface State {
     lastResort: boolean;
     /** Planning only: kinds an exploration is expected to bring in sight. */
     assumed: string[];
+    /** True when a long search far from here was agreed to: what is scarce may then be gone after. */
+    far?: boolean;
 }
 
 export type Target = 'self' | { readonly pos: Pos } | { readonly player: string };
@@ -171,12 +173,16 @@ export interface BlockUse {
     readonly gives: Readonly<Record<string, number>>;
     /** A kind of block that appears around as a result (obsidian, from water on lava). */
     readonly reveals: string | null;
+    /** Only works with nothing solid on top: earth is tilled in the open, not under a block of grass. */
+    readonly open?: boolean;
 }
 
 /** What using an item on a creature gives (brick 7). */
 export interface EntityUse {
     readonly tools: readonly string[];
     readonly on: string;
+    /** Used up each time: a bucket becomes a bucket of milk. */
+    readonly takes: Readonly<Record<string, number>>;
     readonly gives: Readonly<Record<string, number>>;
 }
 

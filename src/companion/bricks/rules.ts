@@ -1,0 +1,364 @@
+// The rules of caution: what a careful player does not do, and does without being told.
+// Each is small, reads the world and nothing else, and is put in force at the one door
+// (hands.ts), so it holds for the bricks, the path-finder and everything else alike.
+//
+// A rule that refuses is only the last line: whoever plans the gesture should know not to
+// ask (the builder steps aside before digging where it stands). When it does not, the
+// refusal comes back as a failure with the name of the rule, never as a silent retry.
+import type { Block } from 'prismarine-block';
+import { type Crop, cropOfBlock, stageOf } from '../crops.ts';
+import { BREEDERS_KEPT, LIVESTOCK, PEN_BLOCK, PEN_REACH } from '../livestock.ts';
+import { Vec3 } from 'vec3';
+import { type Act, addRule, hasPermit, type Movements, type Rule } from './hands.ts';
+import type { BrickBot } from './types.ts';
+
+const UP = new Vec3(0, 1, 0);
+const SIDES: readonly Vec3[] = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
+
+const nameAt = (bot: BrickBot, at: Vec3): string | null => bot.blockAt(at)?.name ?? null;
+/** The cell the feet are in. */
+const feetOf = (bot: BrickBot): Vec3 => new Vec3(Math.floor(bot.entity.position.x), Math.floor(bot.entity.position.y + 0.01), Math.floor(bot.entity.position.z));
+/** The block that carries the bot: the one under the middle of it. Half a block (a slab) counts. */
+const groundOf = (bot: BrickBot): Vec3 => new Vec3(Math.floor(bot.entity.position.x), Math.floor(bot.entity.position.y - 0.01), Math.floor(bot.entity.position.z));
+const same = (a: Vec3, b: Vec3) => a.x === b.x && a.y === b.y && a.z === b.z;
+const dig = (act: Act): Block | null => (act.kind === 'dig' ? act.block : null);
+
+/** Sand, gravel and the like: they come down when what holds them is taken away. */
+const FALLS = /^(sand|red_sand|gravel|suspicious_sand|suspicious_gravel|.*_concrete_powder)$/;
+
+/** Digging in to take cover: what makes the `footing` rule stand back. */
+export const BURROW = 'burrow';
+
+/** Never dig the block one stands on: what is under it is not known, and it may be a cave or lava. */
+export const footing: Rule = {
+    name: 'footing',
+    before(bot, act) {
+        const block = dig(act);
+        // Digging in to hide is the one case where going straight down is the right thing.
+        if (!block || !bot.entity.onGround || hasPermit(bot, BURROW)) return null;
+        return same(block.position, groundOf(bot)) ? `I am standing on that ${block.name}` : null;
+    },
+};
+
+/**
+ * Never let lava in: a block with lava above it or beside it is left alone. Lava under it
+ * does not come up, and the block is not the one stood on (see `footing`). Water is let in
+ * from above only: behind a block higher than the feet it would pour down onto the bot.
+ */
+export const flood: Rule = {
+    name: 'flood',
+    before(bot, act) {
+        const block = dig(act);
+        if (!block) return null;
+        const around = [UP, ...SIDES].map(way => nameAt(bot, block.position.plus(way)));
+        if (around.includes('lava')) return `there is lava behind that ${block.name}`;
+        const swimming = bot.entity.isInWater === true;
+        if (!swimming && around.includes('water') && block.position.y > feetOf(bot).y) return `there is water behind that ${block.name}, above me`;
+        return null;
+    },
+};
+
+/** Never dig upwards under sand or gravel: it comes down on whoever stands below. */
+export const caveIn: Rule = {
+    name: 'cave-in',
+    before(bot, act) {
+        const block = dig(act);
+        if (!block) return null;
+        const feet = feetOf(bot);
+        const overhead = block.position.x === feet.x && block.position.z === feet.z && block.position.y > feet.y;
+        const above = nameAt(bot, block.position.plus(UP));
+        return overhead && above !== null && FALLS.test(above) ? `${above} would come down on me` : null;
+    },
+};
+
+/** What people keep things in, sleep in and walk through: not broken unless the bot put it there itself. */
+const BELONGINGS = /^(chest|trapped_chest|barrel|ender_chest|furnace|blast_furnace|smoker|crafting_table|hopper|dispenser|dropper|brewing_stand|anvil|enchanting_table|lectern|jukebox)$|_bed$|_door$|shulker_box$/;
+const ownBlocks = new WeakMap<BrickBot, Set<string>>();
+const ownStores = new WeakMap<BrickBot, OwnStore>();
+const ownOf = (bot: BrickBot): Set<string> => {
+    let own = ownBlocks.get(bot);
+    if (!own) ownBlocks.set(bot, (own = new Set()));
+    return own;
+};
+
+/** Where the blocks the bot put down are kept: without it, a restart forgets them and its own crafting table becomes untouchable. */
+export interface OwnStore {
+    load(): readonly string[];
+    save(keys: readonly string[]): void;
+}
+
+export function keepOwnBlocks(bot: BrickBot, store: OwnStore): void {
+    const own = ownOf(bot);
+    for (const key of store.load()) own.add(key);
+    ownStores.set(bot, store);
+}
+
+const saveOwn = (bot: BrickBot): void => ownStores.get(bot)?.save([...ownOf(bot)]);
+const keyOf = (at: Vec3) => `${at.x},${at.y},${at.z}`;
+
+export const belongings: Rule = {
+    name: 'belongings',
+    before(bot, act) {
+        const block = dig(act);
+        if (!block || !BELONGINGS.test(block.name) || ownOf(bot).has(keyOf(block.position))) return null;
+        return `that ${block.name} is not mine to break`;
+    },
+    after(bot, act) {
+        // What the bot puts down is its own, to take back later; what it breaks is nobody's any more.
+        if (act.kind === 'place') ownOf(bot).add(keyOf(act.against.position.plus(act.face)));
+        if (act.kind === 'dig' && !ownOf(bot).delete(keyOf(act.block.position))) return;
+        if (act.kind === 'place' || act.kind === 'dig') saveOwn(bot);
+    },
+};
+
+/** Never put a solid block where one's own body is: that is how one suffocates. A torch or a rail at the feet is fine. */
+export const body: Rule = {
+    name: 'body',
+    before(bot, act) {
+        if (act.kind !== 'place') return null;
+        const held = bot.heldItem?.name;
+        const walkThrough = held !== undefined && bot.registry.blocksByName[held]?.boundingBox === 'empty';
+        if (held === undefined || walkThrough || bot.registry.blocksByName[held] === undefined) return null;
+        const target = act.against.position.plus(act.face);
+        const feet = feetOf(bot);
+        // In the feet only when standing: jumping to put a block under oneself is how one climbs.
+        if (same(target, feet.plus(UP)) || (bot.entity.onGround && same(target, feet))) return `I am standing where that ${held} would go`;
+        return null;
+    },
+};
+
+/** What burns: the woods of the overworld in every shape (the two nether woods do not), wool, leaves and a few more. */
+const BURNS = /^(stripped_)?(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo)_|_wool$|_carpet$|_leaves$|^(bookshelf|chiseled_bookshelf|lectern|hay_block|dried_kelp_block|bamboo|scaffolding|composter|beehive|bee_nest|target|tnt|loom|cartography_table|fletching_table|smithing_table|crafting_table|note_block|jukebox|barrel)$/;
+/** Lava sets fire to what burns a couple of blocks around it, and further above it than below. */
+const FIRE_REACH = { across: 2, above: 3, below: 1 } as const;
+
+/** Never put something that burns within reach of lava or of a fire: it goes up in flames, and what it was part of with it. */
+export const kindling: Rule = {
+    name: 'kindling',
+    before(bot, act) {
+        if (act.kind !== 'place') return null;
+        const held = bot.heldItem?.name;
+        if (held === undefined || !BURNS.test(held)) return null;
+        const target = act.against.position.plus(act.face);
+        for (let dx = -FIRE_REACH.across; dx <= FIRE_REACH.across; dx++) {
+            for (let dz = -FIRE_REACH.across; dz <= FIRE_REACH.across; dz++) {
+                // The fire is looked for from below the block to just above it: flames rise.
+                for (let dy = -FIRE_REACH.above; dy <= FIRE_REACH.below; dy++) {
+                    const name = nameAt(bot, target.offset(dx, dy, dz));
+                    if (name === 'lava' || name === 'fire') return `${held} burns, and there is ${name} right by`;
+                }
+            }
+        }
+        return null;
+    },
+};
+
+/** Who is never struck: players, and the creatures that live with them. */
+const ALLIES = new Set(['villager', 'wandering_trader', 'iron_golem', 'snow_golem', 'wolf', 'cat', 'parrot', 'horse', 'donkey', 'mule', 'llama', 'trader_llama', 'allay']);
+
+export const allies: Rule = {
+    name: 'allies',
+    before(_bot, act) {
+        if (act.kind !== 'attack') return null;
+        const { entity } = act;
+        if (entity.type === 'player') return `${entity.username ?? 'a player'} is a player`;
+        return entity.name !== undefined && ALLIES.has(entity.name) ? `a ${entity.name} is not to be hurt` : null;
+    },
+};
+
+/** A young animal: it gives nothing, and it is what the herd grows from. */
+const isYoung = (entity: { metadata?: unknown[] }): boolean => entity.metadata?.[16] === true;
+
+/** Is this animal kept in a pen, as opposed to met in the wild? A fence, a gate or a wall close to it says so. */
+export function penned(bot: BrickBot, entity: { position: Vec3 }): boolean {
+    const at = entity.position.floored();
+    for (let dx = -PEN_REACH; dx <= PEN_REACH; dx++) {
+        for (let dz = -PEN_REACH; dz <= PEN_REACH; dz++) {
+            for (let dy = -1; dy <= 1; dy++) {
+                const name = nameAt(bot, at.offset(dx, dy, dz));
+                if (name !== null && PEN_BLOCK.test(name)) return true;
+            }
+        }
+    }
+    return false;
+}
+
+/**
+ * Is this animal one to leave alone? A young one always. A grown one kept in a pen, when
+ * killing it would leave fewer than two of its kind there: those are what the herd breeds from.
+ */
+export function spared(bot: BrickBot, entity: { name?: string; position: Vec3; metadata?: unknown[]; id?: number }): string | null {
+    if (!LIVESTOCK.some(animal => animal.mob === entity.name)) return null;
+    if (isYoung(entity)) return `that ${entity.name} is still young`;
+    if (!penned(bot, entity)) return null;
+    const others = Object.values(bot.entities).filter(
+        other => other.name === entity.name && other.id !== entity.id && !isYoung(other) && other.position.distanceTo(entity.position) <= PEN_REACH * 3 && penned(bot, other),
+    );
+    return others.length < BREEDERS_KEPT ? `the last ${BREEDERS_KEPT} ${entity.name}s of a pen are kept to breed` : null;
+}
+
+/** The animals a herd grows from are not killed: the young, and the last two grown ones of a pen. */
+export const breeders: Rule = {
+    name: 'breeders',
+    before: (bot, act) => (act.kind === 'attack' ? spared(bot, act.entity) : null),
+};
+
+/** What sets things on fire or blows them up is only used when it was asked for, never by a script on its own. */
+const DANGEROUS = new Set(['lava_bucket', 'flint_and_steel', 'fire_charge', 'tnt', 'tnt_minecart', 'end_crystal']);
+export const HAZARD = 'hazard';
+
+export const hazard: Rule = {
+    name: 'hazard',
+    before(bot, act) {
+        if (act.kind !== 'place' && act.kind !== 'activate' && act.kind !== 'use') return null;
+        const held = bot.heldItem?.name;
+        return held !== undefined && DANGEROUS.has(held) && !hasPermit(bot, HAZARD) ? `${held} is only used when it was asked for` : null;
+    },
+};
+
+// ---- farming -------------------------------------------------------------------------
+
+/** Clearing the ground where something was asked for: the plants in the way go with it. */
+export const CLEARING = 'clearing';
+
+const ageOf = (block: Block): number | null => {
+    // Optional call: blocks made up by hand (tests, the path-finder's) may have no properties.
+    const age: unknown = block.getProperties?.().age;
+    return typeof age === 'number' ? age : typeof age === 'string' ? Number(age) : null;
+};
+const ripe = (bot: BrickBot, crop: Crop, block: Block): boolean =>
+    stageOf(crop, { age: ageOf(block), onItsOwnKind: nameAt(bot, block.position.offset(0, -1, 0)) === crop.block }) === 'ripe';
+/** What a pumpkin or a melon grows from: the fruit is taken, the stem never. */
+const STEM = /^(attached_)?(pumpkin|melon)_stem$/;
+
+/** A plant that is not ripe is left to grow: breaking it gives a seed back at best. */
+export const unripe: Rule = {
+    name: 'unripe',
+    before(bot, act) {
+        const block = dig(act);
+        const crop = block ? cropOfBlock(block.name) : undefined;
+        if (!block || hasPermit(bot, CLEARING)) return null;
+        if (STEM.test(block.name)) return `that ${block.name} is what the fruit grows from`;
+        if (!crop || ripe(bot, crop, block)) return null;
+        return crop.ripe === 'stacked' ? `that is the foot of the ${crop.block}, it grows back from it` : `that ${crop.block} is still growing`;
+    },
+};
+
+/** A plant that was harvested is sown again on the spot, when there is seed in the bags: the field stays a field. */
+export const replant: Rule = {
+    name: 'replant',
+    async after(bot, act) {
+        const block = dig(act);
+        const crop = block ? cropOfBlock(block.name) : undefined;
+        if (!block || !crop || hasPermit(bot, CLEARING)) return;
+        const ground = bot.blockAt(block.position.offset(0, -1, 0));
+        if (!ground || !crop.ground.includes(ground.name) || nameAt(bot, block.position) !== 'air') return;
+        const seed = bot.inventory.items().find(item => item.name === crop.seed);
+        if (!seed) return;
+        const before = bot.heldItem;
+        await bot.equip(seed, 'hand');
+        await bot.placeBlock(ground, UP);
+        if (before && before.name !== seed.name) await bot.equip(before, 'hand');
+    },
+};
+
+/** How much longer a way has to be before it is taken rather than one across tilled earth. */
+const FIELD_DETOUR = 10;
+/** The cost functions this file adds to the path-finder, so that one is not added twice. */
+const keepingOff = new WeakSet<StepCost>();
+const keepingClear = new WeakSet<StepCost>();
+type StepCost = Movements['exclusionAreasStep'][number];
+/** Declared as a one-element tuple by the library, used as a list by it and here. */
+const stepCosts = (movements: Movements): StepCost[] => movements.exclusionAreasStep;
+
+/** Tilled earth is walked round: a jump onto it turns it back into dirt and kills what grows there. */
+export const trample: Rule = {
+    name: 'trample',
+    movements(bot, movements) {
+        const steps = stepCosts(movements);
+        if (!Array.isArray(steps) || steps.some(step => keepingOff.has(step))) return;
+        // The path-finder also asks about cells it has no block for (unloaded, or out of the world): nothing to keep off there.
+        const keepOff = (block: { position?: Vec3 } | null | undefined) => (block?.position && nameAt(bot, block.position.offset(0, -1, 0)) === 'farmland' ? FIELD_DETOUR : 0);
+        keepingOff.add(keepOff);
+        steps.push(keepOff);
+    },
+};
+
+/** How far the bot lets itself fall. Three blocks do no harm. */
+const MAX_DROP = 3;
+const AVOIDED = ['magma_block', 'cactus', 'sweet_berry_bush', 'campfire', 'soul_campfire', 'powder_snow', 'wither_rose'];
+
+/** Walk like someone who minds the fall: no long drop, no leap of faith into water, no jump over a gap, nothing that burns or stings underfoot. */
+export const carefulWalk: Rule = {
+    name: 'careful walk',
+    movements(bot, movements) {
+        movements.maxDropDown = Math.min(movements.maxDropDown, MAX_DROP);
+        movements.infiniteLiquidDropdownDistance = false;
+        movements.allowParkour = false;
+        for (const name of AVOIDED) {
+            const id = bot.registry.blocksByName[name]?.id;
+            if (id !== undefined) movements.blocksToAvoid.add(id);
+        }
+    },
+};
+
+/** How near a monster a path may pass before a longer one is preferred, and by how much. */
+const MONSTER_SPACE = 5;
+const MONSTER_DETOUR = 6;
+
+/** A path goes round the monsters that are there when it is worked out, when it can. */
+export const wary: Rule = {
+    name: 'wary',
+    movements(bot, movements) {
+        const steps = stepCosts(movements);
+        if (!Array.isArray(steps)) return;
+        const monsters = Object.values(bot.entities ?? {})
+            .filter(entity => entity.type === 'hostile' && entity.position.distanceTo(bot.entity.position) <= 32)
+            .map(entity => entity.position.clone());
+        // One watcher per set of rules, looking at the monsters of the moment.
+        const previous = steps.findIndex(step => keepingClear.has(step));
+        if (previous !== -1) steps.splice(previous, 1);
+        if (monsters.length === 0) return;
+        const keepClear = (block: { position: Vec3 }) => (monsters.some(at => at.distanceTo(block.position) <= MONSTER_SPACE) ? MONSTER_DETOUR : 0);
+        keepingClear.add(keepClear);
+        steps.push(keepClear);
+    },
+};
+
+/** Below this light level monsters spawn. */
+const DARK = 8;
+
+/**
+ * Digging in the dark with torches in the bags, one is put down: underground only (no sky
+ * light), on the floor at the feet, when that spot is free and has something to stand on.
+ */
+export const torch: Rule = {
+    name: 'torch',
+    async after(bot, act) {
+        if (act.kind !== 'dig' || !bot.entity.onGround) return;
+        const feet = feetOf(bot);
+        const here = bot.blockAt(feet);
+        const floor = bot.blockAt(groundOf(bot));
+        if (!here || !floor || floor.boundingBox !== 'block' || !/^(air|cave_air)$/.test(here.name)) return;
+        if (Math.max(here.light, here.skyLight) >= DARK) return;
+        const stack = bot.inventory.items().find(item => item.name === 'torch');
+        if (!stack) return;
+        const before = bot.heldItem;
+        await bot.equip(stack, 'hand');
+        await bot.placeBlock(floor, UP);
+        // Hand back what was held: whoever was digging goes on digging with it.
+        if (before && before.name !== 'torch') await bot.equip(before, 'hand');
+    },
+};
+
+/** The rules of caution, in the order they are asked. */
+export const CAUTION: readonly Rule[] = [footing, flood, caveIn, belongings, body, kindling, unripe, allies, breeders, hazard, carefulWalk, trample, wary, torch, replant];
+
+let enforced = false;
+
+/** Put the rules of caution in force, once, for every bot of this process. */
+export function enforceCaution(): void {
+    if (enforced) return;
+    enforced = true;
+    for (const rule of CAUTION) addRule(rule);
+}

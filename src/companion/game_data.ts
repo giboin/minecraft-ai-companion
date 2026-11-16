@@ -35,11 +35,24 @@ const MIN_DROP_CHANCE = 0.5;
 const EXCLUDED_SOURCE_BLOCKS = new Set(['campfire', 'soul_campfire', 'ender_chest', 'redstone_wire', 'tripwire', 'farmland', 'dirt_path']);
 const EXCLUDED_SOURCE_PREFIXES = ['potted_', 'wall_', 'infested_'];
 
-type RecipeCell = number | null | { id: number };
+type RecipeItem = minecraftData.RecipeItem;
+type BlockDrop = minecraftData.Block['drops'][number];
 
-function cellId(cell: RecipeCell): number | null {
-    if (cell === null) return null;
-    return typeof cell === 'number' ? cell : cell.id;
+/** An item of a recipe is written several ways: a bare id, [id, metadata], or { id, metadata, count }. */
+function cellId(cell: RecipeItem): number | null {
+    if (cell === null || typeof cell === 'number') return cell;
+    if (Array.isArray(cell)) return cell[0] ?? null;
+    return cell.id;
+}
+
+function resultCount(result: RecipeItem): number {
+    return result !== null && typeof result === 'object' && !Array.isArray(result) ? (result.count ?? 1) : 1;
+}
+
+/** A block drop is an id, or an id with counts around it. */
+function dropId(drop: BlockDrop): number {
+    if (typeof drop === 'number') return drop;
+    return typeof drop.drop === 'number' ? drop.drop : drop.drop.id;
 }
 
 /** GameData built straight from minecraft-data, usable without a running bot. */
@@ -54,16 +67,16 @@ export function createGameData(version: string): GameData {
         const result = itemName(Number(resultId));
         if (!result) continue;
         const recipes: Recipe[] = [];
-        for (const raw of rawRecipes as any[]) {
+        for (const raw of rawRecipes) {
             const ingredients: Record<ItemName, number> = {};
             let needsTable: boolean;
-            let cells: RecipeCell[];
-            if (raw.inShape) {
-                const rows = raw.inShape as RecipeCell[][];
+            let cells: RecipeItem[];
+            if ('inShape' in raw) {
+                const rows: readonly RecipeItem[][] = raw.inShape;
                 needsTable = rows.length > 2 || rows.some(row => row.length > 2);
                 cells = rows.flat();
             } else {
-                cells = (raw.ingredients ?? []) as RecipeCell[];
+                cells = raw.ingredients ?? [];
                 needsTable = cells.length > 4;
             }
             let valid = true;
@@ -78,7 +91,7 @@ export function createGameData(version: string): GameData {
                 ingredients[name] = (ingredients[name] ?? 0) + 1;
             }
             if (!valid || Object.keys(ingredients).length === 0) continue;
-            recipes.push({ result, resultCount: raw.result?.count ?? 1, ingredients, needsTable });
+            recipes.push({ result, resultCount: resultCount(raw.result), ingredients, needsTable });
         }
         if (recipes.length > 0) recipesByItem.set(result, recipes);
     }
@@ -91,14 +104,14 @@ export function createGameData(version: string): GameData {
         const tools = Object.keys(block.harvestTools ?? {})
             .map(id => itemName(Number(id)))
             .filter((name): name is ItemName => name !== null);
-        for (const dropId of (block.drops ?? []) as number[]) {
-            const drop = itemName(dropId);
+        for (const dropped of block.drops ?? []) {
+            const drop = itemName(dropId(dropped));
             if (!drop) continue;
             // A craftable block that drops itself (planks, crafting table, chest, coal block)
             // was put there by someone: breaking it is not a way to "find" one.
             if (drop === block.name && recipesByItem.has(drop)) continue;
             const loot = data.blockLoot?.[block.name]?.drops.find(
-                (d: any) => d.item === drop && !d.silkTouch,
+                d => d.item === drop && !d.silkTouch,
             );
             const source: BlockSource = { block: block.name, tools, yield: Math.max(1, loot?.stackSizeRange?.[0] ?? 1) };
             const list = sourcesByItem.get(drop);
@@ -109,7 +122,7 @@ export function createGameData(version: string): GameData {
 
     const mobsByItem = new Map<ItemName, MobSource[]>();
     for (const mob of HUNTABLE_MOBS) {
-        for (const drop of (data.entityLoot?.[mob]?.drops ?? []) as any[]) {
+        for (const drop of data.entityLoot?.[mob]?.drops ?? []) {
             if (!data.itemsByName[drop.item] || (drop.dropChance ?? 1) < MIN_DROP_CHANCE) continue;
             const source: MobSource = { mob, yield: Math.max(1, drop.stackSizeRange?.[0] ?? 1) };
             const list = mobsByItem.get(drop.item);

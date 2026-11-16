@@ -1,0 +1,129 @@
+// From the structures of a pattern to cells in the frame of the build: [right, up, forward],
+// the builder standing at the origin and looking forward. Together they are centred on the
+// builder's axis and start one block ahead, so the bot never stands inside what it builds.
+// They share that frame: a cell written at the same coordinates in two structures is the same cell.
+import { type Env, evaluate, nameOf } from './expr.ts';
+import { AIR, type Diagnostic, type Expr, KEEP, type Structure } from './schema.ts';
+
+export type Triple = readonly [number, number, number];
+
+export interface LocalCell {
+    readonly at: Triple;
+    readonly block: string;
+}
+
+export interface LaidOut {
+    readonly structures: Readonly<Record<string, readonly LocalCell[]>>;
+    readonly marks: Readonly<Record<string, Triple>>;
+    readonly problems: readonly Diagnostic[];
+}
+
+interface Raw {
+    x: number;
+    y: number;
+    z: number;
+    block: string;
+}
+
+const keyOf = (x: number, y: number, z: number) => `${x},${y},${z}`;
+
+export function layOut(structures: Readonly<Record<string, Structure>>, env: Env): LaidOut {
+    const problems: Diagnostic[] = [];
+    const raw: Record<string, Raw[]> = {};
+    const marks: Record<string, [number, number, number]> = {};
+
+    for (const [name, structure] of Object.entries(structures)) {
+        const root = `/structures/${name}`;
+        const number = (expr: Expr, path: string): number => {
+            const result = evaluate(expr, env);
+            if (result.ok) return result.value;
+            problems.push({ path, message: result.error });
+            return 0;
+        };
+        /** A block, or "=name" for the one a choice parameter holds. */
+        const blockOf = (written: string, path: string): string => {
+            if (!written.startsWith('=')) return written;
+            const chosen = nameOf(written, env);
+            if (chosen === null) problems.push({ path, message: `"${written}" names no choice parameter: a block is written as its name, or "=param" for a parameter with "choices"` });
+            return chosen ?? KEEP;
+        };
+        const base = structure.base === undefined ? 0 : number(structure.base, `${root}/base`);
+        const legend: Record<string, string> = { ' ': KEEP };
+        for (const [char, written] of Object.entries(structure.legend ?? {})) legend[char] = blockOf(written, `${root}/legend/${char}`);
+        const cells = new Map<string, Raw>();
+        const seen = new Map<string, [number, number, number][]>();
+
+        (structure.layers ?? []).forEach((layer, level) => {
+            const width = layer[0]?.length ?? 0;
+            const y = level + base;
+            layer.forEach((row, index) => {
+                const path = `${root}/layers/${level}/${index}`;
+                if (row.length !== width) problems.push({ path, message: `this row is ${row.length} wide, the first row of the layer is ${width} wide` });
+                // The first row is the far side: it gets the largest "forward".
+                const z = layer.length - 1 - index;
+                [...row].forEach((char, x) => {
+                    const block = legend[char];
+                    if (block === undefined) return void problems.push({ path, message: `"${char}" is not in the legend` });
+                    seen.set(char, [...(seen.get(char) ?? []), [x, y, z]]);
+                    if (block !== KEEP) cells.set(keyOf(x, y, z), { x, y, z, block });
+                });
+            });
+        });
+
+        (structure.boxes ?? []).forEach((box, index) => {
+            const path = `${root}/boxes/${index}`;
+            const block = blockOf(box.block, `${path}/block`);
+            const from = box.from.map((expr, axis) => number(expr, `${path}/from/${axis}`));
+            const to = box.to.map((expr, axis) => number(expr, `${path}/to/${axis}`));
+            const span = (axis: number) => [Math.min(from[axis]!, to[axis]!), Math.max(from[axis]!, to[axis]!)] as const;
+            const [[x0, x1], [y0, y1], [z0, z1]] = [span(0), span(1), span(2)];
+            // A box gone wrong must not freeze the checker: the size limit is enforced on the result anyway.
+            if ((x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > 100_000) return void problems.push({ path, message: 'this box is far too big' });
+            for (let y = y0 + base; y <= y1 + base; y++) {
+                for (let z = z0; z <= z1; z++) {
+                    for (let x = x0; x <= x1; x++) {
+                        if (block === KEEP) cells.delete(keyOf(x, y, z));
+                        else cells.set(keyOf(x, y, z), { x, y, z, block });
+                    }
+                }
+            }
+        });
+
+        for (const [mark, spot] of Object.entries(structure.marks ?? {})) {
+            const path = `${root}/marks/${mark}`;
+            if (marks[mark]) problems.push({ path, message: `"${mark}" is already a mark of another structure` });
+            else if (typeof spot === 'string') {
+                const places = seen.get(spot) ?? [];
+                if (places.length === 1) marks[mark] = places[0]!;
+                else problems.push({ path, message: `"${spot}" appears ${places.length} times in the layers, a mark needs exactly one` });
+            } else {
+                marks[mark] = [number(spot[0], `${path}/0`), number(spot[1], `${path}/1`) + base, number(spot[2], `${path}/2`)];
+            }
+        }
+
+        if (cells.size === 0) problems.push({ path: root, message: 'this structure has no block: give it layers or boxes' });
+        raw[name] = [...cells.values()];
+    }
+
+    // Into the frame of the build: centred across and one block ahead, all structures together.
+    const all = Object.values(raw).flat();
+    const [minX, maxX, minZ] = all.reduce(([low, high, near], cell) => [Math.min(low, cell.x), Math.max(high, cell.x), Math.min(near, cell.z)], [Infinity, -Infinity, Infinity]);
+    const shift = all.length > 0 ? -minX - Math.floor((maxX - minX) / 2) : 0;
+    const ahead = all.length > 0 ? 1 - minZ : 1;
+    const framed = (x: number, y: number, z: number): Triple => [x + shift, y, z + ahead];
+
+    return {
+        structures: Object.fromEntries(Object.entries(raw).map(([name, cells]) => [name, cells.map(cell => ({ at: framed(cell.x, cell.y, cell.z), block: cell.block }))])),
+        marks: Object.fromEntries(Object.entries(marks).map(([name, [x, y, z]]) => [name, framed(x, y, z)])),
+        problems,
+    };
+}
+
+/** What a structure is made of, air left out. */
+export function materialsOf(cells: readonly LocalCell[]): Record<string, number> {
+    const counts: Record<string, number> = {};
+    for (const cell of cells) {
+        if (cell.block !== AIR) counts[cell.block] = (counts[cell.block] ?? 0) + 1;
+    }
+    return counts;
+}

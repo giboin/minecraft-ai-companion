@@ -1,4 +1,6 @@
 // What the engine knows of the game, read once from the game data.
+import { CROPS, kindOf } from '../crops.ts';
+import { SCARCE } from '../scarce.ts';
 import type { GameData } from '../types.ts';
 import type { BlockUse, Drop, EntityUse, Knowledge, Mob, Recipe } from './model.ts';
 
@@ -89,12 +91,22 @@ function build(data: GameData): Knowledge {
         if (data.isBlock(item) && data.isWalkThrough(item)) passable.add(item);
     }
     for (const drop of CHANCE_DROPS) if (data.isBlock(drop.block) && data.hasItem(drop.item)) drops.push({ ...drop, tools: [] });
+    // What grows is only worth breaking once ripe: the plant itself is no source of anything, a ripe one is.
+    const grown = CROPS.filter(crop => data.isBlock(crop.block) && data.hasItem(crop.gives));
+    for (let index = drops.length - 1; index >= 0; index--) if (grown.some(crop => crop.block === drops[index]!.block)) drops.splice(index, 1);
+    for (const crop of grown) {
+        drops.push({ block: kindOf(crop, 'ripe'), item: crop.gives, tools: [] });
+        // A ripe plant also gives back what it is sown with.
+        if (crop.seed !== crop.gives && data.hasItem(crop.seed)) drops.push({ block: kindOf(crop, 'ripe'), item: crop.seed, tools: [] });
+    }
+    // Creatures that are not farm animals, and only met far from home.
+    for (const rare of SCARCE) if (rare.mob && data.hasItem(rare.item)) (mobDrops[rare.kind] ??= {})[rare.item] = 1;
     // Likewise for animals: a sheep leaves its wool. Only white is counted on: four sheep out of
     // five are white, and going after a rarer colour means killing the whole flock for it. Wool of
     // another colour that happens to drop is still used when there is enough of it.
     if (data.hasItem('white_wool')) (mobDrops.sheep ??= {}).white_wool = 1;
     const mobs: Record<string, Mob> = {};
-    for (const [kind, dropped] of Object.entries(mobDrops)) mobs[kind] = { health: ANIMAL_HEALTH[kind] ?? DEFAULT_HEALTH, drops: dropped };
+    for (const [kind, dropped] of Object.entries(mobDrops)) mobs[kind] = { health: ANIMAL_HEALTH[kind] ?? SCARCE.find(rare => rare.kind === kind)?.health ?? DEFAULT_HEALTH, drops: dropped };
     const weapons = Object.fromEntries(Object.entries(WEAPONS).filter(([item]) => data.hasItem(item)));
     const underground: Record<string, number> = {};
     for (const [ore, level] of Object.entries(ORE_LEVELS)) {
@@ -105,7 +117,7 @@ function build(data: GameData): Knowledge {
     const known = (entry: BlockUse) => entry.tools.some(tool => data.hasItem(tool));
     // Brick 4, line by line. A new use of an item on a block is a line here, not code.
     const everyUse: BlockUse[] = [
-        { tools: hoes, on: ['dirt', 'grass_block'], change: { cell: 'itself', into: ['farmland'] }, takes: {}, gives: {}, reveals: null },
+        { tools: hoes, on: ['dirt', 'grass_block'], change: { cell: 'itself', into: ['farmland'] }, takes: {}, gives: {}, reveals: null, open: true },
         { tools: ['flint_and_steel'], on: 'any', change: { cell: 'above', into: ['nether_portal', 'fire'] }, takes: {}, gives: {}, reveals: null },
         { tools: ['water_bucket'], on: 'any', change: { cell: 'above', into: ['water'] }, takes: { water_bucket: 1 }, gives: { bucket: 1 }, reveals: null },
         { tools: ['bucket'], on: ['water'], change: null, takes: { bucket: 1 }, gives: { water_bucket: 1 }, reveals: null },
@@ -114,9 +126,13 @@ function build(data: GameData): Knowledge {
     ];
     const uses = everyUse.filter(known);
     // Brick 7, likewise.
-    const entityUses: EntityUse[] = [{ tools: ['shears'], on: 'sheep', gives: { white_wool: 1 } }];
-    const placedWith = { wheat: 'wheat_seeds' };
-    const growsOn = { wheat: ['farmland'] };
+    const everyEntityUse: EntityUse[] = [
+        { tools: ['shears'], on: 'sheep', takes: {}, gives: { white_wool: 1 } },
+        { tools: ['bucket'], on: 'cow', takes: { bucket: 1 }, gives: { milk_bucket: 1 } },
+    ];
+    const entityUses = everyEntityUse.filter(entry => entry.tools.some(tool => data.hasItem(tool)));
+    const placedWith = Object.fromEntries(grown.map(crop => [crop.block, crop.seed]));
+    const growsOn = Object.fromEntries(grown.map(crop => [crop.block, crop.ground]));
     const foods = Object.fromEntries(Object.entries(FOODS).filter(([item]) => data.hasItem(item)));
     return { recipes, drops, mobs, weapons, smelting, uses, entityUses, placedWith, growsOn, foods, fuels, underground, passable };
 }

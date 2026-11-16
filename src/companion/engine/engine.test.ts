@@ -454,7 +454,8 @@ test('a stance set just before a replace does not swallow the stop request', asy
     // No pause in between: the follow gesture has not started yet when the replace asks it to stop.
     await executor.submit('replace', [{ type: 'come', player: 'louis' }]);
     await tick();
-    assert.deepEqual(game.calls, ['follow', 'goToPlayer', 'follow']);
+    // Whether or not the follow had time to start, the task ran and the stance came back after it.
+    assert.deepEqual(game.calls.slice(-2), ['goToPlayer', 'follow']);
     await executor.setStance({ kind: 'free' });
     await executor.settled();
 });
@@ -507,7 +508,7 @@ test('a monster close by is fought before the task goes on', async () => {
     assert.deepEqual(reports().map(r => r.outcome), ['done']);
 });
 
-test('a creeper is kept away from, and a weak bot runs from any monster in reach', async () => {
+test('a creeper is kept away from, and a weak bot digs in from any monster around', async () => {
     const creeper = setup();
     creeper.game.visible.add('oak_log');
     creeper.game.monsters = [{ ...zombie(3), kind: 'creeper' }];
@@ -521,12 +522,13 @@ test('a creeper is kept away from, and a weak bot runs from any monster in reach
     weak.game.monsters = [zombie(10)];
     await weak.executor.submit('replace', [obtain('oak_log', 1)]);
     await weak.executor.settled();
-    assert.deepEqual(weak.game.calls, ['flee', 'mine oak_log']);
+    assert.deepEqual(weak.game.calls, ['shelter', 'unshelter', 'mine oak_log']);
 });
 
-test('a monster far away or a healthy bot out of its reach changes nothing', async () => {
+test('a monster out of reach of a healthy, armed bot changes nothing', async () => {
     const { game, executor } = setup();
     game.visible.add('oak_log');
+    game.inv = { stone_sword: 1 };
     game.monsters = [zombie(10)];
     await executor.submit('replace', [obtain('oak_log', 1)]);
     await executor.settled();
@@ -589,13 +591,79 @@ test('going back for dropped things is tried once, and failing does not drop wha
     assert.equal(game.inv.oak_log, 1);
 });
 
-test('bare-handed, the bot runs from a monster instead of fighting it', async () => {
-    const { game, executor } = setup();
+test('bare-handed, the bot digs in from a monster instead of fighting it, and comes out when it is gone', async () => {
+    const { game, executor, events } = setup();
     game.visible.add('oak_log');
     game.monsters = [zombie(3)];
     await executor.submit('replace', [obtain('oak_log', 1)]);
     await executor.settled();
-    assert.deepEqual(game.calls, ['flee', 'mine oak_log']);
+    assert.deepEqual(game.calls, ['shelter', 'unshelter', 'mine oak_log']);
+    assert.ok(events.some(event => event.type === 'sheltering'));
+});
+
+test('bare-handed at night, the bot stays dug in till morning even when all is quiet', async () => {
+    const { game, executor } = setup();
+    game.visible.add('oak_log');
+    game.monsters = [zombie(3)];
+    game.night = true;
+    await executor.submit('replace', [obtain('oak_log', 1)]);
+    await new Promise(resolve => setTimeout(resolve, 150));
+    // The zombie is long gone, and the bot has not moved.
+    assert.deepEqual([game.calls, game.monsters.length], [['shelter'], 0]);
+    game.night = false;
+    await executor.settled();
+    assert.deepEqual(game.calls, ['shelter', 'unshelter', 'mine oak_log']);
+});
+
+test('where there is no digging in, running is what is left', async () => {
+    const { game, executor } = setup();
+    game.visible.add('oak_log');
+    game.monsters = [zombie(3)];
+    game.noShelter = true;
+    await executor.submit('replace', [obtain('oak_log', 1)]);
+    await executor.settled();
+    assert.deepEqual(game.calls, ['shelter', 'flee', 'mine oak_log']);
+});
+
+test('the makings of a sword in the bags: it is made on the spot, then the monster is fought', async () => {
+    const { game, executor } = setup();
+    game.visible.add('oak_log');
+    game.inv = { oak_planks: 4, stick: 2, crafting_table: 1 };
+    game.monsters = [zombie(3)];
+    await executor.submit('replace', [obtain('oak_log', 1)]);
+    await executor.settled();
+    assert.ok(game.calls.includes('craft wooden_sword'), game.calls.join(', '));
+    assert.ok(game.calls.indexOf('fight') > game.calls.indexOf('craft wooden_sword'), game.calls.join(', '));
+    assert.ok(!game.calls.includes('shelter'));
+});
+
+test('outnumbered, even armed, the bot digs in; armor lets it take on more', async () => {
+    const horde = [1, 2, 3].map(id => ({ id, kind: 'zombie', position: { x: 3, y: 64, z: id } }));
+    const bare = setup();
+    bare.game.inv = { stone_sword: 1 };
+    bare.game.monsters = horde;
+    await bare.executor.submit('replace', [{ type: 'mark', place: 'here' }]);
+    await bare.executor.settled();
+    assert.equal(bare.game.calls[0], 'shelter');
+    const clad = setup();
+    clad.game.inv = { stone_sword: 1 };
+    clad.game.wearing = { iron_helmet: 1, iron_chestplate: 1, iron_leggings: 1, iron_boots: 1 };
+    clad.game.monsters = horde;
+    await clad.executor.submit('replace', [{ type: 'mark', place: 'here' }]);
+    await clad.executor.settled();
+    assert.equal(clad.game.calls[0], 'fight');
+});
+
+test('at the first sign of monsters in the neighbourhood, a weapon is made if the makings are there', async () => {
+    const { game, executor } = setup();
+    game.visible.add('oak_log');
+    game.inv = { oak_planks: 4, stick: 2, crafting_table: 1 };
+    // Too far to be a threat yet, near enough to be heard.
+    game.monsters = [zombie(14)];
+    await executor.submit('replace', [obtain('oak_log', 1)]);
+    await executor.settled();
+    assert.ok(game.calls.includes('craft wooden_sword'), game.calls.join(', '));
+    assert.ok(!game.calls.includes('fight') && !game.calls.includes('shelter'));
 });
 
 test('digging in the dark with torches in the bags, the bot lights its way first', async () => {

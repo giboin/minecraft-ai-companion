@@ -4,6 +4,8 @@ import { Vec3 } from 'vec3';
 import * as skills from '../agent/library/skills.js';
 import { isHostile } from '../utils/mcdata.js';
 import { runBrick } from './bricks/console.ts';
+import { CLEARING, enforceCaution, HAZARD, installHands, permitted } from './bricks/index.ts';
+import { cropKind } from './crops.ts';
 import * as gestures from './compositions.ts';
 import type { CompanionBot } from './compositions.ts';
 import type {
@@ -42,6 +44,14 @@ const MINUTES = { short: 3, long: 10, dig: 30, endless: -1 } as const;
 
 export function createSkills(agent: AgentHandle): Skills {
     const { bot } = agent;
+    // From here on every dig, placement, click and blow of this bot goes through one door,
+    // whoever asks for it: a brick, the path-finder, a plugin, or Mindcraft's own skills.
+    // The rules of caution are in force at that door.
+    enforceCaution();
+    installHands(bot);
+    // Whether to fight, hide or run is decided in one place, the engine. Mindcraft's own reflexes
+    // keep to the body (fire, lava, drowning); its "run when hurt" stands back (see agent/modes.js).
+    (bot as unknown as { companionDefends?: boolean }).companionDefends = true;
 
     /** Run a gesture as a Mindcraft action, so that reflexes (modes) can interrupt it. */
     async function act(
@@ -54,7 +64,11 @@ export function createSkills(agent: AgentHandle): Skills {
         const result = await agent.actions.runAction(
             `companion:${label}`,
             async () => {
-                const returned = await gesture();
+                // A gesture the engine planned was asked for, fire and lava included; a brick called
+                // by hand or by the script of a pattern was not.
+                // Building and digging where asked may go through a field: the plants in the way were asked away too.
+                const planned = async () => (label === 'build' ? permitted(bot, CLEARING, async () => gesture()) : gesture());
+                const returned = label === 'brick' ? await gesture() : await permitted(bot, HAZARD, planned);
                 if (typeof returned === 'string') code = returned;
             },
             { timeout },
@@ -71,7 +85,12 @@ export function createSkills(agent: AgentHandle): Skills {
     const playerMissing = (player: string): boolean => !bot.players[player]?.entity;
 
     return {
-        mine: (blocks, item, count) => act('mine', MINUTES.long, () => gestures.mine(bot, blocks, item, count)),
+        mine: (blocks, item, count) =>
+            act('mine', MINUTES.long, () => {
+                // What grows is harvested, not mined.
+                const ripe = blocks.map(cropKind).find(kind => kind?.stage === 'ripe');
+                return ripe ? gestures.harvest(bot, ripe.crop, count) : gestures.mine(bot, blocks, item, count);
+            }),
         craft: (item, times) => act('craft', MINUTES.short, () => skills.craftRecipe(bot, item, times)),
         smelt: (input, count, fuel) => act('smelt', MINUTES.long, () => skills.smeltItem(bot, input, count, fuel)),
         hunt: (mobs, item, count) => act('hunt', MINUTES.long, () => gestures.hunt(bot, mobs, item, count)),
@@ -80,9 +99,13 @@ export function createSkills(agent: AgentHandle): Skills {
         build: cells => act('build', MINUTES.dig, () => gestures.build(bot, cells)),
         useOnBlock: (tool, target) => act('use', MINUTES.short, () => gestures.useOnBlock(bot, tool, target)),
         useOnEntity: (tool, kind, item, count) => act('use on', MINUTES.short, () => gestures.useOnEntity(bot, tool, kind, item, count)),
+        breed: (mob, foods, pairs) => act('breed', MINUTES.short, () => gestures.breed(bot, mob, foods, pairs)),
+        herd: (mob, foods, count, to) => act('herd', MINUTES.long, () => gestures.herd(bot, mob, foods, count, to)),
         consume: item => act('eat', MINUTES.short, () => gestures.consume(bot, item)),
         collect: block => act('collect', MINUTES.short, () => skills.collectBlock(bot, block, 1)),
         surface: () => act('surface', MINUTES.short, () => gestures.surface(bot)),
+        shelter: () => act('shelter', MINUTES.short, () => gestures.shelter(bot)),
+        unshelter: () => act('unshelter', MINUTES.short, () => gestures.unshelter(bot)),
         fight: range => act('fight', MINUTES.short, () => skills.defendSelf(bot, range)),
         flee: distance =>
             act('flee', MINUTES.short, async () => {
@@ -191,6 +214,14 @@ export function createWorldView(agent: AgentHandle): WorldView {
             const ids = blocks.flatMap(name => bot.registry.blocksByName[name]?.id ?? []);
             const [nearest] = bot.findBlocks({ matching: ids, maxDistance: gestures.SCAN_RANGE, count: 1 });
             return nearest ? { x: nearest.x, y: nearest.y, z: nearest.z } : null;
+        },
+        creatures(mob, near, within) {
+            const found = gestures.creaturesNear(bot, mob, near, within);
+            return { adults: found.adults.length, young: found.young.length };
+        },
+        hostiles(range) {
+            const here = bot.entity.position;
+            return Object.values(bot.entities).filter(entity => entity !== bot.entity && isHostile(entity) && entity.position.distanceTo(here) <= range).length;
         },
         threats(range) {
             const here = bot.entity.position;

@@ -1,0 +1,71 @@
+// What to do about the monsters around: one decision, made here and nowhere else, from what
+// the bot is and what it faces. No LLM, no game: a situation in, a response out, with the
+// reason, so that it can be tested, logged and argued with.
+//
+//   fight     armed, in good health, and not outnumbered
+//   retreat   something not to be stood next to is close: distance first
+//   shelter   hurt, bare-handed or outnumbered: dig in, close the hole, wait; decided while
+//             they are still on their way, since digging in takes a few seconds
+//   nothing   nothing close enough to matter
+//
+// Running away is not on the list: on foot, at night, it only leads to the next monster.
+// It is what is left when there is no way to dig in.
+import { menaceOf } from './threats.ts';
+
+export interface Situation {
+    readonly health: number;
+    /** Pieces of armor worn, 0 to 4. */
+    readonly armor: number;
+    /** Damage of the best weapon carried; 1 with bare hands. */
+    readonly weapon: number;
+    readonly threats: readonly { readonly kind: string; readonly distance: number }[];
+}
+
+export type Response =
+    | { readonly do: 'nothing' }
+    | { readonly do: 'fight'; readonly within: number; readonly why: string }
+    | { readonly do: 'retreat'; readonly distance: number; readonly why: string }
+    | { readonly do: 'shelter'; readonly why: string };
+
+/** Past this, a monster is not yet the bot's business. */
+export const ALERT = 12;
+/**
+ * Further off, monsters still count when there are too many of them, or the bot is bare-handed:
+ * digging in takes a few seconds, and a zombie walks that far in about as long.
+ */
+export const HORIZON = 18;
+/** Within this, it is. */
+export const CLOSE = 6;
+/** How far to stay from what blows up. */
+const BLAST = 7;
+/** Below this health, any monster in the neighbourhood is one too many. */
+export const HURT = 8;
+/** The least a weapon does: a wooden sword. Bare hands and tools do not count. */
+export const ARMED = 4;
+const FIGHT_REACH = 8;
+
+export function respond(situation: Situation): Response {
+    const real = situation.threats.filter(threat => menaceOf(threat.kind).manner !== 'leave_alone');
+    const coming = real.filter(threat => threat.distance <= HORIZON);
+    const around = real.filter(threat => threat.distance <= ALERT);
+    if (coming.length === 0) return { do: 'nothing' };
+
+    const explosive = around.find(threat => menaceOf(threat.kind).manner === 'keep_away' && threat.distance <= BLAST);
+    if (explosive) return { do: 'retreat', distance: BLAST + 5, why: `a ${explosive.kind} is ${Math.round(explosive.distance)} blocks away` };
+
+    if (situation.health < HURT && around.length > 0) return { do: 'shelter', why: `health is down to ${situation.health} with a ${around[0]?.kind} around` };
+
+    const names = [...new Set(coming.map(threat => threat.kind))].join(', ');
+    const load = coming.reduce((sum, threat) => sum + menaceOf(threat.kind).weight, 0);
+    // An armed bot takes on two ordinary monsters; each piece of armor is worth half a monster more.
+    const capacity = situation.weapon < ARMED ? 0 : 2 + situation.armor / 2;
+    // More than can be handled is hidden from as soon as it is on its way: digging in takes a few
+    // seconds, which are not there once they have arrived.
+    if (load > capacity) {
+        return { do: 'shelter', why: situation.weapon < ARMED ? `${names} around and no weapon` : `${names} around: ${load} to take on, ${capacity} is what I can handle` };
+    }
+    // What can be handled is left alone until it comes within reach; something that shoots is within reach from further off.
+    const close = around.filter(threat => threat.distance <= (menaceOf(threat.kind).manner === 'ranged' ? ALERT : CLOSE));
+    if (close.length === 0) return { do: 'nothing' };
+    return { do: 'fight', within: FIGHT_REACH, why: `${names} within reach, armed` };
+}

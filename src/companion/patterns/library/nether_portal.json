@@ -1,0 +1,14 @@
+{
+    "format": 1,
+    "name": "nether_portal",
+    "doc": "An obsidian portal frame, lit with flint and steel.",
+    "example": "make a nether portal",
+    "params": {
+        "width": { "default": 4, "min": 4, "max": 16, "doc": "Outside width of the frame." },
+        "height": { "default": 5, "min": 5, "max": 16, "doc": "Outside height of the frame." }
+    },
+    "steps": [
+        { "type": "build", "shape": "frame", "block": "obsidian", "width": "=width", "height": "=height" },
+        { "type": "build", "shape": "single", "block": "fire" }
+    ]
+}

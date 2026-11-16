@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createGameData } from '../game_data.ts';
-import { describeAction } from './engine.ts';
+import { describeAction, sowFirst } from './actions.ts';
 import { knowledgeOf } from './knowledge.ts';
 import { AIR, all, type Atom, type Condition, has, type Pos, type State } from './model.ts';
 import { plan } from './planner.ts';
@@ -64,10 +64,10 @@ test('what is carried or already standing is not made again', () => {
     assert.deepEqual(steps(has(['stone_pickaxe'], 1), state({ inventory: { stone_pickaxe: 1, stick: 2, crafting_table: 1 } })), []);
 });
 
-test('nothing in sight: the plan starts by exploring', () => {
+test('nothing in sight: the plan starts by exploring, and brings a few logs back from the trip', () => {
     const planned = steps(has(['oak_planks'], 4), state());
     assert.equal(planned[0], 'explore for oak_log');
-    assert.deepEqual(planned.slice(1), ['mine oak_log x1', 'craft oak_planks x1']);
+    assert.deepEqual(planned.slice(1), ['mine oak_log x4', 'craft oak_planks x1']);
 });
 
 test('any variant will do, and the one in sight is taken', () => {
@@ -221,12 +221,17 @@ test('giving: only to a player who is there, and what is missing is obtained fir
 });
 
 test('obsidian is made, not found: a bucket of water poured over lava, then a diamond pickaxe', () => {
-    const kit = { diamond_pickaxe: 1, stick: 2, crafting_table: 1, bread: 3 };
+    const kit = { diamond_pickaxe: 1, stone_pickaxe: 1, stick: 2, crafting_table: 1, bread: 3 };
     const ready = state({ inventory: { ...kit, bucket: 1 }, visible: { water: 10, lava: 6 } });
     assert.deepEqual(steps(has(['obsidian'], 4), ready), ['use bucket on water', 'use water_bucket on lava', 'mine obsidian x4']);
     // Lava out of sight is dug for at the bottom of the world, never looked for by walking around.
     const noLava = steps(has(['obsidian'], 1), state({ inventory: { ...kit, water_bucket: 1 } }));
     assert.deepEqual(noLava, ['dig for lava', 'use water_bucket on lava', 'mine obsidian x1']);
+});
+
+test('going down takes a stone pickaxe for the rock, even with a better one in the bags', () => {
+    const kit = { iron_pickaxe: 1, stick: 4, crafting_table: 1, bread: 3, cobblestone: 10 };
+    assert.deepEqual(steps(has(['raw_gold'], 1), state({ inventory: kit })), ['place crafting_table', 'craft stone_pickaxe x1', 'take back crafting_table', 'dig for gold_ore', 'mine raw_gold x1']);
 });
 
 test('flint comes from gravel, and lights a portal once its frame stands', () => {
@@ -269,6 +274,16 @@ test('wool for a bed: any colour will do, and with shears in hand the sheep are 
     assert.deepEqual(steps(has(['white_wool'], 1), state({ inventory: { string: 4 } })), ['craft white_wool x1']);
 });
 
+test('milk: a bucket used on a cow, used up each time', () => {
+    assert.deepEqual(steps(has(['milk_bucket'], 2), state({ inventory: { bucket: 2 }, visible: { cow: 0 } })), ['use bucket on cow']);
+    // One bucket short: the second is made of iron first.
+    assert.deepEqual(steps(has(['milk_bucket'], 2), state({ inventory: { bucket: 1, iron_ingot: 3, crafting_table: 1 }, visible: { cow: 0 } })), [
+        'place crafting_table',
+        'craft bucket x1',
+        'use bucket on cow',
+    ]);
+});
+
 test('one brick, many uses: what an item does to a block is a line of knowledge, not code', () => {
     const here = at(2, 0, 63);
     // A hoe on earth; on rock, earth is brought in first.
@@ -276,7 +291,23 @@ test('one brick, many uses: what an item does to a block is a line of knowledge,
     // Wheat is put down with seeds, on tilled earth.
     const sown = steps(block(at(2, 0), 'wheat'), state({ inventory: { wooden_hoe: 1, wheat_seeds: 1 }, cells: { [cellKey(here)]: 'dirt' } }));
     assert.deepEqual(sown, ['use wooden_hoe', 'place wheat']);
+    // Earth under a block of grass is not tilled: the block on top goes first.
+    const buried = state({ inventory: { wooden_hoe: 1, wheat_seeds: 1 }, cells: { [cellKey(here)]: 'dirt', [cellKey(at(2, 0))]: 'grass_block' } });
+    assert.deepEqual(steps(block(at(2, 0), 'wheat'), buried).slice(0, 1), ['dig']);
     // A new line in the table is a new capability: nothing else changes.
     const more = { ...know, uses: [...know.uses, { tools: ['bone_meal'], on: ['dirt'], change: { cell: 'above' as const, into: ['short_grass'] }, takes: { bone_meal: 1 }, gives: {}, reveals: null }] };
     assert.deepEqual(steps(block(at(2, 0), 'short_grass'), state({ inventory: { bone_meal: 1 }, cells: { [cellKey(here)]: 'dirt' } }), more), ['use bone_meal']);
+});
+
+test('tilled earth is sown at once, before it turns back to dirt', () => {
+    const tilled = at(2, 0, 63);
+    const other = at(3, 0, 63);
+    const s = state({ inventory: { wooden_hoe: 1, wheat_seeds: 2 }, cells: { [cellKey(tilled)]: 'farmland', [cellKey(other)]: 'dirt' } });
+    const later = { op: 'place' as const, block: 'wheat', at: at(2, 0) };
+    const actions = [{ op: 'use' as const, use: 0, at: other }, { op: 'dig' as const, at: at(4, 0) }, later];
+    assert.deepEqual(sowFirst(actions, s, know)[0], later);
+    // No seed to put down, or no tilled earth under it yet: the plan stays as it is.
+    assert.deepEqual(sowFirst(actions, state({ ...s, inventory: { wooden_hoe: 1 } }), know), actions);
+    const untilled = state({ ...s, cells: { [cellKey(tilled)]: 'dirt' } });
+    assert.deepEqual(sowFirst(actions, untilled, know), actions);
 });

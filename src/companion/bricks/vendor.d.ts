@@ -1,0 +1,18 @@
+// What the libraries do have at run time but leave out of their type declarations. Declared
+// here once, so that the code using them stays typed instead of casting at each use.
+import 'mineflayer-pathfinder';
+import 'prismarine-entity';
+
+declare module 'mineflayer-pathfinder' {
+    interface Movements {
+        /** Cost of a step through water or lava; 1 by default. */
+        liquidCost: number;
+    }
+}
+
+declare module 'prismarine-entity' {
+    interface Entity {
+        /** Set by mineflayer's physics for the bot's own entity. */
+        isInWater?: boolean;
+    }
+}

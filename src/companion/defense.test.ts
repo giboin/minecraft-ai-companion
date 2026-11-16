@@ -1,0 +1,126 @@
+// The one decision about monsters, and what surrounds it: walking round them, and stopping
+// after dying twice.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Vec3 } from 'vec3';
+import { installHands, permitted, Refused } from './bricks/hands.ts';
+import { BURROW, enforceCaution } from './bricks/rules.ts';
+import type { BrickBot } from './bricks/types.ts';
+import { DEATHS_TOO_MANY, DEATHS_WINDOW_MS, recentDeaths } from './companion.ts';
+import { respond, type Situation } from './defense.ts';
+import { menaceOf } from './threats.ts';
+
+enforceCaution();
+
+const fit: Situation = { health: 20, armor: 0, weapon: 5, threats: [] };
+const at = (kind: string, distance: number) => ({ kind, distance });
+const decide = (situation: Partial<Situation>) => respond({ ...fit, ...situation });
+
+test('nothing near, nothing to do; a monster far off is not yet the business of a healthy bot', () => {
+    assert.deepEqual(decide({}), { do: 'nothing' });
+    assert.deepEqual(decide({ threats: [at('zombie', 20)] }), { do: 'nothing' });
+    assert.deepEqual(decide({ threats: [at('zombie', 10)] }), { do: 'nothing' });
+});
+
+test('armed and in good health, one or two ordinary monsters are fought', () => {
+    assert.equal(decide({ threats: [at('zombie', 3)] }).do, 'fight');
+    assert.equal(decide({ threats: [at('zombie', 3), at('spider', 5)] }).do, 'fight');
+    assert.deepEqual(decide({ threats: [at('zombie', 3)] }), { do: 'fight', within: 8, why: 'zombie within reach, armed' });
+});
+
+test('bare-handed, or with a tool for a weapon, the bot digs in', () => {
+    assert.deepEqual(decide({ weapon: 1, threats: [at('zombie', 3)] }), { do: 'shelter', why: 'zombie around and no weapon' });
+    assert.equal(decide({ weapon: 3, threats: [at('zombie', 3)] }).do, 'shelter');
+    // And without waiting for it to arrive: digging in takes time.
+    assert.equal(decide({ weapon: 1, threats: [at('zombie', 11)] }).do, 'shelter');
+    assert.equal(decide({ weapon: 1, threats: [at('zombie', 16)] }).do, 'shelter');
+    assert.equal(decide({ weapon: 1, threats: [at('zombie', 20)] }).do, 'nothing');
+});
+
+test('outnumbered, it digs in; each piece of armor is worth half a monster', () => {
+    // Three on their way are already too many, before the first one is within reach.
+    assert.equal(decide({ threats: [at('zombie', 14), at('zombie', 15), at('zombie', 16)] }).do, 'shelter');
+    const three = [at('zombie', 3), at('zombie', 4), at('zombie', 5)];
+    assert.equal(decide({ threats: three }).do, 'shelter');
+    assert.equal(decide({ threats: three, armor: 1 }).do, 'shelter');
+    assert.equal(decide({ threats: three, armor: 2 }).do, 'fight');
+    // A vindicator alone is more than two zombies.
+    assert.equal(decide({ threats: [at('vindicator', 3)] }).do, 'shelter');
+    assert.equal(decide({ threats: [at('vindicator', 3)], armor: 4 }).do, 'fight');
+});
+
+test('hurt, any monster in the neighbourhood sends it to ground, armed or not', () => {
+    assert.deepEqual(decide({ health: 5, threats: [at('zombie', 10)] }), { do: 'shelter', why: 'health is down to 5 with a zombie around' });
+    assert.deepEqual(decide({ health: 5, threats: [at('zombie', 20)] }), { do: 'nothing' });
+    // Armed and hurt, one zombie still far off is not yet a reason to dig in.
+    assert.deepEqual(decide({ health: 5, threats: [at('zombie', 15)] }), { do: 'nothing' });
+});
+
+test('what blows up is kept at a distance, whatever the bot carries', () => {
+    assert.deepEqual(decide({ threats: [at('creeper', 4)] }), { do: 'retreat', distance: 12, why: 'a creeper is 4 blocks away' });
+    assert.equal(decide({ health: 4, weapon: 1, threats: [at('creeper', 6), at('zombie', 2)] }).do, 'retreat');
+    // Further off, it is one more thing to weigh: too much for a sword alone.
+    assert.equal(decide({ threats: [at('creeper', 9)] }).do, 'shelter');
+});
+
+test('what shoots is dealt with from further off than what has to walk up', () => {
+    assert.equal(decide({ threats: [at('skeleton', 10)] }).do, 'fight');
+    assert.equal(decide({ weapon: 1, threats: [at('skeleton', 10)] }).do, 'shelter');
+    assert.equal(decide({ threats: [at('zombie', 10)] }).do, 'nothing');
+});
+
+test('what is harmless until provoked is neither fought nor run from', () => {
+    assert.deepEqual(decide({ weapon: 1, health: 4, threats: [at('enderman', 2), at('zombified_piglin', 3)] }), { do: 'nothing' });
+    assert.equal(menaceOf('some_new_monster').manner, 'melee');
+});
+
+test('dying twice in a few minutes trips the breaker; an old death does not count', () => {
+    const now = 1_000_000_000;
+    assert.equal(recentDeaths([], now).length, 1);
+    assert.ok(recentDeaths([now - 60_000], now).length >= DEATHS_TOO_MANY);
+    assert.equal(recentDeaths([now - DEATHS_WINDOW_MS - 1], now).length, 1);
+});
+
+// ---- the rules that go with it ------------------------------------------------------------
+
+function stub(entities: { type: string; at: [number, number, number] }[] = []) {
+    const calls: string[] = [];
+    const bot = {
+        interrupt_code: false,
+        output: '',
+        entity: { position: new Vec3(0.5, 64, 0.5), onGround: true },
+        registry: { blocksByName: {} },
+        entities: Object.fromEntries(entities.map((entity, id) => [id, { id, type: entity.type, position: new Vec3(...entity.at) }])),
+        blockAt: (p: Vec3) => ({ name: p.y < 64 ? 'dirt' : 'air', position: p.floored(), boundingBox: p.y < 64 ? 'block' : 'empty' }),
+        dig: async (block: { position: Vec3 }) => void calls.push(`dig ${block.position.y}`),
+        pathfinder: { setMovements() {} },
+    };
+    const typed = bot as unknown as BrickBot & typeof bot;
+    installHands(typed);
+    return { bot: typed, calls };
+}
+
+test('digging in is the one case where the block underfoot may be dug', async () => {
+    const { bot, calls } = stub();
+    const under = bot.blockAt(new Vec3(0, 63, 0));
+    await assert.rejects(bot.dig(under as never), Refused);
+    await permitted(bot, BURROW, async () => {
+        await bot.dig(under as never);
+    });
+    await assert.rejects(bot.dig(under as never), Refused);
+    assert.deepEqual(calls, ['dig 63']);
+});
+
+test('a path goes round the monsters of the moment, and forgets those that have gone', () => {
+    const { bot } = stub([{ type: 'hostile', at: [10, 64, 0] }, { type: 'animal', at: [0, 64, 10] }]);
+    const movements = { maxDropDown: 4, infiniteLiquidDropdownDistance: true, allowParkour: true, blocksToAvoid: new Set<number>(), exclusionAreasStep: [] as ((block: { position: Vec3 }) => number)[] };
+    bot.pathfinder.setMovements(movements as never);
+    const cost = (x: number, z: number) => movements.exclusionAreasStep.reduce((sum, step) => sum + step({ position: new Vec3(x, 64, z) }), 0);
+    assert.equal(cost(8, 0), 6);
+    assert.equal(cost(0, 8), 0);
+    assert.equal(cost(20, 0), 0);
+    // The monster gone, the next path owes it nothing.
+    bot.entities = {};
+    bot.pathfinder.setMovements(movements as never);
+    assert.equal(cost(8, 0), 0);
+});

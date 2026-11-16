@@ -4,8 +4,14 @@
 // no special handling. No LLM in here.
 import { fillColumns, roomCells, roomFrame, torchSpots } from '../room.ts';
 import { BUILD_LIMITS, type Frame, orderCells, type PlannedCell, shapeCells, spaceCells, toWorld } from '../shapes.ts';
+import { cropKind, CROPS, kindOf } from '../crops.ts';
+import { ALERT, ARMED, HORIZON, respond, type Response, type Situation } from '../defense.ts';
+import { LIVESTOCK } from '../livestock.ts';
+import { FAR_HOPS } from '../scarce.ts';
+import { chooseSite, CLEAR_LIMIT, terrainCells } from '../site.ts';
 import { INSIDE, OUTSIDE } from '../types.ts';
 import type {
+    BuildLocation,
     DigLocation,
     ExecutorEvent,
     ExecutorState,
@@ -17,16 +23,17 @@ import type {
     SkillOutcome,
     Skills,
     Stance,
-    StepInfo,
     Task,
-    TaskBlockReason,
     TaskReport,
     WorldView,
 } from '../types.ts';
 import { indexOf, knowledgeOf } from './knowledge.ts';
 import { type Action, AIR, all, type Atom, type Condition, count, has, held, holds, type Knowledge, type State, unmet } from './model.ts';
-import { perceive, relevantKinds } from './perception.ts';
-import { plan, type PlanResult } from './planner.ts';
+import { actionKey, describeAction, searchFor as lookingFor, sowFirst, stepInfo, subjectOf, withoutChurn } from './actions.ts';
+import { perceive } from './perception.ts';
+import { plan } from './planner.ts';
+import { freeSpot, hearth, spotBeside } from './spots.ts';
+import { blocked, type Verdict, whyStuck } from './verdict.ts';
 
 export interface EngineDeps {
     readonly data: GameData;
@@ -53,27 +60,47 @@ const MAX_STEP_FAILURES = 3;
 const PICKUP_MS = 3000;
 /** How far from a shelter its "outside" spot is: room for a field or a pen. */
 const CLEARANCE = 12;
-const HEARTH_REACH = 6;
 const MAX_EXPLORE_HOPS = 12;
+/** How many steps of a plan are written to the log. */
+const PLAN_SHOWN = 40;
+/** How far animals are counted from, and how close to a spot they have to stand to be there. */
+const HERD_RANGE = 48;
+const HERD_ARRIVAL = 4;
+/** Seeds kept back when everything is given away or stored: enough to start a field again. */
+const SEED_RESERVE = 8;
 const MAX_TUNNEL_STRETCHES = 48;
 const ARRIVAL_DISTANCE = 4;
 /** What digging leaves in the bags and that fills a hole without falling or flowing. */
 const FILLERS = /^(cobblestone|dirt|stone|deepslate|cobbled_deepslate|granite|diorite|andesite|tuff|netherrack)$/;
 
 // Standing goals: kept true whatever the bot is doing, the first one first.
-const SURVIVAL: readonly Atom[] = [
-    // Running out of breath: nothing else matters until the head is out of the water.
-    { kind: 'breath', min: 10 },
-    // Weak and within reach of a monster: get away.
-    { kind: 'safe', health: 8, within: 12 },
-    // A monster close by: deal with it.
-    { kind: 'clear', within: 6 },
-    // Hungry: eat, and go and find food when the bags are empty.
-    { kind: 'fed', min: 14 },
-];
+/** Running out of breath: nothing else matters until the head is out of the water. */
+const BREATH: Atom = { kind: 'breath', min: 10 };
+/** Hungry: eat, and go and find food when the bags are empty. */
+const HUNGER: Atom = { kind: 'fed', min: 14 };
+/** What is watched besides monsters, which have a decision of their own (defense.ts). */
+const VITALS: readonly Atom[] = [BREATH, HUNGER];
+/** Making a weapon on the spot: the steps that do not take the bot anywhere. */
+const AT_HAND: ReadonlySet<Action['op']> = new Set(['craft', 'put', 'collect']);
+/** How far monsters are heard from, seen or not. */
+const HEARING = 16;
+/** How far to run when there is no digging in. */
+const FLIGHT = 16;
+/** Dug in: how often the bot listens, the least it stays, and how long it waits by day before coming out unarmed. */
+const SHELTER_TICK_MS = 1000;
+const MIN_SHELTER_TICKS = 3;
+const MAX_SHELTER_TICKS_BY_DAY = 120;
+const ARMING_PAUSE_MS = 20_000;
+/** How many monsters an armed bot comes out of its hole to. */
+const TAKEN_ON = 2;
+/** How close a monster has to be to be inside the shelter with the bot. */
+const INSIDE_REACH = 3;
+/** How many checks in a row few enough monsters must be heard before an armed bot comes out to them. */
+const STEADY_TICKS = 8;
+/** How often a fight in progress is looked at again. */
+const FIGHT_WATCH_MS = 400;
 /** A rule of the trade: digging in the dark with torches in the bags, the bot lights its way. */
 const LIT: Atom = { kind: 'lit', min: 8 };
-const THREAT_RANGE = 16;
 /** How often a running gesture is checked against the standing goals. */
 const WATCH_MS = 700;
 /** After this many attempts in a row that did not restore safety, the task goes on for a while. */
@@ -85,96 +112,9 @@ interface Run {
     cancelled: boolean;
 }
 
-type Verdict = 'done' | 'cancelled' | { readonly reason: TaskBlockReason; readonly subject: string; readonly detail: string };
 type CellWork = 'digging' | 'building' | 'lighting' | 'filling';
 
-const blocked = (reason: TaskBlockReason, subject: string, detail = ''): Verdict => ({ reason, subject, detail });
 const cell = (at: Position, blocks: readonly string[]): Atom => ({ kind: 'block', at: { x: at.x, y: at.y, z: at.z }, blocks });
-
-/** Two actions with the same key are the same attempt, whatever the quantities. */
-function actionKey(action: Action): string {
-    switch (action.op) {
-        case 'craft':
-            return `craft:${action.recipe}`;
-        case 'mine':
-        case 'hunt':
-            return `${action.op}:${action.item}`;
-        case 'smelt':
-            return `smelt:${action.output}`;
-        case 'give':
-        case 'store':
-            return `${action.op}:${action.item}`;
-        case 'place':
-        case 'dig':
-            return 'cells';
-        case 'use':
-            return action.at === null ? `use:${action.use}` : 'cells';
-        default:
-            return action.op;
-    }
-}
-
-const STAYS_PUT = new Set<Action['op']>(['craft', 'smelt', 'put', 'collect']);
-
-/**
- * A station taken back only to be put down again before the bot goes anywhere stays where it
- * is. The plan is right on paper (the table is counted in the bags, then used), but carried
- * out one action at a time it would pick the table up and put it down for ever.
- */
-export function withoutChurn(actions: readonly Action[]): readonly Action[] {
-    let plan = actions;
-    for (;;) {
-        const first = plan[0];
-        if (first?.op !== 'collect') return plan;
-        const again = plan.findIndex((action, index) => index > 0 && action.op === 'put' && action.block === first.block);
-        if (again < 0 || !plan.slice(1, again).every(action => STAYS_PUT.has(action.op))) return plan;
-        plan = plan.filter((_, index) => index !== 0 && index !== again);
-    }
-}
-
-export function describeAction(action: Action, know: Knowledge): string {
-    switch (action.op) {
-        case 'craft':
-            return `craft ${know.recipes[action.recipe]?.item ?? '?'} x${action.times}`;
-        case 'mine':
-            return `mine ${action.item} x${action.count}`;
-        case 'smelt':
-            return `smelt ${action.output} x${action.count}`;
-        case 'hunt':
-            return `hunt ${action.item} x${action.count}`;
-        case 'explore':
-            return action.what.length > 0 ? `explore for ${action.what[0]}` : 'explore';
-        case 'prospect':
-            return `dig for ${action.what[0] ?? 'ore'}`;
-        case 'place':
-        case 'put':
-            return `place ${action.block}`;
-        case 'collect':
-            return `take back ${action.block}`;
-        case 'use': {
-            const entry = know.uses[action.use];
-            const tool = entry?.tools[0] ?? '?';
-            return action.at === null && entry && entry.on !== 'any' ? `use ${tool} on ${entry.on[0]}` : `use ${tool}`;
-        }
-        case 'useOnEntity': {
-            const entry = know.entityUses[action.use];
-            return `use ${entry?.tools[0] ?? '?'} on ${entry?.on ?? '?'}`;
-        }
-        case 'consume':
-            return `eat ${action.item}`;
-        case 'give':
-        case 'store':
-            return `${action.op} ${action.item} x${action.count}`;
-        default:
-            return action.op;
-    }
-}
-
-/** The plan for a condition from where the bot is now, without doing anything. */
-export function dryRun(condition: Condition, world: WorldView, data: GameData): { readonly result: PlanResult; readonly know: Knowledge } {
-    const know = knowledgeOf(data);
-    return { result: plan(condition, perceive([condition], { world, know, ledger: {} }), know), know };
-}
 
 /**
  * Runs a queue of tasks with no LLM in the loop. Every turn it plans again from what it
@@ -195,6 +135,13 @@ export class Engine {
     private stations: { block: string; at: Position }[] = [];
     /** Set when a station could not be put down where the bot stands (up a tree, on a ledge). */
     private clumsy = false;
+    /** Set while the bot is dug in, waiting for the monsters to go. */
+    private dugIn: { ticks: number; few: number } | null = null;
+    private lastResponse = '';
+    private nextArming = 0;
+    private lastOutline = '';
+    /** True while a long search that was agreed to is under way: what is scarce may be gone after. */
+    private far = false;
     private puts = 0;
     private struggles = 0;
     private calmUntil = 0;
@@ -378,11 +325,35 @@ export class Engine {
 
     // ---- standing goals ----------------------------------------------------------
 
+    /** The bot died and came back somewhere else: whatever it was in the middle of about monsters is over. */
+    died(): void {
+        this.dugIn = null;
+        this.lastResponse = '';
+        this.struggles = 0;
+    }
+
+    /** What the bot is and what it faces, for the one decision about monsters (defense.ts). */
+    private situation(): Situation {
+        const { world } = this.deps;
+        const here = world.position();
+        const carried = { ...world.inventory() };
+        const worn = world.worn();
+        const weapon = Object.entries(this.know.weapons).reduce((best, [item, damage]) => ((carried[item] ?? 0) + (worn[item] ?? 0) > 0 ? Math.max(best, damage) : best), 1);
+        const armor = Object.keys(worn).filter(item => /_(helmet|chestplate|leggings|boots)$/.test(item)).length;
+        return {
+            health: world.vitals().health,
+            armor,
+            weapon,
+            threats: world.threats(HORIZON).map(threat => ({ kind: threat.kind, distance: Math.hypot(threat.position.x - here.x, threat.position.y - here.y, threat.position.z - here.z) })),
+        };
+    }
+
     /** True when a standing goal is broken right now. Cheap: it is asked several times a second. */
     private endangered(): boolean {
+        if (this.dugIn) return true;
         if (Date.now() < this.calmUntil) return false;
-        const state = this.perceive(SURVIVAL);
-        return SURVIVAL.some(goal => !holds(goal, state, this.know));
+        const state = this.perceive(VITALS);
+        return VITALS.some(goal => !holds(goal, state, this.know)) || respond(this.situation()).do !== 'nothing';
     }
 
     /** Let a gesture run, cutting it short as soon as a standing goal breaks. */
@@ -401,22 +372,152 @@ export class Engine {
     private async survive(run: Run): Promise<'calm' | 'acted' | 'cancelled'> {
         if (!this.endangered()) {
             this.struggles = 0;
-            return 'calm';
+            return this.getArmed(run);
         }
-        const state = this.perceive(SURVIVAL);
-        const broken = SURVIVAL.find(goal => !holds(goal, state, this.know));
-        const planned = broken ? plan(broken, state, this.know) : null;
-        const action = planned?.ok ? planned.actions[0] : undefined;
-        // Out of options, or going round in circles: carry on with the task for a while.
+        // Dug in: nothing else happens until it is time to come out.
+        if (this.dugIn) return this.waitItOut(run);
+        const state = this.perceive(VITALS);
+        // Breath comes before any monster; hunger after them.
+        if (!holds(BREATH, state, this.know)) return this.mend(BREATH, state, run, true);
+        const response = respond(this.situation());
+        if (response.do !== 'nothing') {
+            if (++this.struggles > MAX_STRUGGLES) return this.giveItARest();
+            return this.defend(response, run);
+        }
+        return this.mend(HUNGER, state, run, false);
+    }
+
+    /** Out of options, or going round in circles: carry on with the task for a while. */
+    private giveItARest(): 'calm' {
+        this.struggles = 0;
+        this.calmUntil = Date.now() + STRUGGLE_COOLDOWN_MS;
+        return 'calm';
+    }
+
+    /** One step of the plan that makes a vital goal true again. */
+    private async mend(goal: Atom, state: State, run: Run, danger: boolean): Promise<'calm' | 'acted' | 'cancelled'> {
+        const planned = plan(goal, state, this.know);
+        const action = planned.ok ? planned.actions[0] : undefined;
         // Only a danger that will not go away is given up on: finding food takes as many steps as it takes.
-        const danger = broken !== undefined && broken.kind !== 'fed';
-        if (!action || (danger && ++this.struggles > MAX_STRUGGLES)) {
-            this.struggles = 0;
-            this.calmUntil = Date.now() + STRUGGLE_COOLDOWN_MS;
-            return 'calm';
-        }
+        if (!action || (danger && ++this.struggles > MAX_STRUGGLES)) return this.giveItARest();
         const outcome = await this.gesture(run, () => this.perform(action, [action], state), true);
         if (!outcome) return 'cancelled';
+        await this.sleep(STEP_PAUSE_MS);
+        return 'acted';
+    }
+
+    /** Carry out what was decided about the monsters around. */
+    private async defend(response: Exclude<Response, { do: 'nothing' }>, run: Run): Promise<'calm' | 'acted' | 'cancelled'> {
+        const { skills } = this.deps;
+        if (response.do !== this.lastResponse) {
+            this.lastResponse = response.do;
+            console.log(`[defense] ${response.do}: ${response.why} (health ${this.deps.world.vitals().health})`);
+        }
+        let outcome: SkillOutcome | null;
+        if (response.do === 'fight') {
+            // A fight is not seen through whatever happens: hurt, or with more of them coming, the
+            // decision changes, and the blows stop there.
+            const watch = setInterval(() => {
+                if (respond(this.situation()).do !== 'fight' && this.deps.world.threats(ALERT).length > 0) void skills.stop();
+            }, FIGHT_WATCH_MS);
+            try {
+                outcome = await this.gesture(run, () => skills.fight(response.within), true);
+            } finally {
+                clearInterval(watch);
+            }
+        }
+        else if (response.do === 'retreat') outcome = await this.gesture(run, () => skills.flee(response.distance), true);
+        else {
+            // No weapon, but the makings of one in the bags: a sword now beats a hole in the ground.
+            const forged = await this.forge(run);
+            if (forged !== 'calm') return forged;
+            this.deps.emit({ type: 'sheltering', why: response.why });
+            outcome = await this.gesture(run, () => skills.shelter(), true);
+            if (outcome && !outcome.interrupted && !outcome.code) {
+                this.dugIn = { ticks: 0, few: 0 };
+            } else if (outcome && outcome.code) {
+                // No digging in here: running is what is left.
+                console.log('[defense] no shelter to be had here, running');
+                outcome = await this.gesture(run, () => skills.flee(FLIGHT), true);
+            }
+        }
+        if (!outcome) return 'cancelled';
+        await this.sleep(STEP_PAUSE_MS);
+        return 'acted';
+    }
+
+    /**
+     * Make a weapon out of what is carried, one step at a time, when nothing but crafting
+     * stands between the bot and one. 'calm' when there is nothing of the kind to do.
+     */
+    private async forge(run: Run): Promise<'calm' | 'acted' | 'cancelled'> {
+        const armed = has(Object.keys(this.know.weapons), 1);
+        const state = this.perceive([armed]);
+        if (holds(armed, state, this.know)) return 'calm';
+        const planned = plan(armed, state, this.know);
+        // Going for wood with monsters about is how one dies: only what is made on the spot.
+        if (!planned.ok || planned.actions.length === 0 || planned.actions.some(action => !AT_HAND.has(action.op))) return 'calm';
+        const first = planned.actions[0]!;
+        const outcome = await this.gesture(run, () => this.perform(first, planned.actions, state), true);
+        if (!outcome) return 'cancelled';
+        await this.sleep(STEP_PAUSE_MS);
+        return 'acted';
+    }
+
+    /** With nothing pressing: at night, or with monsters in the neighbourhood, be armed before they come. */
+    private async getArmed(run: Run): Promise<'calm' | 'acted' | 'cancelled'> {
+        if (Date.now() < this.nextArming) return 'calm';
+        const { world } = this.deps;
+        if (!world.vitals().night && world.hostiles(HEARING) === 0) {
+            this.nextArming = Date.now() + ARMING_PAUSE_MS;
+            return 'calm';
+        }
+        const forged = await this.forge(run);
+        if (forged === 'calm') this.nextArming = Date.now() + ARMING_PAUSE_MS;
+        else if (forged === 'acted') console.log('[defense] getting armed before they come');
+        return forged;
+    }
+
+    /**
+     * Dug in, wait: until no monster is heard, for one who is armed or by day; until morning
+     * otherwise. Then open the hole and climb out.
+     */
+    private async waitItOut(run: Run): Promise<'acted' | 'cancelled'> {
+        const { world, skills } = this.deps;
+        const dugIn = this.dugIn!;
+        if (run.cancelled) return 'cancelled';
+        dugIn.ticks++;
+        const heard = world.hostiles(HEARING);
+        const quiet = heard === 0;
+        const day = !world.vitals().night;
+        const armed = this.situation().weapon >= ARMED;
+        // Quiet is enough for one who can fight, or by day; bare-handed at night it only lasts until
+        // the next monster, so the bot stays put till morning. Armed, it also comes out to no more
+        // than it can take on. And nobody waits for ever: by day, after long enough, out it comes.
+        // A count heard through the ground comes and goes: few enough has to last before it is believed.
+        dugIn.few = armed && heard <= TAKEN_ON ? dugIn.few + 1 : 0;
+        const leave =
+            dugIn.ticks >= MIN_SHELTER_TICKS &&
+            ((quiet && (armed || day)) || dugIn.few >= STEADY_TICKS || (day && dugIn.ticks >= MAX_SHELTER_TICKS_BY_DAY));
+        // Something got in before the hole was closed: armed, it is struck where it stands, in the shaft.
+        const inside = world.threats(INSIDE_REACH).length;
+        if (inside > 0 && armed) {
+            console.log('[defense] something got into the shelter: striking it');
+            const outcome = await this.gesture(run, () => skills.fight(INSIDE_REACH), true);
+            if (!outcome) return 'cancelled';
+            return 'acted';
+        }
+        if (!leave) {
+            if (dugIn.ticks % 5 === 1) console.log(`[defense] dug in: health ${world.vitals().health}, ${world.hostiles(HEARING)} monster(s) heard, ${day ? 'day' : 'night'}`);
+            await this.sleep(SHELTER_TICK_MS);
+            return 'acted';
+        }
+        console.log(`[defense] coming out after ${dugIn.ticks} checks: ${quiet ? 'all quiet' : `${heard} monster(s) left`}`);
+        const outcome = await this.gesture(run, () => skills.unshelter(), true);
+        if (!outcome) return 'cancelled';
+        this.dugIn = null;
+        this.lastResponse = '';
+        this.deps.emit({ type: 'resumed' });
         await this.sleep(STEP_PAUSE_MS);
         return 'acted';
     }
@@ -424,7 +525,7 @@ export class Engine {
     // ---- tasks: what was asked, as a condition -----------------------------------
 
     private perceive(conditions: readonly Condition[]): State {
-        return perceive(conditions, { world: this.deps.world, know: this.know, ledger: this.ledger, placed: this.stations.map(station => station.block), stationsFromBags: this.clumsy });
+        return perceive(conditions, { world: this.deps.world, know: this.know, ledger: this.ledger, placed: this.stations.map(station => station.block), stationsFromBags: this.clumsy, far: this.far });
     }
 
     /** A fresh counter in the ledger. */
@@ -456,6 +557,12 @@ export class Engine {
                 return Promise.resolve('done');
             case 'explore':
                 return this.pursue({ kind: 'explored', key: this.entry(), hops: 1 }, run);
+            case 'search':
+                return this.pursue(has(task.items, task.count), run, { far: true });
+            case 'breed':
+                return this.breed(task, run);
+            case 'herd':
+                return this.herd(task, run);
             case 'recover':
                 // One try: a place that killed the bot once is not worth insisting on.
                 return this.pursue({ kind: 'near', to: { pos: task.at }, within: 2 }, run, { subject: 'your things', patience: 1 }).then(async verdict => {
@@ -467,11 +574,72 @@ export class Engine {
                 return this.dig(task, run);
             case 'build':
                 return this.build(task, run);
+            case 'script':
+                return this.script(task, run);
             case 'light':
                 return this.light(run);
             case 'fill':
                 return this.fill(task.materials, run);
         }
+    }
+
+    /** Feed grown animals two by two: there must be two of them, and food for each, which is fetched like anything else. */
+    private async breed(task: Extract<Task, { type: 'breed' }>, run: Run): Promise<Verdict> {
+        const { world, skills } = this.deps;
+        const animal = LIVESTOCK.find(kept => kept.mob === task.mob);
+        if (!animal) return blocked('unsupported', task.mob);
+        const { adults } = world.creatures(task.mob, null, HERD_RANGE);
+        if (adults < 2) return blocked('no_pair', task.mob);
+        const pairs = Math.min(task.pairs, Math.floor(adults / 2));
+        // No food at hand: wheat that is still growing, or carrots that are far to seek, say so here.
+        const fed = await this.pursue(has(animal.food, pairs * 2), run, { subject: animal.food[0] ?? task.mob });
+        if (fed !== 'done') return fed;
+        for (let attempt = 0; attempt < MAX_STEP_FAILURES; attempt++) {
+            const outcome = await this.gesture(run, () => skills.breed(task.mob, animal.food, pairs));
+            if (!outcome) return 'cancelled';
+            if (outcome.interrupted) continue;
+            return outcome.code ? blocked(outcome.code, task.mob, outcome.log) : 'done';
+        }
+        return blocked('step_failed', task.mob);
+    }
+
+    /** Lead animals to a named place: done when enough of them stand there. */
+    private async herd(task: Extract<Task, { type: 'herd' }>, run: Run): Promise<Verdict> {
+        const { world, skills, places } = this.deps;
+        const animal = LIVESTOCK.find(kept => kept.mob === task.mob);
+        if (!animal) return blocked('unsupported', task.mob);
+        const target = places.get(task.place);
+        if (!target) return blocked('unknown_place', task.place);
+        const there = () => {
+            const found = world.creatures(task.mob, target, HERD_ARRIVAL);
+            return found.adults + found.young;
+        };
+        if (there() >= task.count) return 'done';
+        const fed = await this.pursue(has(animal.food, 1), run, { subject: animal.food[0] ?? task.mob });
+        if (fed !== 'done') return fed;
+        /** Some to lead around the bot: more of them in sight than already stand at the spot. */
+        const inSight = () => {
+            const around = world.creatures(task.mob, null, HERD_RANGE);
+            return around.adults + around.young > there();
+        };
+        let detail = '';
+        let hops = 0;
+        for (let attempt = 0; attempt < MAX_STEP_FAILURES; ) {
+            // None in sight: looked for around, as prey is; then led back from wherever they were found.
+            if (!inSight()) {
+                if (hops++ >= MAX_EXPLORE_HOPS) return blocked('not_found', task.mob, detail);
+                this.deps.emit({ type: 'exploring', searchFor: [task.mob] });
+                const outcome = await this.gesture(run, () => skills.explore([task.mob], 'mobs'));
+                if (!outcome) return 'cancelled';
+                continue;
+            }
+            attempt++;
+            const outcome = await this.gesture(run, () => skills.herd(task.mob, animal.food, task.count, target));
+            if (!outcome) return 'cancelled';
+            detail = outcome.log;
+            if (there() >= task.count) return 'done';
+        }
+        return blocked('step_failed', task.mob, detail);
     }
 
     /** Give or store what is carried: one counter per kind of item, so that what was really handed over is known. */
@@ -481,7 +649,9 @@ export class Engine {
         let remaining = limit ?? Infinity;
         const parts: Atom[] = [];
         for (const item of names) {
-            const take = Math.min(inventory[item] ?? 0, remaining);
+            // Handing over "everything" keeps back what the next field is sown with.
+            const kept = items === 'all' && CROPS.some(crop => crop.plot !== null && crop.seed === item) ? SEED_RESERVE : 0;
+            const take = Math.min((inventory[item] ?? 0) - kept, remaining);
             if (take <= 0) continue;
             parts.push({ kind: 'delivered', key: this.entry(), to, item, count: take });
             remaining -= take;
@@ -517,14 +687,57 @@ export class Engine {
             const record = rooms.last();
             if (!record) return blocked('no_room', 'room');
             frame = roomFrame(record.room, record.site);
+        } else if (task.site?.frame) {
+            frame = task.site.frame;
         } else {
             const arrival = await this.goToLocation(task.where, run);
             if (arrival !== 'done') return arrival;
             frame = { origin: world.position(), facing: task.direction ?? world.facing() };
+            // "Right there": the frame sits on the spot that was named, not on where the bot stopped near it.
+            const named = task.site?.exact ? this.spotOf(task.where) : null;
+            if (named) frame = { origin: { x: Math.floor(named.x), y: Math.floor(named.y), z: Math.floor(named.z) }, facing: frame.facing };
+            // Otherwise what a pattern builds goes where there is room for all of it, not on top of what is there.
+            else if (task.site?.footprint) {
+                const origin = chooseSite({ blockAt: position => world.blockAt(position), isWalkThrough: block => data.isWalkThrough(block) }, frame.origin, frame.facing, task.site.footprint);
+                if (origin.x !== frame.origin.x || origin.z !== frame.origin.z) {
+                    const moved = await this.pursue({ kind: 'near', to: { pos: origin }, within: 1 }, run, { subject: 'a clear spot' });
+                    if (moved !== 'done') return moved;
+                    frame = { origin, facing: frame.facing };
+                }
+            }
+            // The other builds of the same pattern, still to come, are laid out in this very frame.
+            const key = task.site?.key;
+            if (key) {
+                this.queue.forEach((queued, index) => {
+                    if (queued.type === 'build' && queued.site?.key === key) this.queue[index] = { ...queued, site: { ...queued.site, frame } };
+                });
+                // Saved at once: a restart in the middle of the build carries on in this frame, not in one taken from wherever the bot stands then.
+                this.deps.persist(this.state());
+            }
         }
+        // The named spots of a pattern become places, for the steps that come after the build.
+        for (const mark of task.marks ?? []) this.deps.places.set(mark.place, toWorld(frame, ...mark.at));
 
         let cells: PlannedCell[];
-        if (task.shape.kind === 'space') {
+        if (task.terrain && task.site?.footprint) {
+            // Making room: everything in the footprint that the builds to come do not decide on themselves.
+            const taken = new Set<string>();
+            const key = task.site.key;
+            for (const queued of this.queue) {
+                if (queued.type !== 'build' || queued.site?.key !== key || queued.shape.kind !== 'boxes') continue;
+                for (const box of queued.shape.boxes) {
+                    for (let right = Math.min(box.from[0], box.to[0]); right <= Math.max(box.from[0], box.to[0]); right++) {
+                        for (let up = Math.min(box.from[1], box.to[1]); up <= Math.max(box.from[1], box.to[1]); up++) {
+                            for (let forward = Math.min(box.from[2], box.to[2]); forward <= Math.max(box.from[2], box.to[2]); forward++) taken.add(`${right},${up},${forward}`);
+                        }
+                    }
+                }
+            }
+            const found = terrainCells({ blockAt: position => world.blockAt(position), isWalkThrough: block => data.isWalkThrough(block) }, frame, task.site.footprint, taken, task.terrain);
+            if (found === null) return blocked('unreachable', 'the spot to clear');
+            if (found.length > CLEAR_LIMIT) return blocked('too_big', `${found.length} blocks to clear`);
+            cells = found;
+        } else if (task.shape.kind === 'space') {
             const record = rooms.last();
             // Inside a room the bot dug itself, its own record is better than what it can see:
             // it knows the stairs, and which blocks were rock.
@@ -554,8 +767,8 @@ export class Engine {
             const passable = data.isWalkThrough(block);
             cells = shapeCells(task.shape, frame, block, passable);
             // One thing to put down goes where there is room for it: next to what is already there.
-            if (task.shape.kind === 'single' && block === 'fire') cells = [{ ...this.hearth(frame), block }];
-            else if (task.shape.kind === 'single' && !passable) cells = [{ ...this.freeSpot(frame, block.endsWith('_bed')), block }];
+            if (task.shape.kind === 'single' && block === 'fire') cells = [{ ...hearth(this.deps.world, frame), block }];
+            else if (task.shape.kind === 'single' && !passable) cells = [{ ...freeSpot(this.deps.world, frame, block.endsWith('_bed')), block }];
         }
         if (cells.length > BUILD_LIMITS.cells) return blocked('too_big', String(cells.length));
         return orderCells(cells, world.position());
@@ -577,7 +790,8 @@ export class Engine {
         const beds = this.deps.data.itemNames().filter(item => item.endsWith('_bed'));
         // A fire is a fire, and in a portal frame it turns into a portal.
         const accepted = (block: string) => (block === AIR ? inside : block === 'fire' ? ['fire', 'nether_portal'] : block.endsWith('_bed') ? beds : [block]);
-        const verdict = await this.pursue(all(cells.map(planned => cell(planned, accepted(planned.block)))), run, { work, subject: 'build' });
+        // Ground that is fine as it is stays as it is: grass or sand under sugar cane.
+        const verdict = await this.pursue(all(cells.map(planned => cell(planned, planned.accept ?? accepted(planned.block)))), run, { work, subject: 'build' });
         // A shelter has an inside: remember where, so that what comes next can be put there.
         if (verdict === 'done' && task.shape.kind === 'box' && task.shape.hollow) {
             const floor = cells.reduce((lowest, planned) => Math.min(lowest, planned.y), Infinity);
@@ -587,6 +801,57 @@ export class Engine {
             this.deps.places.set(OUTSIDE, { x: east + CLEARANCE, y: floor, z: middle(planned => planned.z) });
         }
         return verdict;
+    }
+
+    /**
+     * Gestures written out in a pattern. The condition around them is what keeps this safe to
+     * resume: already true, nothing is played; cut short or failed, it is played again from the
+     * top, a few times at most.
+     */
+    private async script(task: Extract<Task, { type: 'script' }>, run: Run): Promise<Verdict> {
+        const { places, skills } = this.deps;
+        const { ensures } = task;
+        let met: () => boolean;
+        if (ensures.kind === 'has') {
+            const goal = has(ensures.items, ensures.count);
+            met = () => holds(goal, this.perceive([goal]), this.know);
+        } else {
+            const at = places.get(ensures.place);
+            if (!at) return blocked('unknown_place', ensures.place);
+            if (ensures.kind === 'block') {
+                const goal = cell(at, ensures.blocks);
+                met = () => holds(goal, this.perceive([goal]), this.know);
+            } else {
+                // Creatures are counted where they stand: the planner knows nothing of them.
+                const { mob, within, count: wanted } = ensures;
+                met = () => {
+                    const found = this.deps.world.creatures(mob, at, within);
+                    return found.adults + found.young >= wanted;
+                };
+            }
+        }
+        let detail = '';
+        for (let attempt = 0; attempt < MAX_STEP_FAILURES; attempt++) {
+            if (met()) return 'done';
+            for (const line of task.bricks) {
+                const words: string[] = [];
+                for (const word of line.trim().split(/\s+/)) {
+                    const at = word.startsWith('@') ? places.get(word.slice(1)) : undefined;
+                    if (at) words.push(String(at.x), String(at.y), String(at.z));
+                    else words.push(word);
+                }
+                const outcome = await this.gesture(run, () => skills.brick(words));
+                if (!outcome) return 'cancelled';
+                await this.sleep(STEP_PAUSE_MS);
+                if (outcome.interrupted) break;
+                if (/failed \(|Usage: !brick|no \S+ within/.test(outcome.log)) {
+                    detail = `${line}: ${outcome.log}`;
+                    break;
+                }
+            }
+            await this.sleep(SETTLE_MS);
+        }
+        return met() ? 'done' : blocked('step_failed', task.label, detail);
     }
 
     /** Torches in the last room dug. */
@@ -613,6 +878,22 @@ export class Engine {
         const carried = usable.reduce((sum, item) => sum + (inventory[item] ?? 0), 0);
         if (!materials && carried < open) return Promise.resolve(blocked('missing_blocks', String(open - carried)));
         return this.pursue(all(cells.map(position => cell(position, usable))), run, { work: 'filling', subject: 'room' });
+    }
+
+    /** The exact spot a location names, null when it cannot be found. */
+    private spotOf(where: BuildLocation): Position | null {
+        const { world, places } = this.deps;
+        switch (where.kind) {
+            case 'here':
+            case 'room':
+                return world.position();
+            case 'player':
+                return world.playerPosition(where.player);
+            case 'place':
+                return places.get(where.place) ?? null;
+            case 'block':
+                return world.nearestBlock(where.blocks);
+        }
     }
 
     /** Walk to where something is to be dug or built. The spot is looked up now, not when the task was queued. */
@@ -647,9 +928,15 @@ export class Engine {
     // ---- the loop that makes a condition true --------------------------------------
 
     /** Make a condition true, then take back the stations put down on the way. */
-    private async pursue(goal: Condition, run: Run, options: { work?: CellWork; subject?: string; patience?: number } = {}): Promise<Verdict> {
+    private async pursue(goal: Condition, run: Run, options: { work?: CellWork; subject?: string; patience?: number; far?: boolean } = {}): Promise<Verdict> {
         this.clumsy = false;
-        const verdict = await this.work(goal, run, options);
+        this.far = options.far === true;
+        let verdict: Verdict;
+        try {
+            verdict = await this.work(goal, run, options);
+        } finally {
+            this.far = false;
+        }
         if (verdict !== 'cancelled' && !(await this.packUp(run))) return 'cancelled';
         return verdict;
     }
@@ -685,10 +972,16 @@ export class Engine {
             const planned = plan(goal, state, this.know);
             // Walled in by its own work: do everything else, the cells it stands in stay open.
             const partial = !planned.ok && planned.stuck.kind === 'off' && planned.actions.length > 0;
-            if (!planned.ok && !partial) return this.whyStuck(planned.stuck, state, options.subject);
-            const actions = withoutChurn(planned.actions);
+            if (!planned.ok && !partial) return whyStuck(planned.stuck, state, options.subject, this.deps.world, this.know);
+            const actions = sowFirst(withoutChurn(planned.actions), state, this.know);
             const first = actions[0];
             if (!first) return 'done';
+            // What the bot is about to do and why, whenever it changes: the first thing to read when it does something odd.
+            const outline = actions.slice(0, PLAN_SHOWN).map(action => describeAction(action, this.know)).join(' > ');
+            if (outline !== this.lastOutline) {
+                this.lastOutline = outline;
+                console.log(`[plan] ${outline}${actions.length > PLAN_SHOWN ? ` > … (${actions.length} steps)` : ''}`);
+            }
 
             // Digging in the dark: a torch first, once per spot (a spot that cannot hold one is not tried again).
             if (first.op === 'dig' || first.op === 'mine' || first.op === 'prospect') {
@@ -712,6 +1005,13 @@ export class Engine {
                 continue;
             }
 
+            // What also grows wild is looked for on foot, but not while some of it is growing right here:
+            // then there is nothing to do for now but let it grow.
+            if (first.op === 'explore') {
+                const young = first.what.map(cropKind).find(found => found !== null && world.surroundings().nearbyBlocks.has(kindOf(found.crop, 'growing')));
+                if (young) return blocked('not_ready', young.crop.gives);
+            }
+
             const attempt = actionKey(first);
             const failed = failures.get(attempt) ?? 0;
             const gathers = first.op === 'mine' || first.op === 'hunt';
@@ -720,9 +1020,9 @@ export class Engine {
                 const wanted = actions.find(action => action.op === 'mine' || action.op === 'hunt');
                 const subject = wanted && 'item' in wanted ? wanted.item : (options.subject ?? 'it');
                 const scouting = first.op === 'explore' && first.key !== null;
-                const searchFor = this.searchFor(first, goal, state);
+                const searchFor = lookingFor(first, goal, state, this.know);
                 // Going down to the right level takes several stretches before the search proper begins.
-                const stretches = searchFor.level === null ? MAX_EXPLORE_HOPS : MAX_TUNNEL_STRETCHES;
+                const stretches = searchFor.level === null ? (this.far ? FAR_HOPS : MAX_EXPLORE_HOPS) : MAX_TUNNEL_STRETCHES;
                 if (!scouting && hops >= stretches) return blocked('not_found', subject);
                 hops++;
                 emit({ type: 'exploring', searchFor: searchFor.kinds });
@@ -737,7 +1037,7 @@ export class Engine {
                 continue;
             }
 
-            const step = this.stepInfo(first);
+            const step = stepInfo(first, this.know);
             if (step) emit({ type: 'step_started', step });
             if (options.work && (first.op === 'place' || first.op === 'dig' || (first.op === 'use' && first.at !== null))) emit({ type: options.work, remaining: unmet(goal, state, this.know) });
 
@@ -750,7 +1050,7 @@ export class Engine {
                 const moved = carried - (world.inventory()[first.item] ?? 0);
                 if (moved > 0) this.ledger[first.key] = (this.ledger[first.key] ?? 0) + moved;
             }
-            if (outcome.code) return blocked(outcome.code, this.subjectOf(first, options.subject), outcome.log);
+            if (outcome.code) return blocked(outcome.code, subjectOf(first, options.subject, this.know), outcome.log);
 
             const now = this.perceive([goal]);
             if (this.fingerprint(goal, now, first) !== before) {
@@ -768,69 +1068,11 @@ export class Engine {
                 await this.sleep(STEP_PAUSE_MS);
             } else {
                 if (failed + 1 >= patience) {
-                    return blocked(first.op === 'move' ? 'unreachable' : 'step_failed', this.subjectOf(first, options.subject), outcome.log);
+                    return blocked(first.op === 'move' ? 'unreachable' : 'step_failed', subjectOf(first, options.subject, this.know), outcome.log);
                 }
                 failures.set(attempt, failed + 1);
                 await this.sleep(FAILURE_PAUSE_MS * (failed + 1));
             }
-        }
-    }
-
-    /** A plan that cannot be made, as a reason the player can be told. */
-    private whyStuck(stuck: Atom, state: State, subject: string | undefined): Verdict {
-        switch (stuck.kind) {
-            case 'has':
-                return blocked('unsupported', stuck.items[0] ?? '');
-            case 'sees':
-                return blocked('not_found', stuck.what[0] ?? '');
-            case 'near':
-                if (stuck.to !== 'self' && 'player' in stuck.to) return blocked('player_not_found', stuck.to.player);
-                return blocked('unreachable', subject ?? 'there');
-            case 'delivered':
-                if (stuck.to === 'chest') return blocked('no_chest', 'chest');
-                return blocked(state.players[stuck.to.player] ? 'step_failed' : 'player_not_found', stuck.to.player);
-            case 'off':
-                // Walled in by its own work: the only cells left are the ones it stands in.
-                return 'done';
-            case 'support':
-                return blocked('step_failed', subject ?? 'build', 'Nothing to rest a block on.');
-            default:
-                // Say which condition nothing brings about: it is the only lead to what is missing.
-                return blocked('step_failed', subject ?? 'it', `No way to get: ${JSON.stringify(stuck)}.`);
-        }
-    }
-
-    /** What the player hears about a failure: the thing the action was after. */
-    private subjectOf(action: Action, fallback: string | undefined): string {
-        if (fallback !== undefined && (action.op === 'place' || action.op === 'dig' || action.op === 'move')) return fallback;
-        switch (action.op) {
-            case 'craft':
-                return this.know.recipes[action.recipe]?.item ?? 'it';
-            case 'mine':
-            case 'hunt':
-            case 'give':
-            case 'store':
-                return action.item;
-            case 'smelt':
-                return action.output;
-            case 'move':
-                return action.to !== 'self' && 'player' in action.to ? action.to.player : 'there';
-            default:
-                return fallback ?? 'it';
-        }
-    }
-
-    private stepInfo(action: Action): StepInfo | null {
-        switch (action.op) {
-            case 'craft':
-                return { kind: 'craft', item: this.know.recipes[action.recipe]?.item ?? '', count: action.times };
-            case 'mine':
-            case 'hunt':
-                return { kind: action.op, item: action.item, count: action.count };
-            case 'smelt':
-                return { kind: 'smelt', item: action.output, count: action.count };
-            default:
-                return null;
         }
     }
 
@@ -845,81 +1087,6 @@ export class Engine {
     private fingerprint(goal: Condition, state: State, action: Action): string {
         const where = action.op === 'move' ? [state.at, state.players] : null;
         return JSON.stringify([state.inventory, unmet(goal, state, this.know), state.ledger, where]);
-    }
-
-    /** What to look for while exploring: what the plan named, and anything else that would do. */
-    private searchFor(
-        action: Action,
-        goal: Condition,
-        state: State,
-    ): { kinds: readonly string[]; what: 'blocks' | 'mobs'; level: number | null } {
-        const named =
-            action.op === 'explore' || action.op === 'prospect' ? action.what : action.op === 'hunt' ? [action.mob] : action.op === 'mine' ? [action.block] : [];
-        if (named.length === 0) return { kinds: [], what: 'blocks', level: null };
-        // Ore is dug for, at the height where it is found: any block giving the same thing ends the search.
-        const ore = named.find(kind => this.know.underground[kind] !== undefined);
-        if (ore !== undefined) {
-            const same = this.know.drops.filter(drop => named.includes(drop.block)).map(drop => drop.item);
-            const alike = this.know.drops.filter(drop => same.includes(drop.item) && this.know.underground[drop.block] !== undefined).map(drop => drop.block);
-            return { kinds: [...new Set([...named, ...alike])], what: 'blocks', level: this.know.underground[ore] ?? 0 };
-        }
-        const relevant = relevantKinds([goal], this.know);
-        const mobs = named.some(kind => this.know.mobs[kind] !== undefined);
-        // Any wood will do when the plan says "cherry": stop on whatever useful comes in sight,
-        // the next plan takes the cheapest way with it.
-        // For animals, only those that give the thing being hunted: a cow is no help to someone after wool.
-        const sameDrop = action.op === 'hunt' ? (indexOf(this.know).hunted.get(action.item) ?? []) : named;
-        const others = (mobs ? sameDrop : relevant.blocks).filter(kind => state.visible[kind] === undefined);
-        return { kinds: [...new Set([...named, ...others])], what: mobs ? 'mobs' : 'blocks', level: null };
-    }
-
-    /** Where a fire is lit: on the nearest obsidian with room above it (the foot of a portal frame), else on the ground in front. */
-    private hearth(frame: Frame): Position {
-        const { world } = this.deps;
-        const here = frame.origin;
-        let best: { at: Position; distance: number } | null = null;
-        for (let dx = -HEARTH_REACH; dx <= HEARTH_REACH; dx++) {
-            for (let dz = -HEARTH_REACH; dz <= HEARTH_REACH; dz++) {
-                for (let dy = -2; dy <= 2; dy++) {
-                    const under = { x: here.x + dx, y: here.y + dy - 1, z: here.z + dz };
-                    const at = { ...under, y: under.y + 1 };
-                    if (world.blockAt(under) !== 'obsidian' || world.solidCount([at]) === 1) continue;
-                    const distance = Math.hypot(dx, dy, dz);
-                    if (!best || distance < best.distance) best = { at, distance };
-                }
-            }
-        }
-        return best?.at ?? toWorld(frame, 0, 0, 1);
-    }
-
-    /** A free cell in front of the frame, the nearest first: empty, with ground under it and headroom over it. */
-    private freeSpot(frame: Frame, long: boolean): Position {
-        const { world } = this.deps;
-        const solid = (position: Position) => world.solidCount([position]) === 1;
-        const free = (position: Position) => !solid(position) && !solid({ ...position, y: position.y + 1 }) && (world.blockAt(position) ?? AIR).endsWith(AIR);
-        for (const forward of [1, 2, 3]) {
-            for (const right of [0, 1, -1, 2, -2]) {
-                const spot = toWorld(frame, right, 0, forward);
-                // A bed takes a second cell beyond its foot.
-                if (free(spot) && solid({ ...spot, y: spot.y - 1 }) && (!long || free(toWorld(frame, right, 0, forward + 1)))) return spot;
-            }
-        }
-        return toWorld(frame, 0, 0, 1);
-    }
-
-    /** Where to put a station down: a free cell beside the bot with ground under it, or failing that one to dig out. */
-    private spotBeside(): { at: Position; clear: Position[] } {
-        const { world } = this.deps;
-        const here = world.position();
-        const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx = 0, dz = 0]) => ({ x: here.x + dx, y: here.y, z: here.z + dz }));
-        const solid = (position: Position) => world.solidCount([position]) === 1;
-        // A different side each time: what failed once is not tried again straight away.
-        const turn = this.puts++;
-        const free = sides.filter(side => !solid(side) && solid({ ...side, y: side.y - 1 }));
-        const chosen = free[turn % Math.max(1, free.length)];
-        if (chosen) return { at: chosen, clear: [] };
-        const walled = sides.find(solid) ?? sides[0]!;
-        return { at: walled, clear: [walled] };
     }
 
     /** Carry one action out with a gesture. Consecutive cells to dig or fill go in one gesture. */
@@ -961,7 +1128,8 @@ export class Engine {
                 return skills.build(cells);
             }
             case 'put': {
-                const spot = this.spotBeside();
+                // A different side each time: what failed once is not tried again straight away.
+                const spot = spotBeside(this.deps.world, this.puts++);
                 return skills.build([...spot.clear.map(position => ({ ...position, block: AIR })), { ...spot.at, block: action.block }]).then(outcome => {
                     if (this.deps.world.blockAt(spot.at) === action.block) this.stations.push({ block: action.block, at: spot.at });
                     // Twice without success: stop insisting, the crafting gesture will manage from the bags.

@@ -1,0 +1,92 @@
+# Mindcraft companion: architecture and intent
+
+This repository is a fork of Mindcraft. What matters here is `src/companion/`: a Minecraft
+companion bot where a **local LLM decides what to do** and a **deterministic engine decides how**.
+Read this file before changing anything in `src/companion/`: most wrong turns come from putting a
+capability in the wrong layer.
+
+## The intent in one paragraph
+
+The harness is made of **very robust elementary bricks** that can be combined into anything,
+plus **a few predefined, parameterisable patterns** (a pen, a field, a nether portal...) that make
+**no opinionated choice about play style**. Everything opinionated (a cow farm, a starter base,
+"settle down here") is a **user pattern**: written by the player or by an AI on their behalf, as
+plain JSON. So user patterns must be easy for an AI to write and to check. When something the
+player asks for does not work, the fix belongs in a brick, a composition, an operator or a
+knowledge table, **almost never** in a new high-level pattern or in code that encodes a way of playing.
+
+## Layers, bottom up
+
+Each layer only knows the one below it. A capability lives in the **lowest layer that can hold it**.
+
+| # | Layer | Where | What it is | What it must not do |
+|---|-------|-------|------------|---------------------|
+| 1 | Hands and rules | `bricks/hands.ts`, `bricks/rules.ts` | The one door every act on the world goes through (`bot.dig`, `bot.placeBlock`...), wrapped once. The rules of caution (do not break someone's chest, do not trample farmland, do not dig under sand...) are enforced here, for the bricks, the path-finder and the old Mindcraft skills alike. | Plan or retry. A rule reads the world and refuses or follows up, nothing more. |
+| 2 | Bricks (17) | `bricks/*.ts` | One gesture each (go to, break, place, use on block, activate, attack, use on entity, hold, use item, craft, move items, toss, pick up, wait, look, say, write). Data is their only parameter. They report whether they did their one thing. | Walk to the target, choose a tool, retry, know what they are for. |
+| 3 | Compositions | `compositions/` (barrel `compositions.ts`) | Bricks strung into gestures the engine asks for: mine a vein, hunt, explore, build a list of cells, herd, breed. They walk, pick the tool, retry and know when to stop. | Decide *what* to achieve. |
+| 4 | Engine | `engine/` | `model.ts` (State, Condition, Action, Operator, Knowledge, all plain data), `knowledge.ts` (game facts as tables), `operators.ts` (one per kind of action), `planner.ts` (backward search), `perception.ts` (reads only what the goal can need), `engine.ts` (queue + loop: perceive, plan, do the first action, perceive again), `actions.ts`, `verdict.ts`, `spots.ts` (its pure helpers), `dry_run.ts` (a plan without acting, for `validate.ts`). | Contain any LLM call, or item/block/mob names in the planner. |
+| 5 | Tasks | `schema.ts`, `validate.ts`, `types.ts` | The vocabulary the LLM and patterns speak: `obtain`, `give`, `store`, `come`, `goto`, `mark`, `explore`, `breed`, `herd`, `search`, `dig`, `build` (shapes from `shapes.ts`), `do` (a pattern). `validate.ts` checks a turn against the game **before** anything is promised. | Grow new task types for one use case. |
+| 6 | Patterns | `patterns/` | JSON data: params, structures (boxes or layers in a shared frame, with named marks), steps. A step is a task (exactly as the LLM writes one), a `structure`, a `script` (brick lines + what they ensure) or a `do` (another pattern). `expand.ts` turns a pattern into tasks; `check.ts` says precisely what is wrong. | Carry code. A pattern has no semantics beyond the tasks it expands to. |
+| 7 | Brain and companion loop | `brain.ts`, `companion.ts`, `profiles/defaults/_default.json` (`companion` prompt) | One schema-constrained LLM call per player message and per finished queue. Reports, deaths and debug commands (`!obtain`, `!do`, `!brick`...) come in here. | Tell the engine *how*. The LLM picks tasks, never gestures. |
+| 8 | Adapter | `adapter.ts` | The only place that touches Mindcraft's JavaScript: typed ports (`WorldView`, `Skills`) over the mineflayer bot. | Hold logic. |
+
+## Design rules
+
+- **Knowledge is data.** A new use of an item on a block is one line in the `uses` table of
+  `knowledge.ts` (for example the hoe on dirt, or water from a bucket). A new kind of action is a new
+  operator. The planner never names an item.
+- **Fix at the layer where the fault is.** Examples from past sessions: a craft that left items
+  in the 2x2 grid was fixed in the craft skill, not by retrying higher up. Tilled earth reverting to dirt
+  was fixed by an engine ordering rule (`sowFirst`), not by a farm pattern. "Earth under a block cannot be
+  tilled" is a property (`open`) of the hoe's line in the knowledge table.
+- **Robust to restarts.** The agent process is restarted often (crashes, code reloads). Nothing that
+  matters may live only in memory: the queue, the frame a pattern is laid out in, named places, and the
+  blocks the bot put down itself are all persisted in `bots/<name>/companion.json`. Save state as soon
+  as it is decided, not when the task ends.
+- **What grows is not waited for.** The engine never waits for crops or breeding cooldowns. It reports
+  `not_ready` / `resting` (TASK WAITING) and the player asks again later.
+- **Promise nothing unchecked.** Every task, including every step of a pattern, goes through
+  `validate.ts` with a dry run of the plan. A refusal returns to the LLM as a REJECTED line that tells it what to
+  say or ask instead.
+- **Small local model.** The LLM is a small local model (LM Studio, see `andy.json`). Keep the prompt
+  lean and the vocabulary small. Behaviour belongs in the engine, not in prompt instructions.
+- **Caution is a rule, not a plan.** Planners should not ask for what a rule refuses. When they do, the
+  refusal comes back as a failure naming the rule, never as a silent retry.
+
+## Patterns: built-in versus user
+
+- **Built-in library** (`src/companion/patterns/library/`): only neutral, parameterisable primitives
+  that many play styles share: a fenced pen of a given size with a gate, a field of a given crop and size,
+  a nether portal frame, and so on. Parameters cover size and material choices; no gameplay decision
+  (which animal, how many, what to do afterwards) is baked in.
+- **User patterns**: anything opinionated. They are written in JSON against the schema
+  (`node scripts/check-pattern.ts --schema` prints it, ready to constrain a model that writes one)
+  and checked with `node scripts/check-pattern.ts file.json`, which lists every problem with its JSON path. **You do not have the right to create user patterns yourself** unless the user explicitely asks himself.
+- **Do not add an opinionated pattern to the built-in library to make a request work.** A cow farm, for
+  instance, is a user pattern: a pen, a field and `herd` / `breed` steps. If it cannot be expressed or does
+  not work, a primitive or a lower layer is missing.
+- **Current state:** the library holds `pen`, `field` and `nether_portal`. A parameter is a number
+  in a range, or a name from a list (`choices`), written `"=param"` where a block goes. Ask before
+  reshaping the library.
+
+## Working on it
+
+- `npm run check` (tsc), `npm test` (node test runner over `src/**/*.test.ts`). Tests run against
+  `fake_game.ts`, a world reduced to what the engine observes. Default to quick iterations: run the
+  tests touched by a change; the full suite when asked for a complete validation.
+- **Live game:** only run the bot in game when the user says the game is open. Launch with
+  `node main.js` (MindServer on port 8080, LAN world port in `settings.js`). To reload code without
+  restarting everything, emit `restart-agent` with the bot name on the MindServer socket: the agent
+  process restarts and resumes its persisted queue.
+- `node scripts/ask.ts "<message>"` sends a chat message as the player and prints what the bot does
+  until it settles. Debug commands typed in chat bypass the LLM: `!obtain item n`, `!do pattern ...`,
+  `!build ...`, `!plan item`, `!state`, `!stop`, `!stance`, `!brick <brick> ...` (one brick by hand),
+  `!say /command` (run a server command as the bot, for example `/clear`, `/tp`).
+- Bot memory: `bots/<name>/memory.json` is Mindcraft's LLM-written conversation summary, reloaded on every
+  agent restart. `bots/<name>/companion.json` holds facts, places, the task journal (the last outcomes
+  are shown to the LLM), the queue and the blocks the bot owns. Delete them, with the bot stopped, for a clean slate.
+- `node_modules/mineflayer` carries local fixes (window resync between crafts in `craft.js`, `_syncWindow` in
+  `inventory.js`) that `patches/mineflayer+4.39.0.patch` does not cover yet: run
+  `npx patch-package mineflayer` before any `npm install`, or they are lost.
+- Style: comments in English prose that say *why*, in the voice of the existing code. Commit messages
+  on one line, conventional commits.

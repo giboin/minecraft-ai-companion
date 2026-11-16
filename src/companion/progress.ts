@@ -12,6 +12,7 @@ export const DEFAULT_LINES = {
     lighting: 'Placing {count} torches.',
     filling: 'Filling in, {count} blocks to go.',
     interrupted: 'Hold on, something came up.',
+    sheltering: 'Monsters I cannot take on: I am digging in until they are gone.',
     resumed: 'Back to it.',
     done: 'Done: {task}.',
     blocked: 'I could not finish ({task}): {reason}.',
@@ -25,6 +26,12 @@ const REASONS: Readonly<Record<TaskBlockReason, string>> = {
     unsupported: 'there is no way to craft, mine, hunt or smelt {subject}',
     unknown_item: '{subject} is not an item',
     not_found: 'no {subject} found after exploring around',
+    not_ready: 'the {subject} is sown and still growing; there is nothing I can do about it for now',
+    not_sown: 'no {subject} is growing around here; a field of it has to be sown first, then it takes time to grow',
+    scarce: 'getting {subject} means a long search far from here, which I am not good at yet: it can take long and find nothing. The player has to say whether to go looking anyway',
+    beyond: 'there is no way for me to get {subject}',
+    no_pair: 'breeding takes two grown {subject}, and there are not two around',
+    resting: 'the {subject} would not breed: they did a few minutes ago, or are still too young; there is nothing I can do about it for now',
     step_failed: 'getting {subject} kept failing',
     no_chest: 'there is no chest nearby',
     chest_full: 'the nearby chests are full',
@@ -34,6 +41,7 @@ const REASONS: Readonly<Record<TaskBlockReason, string>> = {
     no_space: 'I am out in the open, I see no enclosed space to work on here',
     too_big: 'that is more blocks than I take on at once',
     hazard: 'I hit water or lava and stopped digging',
+    unsafe: 'going on meant digging the ground from under my own feet, with nowhere to step aside',
     not_received: 'I tossed the {subject} on the ground near you but you did not pick it up',
     unreachable: 'could not reach {subject}',
     nothing_to_give: 'no {subject} in the inventory',
@@ -69,9 +77,16 @@ export function describeTask(task: Task): string {
             return `remember this place as ${task.place}`;
         case 'explore':
             return 'explore';
+        case 'breed':
+            return `breed ${task.pairs} pair(s) of ${task.mob}`;
+        case 'herd':
+            return `lead ${task.count} ${task.mob} to ${task.place}`;
+        case 'search':
+            return `go far looking for ${task.count} ${itemsLabel(task.items)}`;
         case 'recover':
             return `go back for what was dropped at x:${task.at.x} y:${task.at.y} z:${task.at.z}`;
         case 'build': {
+            if (task.terrain) return task.terrain === 'level' ? 'level the ground for what comes next' : 'clear the ground for what comes next';
             const { shape } = task;
             const what =
                 shape.kind === 'space'
@@ -100,6 +115,8 @@ export function describeTask(task: Task): string {
                           : ` next to the nearest ${itemsLabel(where.blocks)}`;
             return what + spot;
         }
+        case 'script':
+            return task.label;
         case 'light':
             return 'light the room with torches';
         case 'fill':
@@ -132,6 +149,11 @@ export function describeReason(report: Extract<TaskReport, { outcome: 'blocked' 
 /** A report as the LLM reads it, in the conversation history. */
 export function describeReport(report: TaskReport, dropped: readonly Task[]): string {
     if (report.outcome === 'done') return `TASK DONE: ${describeTask(report.task)}.`;
+    // Not a failure: there is simply nothing to do until it has grown.
+    if (report.reason === 'not_ready' || report.reason === 'resting') {
+        const waiting = `TASK WAITING: ${describeTask(report.task)}. ${describeReason(report)}. Nothing went wrong: tell the player to ask again later.`;
+        return dropped.length > 0 ? `${waiting} Left for later with it: ${dropped.map(describeTask).join('; ')}.` : waiting;
+    }
     let text = `TASK BLOCKED: ${describeTask(report.task)}. Reason: ${describeReason(report)}.`;
     if (report.detail.trim()) text += ` Last attempt: ${report.detail.trim().split('\n').slice(-2).join(' ')}`;
     if (dropped.length > 0) text += ` Abandoned with it: ${dropped.map(describeTask).join('; ')}.`;
@@ -192,6 +214,9 @@ export class Progress {
                 break;
             case 'interrupted':
                 message = this.line('interrupted');
+                break;
+            case 'sheltering':
+                message = this.line('sheltering');
                 break;
             case 'resumed':
                 message = this.line('resumed');

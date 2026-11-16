@@ -1,5 +1,6 @@
 // Bricks 6 and 7: what a player does to a creature within reach.
 import type { Entity } from 'prismarine-entity';
+import { refusals } from './hands.ts';
 import { type BrickBot, type Done, done, failed, REACH, sleep } from './types.ts';
 
 const tooFar = (bot: BrickBot, entity: Entity) => bot.entity.position.distanceTo(entity.position) > REACH;
@@ -10,8 +11,11 @@ export async function attack(bot: BrickBot, entity: Entity): Promise<Done> {
     if (gone(bot, entity)) return failed('no_target');
     if (tooFar(bot, entity)) return failed('out_of_reach');
     await bot.lookAt(entity.position.offset(0, entity.height * 0.6, 0), true);
+    // A blow returns nothing: a rule that held it back is read off the count of refusals.
+    const before = refusals(bot).count;
     bot.attack(entity);
-    return done;
+    const held = refusals(bot);
+    return held.count > before ? failed('refused', held.last?.message ?? '') : done;
 }
 
 /**

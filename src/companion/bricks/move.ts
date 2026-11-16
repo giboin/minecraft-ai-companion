@@ -45,8 +45,7 @@ export async function goTo(bot: BrickBot, to: Destination, gait: Gait = DETERMIN
         movements.allow1by1towers = false;
         movements.scafoldingBlocks = [];
     }
-    // In the library, missing from its type declarations.
-    if (!gait.swim) (movements as unknown as { liquidCost: number }).liquidCost = 20;
+    if (!gait.swim) movements.liquidCost = 20;
     bot.pathfinder.setMovements(movements);
     try {
         await bot.pathfinder.goto(goalFor(to));
@@ -55,4 +54,9 @@ export async function goTo(bot: BrickBot, to: Destination, gait: Gait = DETERMIN
         if (bot.interrupt_code) return failed('interrupted');
         return failed('no_way', err instanceof Error ? err.message : String(err));
     }
+}
+
+/** Brick 1, continued: stop walking. Whoever waits on a `goTo` gets it back, unfinished. */
+export function halt(bot: BrickBot): void {
+    bot.pathfinder.stop();
 }

@@ -1,0 +1,192 @@
+import { type Vec3, Vec3 as Vec3Class } from 'vec3';
+import pathfinder from 'mineflayer-pathfinder';
+import * as skills from '../../agent/library/skills.js';
+import type { Position } from '../types.ts';
+import { type CompanionBot, NEIGHBOURS, SCAN_RANGE, blockInRange, goals, isLiquid } from './shared.ts';
+import { HUNT_RANGE, nearestMob } from './hunt.ts';
+
+// ---- explore ---------------------------------------------------------------------
+
+const HOP = 40;
+const HOP_TIMEOUT_MS = 45_000;
+/** Having moved less than this, a hop went nowhere. */
+const STUCK_DISTANCE = 4;
+/** After this long without exploring, the next search starts a fresh spiral from where the bot stands. */
+export const SPIRAL_RESET_MS = 120_000;
+
+interface Spiral {
+    origin: { x: number; z: number };
+    hop: number;
+    lastHopAt: number;
+}
+
+const spirals = new WeakMap<CompanionBot, Spiral>();
+
+/** Cell of a square spiral: 0 -> (1,0), then counter-clockwise, outward. */
+function spiralCell(index: number): { x: number; z: number } {
+    let x = 0;
+    let z = 0;
+    let dx = 1;
+    let dz = 0;
+    let legLength = 1;
+    let walked = 0;
+    let legsDone = 0;
+    for (let i = 0; i <= index; i++) {
+        x += dx;
+        z += dz;
+        if (++walked === legLength) {
+            walked = 0;
+            [dx, dz] = [-dz, dx];
+            if (++legsDone % 2 === 0) legLength++;
+        }
+    }
+    return { x, z };
+}
+
+function isUnderground(bot: CompanionBot): boolean {
+    let solid = 0;
+    for (let dy = 2; dy <= 24; dy++) {
+        const block = bot.blockAt(bot.entity.position.offset(0, dy, 0));
+        if (!block || block.boundingBox !== 'block') continue;
+        if (block.name.endsWith('_leaves') || block.name.endsWith('_log')) continue;
+        if (++solid >= 3) return true;
+    }
+    return false;
+}
+
+const MAX_WATER_SKIPS = 8;
+
+/** True when the ground at this spot is water, as far as the loaded world tells. */
+function isWater(bot: CompanionBot, spot: { x: number; z: number }): boolean {
+    const top = Math.floor(bot.entity.position.y) + 24;
+    for (let y = top; y > top - 64; y--) {
+        const block = bot.blockAt(new Vec3Class(Math.floor(spot.x), y, Math.floor(spot.z)));
+        if (!block) return false; // not loaded: no reason to rule it out
+        if (block.name === 'water' || block.name === 'seagrass' || block.name === 'kelp') return true;
+        if (block.boundingBox === 'block' && !block.name.endsWith('_leaves')) return false;
+    }
+    return false;
+}
+
+const CLIMB_STEPS = 8;
+
+/**
+ * A staircase up, dug with bare hands: nothing drops, and rock takes its time, but any
+ * block gives way in the end. One call climbs a few steps.
+ */
+async function climbOut(bot: CompanionBot): Promise<void> {
+    const dx = -Math.sin(bot.entity.yaw);
+    const dz = -Math.cos(bot.entity.yaw);
+    let forward = Math.abs(dx) > Math.abs(dz) ? { x: Math.sign(dx), z: 0 } : { x: 0, z: Math.sign(dz) || 1 };
+    const open = async (cell: Position): Promise<boolean> => {
+        const position = new Vec3Class(cell.x, cell.y, cell.z);
+        const block = bot.blockAt(position);
+        if (!block || block.boundingBox !== 'block') return true;
+        if (NEIGHBOURS.some(([x, y, z]) => isLiquid(bot.blockAt(position.offset(x, y, z))))) return false;
+        try {
+            await bot.dig(block, true);
+            return true;
+        } catch {
+            return false;
+        }
+    };
+    let climbed = 0;
+    for (let step = 0; step < CLIMB_STEPS && isUnderground(bot) && !bot.interrupt_code; step++) {
+        const { x, y, z } = bot.entity.position;
+        const here = { x: Math.floor(x), y: Math.floor(y + 0.5), z: Math.floor(z) };
+        const target = { x: here.x + forward.x, y: here.y + 1, z: here.z + forward.z };
+        // Room to jump, then the step itself: head first, feet last.
+        const cells = [{ ...here, y: here.y + 2 }, { ...target, y: target.y + 1 }, target];
+        let clear = true;
+        for (const cell of cells) clear &&= await open(cell);
+        if (!clear) {
+            // Water or lava that way: turn and try again.
+            forward = { x: -forward.z, z: forward.x };
+            continue;
+        }
+        try {
+            await skills.goToPosition(bot, target.x, target.y, target.z, 0);
+            climbed++;
+        } catch {
+            break;
+        }
+    }
+    skills.log(bot, `Climbed ${climbed} step(s) by hand.`);
+}
+
+/** One hop of an outward spiral, cut short as soon as one of the blocks or animals is in range. */
+export async function explore(bot: CompanionBot, searchFor: readonly string[], kind: 'blocks' | 'mobs'): Promise<void> {
+    const found = () =>
+        kind === 'mobs'
+            ? nearestMob(bot, searchFor, HUNT_RANGE)?.name
+            : searchFor.find(block => blockInRange(bot, block, SCAN_RANGE));
+    if (isUnderground(bot)) {
+        // With no pickaxe left the way up is dug by hand: slow, but it beats staying down there.
+        if (bot.inventory.items().some(stack => stack.name.endsWith('_pickaxe'))) await skills.goToSurface(bot);
+        else await climbOut(bot);
+        if (bot.interrupt_code || found()) return;
+    }
+
+    const here = bot.entity.position;
+    let spiral = spirals.get(bot);
+    if (!spiral || Date.now() - spiral.lastHopAt > SPIRAL_RESET_MS) {
+        spiral = { origin: { x: here.x, z: here.z }, hop: 0, lastHopAt: 0 };
+        spirals.set(bot, spiral);
+    }
+    // Nothing to find out at sea: skip the hops that would end in water.
+    let target = { x: here.x, z: here.z };
+    for (let tries = 0; tries < MAX_WATER_SKIPS; tries++) {
+        const cell = spiralCell(spiral.hop++);
+        target = { x: spiral.origin.x + cell.x * HOP, z: spiral.origin.z + cell.z * HOP };
+        if (!isWater(bot, target)) break;
+        console.log(`[explore] x:${Math.round(target.x)} z:${Math.round(target.z)} is water, skipped`);
+    }
+    spiral.lastHopAt = Date.now();
+
+    let sighted: string | undefined;
+    const started = Date.now();
+    const watcher = setInterval(() => {
+        sighted = found();
+        if (sighted || Date.now() - started > HOP_TIMEOUT_MS) bot.pathfinder.stop();
+    }, 1000);
+    const from = bot.entity.position.clone();
+    try {
+        // Looking around leaves no trace: no block broken, none placed to bridge or climb, and no swimming across.
+        const movements = new pathfinder.Movements(bot);
+        movements.canDig = false;
+        movements.allow1by1towers = false;
+        movements.scafoldingBlocks = [];
+        // In the library, missing from its type declarations.
+        (movements as unknown as { liquidCost: number }).liquidCost = 20;
+        bot.pathfinder.setMovements(movements);
+        await bot.pathfinder.goto(new goals.GoalXZ(target.x, target.z));
+    } catch {
+        // The pathfinder rejects when stopped or when there is no way: the next hop goes elsewhere.
+    }
+    // Hemmed in (down the pit it has just mined, say): this once, dig or build the way out.
+    const stuck = bot.entity.position.distanceTo(from) < STUCK_DISTANCE;
+    if (stuck && !sighted && !bot.interrupt_code && Date.now() - started < HOP_TIMEOUT_MS) {
+        try {
+            await skills.goToGoal(bot, new goals.GoalXZ(target.x, target.z));
+        } catch {
+            // Stopped by the watcher, or truly no way.
+        }
+    }
+    clearInterval(watcher);
+    sighted ??= found();
+    skills.log(bot, sighted ? `Explored and found ${sighted}.` : `Explored to x:${Math.round(bot.entity.position.x)} z:${Math.round(bot.entity.position.z)}, nothing found yet.`);
+}
+
+/** True when nothing solid stands between the bot's eyes and a point (a mob's feet, raised to its middle). */
+export function inLineOfSight(bot: CompanionBot, target: Vec3): boolean {
+    const from = bot.entity.position.offset(0, 1.6, 0);
+    const to = target.offset(0, 1, 0);
+    const distance = from.distanceTo(to);
+    const steps = Math.ceil(distance * 2);
+    for (let i = 1; i < steps; i++) {
+        const t = i / steps;
+        const point = new Vec3Class(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t);
+        if (bot.blockAt(point)?.boundingBox === 'block') return false;
+    }
+    return true;
+}

@@ -1,0 +1,24 @@
+{
+    "format": 1,
+    "name": "field",
+    "doc": "A sown field around a block of water that keeps all of it moist.",
+    "example": "plant a field of carrots, 5 by 7",
+    "params": {
+        "crop": { "default": "wheat", "choices": ["wheat", "carrots", "potatoes", "beetroots"], "doc": "What is sown." },
+        "width": { "default": 5, "min": 3, "max": 9, "doc": "Side to side." },
+        "length": { "default": 5, "min": 3, "max": 9, "doc": "Front to back." }
+    },
+    "structures": {
+        "field": {
+            "boxes": [
+                { "block": "=crop", "from": [0, 0, 0], "to": ["=width - 1", 0, "=length - 1"] },
+                { "block": "water", "from": ["=width / 2", -1, "=length / 2"], "to": ["=width / 2", -1, "=length / 2"] },
+                { "block": "air", "from": ["=width / 2", 0, "=length / 2"], "to": ["=width / 2", 0, "=length / 2"] }
+            ],
+            "marks": {
+                "water": ["=width / 2", -1, "=length / 2"]
+            }
+        }
+    },
+    "steps": [{ "type": "structure", "name": "field" }]
+}

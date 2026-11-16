@@ -1,6 +1,7 @@
 // Shared vocabulary of the companion loop. Nothing here depends on mineflayer.
 import type { Facing, RoomSpec, Site } from './room.ts';
-import type { PlannedCell, Shape } from './shapes.ts';
+import type { Frame, PlannedCell, Shape } from './shapes.ts';
+import type { Footprint, Terrain } from './site.ts';
 
 export type ItemName = string;
 export type BlockName = string;
@@ -89,6 +90,12 @@ export type Task =
     | { readonly type: 'goto'; readonly place: string }
     | { readonly type: 'mark'; readonly place: string }
     | { readonly type: 'explore' }
+    /** Feed adults of a kind in pairs so that they breed. */
+    | { readonly type: 'breed'; readonly mob: MobName; readonly pairs: number }
+    /** Lead animals of a kind to a named place, food in hand, and leave them there. */
+    | { readonly type: 'herd'; readonly mob: MobName; readonly count: number; readonly place: string }
+    /** Go far looking for something that is not found around here. Only ever sent once the player agreed to it. */
+    | { readonly type: 'search'; readonly items: readonly ItemName[]; readonly count: number }
     /** Go back to where the bot died, to pick up what it dropped there. */
     | { readonly type: 'recover'; readonly at: Position }
     /**
@@ -103,7 +110,27 @@ export type Task =
           readonly where: BuildLocation;
           readonly direction: Facing | null;
           readonly cells: readonly PlannedCell[] | null;
+          /** Spots of the build to remember as places once it is laid out, in frame coordinates [right, up, forward]. */
+          readonly marks?: readonly BuildMark[];
+          /**
+           * Builds that share a key share a frame: the first one laid out fixes it, and it is
+           * written on the others still in the queue, so that they line up with it. With a
+           * footprint, the frame is put on the nearest clear, level patch that holds it all;
+           * unless `exact`, which puts it right on the spot asked for, whatever stands there.
+           */
+          readonly site?: { readonly key: string; readonly frame: Frame | null; readonly footprint?: Footprint; readonly exact?: boolean };
+          /**
+           * Set on the task that makes room for a pattern: its cells are not written in advance
+           * but read off the ground when it starts (what is in the way, what is missing underneath).
+           */
+          readonly terrain?: Exclude<Terrain, 'none'>;
       }
+    /**
+     * The imperative way out of a pattern: gestures played in order, wrapped in the condition
+     * they are there to make true. Skipped when it already holds, checked again once played.
+     * A word "@place" in a gesture stands for the three coordinates of that place.
+     */
+    | { readonly type: 'script'; readonly label: string; readonly ensures: ScriptGoal; readonly bricks: readonly string[] }
     /** Put torches in the last room dug. */
     | { readonly type: 'light' }
     /** Fill the last room dug back in, with `materials` or with whatever building blocks are carried when null. */
@@ -119,6 +146,17 @@ export type Task =
           readonly direction: Facing | null;
           readonly site: Site | null;
       };
+
+export interface BuildMark {
+    readonly place: string;
+    readonly at: readonly [number, number, number];
+}
+
+export type ScriptGoal =
+    | { readonly kind: 'has'; readonly items: readonly ItemName[]; readonly count: number }
+    | { readonly kind: 'block'; readonly place: string; readonly blocks: readonly BlockName[] }
+    /** At least `count` creatures of a kind stand within `within` blocks of a place. */
+    | { readonly kind: 'creatures'; readonly mob: MobName; readonly place: string; readonly within: number; readonly count: number };
 
 /** A room the bot dug: what it needs to light it or fill it back later. */
 export interface RoomRecord {
@@ -162,7 +200,11 @@ export type FailureCode =
     /** Water or lava next to a block to dig. */
     | 'hazard'
     /** Ran out of blocks to place. */
-    | 'missing_blocks';
+    | 'missing_blocks'
+    /** Going on meant breaking a rule of caution: digging the ground from under one's own feet. */
+    | 'unsafe'
+    /** The animals would not breed: they did a few minutes ago, or are too young. Nothing to do for now. */
+    | 'resting';
 
 export type TaskBlockReason =
     /** There is no way to produce the item (trade, other dimension…). */
@@ -171,6 +213,16 @@ export type TaskBlockReason =
     | FailureCode
     /** Explored around without finding the resource. */
     | 'not_found'
+    /** What is wanted is sown and still growing: nothing to do for now, and nothing wrong. */
+    | 'not_ready'
+    /** What is wanted grows in a field, and there is none around. */
+    | 'not_sown'
+    /** What is wanted only comes from far away: a long search, which the player has to agree to. */
+    | 'scarce'
+    /** What is wanted only comes from where the bot cannot go yet. */
+    | 'beyond'
+    /** Breeding takes two adults, and there are not two around. */
+    | 'no_pair'
     /** The same step failed several times in a row. */
     | 'step_failed'
     | 'nothing_to_give'
@@ -203,6 +255,8 @@ export type ExecutorEvent =
     | { readonly type: 'building'; readonly remaining: number }
     | { readonly type: 'lighting'; readonly remaining: number }
     | { readonly type: 'filling'; readonly remaining: number }
+    /** Monsters the bot cannot take on: it is digging in until they are gone. */
+    | { readonly type: 'sheltering'; readonly why: string }
     | { readonly type: 'interrupted' }
     | { readonly type: 'resumed' }
     /** `dropped` lists the queued tasks abandoned along with a blocked one. */
@@ -242,12 +296,23 @@ export interface Skills {
     useOnBlock(tool: ItemName, target: { readonly at: Position } | { readonly kinds: readonly BlockName[] }): Promise<SkillOutcome>;
     /** Use an item on creatures of a kind until `count` more of `item` is held. */
     useOnEntity(tool: ItemName, kind: MobName, item: ItemName, count: number): Promise<SkillOutcome>;
+    /** Feed adults of a kind, two by two, with whichever of these foods is carried. */
+    breed(mob: MobName, foods: readonly ItemName[], pairs: number): Promise<SkillOutcome>;
+    /** Lead up to `count` animals of a kind to a position, one of these foods in hand, then leave and shut the gates behind. */
+    herd(mob: MobName, foods: readonly ItemName[], count: number, to: Position): Promise<SkillOutcome>;
     /** Eat or drink one of an item. */
     consume(item: ItemName): Promise<SkillOutcome>;
     /** Take back a crafting table or a furnace standing close by. */
     collect(block: BlockName): Promise<SkillOutcome>;
     /** Get the head out of the water. */
     surface(): Promise<SkillOutcome>;
+    /**
+     * Take cover from what cannot be fought: dig in where the bot stands and close the hole
+     * over its head. Fails with `unsafe` when the ground will not do.
+     */
+    shelter(): Promise<SkillOutcome>;
+    /** Come out of the shelter: open it and climb back up. */
+    unshelter(): Promise<SkillOutcome>;
     /** Fight the hostile mobs within this range until none is left. */
     fight(range: number): Promise<SkillOutcome>;
     /** Get this far away from where the bot stands. */
@@ -283,6 +348,10 @@ export interface WorldView {
     playerPosition(player: string): Position | null;
     /** Nearest block among these within scan range, null when there is none. */
     nearestBlock(blocks: readonly BlockName[]): Position | null;
+    /** How many creatures of a kind stand within `within` blocks of a position (of the bot when null), grown and young. */
+    creatures(mob: MobName, near: Position | null, within: number): { readonly adults: number; readonly young: number };
+    /** How many hostile mobs are within this range, seen or not: what is heard through a wall. */
+    hostiles(range: number): number;
     /** Hostile mobs within this range. */
     threats(range: number): { readonly id: number; readonly kind: MobName; readonly position: Position }[];
     chestNearby(): boolean;

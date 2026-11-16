@@ -1,0 +1,24 @@
+{
+    "format": 1,
+    "name": "pen",
+    "doc": "A fenced enclosure with a gate in the middle of the near side.",
+    "example": "build a pen 5 by 7",
+    "params": {
+        "width": { "default": 5, "min": 3, "max": 15, "doc": "Side to side, fences included." },
+        "length": { "default": 5, "min": 3, "max": 15, "doc": "Front to back, fences included." }
+    },
+    "structures": {
+        "pen": {
+            "boxes": [
+                { "block": "fence", "from": [0, 0, 0], "to": ["=width - 1", 0, "=length - 1"] },
+                { "block": "air", "from": [1, 0, 1], "to": ["=width - 2", 0, "=length - 2"] },
+                { "block": "fence_gate", "from": ["=width / 2", 0, 0], "to": ["=width / 2", 0, 0] }
+            ],
+            "marks": {
+                "gate": ["=width / 2", 0, 0],
+                "center": ["=width / 2", 0, "=length / 2"]
+            }
+        }
+    },
+    "steps": [{ "type": "structure", "name": "pen" }]
+}

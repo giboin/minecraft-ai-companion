@@ -1,6 +1,6 @@
 // What the LLM answers on every turn. This single definition is the JSON schema sent to
 // the inference server, the runtime validator and the source of the static type.
-import { type Static, type TSchema, Type } from '@sinclair/typebox';
+import { type Static, type TObject, type TSchema, Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 
 const strict = { additionalProperties: false } as const;
@@ -16,7 +16,13 @@ const Direction = Type.Union([
     Type.Null(),
 ]);
 
-const TaskRequest = Type.Union([
+/** Where a pattern goes: null or "free" for the nearest clear spot, "exact" for right on the spot named. */
+const Site = Type.Union([Type.Literal('free'), Type.Literal('exact'), Type.Null()]);
+/** What is done to the ground first: nothing, remove what is in the way, or that and fill the holes. */
+const Terrain = Type.Union([Type.Literal('none'), Type.Literal('clear'), Type.Literal('level'), Type.Null()]);
+
+/** One schema per kind of task. A pattern step is checked against the same ones. */
+export const TASK_REQUESTS = [
     Type.Object({ type: Type.Literal('obtain'), item: Type.String(), count: Count }, strict),
     Type.Object({ type: Type.Literal('give'), item: Type.String(), count: Count }, strict),
     Type.Object({ type: Type.Literal('store'), item: Type.String(), count: Count }, strict),
@@ -24,6 +30,9 @@ const TaskRequest = Type.Union([
     Type.Object({ type: Type.Literal('goto'), place: Type.String() }, strict),
     Type.Object({ type: Type.Literal('mark'), place: Type.String() }, strict),
     Type.Object({ type: Type.Literal('explore') }, strict),
+    Type.Object({ type: Type.Literal('search'), item: Type.String(), count: Count }, strict),
+    Type.Object({ type: Type.Literal('breed'), animal: Type.String(), count: Count }, strict),
+    Type.Object({ type: Type.Literal('herd'), animal: Type.String(), count: Count, to: Type.String() }, strict),
     Type.Object(
         {
             type: Type.Literal('build'),
@@ -59,6 +68,21 @@ const TaskRequest = Type.Union([
         },
         strict,
     ),
+    // A pattern of the library, by name. This loose form is the static type; what is sent to the
+    // model is one variant per pattern, with its own parameters and their ranges (turnSchemaFor).
+    Type.Object(
+        {
+            type: Type.Literal('do'),
+            pattern: Type.String(),
+            // A number, or a name for a parameter that is a choice.
+            args: Type.Record(Type.String(), Type.Union([Type.Integer(), Type.String(), Type.Null()])),
+            at: Type.Union([Type.String(), Type.Null()]),
+            direction: Direction,
+            site: Site,
+            terrain: Terrain,
+        },
+        strict,
+    ),
     Type.Object(
         {
             type: Type.Literal('dig'),
@@ -71,25 +95,70 @@ const TaskRequest = Type.Union([
         },
         strict,
     ),
-]);
+] as const;
+
+const TaskRequest = Type.Union([...TASK_REQUESTS]);
 
 // Decisions come before the reply so the model commits to what it does before describing it.
-export const TurnSchema = Type.Object(
-    {
-        queue: Type.Union([Type.Literal('keep'), Type.Literal('replace'), Type.Literal('append')]),
-        tasks: Type.Array(TaskRequest),
-        stance: Type.Union([
-            Type.Literal('keep'),
-            Type.Literal('free'),
-            Type.Literal('follow'),
-            Type.Literal('guard'),
-            Type.Literal('stay'),
-        ]),
-        remember: Type.Array(Type.String()),
-        reply: Type.String(),
-    },
-    strict,
-);
+const turnOf = <T extends TSchema>(task: T) =>
+    Type.Object(
+        {
+            queue: Type.Union([Type.Literal('keep'), Type.Literal('replace'), Type.Literal('append')]),
+            tasks: Type.Array(task),
+            stance: Type.Union([
+                Type.Literal('keep'),
+                Type.Literal('free'),
+                Type.Literal('follow'),
+                Type.Literal('guard'),
+                Type.Literal('stay'),
+            ]),
+            remember: Type.Array(Type.String()),
+            reply: Type.String(),
+        },
+        strict,
+    );
+
+export const TurnSchema = turnOf(TaskRequest);
+
+/** What a turn needs to know of a pattern: its name, and the range of each parameter. */
+export interface PatternSignature {
+    readonly name: string;
+    readonly params?: Readonly<Record<string, { readonly min: number; readonly max: number } | { readonly choices: readonly string[] }>>;
+}
+
+/**
+ * The turn schema for a given set of patterns: "do" becomes one variant per pattern, so the
+ * name is one of those that exist and each argument is a parameter of that pattern, within
+ * its range. A wrong call is then refused while the model writes it, or by the parser right after.
+ */
+export function turnSchemaFor(patterns: Iterable<PatternSignature>): typeof TurnSchema {
+    const calls = [...patterns].map(pattern =>
+        Type.Object(
+            {
+                type: Type.Literal('do'),
+                pattern: Type.Literal(pattern.name),
+                args: Type.Object(
+                    Object.fromEntries(
+                        Object.entries(pattern.params ?? {}).map(([name, param]) => [
+                            name,
+                            'choices' in param
+                                ? Type.Union([...param.choices.map(choice => Type.Literal(choice)), Type.Null()])
+                                : Type.Union([Type.Integer({ minimum: param.min, maximum: param.max }), Type.Null()]),
+                        ]),
+                    ),
+                    strict,
+                ),
+                at: Type.Union([Type.String(), Type.Null()]),
+                direction: Direction,
+                site: Site,
+                terrain: Terrain,
+            },
+            strict,
+        ),
+    );
+    const others = TASK_REQUESTS.filter(variant => variant.properties.type.const !== 'do');
+    return turnOf(Type.Union([...others, ...calls])) as unknown as typeof TurnSchema;
+}
 
 export const FactsSchema = Type.Object({ facts: Type.Array(Type.String()) }, strict);
 
@@ -97,6 +166,48 @@ export type Turn = Static<typeof TurnSchema>;
 export type TaskRequest = Static<typeof TaskRequest>;
 
 export type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
+
+const literal = (variant: TObject, key: string): unknown => (variant.properties[key] as { const?: unknown } | undefined)?.const;
+
+/**
+ * What is wrong with a value that must fit one of several object schemas told apart by "type"
+ * (and by "pattern" for the calls of a pattern). A union only says "no variant fits"; this
+ * finds the variant that was meant and says what is wrong with it. Null when nothing is.
+ */
+export function explainVariant(variants: readonly TObject[], value: unknown, path: string): { path: string; message: string } | null {
+    const fields = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+    let candidates = [...variants];
+    for (const key of ['type', 'pattern']) {
+        if (candidates.every(variant => literal(variant, key) === undefined)) continue;
+        const matching = candidates.filter(variant => literal(variant, key) === fields[key] || literal(variant, key) === undefined);
+        if (matching.length === 0) {
+            const allowed = [...new Set(candidates.map(variant => literal(variant, key)))].join(', ');
+            return { path: `${path}/${key}`, message: `${JSON.stringify(fields[key])} is not allowed here; it is one of: ${allowed}` };
+        }
+        candidates = matching;
+    }
+    const meant = candidates[0];
+    if (!meant || Value.Check(meant, value)) return null;
+    const first = Value.Errors(meant, value).First();
+    if (!first) return null;
+    const expected = Object.keys(meant.properties).join(', ');
+    return { path: `${path}${first.path}`, message: `${first.message} (a "${String(fields.type)}" has exactly these fields: ${expected})` };
+}
+
+/** The first thing wrong with a parsed answer, as precisely as it can be said. */
+function firstProblem(schema: TSchema, value: unknown): string {
+    const items = (schema as { properties?: { tasks?: { items?: { anyOf?: TObject[] } } } }).properties?.tasks?.items;
+    const tasks = (value as { tasks?: unknown } | null)?.tasks;
+    if (items?.anyOf && Array.isArray(tasks)) {
+        for (const [index, task] of tasks.entries()) {
+            if (Value.Check(items as TSchema, task)) continue;
+            const problem = explainVariant(items.anyOf, task, `/tasks/${index}`);
+            if (problem) return `${problem.path}: ${problem.message}`;
+        }
+    }
+    const first = Value.Errors(schema, value).First();
+    return first ? `${first.path || '/'}: ${first.message}` : 'does not match the schema';
+}
 
 /** Parse a model answer against a schema. Tolerates text around the JSON object, for unconstrained models. */
 export function parseAs<S extends TSchema>(schema: S, raw: string): Parsed<Static<S>> {
@@ -109,9 +220,6 @@ export function parseAs<S extends TSchema>(schema: S, raw: string): Parsed<Stati
     } catch (err) {
         return { ok: false, error: `invalid JSON: ${err instanceof Error ? err.message : String(err)}` };
     }
-    if (!Value.Check(schema, value)) {
-        const first = Value.Errors(schema, value).First();
-        return { ok: false, error: first ? `${first.path || '/'}: ${first.message}` : 'does not match the schema' };
-    }
+    if (!Value.Check(schema, value)) return { ok: false, error: firstProblem(schema, value) };
     return { ok: true, value };
 }

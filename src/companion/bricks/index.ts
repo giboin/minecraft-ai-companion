@@ -1,4 +1,7 @@
 // The seventeen bricks, in one place. See types.ts for what a brick is and is not.
+export { addRule, hasPermit, installHands, permitted, Refused, refusals, rulesInForce, type Act, type Rule } from './hands.ts';
+export { BURROW, enforceCaution, CAUTION, CLEARING, HAZARD, keepOwnBlocks, penned, spared, type OwnStore } from './rules.ts';
+export { halt } from './move.ts';
 export { goTo, DETERMINED, LIGHT_FOOTED, type Destination, type Gait } from './move.ts';
 export { breakBlock, placeBlock, useOnBlock, activateBlock, TOP } from './blocks.ts';
 export { attack, useOnEntity } from './entities.ts';

@@ -18,6 +18,8 @@ interface Stored {
     journal: JournalEntry[];
     rooms: RoomRecord[];
     executor: ExecutorState;
+    /** Blocks the bot put down itself ("x,y,z"): its own to break again after a restart. */
+    own: string[];
 }
 
 const empty = (): Stored => ({
@@ -26,6 +28,7 @@ const empty = (): Stored => ({
     journal: [],
     rooms: [],
     executor: { queue: [], stance: { kind: 'free' } },
+    own: [],
 });
 
 const placeKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, '_');
@@ -109,6 +112,17 @@ export class Memory implements Places, Rooms {
 
     save(record: RoomRecord): void {
         this.data.rooms = [...this.data.rooms, record].slice(-MAX_ROOMS);
+        this.write();
+    }
+
+    // ---- what the bot put down ---------------------------------------------------
+
+    ownBlocks(): readonly string[] {
+        return this.data.own;
+    }
+
+    saveOwnBlocks(keys: readonly string[]): void {
+        this.data.own = [...keys];
         this.write();
     }
 

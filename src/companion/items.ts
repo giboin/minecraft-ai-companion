@@ -63,6 +63,65 @@ function groups(data: GameData): Record<Group, readonly ItemName[]> {
     return cached;
 }
 
+// ---- families -------------------------------------------------------------------
+// Things that only differ by their colour or by the wood they are made of: beds, wool,
+// fences, doors... Named without the colour or the wood ("bed", "fence"), they mean any of
+// them, which leaves the choice to whoever knows what is at hand. Worked out from the game
+// data, so a new colour or a new wood needs nothing here.
+
+const COLOURS = ['white', 'light_gray', 'gray', 'black', 'brown', 'red', 'orange', 'yellow', 'lime', 'green', 'cyan', 'light_blue', 'blue', 'purple', 'magenta', 'pink'];
+const WOODS = ['oak', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak', 'mangrove', 'cherry', 'pale_oak', 'bamboo', 'crimson', 'warped'];
+/** A handful of look-alikes is not a family: red and brown mushrooms are two things, not one in two colours. */
+const MIN_COLOURS = 8;
+const MIN_WOODS = 5;
+
+export interface Family {
+    readonly name: string;
+    readonly kind: 'colour' | 'wood';
+    /** Colour or wood -> the item, in the order of the game data. */
+    readonly members: ReadonlyMap<string, ItemName>;
+}
+
+const familyCache = new WeakMap<GameData, ReadonlyMap<string, Family>>();
+
+export function families(data: GameData): ReadonlyMap<string, Family> {
+    let cached = familyCache.get(data);
+    if (cached) return cached;
+    const found = new Map<string, { kind: Family['kind']; members: Map<string, ItemName> }>();
+    const sort = (kind: Family['kind'], prefixes: readonly string[]) => {
+        // Longest first: "light_blue_wool" is light blue, not blue; "dark_oak_door" is dark oak.
+        const ordered = [...prefixes].sort((a, b) => b.length - a.length);
+        for (const item of data.itemNames()) {
+            const prefix = ordered.find(candidate => item.startsWith(`${candidate}_`));
+            if (!prefix) continue;
+            const name = item.slice(prefix.length + 1);
+            // A name that is an item of its own stays that item: "terracotta" is the plain one.
+            if (data.hasItem(name)) continue;
+            const key = `${kind}:${name}`;
+            if (!found.has(key)) found.set(key, { kind, members: new Map() });
+            found.get(key)?.members.set(prefix, item);
+        }
+    };
+    sort('colour', COLOURS);
+    sort('wood', WOODS);
+    const result = new Map<string, Family>();
+    for (const [key, family] of found) {
+        const name = key.slice(key.indexOf(':') + 1);
+        if (family.members.size < (family.kind === 'colour' ? MIN_COLOURS : MIN_WOODS) || result.has(name)) continue;
+        result.set(name, { name, kind: family.kind, members: family.members });
+    }
+    cached = result;
+    familyCache.set(data, cached);
+    return cached;
+}
+
+/** The family a name designates ("bed", "fences"), undefined when it is not one. */
+export function familyNamed(raw: string, data: GameData): Family | undefined {
+    const name = normalize(raw);
+    const all = families(data);
+    return all.get(name) ?? all.get(name.replace(/s$/, '')) ?? all.get(name.replace(/es$/, ''));
+}
+
 /** Interchangeable variants of an item (all logs, all planks), or the item alone. */
 export function variantsOf(item: ItemName, data: GameData): readonly ItemName[] {
     const all = groups(data);
@@ -120,5 +179,8 @@ export function resolveItem(raw: string, data: GameData): ItemResolution {
     for (const singular of [name.replace(/s$/, ''), name.replace(/es$/, '')]) {
         if (singular !== name && data.hasItem(singular)) return { ok: true, items: [singular] };
     }
+    // "bed", "fence": any colour, any wood.
+    const family = familyNamed(name, data);
+    if (family) return { ok: true, items: [...family.members.values()] };
     return { ok: false, suggestions: suggestItems(name, data) };
 }

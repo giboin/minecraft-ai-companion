@@ -1,0 +1,141 @@
+// The one door: whoever uses the hands of the bot passes the rules in force.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Vec3 } from 'vec3';
+import { type Act, addRule, installHands, Refused, refusals } from './hands.ts';
+import type { BrickBot } from './types.ts';
+
+function stub() {
+    const calls: string[] = [];
+    const block = (name: string, x = 0, y = 64, z = 0) => ({ name, position: new Vec3(x, y, z) });
+    const bot = {
+        interrupt_code: false,
+        output: '',
+        dig: async (target: { name: string }) => void calls.push(`dig ${target.name}`),
+        placeBlock: async (against: { name: string }) => void calls.push(`place on ${against.name}`),
+        _placeBlockWithOptions: async (against: { name: string }) => void calls.push(`place (options) on ${against.name}`),
+        activateBlock: async (target: { name: string }) => void calls.push(`activate ${target.name}`),
+        activateItem: () => void calls.push('use'),
+        attack: (target: { name: string }) => void calls.push(`attack ${target.name}`),
+        useOn: (target: { name: string }) => void calls.push(`use on ${target.name}`),
+        pathfinder: {
+            movements: null as unknown,
+            setMovements(movements: unknown) {
+                this.movements = movements;
+            },
+        },
+    };
+    return { bot: bot as unknown as BrickBot & typeof bot, calls, block };
+}
+
+/** Rules are in force for every bot: each test takes its own out again. */
+async function withRule(rule: Parameters<typeof addRule>[0], run: () => Promise<void>): Promise<void> {
+    const remove = addRule(rule);
+    try {
+        await run();
+    } finally {
+        remove();
+    }
+}
+
+test('with no rule, the hands do what they did', async () => {
+    const { bot, calls, block } = stub();
+    installHands(bot);
+    await bot.dig(block('stone'));
+    await bot.placeBlock(block('dirt'));
+    bot.attack(block('zombie'));
+    assert.deepEqual(calls, ['dig stone', 'place on dirt', 'attack zombie']);
+});
+
+test('a rule refuses an act before it happens, whoever asked for it', async () => {
+    const { bot, calls, block } = stub();
+    installHands(bot);
+    await withRule({ name: 'no bedrock', before: (_bot, act) => (act.kind === 'dig' && act.block.name === 'bedrock' ? 'it does not break' : null) }, async () => {
+        // The way the path-finder calls it: straight on the bot, with a catch on the promise.
+        let caught: unknown;
+        await bot.dig(block('bedrock')).catch((err: unknown) => {
+            caught = err;
+        });
+        assert.ok(caught instanceof Refused);
+        assert.equal(caught.rule, 'no bedrock');
+        assert.equal(caught.message, 'no bedrock: it does not break');
+        assert.equal(caught.act.kind, 'dig');
+        await bot.dig(block('stone'));
+        assert.deepEqual(calls, ['dig stone']);
+    });
+    // Out of force again.
+    await bot.dig(block('bedrock'));
+    assert.deepEqual(calls, ['dig stone', 'dig bedrock']);
+});
+
+test('a refused blow does not land, and nothing is thrown at whoever swung', async () => {
+    const { bot, calls, block } = stub();
+    installHands(bot);
+    await withRule({ name: 'no players', before: (_bot, act) => (act.kind === 'attack' && act.entity.name === 'player' ? 'not a player' : null) }, async () => {
+        // A plugin swings from inside a tick of the game: an error there would take the bot down.
+        bot.attack(block('player'));
+        bot.attack(block('zombie'));
+        assert.deepEqual(calls, ['attack zombie']);
+        assert.equal(refusals(bot).count, 1);
+        assert.equal(refusals(bot).last?.message, 'no players: not a player');
+    });
+});
+
+test('every way of placing passes the same rule', async () => {
+    const { bot, calls, block } = stub();
+    installHands(bot);
+    const seen: Act['kind'][] = [];
+    await withRule({ name: 'watch', before: (_bot, act) => (seen.push(act.kind), null) }, async () => {
+        await bot.placeBlock(block('dirt'));
+        await bot._placeBlockWithOptions(block('dirt'));
+        await bot.activateBlock(block('lever'));
+        bot.activateItem();
+        bot.useOn(block('cow'));
+    });
+    assert.deepEqual(seen, ['place', 'place', 'activate', 'use', 'use_on']);
+    assert.equal(calls.length, 5);
+});
+
+test('a rule acts once an act is done, and what it does calls for nothing more', async () => {
+    const { bot, calls, block } = stub();
+    installHands(bot);
+    await withRule(
+        {
+            name: 'torch after digging',
+            after: async (hands, act) => {
+                if (act.kind === 'dig') await hands.placeBlock(block('floor') as never, new Vec3(0, 1, 0));
+                // A placement made by a rule is not followed by rules: this would loop for ever otherwise.
+                if (act.kind === 'place') await hands.dig(block('never') as never);
+            },
+        },
+        async () => {
+            await bot.dig(block('stone'));
+        },
+    );
+    assert.deepEqual(calls, ['dig stone', 'place on floor']);
+});
+
+test('the rules of walking pass through too', () => {
+    const { bot } = stub();
+    installHands(bot);
+    const remove = addRule({ name: 'short drops', movements: (_bot, movements) => void (movements.maxDropDown = 3) });
+    try {
+        const movements = { maxDropDown: 4 };
+        bot.pathfinder.setMovements(movements);
+        assert.equal(movements.maxDropDown, 3);
+        assert.equal(bot.pathfinder.movements, movements);
+    } finally {
+        remove();
+    }
+});
+
+test('installing twice wraps once', async () => {
+    const { bot, block } = stub();
+    installHands(bot);
+    installHands(bot);
+    let count = 0;
+    await withRule({ name: 'count', before: () => (count++, null) }, async () => {
+        await bot.dig(block('stone'));
+    });
+    assert.equal(count, 1);
+});

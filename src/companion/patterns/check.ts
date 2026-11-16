@@ -1,0 +1,172 @@
+// Is a pattern coherent? The schema says it has the right shape; this says it makes sense:
+// names exist, formulas compute, the structures fit, and every step passes the very check a
+// task of the model goes through. Pure: nothing here touches the game.
+import { Value } from '@sinclair/typebox/value';
+import { familyNamed, suggestItems } from '../items.ts';
+import { BUILD_LIMITS } from '../shapes.ts';
+import type { GameData } from '../types.ts';
+import { resolveTask } from '../validate.ts';
+import { BLANK_WORLD } from './blank_world.ts';
+import type { Env } from './expr.ts';
+import { expand } from './expand.ts';
+import { AIR, type Diagnostic, isChoice, KEEP, type Pattern, PatternSchema, ScriptStep } from './schema.ts';
+import { layOut } from './structure.ts';
+
+/** First word of a script line: the elementary bricks, as the brick console names them. */
+export const BRICKS = [
+    'goto', 'away', 'break', 'place', 'use', 'activate', 'attack', 'useon', 'hold', 'eat', 'press',
+    'craft', 'put', 'take', 'toss', 'pickup', 'wait', 'say', 'write',
+] as const;
+
+const MAX_COORDINATE = 32;
+const MAX_PARAM = 64;
+
+export interface CheckContext {
+    readonly data: GameData;
+    /** The other patterns this one may call, by name. */
+    readonly library?: ReadonlyMap<string, Pattern>;
+}
+
+/**
+ * The parameter values a pattern is checked with: all defaults, all smallest, all largest,
+ * then each other choice of each choice parameter, the rest at their default.
+ */
+export function sampleEnvs(pattern: Pattern): Env[] {
+    const params = Object.entries(pattern.params ?? {});
+    if (params.length === 0) return [{}];
+    const pick = (which: 'default' | 'min' | 'max'): Env => Object.fromEntries(params.map(([name, param]) => [name, isChoice(param) ? param.default : param[which]]));
+    const defaults = pick('default');
+    const choices = params.flatMap(([name, param]) => (isChoice(param) ? param.choices.filter(choice => choice !== param.default).map(choice => ({ ...defaults, [name]: choice })) : []));
+    return [defaults, pick('min'), pick('max'), ...choices];
+}
+
+/** A choice must name something of the game: a block, an item or a family of them. */
+function nameProblem(name: string, data: GameData): string | null {
+    if (data.isBlock(name) || data.hasItem(name) || familyNamed(name, data)) return null;
+    const close = suggestItems(name, data, 3);
+    return `"${name}" is neither a block nor an item.${close.length > 0 ? ` Closest names: ${close.join(', ')}.` : ''}`;
+}
+
+function blockProblem(name: string, data: GameData): string | null {
+    // A choice parameter: its choices are checked where they are listed, and each one is laid out.
+    if (name.startsWith('=')) return null;
+    if (name === AIR || name === KEEP || data.isBlock(name)) return null;
+    // A family ("fence", "bed"): any of its members, as long as they are blocks.
+    const family = familyNamed(name, data);
+    if (family && [...family.members.values()].some(item => data.isBlock(item))) return null;
+    const close = suggestItems(name, data, 6).filter(item => data.isBlock(item)).slice(0, 3);
+    const hint = close.length > 0 ? ` Closest blocks: ${close.join(', ')}.` : '';
+    return data.hasItem(name) ? `"${name}" is an item, not a block.${hint}` : `"${name}" is not a block.${hint}`;
+}
+
+/** The patterns reached from a step, to refuse one that ends up calling itself. */
+function callsItself(pattern: Pattern, library: ReadonlyMap<string, Pattern>): string[] | null {
+    const walk = (current: Pattern, trail: string[]): string[] | null => {
+        for (const step of current.steps) {
+            const called = step.pattern;
+            if (step.type !== 'do' || typeof called !== 'string') continue;
+            if (called === pattern.name) return [...trail, called];
+            const callee = library.get(called);
+            if (!callee || trail.includes(called)) continue;
+            const loop = walk(callee, [...trail, called]);
+            if (loop) return loop;
+        }
+        return null;
+    };
+    return walk(pattern, [pattern.name]);
+}
+
+/** Everything wrong with a pattern; empty when it can be used. `raw` is the parsed JSON. */
+export function checkPattern(raw: unknown, context: CheckContext): Diagnostic[] {
+    if (!Value.Check(PatternSchema, raw)) {
+        const found: Diagnostic[] = [];
+        for (const error of Value.Errors(PatternSchema, raw)) {
+            if (!found.some(known => known.path === error.path)) found.push({ path: error.path || '/', message: error.message });
+            if (found.length >= 8) break;
+        }
+        return found;
+    }
+    const pattern = raw as Pattern;
+    const { data } = context;
+    const library = new Map([...(context.library ?? []), [pattern.name, pattern]]);
+    const found: Diagnostic[] = [];
+    const report = (path: string, message: string) => {
+        if (!found.some(known => known.path === path && known.message === message)) found.push({ path, message });
+    };
+
+    for (const [name, param] of Object.entries(pattern.params ?? {})) {
+        const path = `/params/${name}`;
+        if (isChoice(param)) {
+            if (!param.choices.includes(param.default)) report(`${path}/default`, `"${param.default}" is not one of the choices (${param.choices.join(', ')})`);
+            param.choices.forEach((choice, index) => {
+                const problem = nameProblem(choice, data);
+                if (problem) report(`${path}/choices/${index}`, problem);
+            });
+            continue;
+        }
+        if (param.min > param.max) report(path, `min (${param.min}) is above max (${param.max})`);
+        else if (param.default < param.min || param.default > param.max) report(path, `default (${param.default}) is outside ${param.min}..${param.max}`);
+        if (param.min < 0 || param.max > MAX_PARAM) report(path, `a parameter stays between 0 and ${MAX_PARAM}`);
+    }
+    const loop = callsItself(pattern, library);
+    if (loop) report('/steps', `the pattern ends up calling itself: ${loop.join(' > ')}`);
+    if (found.length > 0) return found;
+    const envs = sampleEnvs(pattern);
+    const using = (env: Env) => (Object.keys(env).length > 0 ? ` with ${JSON.stringify(env)}` : '');
+
+    const structures = pattern.structures ?? {};
+    for (const [name, structure] of Object.entries(structures)) {
+        for (const [char, block] of Object.entries(structure.legend ?? {})) {
+            const problem = blockProblem(block, data);
+            if (problem) report(`/structures/${name}/legend/${char}`, problem);
+        }
+        structure.boxes?.forEach((box, index) => {
+            const problem = blockProblem(box.block, data);
+            if (problem) report(`/structures/${name}/boxes/${index}/block`, problem);
+        });
+    }
+    for (const env of envs) {
+        const laid = layOut(structures, env);
+        for (const problem of laid.problems) report(problem.path, problem.message);
+        for (const [name, cells] of Object.entries(laid.structures)) {
+            if (cells.length > BUILD_LIMITS.cells) report(`/structures/${name}`, `${cells.length} cells${using(env)}: the bot takes on ${BUILD_LIMITS.cells} at most`);
+            if (cells.some(cell => cell.at.some(n => Math.abs(n) > MAX_COORDINATE))) report(`/structures/${name}`, `reaches further than ${MAX_COORDINATE} blocks from the builder${using(env)}`);
+        }
+    }
+    const built = new Set(pattern.steps.flatMap(step => (step.type === 'structure' ? [String(step.name)] : [])));
+    for (const name of Object.keys(structures)) {
+        if (!built.has(name)) report(`/structures/${name}`, 'no step builds this structure: add {"type":"structure","name":"' + name + '"} to the steps');
+    }
+
+    // What only a script has: its gestures are bricks, its condition names blocks.
+    pattern.steps.forEach((step, index) => {
+        if (step.type !== 'script' || !Value.Check(ScriptStep, step)) return;
+        const path = `/steps/${index}`;
+        if ('is' in step.ensures) {
+            step.ensures.is.forEach((block, at) => {
+                const problem = block === KEEP ? '"keep" is not a block' : blockProblem(block, data);
+                if (problem) report(`${path}/ensures/is/${at}`, problem);
+            });
+        }
+        step.do.forEach((line, at) => {
+            const brick = line.trim().split(/\s+/)[0] ?? '';
+            if (!BRICKS.some(name => name === brick)) report(`${path}/do/${at}`, `"${brick}" is not a brick. Bricks: ${BRICKS.join(', ')}`);
+        });
+    });
+    if (found.length > 0) return found;
+
+    // Then the steps themselves: lay the pattern out as a call would, in a world with nothing in it.
+    // With the usual parameters first; an error that only shows at the smallest or largest says with which.
+    envs.forEach((env, index) => {
+        if (found.length > 0) return;
+        const expansion = expand(pattern, env, {
+            data,
+            library,
+            at: null,
+            direction: null,
+            resolve: (request, places) => resolveTask(request, { data, world: BLANK_WORLD, player: 'player', knownPlaces: places, hasRoom: true }),
+        });
+        if (!expansion.ok) for (const error of expansion.errors) report(error.path, index === 0 ? error.message : `${error.message}${using(env)}`);
+    });
+    return found;
+}

@@ -144,8 +144,10 @@ export function plan(goal: Condition, state: State, know: Knowledge): PlanResult
             const demand = new Map<string, { blocks: readonly string[]; count: number }>();
             for (const atom of atoms(c)) {
                 if (atom.kind !== 'block' || atom.blocks.includes(AIR) || holds(atom, sim, know)) continue;
-                const name = atom.blocks.join('|');
-                demand.set(name, { blocks: atom.blocks, count: (demand.get(name)?.count ?? 0) + 1 });
+                // What is to be carried is what the block is put down with: seeds for wheat, not wheat.
+                const carried = atom.blocks.map(block => know.placedWith[block] ?? block);
+                const name = carried.join('|');
+                demand.set(name, { blocks: carried, count: (demand.get(name)?.count ?? 0) + 1 });
             }
             // What cannot be gathered is left to its own cell: either something other than placing
             // makes it (a portal is lit), or that cell will say what is missing.

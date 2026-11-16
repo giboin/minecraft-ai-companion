@@ -1,4 +1,5 @@
 // Test double for the game: no Minecraft server, just the state the companion observes.
+import { cropKind } from './crops.ts';
 import { createGameData } from './game_data.ts';
 import type { PlannedCell } from './shapes.ts';
 import type { BlockName, ItemName, Position, SkillOutcome, Skills, WorldView } from './types.ts';
@@ -59,7 +60,8 @@ export class FakeGame implements Skills, WorldView {
 
     mine(blocks: readonly BlockName[], _item: ItemName, count: number) {
         const block = blocks.find(b => this.visible.has(b));
-        const drop = data.itemNames().find(item => data.blockSources(item).some(s => s.block === block));
+        // A ripe crop gives what it gives; anything else is looked up in the game data.
+        const drop = cropKind(block ?? '')?.crop.gives ?? data.itemNames().find(item => data.blockSources(item).some(s => s.block === block));
         return this.attempt(`mine ${drop}`, () => {
             if (drop) this.add(drop, count);
         });
@@ -234,6 +236,37 @@ export class FakeGame implements Skills, WorldView {
     light() {
         return this.brightness;
     }
+    /** Animals by kind: how many grown, how many young, and how many of them stand at the spot they were led to. */
+    herds: Record<string, { adults: number; young: number; led: number }> = {};
+    /** When true the animals do not take food: they bred a moment ago. */
+    resting = false;
+    ledTo: Position | null = null;
+    creatures(mob: string, near: Position | null) {
+        const herd = this.herds[mob] ?? { adults: 0, young: 0, led: 0 };
+        if (near === null) return { adults: herd.adults, young: herd.young };
+        const here = this.ledTo !== null && near.x === this.ledTo.x && near.y === this.ledTo.y && near.z === this.ledTo.z;
+        return { adults: here ? herd.led : 0, young: 0 };
+    }
+    breed(mob: string, foods: readonly ItemName[], pairs: number) {
+        return this.attempt(`breed ${mob}`, () => {}).then(outcome => {
+            const herd = this.herds[mob];
+            const food = foods.find(candidate => (this.inv[candidate] ?? 0) >= 2);
+            if (outcome.interrupted || !herd || !food) return outcome;
+            if (this.resting) return { ...outcome, code: 'resting' as const };
+            const made = Math.min(pairs, Math.floor(herd.adults / 2), Math.floor((this.inv[food] ?? 0) / 2));
+            this.add(food, -2 * made);
+            herd.young += made;
+            return outcome;
+        });
+    }
+    herd(mob: string, foods: readonly ItemName[], count: number, to: Position) {
+        return this.attempt(`herd ${mob}`, () => {
+            const herd = this.herds[mob];
+            if (!herd || !foods.some(food => (this.inv[food] ?? 0) > 0)) return;
+            herd.led = Math.min(count, herd.adults + herd.young);
+            this.ledTo = to;
+        });
+    }
     surroundings() {
         return { nearbyBlocks: this.visible, stations: this.visible, nearbyMobs: this.mobs };
     }
@@ -279,7 +312,10 @@ export class FakeGame implements Skills, WorldView {
     }
     useOnEntity(tool: ItemName, kind: string, item: ItemName, count: number) {
         return this.attempt(`use ${tool} on ${kind}`, () => {
-            if (this.inv[tool] && this.mobs.has(kind)) this.add(item, count);
+            if (!this.inv[tool] || !this.mobs.has(kind)) return;
+            // A bucket is filled, shears are kept.
+            if (tool === 'bucket') this.add(tool, -count);
+            this.add(item, count);
         });
     }
     consume(item: ItemName) {
@@ -297,7 +333,33 @@ export class FakeGame implements Skills, WorldView {
     /** Hostile mobs around; fighting or fleeing gets rid of them. */
     monsters: { id: number; kind: string; position: Position }[] = [];
     threats() {
-        return this.monsters;
+        // Dug in, the bot sees nothing; it still hears them.
+        return this.sheltered ? [] : this.monsters;
+    }
+    hostiles(_range: number): number {
+        // They lose interest in someone they cannot see.
+        if (this.sheltered && ++this.heard > this.monstersLeaveAfter) this.monsters = [];
+        return this.monsters.length;
+    }
+    night = false;
+    /** True once the bot has dug in. When set, digging in is not possible here. */
+    sheltered = false;
+    noShelter = false;
+    /** How many times the bot is asked about monsters while dug in before they wander off. */
+    monstersLeaveAfter = 2;
+    private heard = 0;
+    shelter() {
+        return this.attempt('shelter', () => {}).then(outcome => {
+            if (outcome.interrupted || this.broken.has('shelter')) return outcome;
+            if (this.noShelter) return { ...outcome, code: 'unsafe' as const };
+            this.sheltered = true;
+            return outcome;
+        });
+    }
+    unshelter() {
+        return this.attempt('unshelter', () => {
+            this.sheltered = false;
+        });
     }
     fight() {
         return this.attempt('fight', () => {
@@ -330,6 +392,6 @@ export class FakeGame implements Skills, WorldView {
         return this.chest !== null;
     }
     vitals() {
-        return { health: this.health, food: this.hunger, air: this.air, night: false };
+        return { health: this.health, food: this.hunger, air: this.air, night: this.night };
     }
 }
