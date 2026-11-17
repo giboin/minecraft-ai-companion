@@ -1,0 +1,83 @@
+// One record of the monitor as one line of text: what scripts/ask.ts prints live and
+// scripts/events.ts prints from the journal.
+import type { Task } from '../types.ts';
+import type { MonitorRecord } from './monitor.ts';
+
+/** One record as one line of text, for a terminal. Null for what is not worth a line. */
+export function describeRecord(event: MonitorRecord): string | null {
+    const task = (t: Task) => JSON.stringify(t);
+    switch (event.type) {
+        case 'turn': {
+            const { turn } = event;
+            const tasks = turn.tasks.map(t => Object.values(t).join(' ')).join(', ');
+            return `LLM (${event.trigger}) queue=${turn.queue} stance=${turn.stance} tasks=[${tasks}]${turn.remember.length ? ` remember=${JSON.stringify(turn.remember)}` : ''}`;
+        }
+        case 'rejected':
+            return `rejected: ${event.errors.join(' ')}`;
+        case 'said':
+            return `says: ${event.text}`;
+        case 'task_started':
+            return `task started: ${task(event.task)}`;
+        case 'step_started':
+            return `step: ${event.step.kind} ${event.step.item} x${event.step.count}`;
+        case 'progress':
+            return `progress: ${event.item} = ${event.have}`;
+        case 'exploring':
+            return `exploring for ${event.searchFor.slice(0, 4).join(', ')}`;
+        case 'digging':
+            return `digging: ${event.remaining} blocks left`;
+        case 'building':
+            return `building: ${event.remaining} blocks left`;
+        case 'lighting':
+            return `lighting: ${event.remaining} torches to place`;
+        case 'filling':
+            return `filling: ${event.remaining} blocks to put back`;
+        case 'sheltering':
+            return `sheltering: ${event.why}`;
+        case 'task_finished': {
+            const { report } = event;
+            return report.outcome === 'done'
+                ? `task done: ${task(report.task)}`
+                : `task BLOCKED (${report.reason}, ${report.subject}): ${task(report.task)} ${report.detail}`;
+        }
+        case 'plan':
+            return `plan (${event.steps} steps): ${event.outline.slice(0, 200)}`;
+        case 'llm_failed':
+            return `LLM FAILED: ${event.error.split('\n')[0]}`;
+        case 'brick':
+            return `brick ${event.brick} ${event.target}: ${event.ok ? 'ok' : `FAILED ${event.why}${event.detail ? ` ${event.detail}` : ''}`} (${event.took} ms)`;
+        case 'path':
+            return `path ${event.goal}: ${event.ok ? 'ok' : `FAILED ${event.error ?? ''}`} (${event.took} ms)`;
+        case 'placed':
+            return `placed ${event.item} at ${event.at} (was ${event.was})`;
+        case 'refused':
+            return `rule ${event.rule} refused ${event.act} at ${event.at}: ${event.reason}`;
+        case 'rule_failed':
+            return `RULE ${event.rule} THREW after ${event.act}: ${event.error.split('\n')[0]}`;
+        case 'warning':
+            return `WARN ${event.code}: ${event.message}${where(event)}`;
+        case 'error':
+            return `ERROR ${event.code}: ${event.message}${where(event)}`;
+        case 'session':
+            return `new agent process ${event.pid}${event.resumed ? ' (resumed)' : ''}`;
+        case 'restart':
+            return `restart: ${event.reason}`;
+        case 'exit':
+            return `agent process exits with code ${event.code}`;
+        case 'process_exit':
+            return `MindServer: agent process ended (code ${event.code}, signal ${event.signal ?? 'none'}), ${event.message}`;
+        case 'interrupted':
+        case 'resumed':
+        case 'queue_empty':
+        case 'settled':
+            return event.type;
+    }
+}
+
+/** Where the bot was when a warning or error was raised, and what it was doing. */
+function where(event: MonitorRecord): string {
+    const context = event.context;
+    if (!context) return '';
+    const at = context.at ? `${context.at.x},${context.at.y},${context.at.z}` : '?';
+    return ` [at ${at}, health ${context.health ?? '?'}, food ${context.food ?? '?'}${context.task ? `, task ${JSON.stringify(context.task)}` : ''}]`;
+}

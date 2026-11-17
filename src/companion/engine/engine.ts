@@ -1002,6 +1002,7 @@ export class Engine {
             if (outline !== this.lastOutline) {
                 this.lastOutline = outline;
                 console.log(`[plan] ${outline}${actions.length > PLAN_SHOWN ? ` > … (${actions.length} steps)` : ''}`);
+                emit({ type: 'plan', outline, steps: actions.length });
             }
 
             // Digging in the dark: a torch first, once per spot (a spot that cannot hold one is not tried again).

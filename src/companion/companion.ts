@@ -51,6 +51,8 @@ export type ObserverEvent =
     | { readonly type: 'turn'; readonly trigger: 'player' | 'report'; readonly turn: Turn }
     | { readonly type: 'rejected'; readonly errors: readonly string[] }
     | { readonly type: 'said'; readonly text: string }
+    /** The LLM call threw (server down, timeout, answer that is not JSON). */
+    | { readonly type: 'llm_failed'; readonly error: string }
     /** Nothing left to do or to say: no LLM call pending, queue empty, everything reported. */
     | { readonly type: 'settled' };
 
@@ -162,6 +164,11 @@ export class Companion {
         }
     }
 
+    /** The task being worked on, for whoever watches the bot from outside. */
+    currentTask(): Task | null {
+        return this.executor.currentTask();
+    }
+
     // ---- inputs ------------------------------------------------------------------
 
     async onPlayerMessage(player: string, text: string): Promise<void> {
@@ -269,6 +276,7 @@ export class Companion {
                 } catch (err) {
                     if (err instanceof AbortedError || controller.signal.aborted) continue;
                     console.error('Companion: the LLM call failed:', err);
+                    this.options.observe?.({ type: 'llm_failed', error: err instanceof Error ? (err.stack ?? err.message) : String(err) });
                     if (this.unreported.length > 0) this.sayCannedReports();
                 }
             }

@@ -11,6 +11,7 @@ import type pathfinder from 'mineflayer-pathfinder';
 import type { Block } from 'prismarine-block';
 import type { Entity } from 'prismarine-entity';
 import type { Vec3 } from 'vec3';
+import { cellOf, trace } from './trace.ts';
 import type { BrickBot } from './types.ts';
 
 export type Movements = InstanceType<typeof pathfinder.Movements>;
@@ -103,6 +104,7 @@ function refusal(bot: BrickBot, act: Act): Refused | null {
         const key = `${rule.name} ${act.kind} ${at ? `${at.x},${at.y},${at.z}` : ''}`;
         // Refusals are silent to whoever asked (it only sees the act not happen): say them in the log.
         console.log(`[rule] ${rule.name} refused ${act.kind}${at ? ` at ${at.x},${at.y},${at.z}` : ''} holding ${bot.heldItem?.name ?? 'nothing'}: ${reason}`);
+        trace(bot, { type: 'refused', rule: rule.name, act: act.kind, at: at ? `${at.x},${at.y},${at.z}` : '', holding: bot.heldItem?.name ?? 'nothing', reason });
         const now = Date.now();
         const { repeated } = state;
         if (repeated.key === key && now - repeated.at < STUBBORN_WINDOW_MS) repeated.times++;
@@ -144,6 +146,7 @@ async function afterwards(bot: BrickBot, act: Act): Promise<void> {
                 await rule.after?.(bot, act);
             } catch (err) {
                 console.warn(`[hands] rule ${rule.name} failed after ${act.kind}:`, err instanceof Error ? err.message : err);
+                trace(bot, { type: 'rule_failed', rule: rule.name, act: act.kind, error: err instanceof Error ? (err.stack ?? err.message) : String(err) });
             }
         }
     } finally {
@@ -184,7 +187,9 @@ export function installHands(bot: BrickBot): void {
             if (act.kind === 'place' && act.face && !SOWN.test(bot.heldItem?.name ?? '')) {
                 const at = act.against.position.plus(act.face);
                 const caller = (new Error().stack ?? '').split('\n').slice(2).find(line => !line.includes('hands.ts'))?.trim() ?? '?';
-                console.log(`[hand] ${bot.heldItem?.name ?? 'nothing'} put at ${at.x},${at.y},${at.z} (was ${bot.blockAt?.(at)?.name ?? '?'}), by ${caller}`);
+                const was = bot.blockAt?.(at)?.name ?? '?';
+                console.log(`[hand] ${bot.heldItem?.name ?? 'nothing'} put at ${at.x},${at.y},${at.z} (was ${was}), by ${caller}`);
+                trace(bot, { type: 'placed', item: bot.heldItem?.name ?? 'nothing', at: `${at.x},${at.y},${at.z}`, was, by: caller });
             }
             if (settles) {
                 return Promise.resolve(result).then(async value => {
@@ -218,6 +223,23 @@ export function installHands(bot: BrickBot): void {
         finder.setMovements = (movements: Movements) => {
             for (const rule of rules) rule.movements?.(bot, movements);
             setMovements.call(finder, movements);
+        };
+    }
+    // Every walk, whoever asks for it: a path-finder that gives up again and again is the
+    // first sign of a bot going round in circles.
+    const goto = finder?.goto;
+    if (finder && typeof goto === 'function') {
+        finder.goto = async (goal: Parameters<typeof goto>[0]) => {
+            const start = Date.now();
+            const described = `${goal?.constructor?.name ?? 'goal'} ${cellOf(goal) ?? ''}`.trim();
+            try {
+                const result = await goto.call(finder, goal);
+                trace(bot, { type: 'path', goal: described, ok: true, took: Date.now() - start });
+                return result;
+            } catch (err) {
+                trace(bot, { type: 'path', goal: described, ok: false, took: Date.now() - start, error: err instanceof Error ? err.message : String(err) });
+                throw err;
+            }
         };
     }
 }

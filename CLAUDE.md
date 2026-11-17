@@ -74,14 +74,11 @@ Each layer only knows the one below it. A capability lives in the **lowest layer
 - `npm run check` (tsc), `npm test` (node test runner over `src/**/*.test.ts`). Tests run against
   `fake_game.ts`, a world reduced to what the engine observes. Default to quick iterations: run the
   tests touched by a change; the full suite when asked for a complete validation.
-- **Live game:** only run the bot in game when the user says the game is open. Launch with
-  `node main.js` (MindServer on port 8080, LAN world port in `settings.js`). To reload code without
-  restarting everything, emit `restart-agent` with the bot name on the MindServer socket: the agent
-  process restarts and resumes its persisted queue.
-- `node scripts/ask.ts "<message>"` sends a chat message as the player and prints what the bot does
-  until it settles. Debug commands typed in chat bypass the LLM: `!obtain item n`, `!do pattern ...`,
-  `!build ...`, `!plan item`, `!state`, `!stop`, `!stance`, `!brick <brick> ...` (one brick by hand),
-  `!say /command` (run a server command as the bot, for example `/clear`, `/tp`).
+- **Live game:** only run the bot in game when the user says the game is open, and follow the
+  `live-test` skill (clean slate before every try, `scripts/ask.ts`, debug commands, reload).
+- **Monitor** (`monitor/`): every report, brick, walk, refusal, watchdog warning and error goes to
+  `bots/<name>/events.jsonl` and live to the MindServer; `node scripts/events.ts --summary` reads it.
+  A new failure mode worth spotting belongs in the watchdog, not in a `console.log`.
 - Bot memory: `bots/<name>/memory.json` is Mindcraft's LLM-written conversation summary, reloaded on every
   agent restart. `bots/<name>/companion.json` holds facts, places, the task journal (the last outcomes
   are shown to the LLM), the queue and the blocks the bot owns. Delete them, with the bot stopped, for a clean slate.

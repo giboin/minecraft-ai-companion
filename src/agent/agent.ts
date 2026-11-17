@@ -1,12 +1,13 @@
 import type { EventEmitter } from 'node:events';
 import { createSkills, createWorldView, type AgentHandle } from '../companion/adapter.ts';
 import type { ChatModel } from '../companion/brain.ts';
-import { keepOwnBlocks, type BrickBot } from '../companion/bricks/index.ts';
+import { keepOwnBlocks, traceTo, type BrickBot } from '../companion/bricks/index.ts';
 import { Companion } from '../companion/companion.ts';
 import { createGameData } from '../companion/game_data.ts';
 import { DEFAULT_LIBRARY, loadLibrary } from '../companion/patterns/library.ts';
 import type { CompanionBot } from '../companion/compositions.ts';
 import { Memory } from '../companion/memory.ts';
+import { Monitor } from '../companion/monitor/monitor.ts';
 import type { ProgressLines } from '../companion/progress.ts';
 import { Prompter } from '../models/prompter.js';
 import { initBot } from '../utils/mcdata.js';
@@ -71,6 +72,8 @@ export class Agent {
     prompter!: Prompter;
     history!: History;
     companion: Companion | null = null;
+    /** Journal, watchdog and live stream of everything the bot does (bots/<name>/events.jsonl). */
+    monitor: Monitor | null = null;
     private disconnectHandled = false;
 
     async start(load_mem = false, init_message: string | null = null, count_id = 0): Promise<void> {
@@ -86,6 +89,15 @@ export class Agent {
             process.exit(1);
         }
 
+        // As early as the name is known: a crash while logging in is recorded too.
+        const monitor = new Monitor({
+            path: `./bots/${this.name}/events.jsonl`,
+            broadcast: record => serverProxy.getSocket()?.emit('companion-event', this.name, record),
+        });
+        monitor.guardProcess();
+        monitor.begin(load_mem);
+        this.monitor = monitor;
+
         this.history = new History(this);
         if (load_mem) this.history.load();
 
@@ -96,6 +108,7 @@ export class Agent {
         const onDisconnect = (reason: unknown) => {
             if (this.disconnectHandled) return;
             this.disconnectHandled = true;
+            monitor.error('disconnected', `could not join the game: ${describeReason(reason)}`, reason);
             handleDisconnection(this.name, reason);
             process.exit(1);
         };
@@ -103,7 +116,10 @@ export class Agent {
         events.once('end', onDisconnect);
         events.on('error', (err: unknown) => {
             if (String(err).includes('Duplicate') || String(err).includes('ECONNREFUSED')) onDisconnect(err);
-            else log(this.name, `[LoginGuard] Connection Error: ${String(err)}`);
+            else {
+                monitor.error('bot_error', `connection error while logging in: ${String(err)}`, err);
+                log(this.name, `[LoginGuard] Connection Error: ${String(err)}`);
+            }
         });
 
         initModes(this);
@@ -118,6 +134,7 @@ export class Agent {
 
         const spawnTimeout = setTimeout(() => {
             log(this.name, `Bot has not spawned after ${settings.spawn_timeout} seconds. Exiting.`);
+            monitor.error('killed', `not spawned after ${settings.spawn_timeout} s`);
             process.exit(1);
         }, settings.spawn_timeout * 1000);
 
@@ -138,12 +155,14 @@ export class Agent {
                 this.listenToChat();
                 this.startEvents();
                 this.companion.start(load_mem);
+                this.watch(monitor, this.companion);
 
                 if (load_mem) console.log(`${this.name} resumed after a restart.`);
                 else if (init_message) await this.companion.onGameEvent(init_message);
                 else this.openChat(`Hello world! I am ${this.name}`);
             } catch (error) {
                 console.error('Error in spawn event:', error);
+                monitor.error('killed', `the spawn handler threw: ${describeReason(error)}`, error);
                 process.exit(0);
             }
         });
@@ -181,7 +200,8 @@ export class Agent {
             ...(this.profile.progress_lines ? { progressLines: this.profile.progress_lines } : {}),
             say: message => void this.openChat(message),
             logPrompt: (system, turns, answer) => void this.prompter.saveLog(system, turns, answer, 'companion'),
-            observe: event => serverProxy.getSocket()?.emit('companion-event', this.name, event),
+            // The monitor journals every event and sends it on to the MindServer (scripts/ask.ts).
+            observe: event => this.monitor?.observe(event),
         });
     }
 
@@ -276,9 +296,13 @@ export class Agent {
             prevHealth = bot.health;
         });
 
-        events.on('error', (err: unknown) => console.error('Error event!', err));
+        events.on('error', (err: unknown) => {
+            console.error('Error event!', err);
+            this.monitor?.error('bot_error', describeReason(err), err);
+        });
         const onRuntimeDisconnect = (reason: unknown) => {
             if (this.disconnectHandled) return;
+            this.monitor?.error('disconnected', describeReason(reason), reason);
             const { msg } = handleDisconnection(this.name, reason);
             this.cleanKill(msg);
         };
@@ -292,6 +316,7 @@ export class Agent {
         events.on('messagestr', (message: string, _position: unknown, jsonMsg: { translate?: string }) => {
             if (!jsonMsg.translate?.startsWith('death') || !message.startsWith(this.name)) return;
             console.log('Agent died: ', message);
+            this.monitor?.warn('died', message);
             const { x, y, z } = bot.entity.position;
             const dimension = bot.game.dimension;
             void this.companion?.onDeath(
@@ -326,10 +351,45 @@ export class Agent {
         this.bot.modes.flushBehaviorLog();
     }
 
-    cleanKill(msg = 'Killing agent process...', code = 1): void {
+    /** `expected`: a restart someone asked for, not something gone wrong. */
+    cleanKill(msg = 'Killing agent process...', code = 1, expected = false): void {
+        if (expected) this.monitor?.record({ type: 'restart', reason: msg });
+        else this.monitor?.error('killed', msg);
         void this.history.add('system', msg);
         this.bot.chat(code > 1 ? 'Restarting.' : 'Exiting.');
         void this.history.save();
         process.exit(code);
+    }
+
+    // ---- monitoring --------------------------------------------------------------
+
+    /** Hand the hands and bricks to the monitor, and let it look at the bot every couple of seconds. */
+    private watch(monitor: Monitor, companion: Companion): void {
+        const bot = this.bot;
+        traceTo(bot, monitor.trace);
+        const at = () => {
+            const position = bot.entity?.position;
+            return position ? { x: Math.floor(position.x), y: Math.floor(position.y), z: Math.floor(position.z) } : null;
+        };
+        monitor.startSampling(
+            () => {
+                const here = at();
+                return here ? { now: Date.now(), at: here, health: bot.health, food: bot.food, air: bot.oxygenLevel ?? 20, busy: companion.currentTask() !== null } : null;
+            },
+            () => ({ at: at(), health: bot.health ?? null, food: bot.food ?? null, air: bot.oxygenLevel ?? null, dimension: bot.game?.dimension ?? null, task: companion.currentTask() }),
+        );
+        const task = companion.currentTask();
+        if (task) monitor.warn('resumed_mid_task', `the process restarted in the middle of ${JSON.stringify(task)}`);
+    }
+}
+
+/** A disconnection reason or an error, as one line: mineflayer hands over strings, errors and chat components alike. */
+function describeReason(reason: unknown): string {
+    if (reason instanceof Error) return reason.message;
+    if (typeof reason === 'string') return reason;
+    try {
+        return JSON.stringify(reason);
+    } catch {
+        return String(reason);
     }
 }

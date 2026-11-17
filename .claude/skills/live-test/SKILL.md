@@ -1,0 +1,88 @@
+---
+name: live-test
+description: Test and monitor the Mindcraft companion bot in a real Minecraft game. Use when the user says the game is open, asks to try something in game, to watch or debug what the bot does live, or to read what went wrong in a past run (bots/<name>/events.jsonl, warnings, errors, crashes).
+---
+
+# Testing the companion in a live game
+
+Only when the user says the game is open: a LAN world on the port of `settings.js` (`port`,
+`auth: "offline"`), cheats allowed so that `!say /command` works.
+
+## Every try starts from a clean slate
+
+Before **each** try, not only the first one: the bot stopped, delete `bots/<name>/memory.json`
+and `bots/<name>/companion.json` (`andy` by default). Otherwise the LLM summary, the facts, the
+journal of past tasks and a persisted queue from the previous try leak into this one, and the bot
+resumes old work or answers from stale memory.
+
+```sh
+pkill -f "node main.js"; sleep 2                      # the agent dies with its MindServer
+rm -f bots/andy/memory.json bots/andy/companion.json  # never events.jsonl: it is the record
+node main.js                                          # run in the background, keep its output
+```
+
+`events.jsonl` is kept: each agent process opens a new session in it, and `scripts/events.ts`
+reads the last one by default.
+
+## Driving the bot
+
+- `node scripts/ask.ts "<message>"` sends a chat message as the player and prints everything the
+  bot does until it settles. Exit 0 settled, 2 timeout, 1 MindServer unreachable, 3 settled with an
+  error recorded. `--trace` adds every brick, walk, block put down and plan.
+- Set the scene first with server commands run by the bot: `!say /tp`, `!say /give`, `!say /clear`,
+  `!say /time set day`, `!say /weather clear`.
+- Isolate a layer with the debug commands, which bypass the LLM: `!plan item` (planner only),
+  `!obtain item n`, `!do pattern ...`, `!build ...`, `!brick <brick> ...` (one gesture), `!state`, `!stop`.
+- Reload code without a restart of the game connection: emit `restart-agent` with the bot name on
+  the MindServer socket (port 8080). The agent restarts and resumes its persisted queue; the journal
+  shows `restart`, `exit`, a new `session`, and `resumed_mid_task` when a task was running.
+
+## Monitoring
+
+Everything goes through the monitor (`src/companion/monitor/`): written to
+`bots/<name>/events.jsonl` (one JSON record per line, synchronously, so the lines before a crash are
+there), sent live on the MindServer socket as `companion-event`, and run through the watchdog.
+
+Levels: `debug` gestures that went through (bricks, walks, blocks placed, plan changes); `info`
+companion reports, failed gestures, rule refusals; `warn` watchdog suspicions, deaths, restarts
+mid-task; `error` crashes, a rule or brick that throws, the LLM call failing, disconnections, the
+process killed. Warnings and errors carry `context` (position, health, food, air, dimension, task).
+The MindServer itself writes `process_exit` when the agent process ends: a hard kill or a crash
+loop shows only there.
+
+After a try, start with the summary, then zoom in:
+
+```sh
+node scripts/events.ts --summary                  # counts, how each process ended, every warning and error
+node scripts/events.ts --level debug --last 80    # the full stream before the end
+node scripts/events.ts --type brick --json | jq 'select(.ok == false)'
+node scripts/events.ts --sessions all --level warn
+```
+
+A session listed with `NO EXIT RECORD` was killed hard (or is still running).
+
+## Reading a warning: which layer to look at
+
+| Warning | Means | Look first at |
+|---|---|---|
+| `stuck` | task running, no stride and no working gesture for 90 s | the last `plan` and failing `brick`/`path` records; the composition running |
+| `no_progress` | moving and acting for 5 min, nothing gained | exploring targets, the knowledge table for that item |
+| `failing_loop` | same brick on the same target, or same walk, failing 3 times in 60 s | the composition that retries; reach and tool choice |
+| `refusal_loop` | a rule of caution refusing the same act again and again | whoever plans the act: planners should not ask what a rule refuses |
+| `plan_churn` | 8 plan changes with nothing gained | planner and engine ordering rules (`sowFirst`, `fieldOrder`...) |
+| `broken_promise` | validated by the dry run, then blocked for a reason it should have seen | `validate.ts` / `dry_run.ts` against the operator or knowledge line |
+| `rejected_twice` | the LLM gave two invalid turns in a row | the prompt vocabulary and the REJECTED message |
+| `hurt`, `low_health`, `starving`, `drowning`, `died` | the body | standing goals and defence in the engine |
+
+Fix at the layer where the fault is (see CLAUDE.md), then try again from a clean slate.
+
+## Not done yet (ideas worth proposing when a test needs them)
+
+- A periodic vitals record in the journal (position, health, food, held item, task), not only in
+  the context of warnings.
+- Checking a build from outside: read the real blocks where the pattern was laid out and compare
+  them to the expected shape, instead of trusting the bot's own report.
+- Replayable scenarios: a setup of `/tp` and `/give` commands plus a message, rerun with `ask.ts`
+  as live regression tests beside `fake_game.ts`.
+- A live panel in the MindServer UI fed by `companion-event`; `render_bot_view: true` in
+  `settings.js` shows the bot's view in a browser (heavy).

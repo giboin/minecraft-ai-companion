@@ -48,7 +48,7 @@ class MindServerProxy {
 
         this.socket.on('restart-agent', (agentName) => {
             console.log(`Restarting agent: ${agentName}`);
-            this.agent.cleanKill();
+            this.agent.cleanKill('Restart requested by the MindServer.', 1, true);
         });
 		
         this.socket.on('send-message', (data) => {

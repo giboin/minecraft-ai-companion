@@ -249,6 +249,8 @@ export type TaskReport =
 export type ExecutorEvent =
     | { readonly type: 'task_started'; readonly task: Task }
     | { readonly type: 'step_started'; readonly step: StepInfo }
+    /** The plan changed: its first steps in words, and how many there are in all. */
+    | { readonly type: 'plan'; readonly outline: string; readonly steps: number }
     | { readonly type: 'progress'; readonly item: ItemName; readonly have: number }
     | { readonly type: 'exploring'; readonly searchFor: readonly string[] }
     | { readonly type: 'digging'; readonly remaining: number }

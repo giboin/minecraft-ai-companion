@@ -1,12 +1,16 @@
 // Send one chat message to a running bot and follow what it does until it has nothing left
 // to do or to say. No guessing with sleeps: the bot reports its own events through the MindServer.
 //
-//   node scripts/ask.ts "<message>" [--as <player>] [--bot <name>] [--port <mindserver port>] [--timeout <seconds>]
+//   node scripts/ask.ts "<message>" [--as <player>] [--bot <name>] [--port <mindserver port>] [--timeout <seconds>] [--trace]
 //
-// Exit code 0 when the bot settled, 2 on timeout, 1 when the MindServer cannot be reached.
+// Warnings (the watchdog) and errors are always shown; `--trace` adds every brick, walk, block
+// put down and plan. Everything is in bots/<name>/events.jsonl anyway (scripts/events.ts).
+//
+// Exit code 0 when the bot settled, 2 on timeout, 1 when the MindServer cannot be reached,
+// 3 when the bot settled but an error was recorded on the way.
 import { io } from 'socket.io-client';
-import type { ObserverEvent } from '../src/companion/companion.ts';
-import type { Task } from '../src/companion/types.ts';
+import { describeRecord } from '../src/companion/monitor/describe.ts';
+import type { MonitorRecord } from '../src/companion/monitor/monitor.ts';
 
 const args = process.argv.slice(2);
 function option(name: string, fallback: string): string {
@@ -19,61 +23,21 @@ const player = option('as', 'liandrox');
 const bot = option('bot', 'andy');
 const port = option('port', '8080');
 const timeoutSeconds = Number(option('timeout', '600'));
+const traceIndex = args.indexOf('--trace');
+const showTrace = traceIndex !== -1;
+if (showTrace) args.splice(traceIndex, 1);
 const message = args.join(' ');
 if (!message) {
-    console.error('Usage: node scripts/ask.ts "<message>" [--as player] [--bot name] [--port 8080] [--timeout 600]');
+    console.error('Usage: node scripts/ask.ts "<message>" [--as player] [--bot name] [--port 8080] [--timeout 600] [--trace]');
     process.exit(1);
 }
 
-// What the companion reports (companion.ts, the `observe` option), as it arrives over the socket.
-type Event = ObserverEvent;
+// What the monitor sends: the companion's reports, the traces of the bricks, warnings and errors.
+type Event = MonitorRecord;
+let errors = 0;
 
 const started = Date.now();
 const stamp = () => `${((Date.now() - started) / 1000).toFixed(1).padStart(6)}s`;
-
-function describe(event: Event): string | null {
-    const task = (t: Task) => JSON.stringify(t);
-    switch (event.type) {
-        case 'turn': {
-            const { turn } = event;
-            const tasks = turn.tasks.map(t => Object.values(t).join(' ')).join(', ');
-            return `LLM (${event.trigger}) queue=${turn.queue} stance=${turn.stance} tasks=[${tasks}]${turn.remember.length ? ` remember=${JSON.stringify(turn.remember)}` : ''}`;
-        }
-        case 'rejected':
-            return `rejected: ${event.errors.join(' ')}`;
-        case 'said':
-            return `says: ${event.text}`;
-        case 'task_started':
-            return `task started: ${task(event.task)}`;
-        case 'step_started':
-            return `step: ${event.step.kind} ${event.step.item} x${event.step.count}`;
-        case 'progress':
-            return `progress: ${event.item} = ${event.have}`;
-        case 'exploring':
-            return `exploring for ${event.searchFor.slice(0, 4).join(', ')}`;
-        case 'digging':
-            return `digging: ${event.remaining} blocks left`;
-        case 'building':
-            return `building: ${event.remaining} blocks left`;
-        case 'lighting':
-            return `lighting: ${event.remaining} torches to place`;
-        case 'filling':
-            return `filling: ${event.remaining} blocks to put back`;
-        case 'sheltering':
-            return `sheltering: ${event.why}`;
-        case 'task_finished': {
-            const { report } = event;
-            return report.outcome === 'done'
-                ? `task done: ${task(report.task)}`
-                : `task BLOCKED (${report.reason}, ${report.subject}): ${task(report.task)} ${report.detail}`;
-        }
-        case 'interrupted':
-        case 'resumed':
-        case 'queue_empty':
-        case 'settled':
-            return event.type;
-    }
-}
 
 // The server may still be starting: keep trying for a while before giving up.
 const socket = io(`http://localhost:${port}`, { reconnectionDelay: 500, reconnectionDelayMax: 500 });
@@ -100,12 +64,18 @@ socket.once('connect', async () => {
 
     socket.on('companion-event', (name: string, event: Event) => {
         if (name !== bot) return;
-        const line = describe(event);
-        if (line) console.log(`${stamp()} ${line}`);
+        // A bot running code from before the monitor sends bare events, with no level.
+        const level = event.level ?? 'info';
+        if (level === 'error') errors++;
+        if (level !== 'debug' || showTrace) {
+            const line = describeRecord(event);
+            if (line) console.log(`${stamp()} ${level === 'warn' || level === 'error' ? '!! ' : ''}${line}`);
+        }
         if (event.type === 'settled') {
             clearTimeout(deadline);
             socket.close();
-            process.exit(0);
+            if (errors > 0) console.log(`${stamp()} settled with ${errors} error(s) recorded`);
+            process.exit(errors > 0 ? 3 : 0);
         }
     });
     console.log(`${stamp()} ${player}: ${message}`);

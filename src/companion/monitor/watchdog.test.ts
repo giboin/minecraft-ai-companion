@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { traced, traceTo, type Trace } from '../bricks/trace.ts';
+import type { BrickBot } from '../bricks/types.ts';
+import type { Task } from '../types.ts';
+import { Monitor, type MonitorRecord } from './monitor.ts';
+import { type Sample, Watchdog } from './watchdog.ts';
+
+const task: Task = { type: 'obtain', items: ['oak_log'], count: 4 } as Task;
+const at = (x: number) => ({ x, y: 64, z: 0 });
+const sample = (now: number, x = 0, extra: Partial<Sample> = {}): Sample => ({ now, at: at(x), health: 20, food: 20, air: 20, busy: true, ...extra });
+const codes = (warnings: { code: string }[]) => warnings.map(warning => warning.code);
+
+describe('watchdog', () => {
+    it('warns once when a task stands still, and again only after it moved', () => {
+        const dog = new Watchdog();
+        dog.observe({ type: 'task_started', task }, 0);
+        assert.deepEqual(codes(dog.sample(sample(0))), []);
+        assert.deepEqual(codes(dog.sample(sample(60_000))), []);
+        assert.deepEqual(codes(dog.sample(sample(91_000))), ['stuck']);
+        assert.deepEqual(codes(dog.sample(sample(120_000))), []);
+        // A stride resets it.
+        dog.sample(sample(121_000, 5));
+        assert.deepEqual(codes(dog.sample(sample(215_000, 5))), ['stuck']);
+    });
+
+    it('does not call a bot stuck while it puts blocks down, nor when it has no task', () => {
+        const dog = new Watchdog();
+        dog.observe({ type: 'task_started', task }, 0);
+        dog.sample(sample(0));
+        for (let t = 10_000; t < 200_000; t += 10_000) {
+            dog.observe({ type: 'brick', brick: 'place', target: 'cobblestone 1,64,0', ok: true, took: 100 }, t);
+            dog.observe({ type: 'building', remaining: 10 }, t);
+            assert.deepEqual(codes(dog.sample(sample(t))), []);
+        }
+        const idle = new Watchdog();
+        idle.sample(sample(0, 0, { busy: false }));
+        assert.deepEqual(codes(idle.sample(sample(500_000, 0, { busy: false }))), []);
+    });
+
+    it('leaves a bot dug in against monsters alone', () => {
+        const dog = new Watchdog();
+        dog.observe({ type: 'task_started', task }, 0);
+        dog.sample(sample(0));
+        dog.observe({ type: 'sheltering', why: 'three zombies' }, 30_000);
+        assert.deepEqual(codes(dog.sample(sample(125_000))), []);
+    });
+
+    it('warns when a busy bot moves around for minutes without getting any closer', () => {
+        const dog = new Watchdog();
+        dog.observe({ type: 'task_started', task }, 0);
+        let warned: string[] = [];
+        for (let t = 0; t <= 310_000; t += 10_000) warned = [...warned, ...codes(dog.sample(sample(t, t / 1000)))];
+        assert.deepEqual(warned, ['no_progress']);
+    });
+
+    it('warns on the same brick failing on the same target, not on different targets', () => {
+        const dog = new Watchdog();
+        const fail = (target: string, t: number) => codes(dog.observe({ type: 'brick', brick: 'break', target, ok: false, why: 'out_of_reach', detail: '', took: 5 }, t));
+        assert.deepEqual([...fail('1,2,3', 0), ...fail('1,2,3', 1000)], []);
+        assert.deepEqual(fail('1,2,3', 2000), ['failing_loop']);
+        // Once per window.
+        assert.deepEqual(fail('1,2,3', 3000), []);
+        assert.deepEqual([...fail('4,5,6', 0), ...fail('7,8,9', 0), ...fail('9,9,9', 0)], []);
+        // Failed walks are counted from the path-finder, not from the brick.
+        const walk: Trace = { type: 'brick', brick: 'go_to', target: 'cell=1,2,3', ok: false, why: 'no_way', took: 5 };
+        assert.deepEqual(codes([0, 1, 2].flatMap(t => dog.observe(walk, t))), []);
+        const path: Trace = { type: 'path', goal: 'GoalNear 1,2,3', ok: false, took: 5, error: 'No path' };
+        assert.deepEqual(codes([0, 1, 2].flatMap(t => dog.observe(path, t))), ['failing_loop']);
+    });
+
+    it('warns when a rule keeps refusing the same act', () => {
+        const dog = new Watchdog();
+        const refused: Trace = { type: 'refused', rule: 'footing', act: 'dig', at: '1,63,0', holding: 'stone_pickaxe', reason: 'I am standing on that stone' };
+        assert.deepEqual(codes([0, 1000, 2000].flatMap(t => dog.observe(refused, t))), ['refusal_loop']);
+    });
+
+    it('warns when the plan keeps changing with nothing gained', () => {
+        const dog = new Watchdog();
+        dog.observe({ type: 'task_started', task }, 0);
+        const plans = Array.from({ length: 8 }, (_, i) => codes(dog.observe({ type: 'plan', outline: `plan ${i % 2}`, steps: 3 }, i))).flat();
+        assert.deepEqual(plans, ['plan_churn']);
+        dog.observe({ type: 'progress', item: 'oak_log', have: 1 }, 10);
+        assert.deepEqual(codes(dog.observe({ type: 'plan', outline: 'again', steps: 3 }, 11)), []);
+    });
+
+    it('calls a block the dry run should have foreseen a broken promise, not something still growing', () => {
+        const dog = new Watchdog();
+        const blocked = (reason: 'step_failed' | 'not_ready') => codes(dog.observe({ type: 'task_finished', report: { outcome: 'blocked', task, reason, subject: 'oak_log', detail: '' }, dropped: [] }, 0));
+        assert.deepEqual(blocked('step_failed'), ['broken_promise']);
+        assert.deepEqual(blocked('not_ready'), []);
+    });
+
+    it('warns when the LLM is refused twice in a row, not when a retry is accepted', () => {
+        const dog = new Watchdog();
+        const turn = { type: 'turn', trigger: 'player', turn: {} } as never;
+        const rejected = { type: 'rejected', errors: ['no such item'] } as const;
+        assert.deepEqual(codes([...dog.observe(turn, 0), ...dog.observe(rejected, 0), ...dog.observe(turn, 1), ...dog.observe({ type: 'said', text: 'ok' }, 2)]), []);
+        assert.deepEqual(codes([...dog.observe(turn, 3), ...dog.observe(rejected, 3), ...dog.observe(turn, 4), ...dog.observe(rejected, 4)]), ['rejected_twice']);
+    });
+
+    it('warns about the body once per crossing', () => {
+        const dog = new Watchdog();
+        assert.deepEqual(codes(dog.sample(sample(0, 0, { busy: false }))), []);
+        assert.deepEqual(codes(dog.sample(sample(2000, 0, { busy: false, health: 13 }))), ['hurt']);
+        assert.deepEqual(codes(dog.sample(sample(4000, 0, { busy: false, health: 5, food: 4, air: 3 }))), ['low_health', 'starving', 'drowning']);
+        assert.deepEqual(codes(dog.sample(sample(6000, 0, { busy: false, health: 5, food: 4, air: 3 }))), []);
+    });
+});
+
+describe('monitor', () => {
+    it('journals every record with its level, and the watchdog warnings with where the bot was', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'monitor-'));
+        const path = join(dir, 'events.jsonl');
+        const sent: MonitorRecord[] = [];
+        const monitor = new Monitor({ path, broadcast: record => sent.push(record), now: () => 1_000 });
+        monitor.startSampling(() => null, () => ({ at: at(3), health: 12, food: 18, air: 20, dimension: 'overworld', task }), 60_000);
+        monitor.begin(false);
+        const refused: Trace = { type: 'refused', rule: 'flood', act: 'dig', at: '1,2,3', holding: 'nothing', reason: 'lava behind' };
+        for (let i = 0; i < 3; i++) monitor.trace(refused);
+        monitor.observe({ type: 'llm_failed', error: 'ECONNREFUSED' });
+        monitor.dispose();
+
+        const lines = readFileSync(path, 'utf8').trim().split('\n').map(line => JSON.parse(line) as MonitorRecord);
+        assert.deepEqual(lines.map(line => `${line.level} ${line.type}`), ['info session', 'info refused', 'info refused', 'info refused', 'warn warning', 'error llm_failed']);
+        assert.deepEqual(lines[4]?.context?.at, at(3));
+        assert.equal(sent.length, lines.length);
+        assert.deepEqual(lines.map(line => line.seq), [1, 2, 3, 4, 5, 6]);
+    });
+
+    it('survives a watcher that throws and a record that cannot be written as it is', () => {
+        const monitor = new Monitor({ broadcast: () => { throw new Error('socket gone'); } });
+        const cyclic: Record<string, unknown> = {};
+        cyclic.self = cyclic;
+        assert.doesNotThrow(() => monitor.observe({ type: 'said', text: 'hi', extra: cyclic } as never));
+    });
+});
+
+describe('traced bricks', () => {
+    it('tell the watcher of their bot what they did, and nothing when nobody watches', async () => {
+        const bot = {} as BrickBot;
+        const seen: Trace[] = [];
+        const breakIt = traced('break', async (_bot: BrickBot, cell: { x: number; y: number; z: number }) => (cell.x > 0 ? { ok: true as const } : { ok: false as const, why: 'no_target' as const, detail: 'air' }));
+        await breakIt(bot, { x: 1, y: 2, z: 3 });
+        assert.equal(seen.length, 0);
+        traceTo(bot, trace => seen.push(trace));
+        await breakIt(bot, { x: 1, y: 2, z: 3 });
+        await breakIt(bot, { x: -1, y: 2, z: 3 });
+        assert.deepEqual(
+            seen.map(trace => (trace.type === 'brick' ? `${trace.brick} ${trace.target} ${trace.ok} ${trace.why ?? ''}` : trace.type)),
+            ['break 1,2,3 true ', 'break -1,2,3 false no_target'],
+        );
+    });
+});

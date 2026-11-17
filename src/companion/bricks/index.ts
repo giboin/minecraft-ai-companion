@@ -1,10 +1,36 @@
 // The seventeen bricks, in one place. See types.ts for what a brick is and is not.
+//
+// Every brick that reports whether it did its one thing is handed out traced (trace.ts):
+// whoever strings bricks together goes through this file, so whatever watches the bot sees
+// each gesture and its outcome without the compositions saying anything.
+import * as blocks from './blocks.ts';
+import * as entities from './entities.ts';
+import * as items from './items.ts';
+import * as move from './move.ts';
+import * as senses from './senses.ts';
+import { traced } from './trace.ts';
+
 export { addRule, hasPermit, installHands, permitted, Refused, refusals, rulesInForce, type Act, type Rule } from './hands.ts';
 export { BURROW, enforceCaution, CAUTION, CLEARING, HAZARD, keepOwnBlocks, penned, spared, type OwnStore } from './rules.ts';
-export { halt } from './move.ts';
-export { goTo, DETERMINED, LIGHT_FOOTED, type Destination, type Gait } from './move.ts';
-export { breakBlock, placeBlock, useOnBlock, activateBlock, TOP } from './blocks.ts';
-export { attack, useOnEntity } from './entities.ts';
-export { hold, useItem, transform, moveItems, toss, pickUp, type Move, type Wear } from './items.ts';
-export { wait, look, blockAt, creatures, say, write, type Glance } from './senses.ts';
+export { traceTo, type Trace } from './trace.ts';
+export { halt, DETERMINED, LIGHT_FOOTED, type Destination, type Gait } from './move.ts';
+export { TOP } from './blocks.ts';
+export { type Move, type Wear } from './items.ts';
+export { look, blockAt, creatures, say, type Glance } from './senses.ts';
 export { type BrickBot, type Cell, type Done, type Failure, done, failed, REACH, sleep } from './types.ts';
+
+export const goTo = traced('go_to', move.goTo);
+export const breakBlock = traced('break', blocks.breakBlock);
+export const placeBlock = traced('place', blocks.placeBlock);
+export const useOnBlock = traced('use_on_block', blocks.useOnBlock);
+export const activateBlock = traced('activate', blocks.activateBlock);
+export const attack = traced('attack', entities.attack);
+export const useOnEntity = traced('use_on_entity', entities.useOnEntity);
+export const hold = traced('hold', items.hold);
+export const useItem = traced('use_item', items.useItem);
+export const transform = traced('transform', items.transform);
+export const moveItems = traced('move_items', items.moveItems);
+export const toss = traced('toss', items.toss);
+export const pickUp = traced('pick_up', items.pickUp);
+export const wait = traced('wait', senses.wait);
+export const write = traced('write', senses.write);

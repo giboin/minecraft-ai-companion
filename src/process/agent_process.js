@@ -1,6 +1,14 @@
 import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 import { logoutAgent } from '../mindcraft/mindserver.js';
+import { appendLine } from '../companion/monitor/journal.ts';
+
+// The agent journals its own life, but not a death it does not see coming (SIGKILL, out of
+// memory) nor what happens after it: this side writes how the process ended into the same journal.
+function journalExit(name, level, code, signal, message) {
+    const now = Date.now();
+    appendLine(`./bots/${name}/events.jsonl`, { type: 'process_exit', t: new Date(now).toISOString(), ms: now, level, session: 'mindserver', code, signal, message });
+}
 
 const init_agent_path = fileURLToPath(new URL('./init_agent.js', import.meta.url));
 
@@ -34,6 +42,10 @@ export class AgentProcess {
             this.running = false;
             logoutAgent(this.name);
             
+            const restarting = code !== 0 && code <= 1 && signal !== 'SIGINT' && Date.now() - last_restart >= 10000;
+            // Killed by a signal nobody sent on purpose, or a crash loop: worth an error.
+            const level = signal && signal !== 'SIGINT' && signal !== 'SIGTERM' ? 'error' : 'info';
+            journalExit(this.name, level, code, signal, restarting ? 'restarting the agent' : 'not restarted');
             if (code > 1) {
                 console.log(`Ending task`);
                 process.exit(code);
@@ -43,6 +55,7 @@ export class AgentProcess {
                 // agent must run for at least 10 seconds before restarting
                 if (Date.now() - last_restart < 10000) {
                     console.error(`Agent process exited too quickly and will not be restarted.`);
+                    journalExit(this.name, 'error', code, signal, 'crash loop: the agent died within 10 s of its start and is not restarted');
                     return;
                 }
                 console.log('Restarting agent...');

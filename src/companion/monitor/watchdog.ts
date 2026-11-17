@@ -1,0 +1,267 @@
+// What looks wrong, worked out from what the bot reports and from where it stands. The
+// watchdog acts on nothing: it turns a stream of events and samples into warnings, for
+// whoever reads the journal or watches the bot live (scripts/ask.ts). A warning is a
+// suspicion, not a verdict: the engine has its own patience and decides for itself.
+//
+// Pure: time comes in with each call, so the tests drive it with made-up clocks.
+import type { Trace } from '../bricks/trace.ts';
+import type { ObserverEvent } from '../companion.ts';
+import type { Position, TaskBlockReason } from '../types.ts';
+
+export type WarningCode =
+    /** A task is running and nothing has changed for a while: not a step, not a block, not a stride. */
+    | 'stuck'
+    /** The bot moves and acts, but what the task wants has not come any closer for a long time. */
+    | 'no_progress'
+    /** The same brick on the same target, or the same walk, failing again and again. */
+    | 'failing_loop'
+    /** A rule of caution refusing the same act again and again: someone keeps asking for it. */
+    | 'refusal_loop'
+    /** The plan keeps changing with nothing gained in between: the planner hesitates between ways. */
+    | 'plan_churn'
+    | 'hurt'
+    | 'low_health'
+    | 'starving'
+    | 'drowning'
+    /** Validated, dry-run, accepted, and then blocked for a reason the dry run should have seen. */
+    | 'broken_promise'
+    /** The LLM answered twice in a row with a turn the validator refused. */
+    | 'rejected_twice';
+
+export interface Warning {
+    readonly code: WarningCode;
+    readonly message: string;
+}
+
+/** What the monitor reads off the bot every couple of seconds. */
+export interface Sample {
+    readonly now: number;
+    readonly at: Position;
+    readonly health: number;
+    readonly food: number;
+    /** Breath left, out of 20. */
+    readonly air: number;
+    /** A task is in the queue. */
+    readonly busy: boolean;
+}
+
+export type Watched = ObserverEvent | Trace;
+
+export const LIMITS = {
+    stuckMs: 90_000,
+    /** Moving less than this from where it was is not moving. */
+    stuckDistance: 2,
+    noProgressMs: 5 * 60_000,
+    loopCount: 3,
+    loopWindowMs: 60_000,
+    refusalCount: 3,
+    refusalWindowMs: 15_000,
+    churnPlans: 8,
+    /** Dug in, waiting for monsters to go: standing still is the point. */
+    shelterGraceMs: 2 * 60_000,
+    hurtDrop: 6,
+    hurtEveryMs: 30_000,
+    lowHealth: 6,
+    healthyAgain: 12,
+    starving: 6,
+    fedAgain: 10,
+    drowning: 6,
+};
+export type Limits = typeof LIMITS;
+
+/** What the dry run of validate.ts is meant to rule out: when a task ends on one of these, the promise was broken. */
+const PROMISED: ReadonlySet<TaskBlockReason> = new Set<TaskBlockReason>(['step_failed', 'unreachable', 'missing_blocks', 'unsafe', 'hazard', 'unsupported', 'unknown_item', 'too_big', 'unknown_place']);
+
+/** Bricks whose success changes the world or the bags: the bot is doing something. */
+const WORKING_BRICKS: ReadonlySet<string> = new Set(['break', 'place', 'use_on_block', 'activate', 'attack', 'use_on_entity', 'transform', 'move_items', 'toss', 'pick_up', 'write']);
+/** Bricks whose failure says little on its own: walks are counted by the path-finder, a wait times out by design. */
+const UNCOUNTED_FAILURES: ReadonlySet<string> = new Set(['go_to', 'wait']);
+
+interface Repeats {
+    times: number[];
+    warnedAt: number;
+}
+
+const far = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+const where = (at: Position) => `${at.x},${at.y},${at.z}`;
+
+export class Watchdog {
+    private readonly limits: Limits;
+    private busy = false;
+    private anchor: Position | null = null;
+    private lastAdvance = 0;
+    private lastProgress = 0;
+    private stuckWarned = false;
+    private noProgressWarned = false;
+    private shelteredAt = -Infinity;
+    private plansSinceGain = 0;
+    private churnWarned = false;
+    private readonly failures = new Map<string, Repeats>();
+    private readonly refusals = new Map<string, Repeats>();
+    private awaitingVerdict = false;
+    private rejections = 0;
+    private lastHealth: number | null = null;
+    private lastHurt = -Infinity;
+    private lowHealth = false;
+    private starving = false;
+    private drowning = false;
+
+    constructor(limits: Partial<Limits> = {}) {
+        this.limits = { ...LIMITS, ...limits };
+    }
+
+    observe(event: Watched, now: number): Warning[] {
+        const warnings: Warning[] = [];
+        // A turn the validator did not refuse right after: accepted.
+        if (this.awaitingVerdict && event.type !== 'rejected') {
+            this.awaitingVerdict = false;
+            this.rejections = 0;
+        }
+        switch (event.type) {
+            case 'task_started':
+                this.restart(now);
+                break;
+            case 'task_finished': {
+                this.gained(now);
+                const { report } = event;
+                if (report.outcome === 'blocked' && PROMISED.has(report.reason)) {
+                    warnings.push({ code: 'broken_promise', message: `accepted, then blocked (${report.reason}, ${report.subject}): ${JSON.stringify(report.task)}${report.detail ? ` — ${report.detail}` : ''}` });
+                }
+                break;
+            }
+            case 'step_started':
+                this.advanced(now);
+                break;
+            case 'progress':
+            case 'building':
+            case 'digging':
+            case 'lighting':
+            case 'filling':
+                this.gained(now);
+                break;
+            case 'sheltering':
+                this.shelteredAt = now;
+                this.advanced(now);
+                break;
+            case 'plan':
+                if (++this.plansSinceGain >= this.limits.churnPlans && !this.churnWarned) {
+                    this.churnWarned = true;
+                    warnings.push({ code: 'plan_churn', message: `${this.plansSinceGain} different plans with nothing gained; the latest: ${event.outline.slice(0, 300)}` });
+                }
+                break;
+            case 'turn':
+                this.awaitingVerdict = true;
+                break;
+            case 'rejected':
+                this.awaitingVerdict = false;
+                if (++this.rejections >= 2) {
+                    this.rejections = 0;
+                    warnings.push({ code: 'rejected_twice', message: `the LLM was refused twice in a row: ${event.errors.join(' ')}` });
+                }
+                break;
+            case 'brick':
+                if (event.ok) {
+                    this.failures.delete(`${event.brick} ${event.target}`);
+                    if (WORKING_BRICKS.has(event.brick)) this.advanced(now);
+                } else if (!UNCOUNTED_FAILURES.has(event.brick)) {
+                    const warning = this.repeated(this.failures, `${event.brick} ${event.target}`, now, this.limits.loopCount, this.limits.loopWindowMs);
+                    if (warning) warnings.push({ code: 'failing_loop', message: `${event.brick} ${event.target} failed ${warning} times within ${this.limits.loopWindowMs / 1000} s (${event.why}${event.detail ? `: ${event.detail}` : ''})` });
+                }
+                break;
+            case 'path':
+                if (event.ok) {
+                    this.failures.delete(`path ${event.goal}`);
+                } else {
+                    const warning = this.repeated(this.failures, `path ${event.goal}`, now, this.limits.loopCount, this.limits.loopWindowMs);
+                    if (warning) warnings.push({ code: 'failing_loop', message: `no path to ${event.goal}, ${warning} times within ${this.limits.loopWindowMs / 1000} s (${event.error ?? 'no reason given'})` });
+                }
+                break;
+            case 'refused': {
+                const warning = this.repeated(this.refusals, `${event.rule} ${event.act} ${event.at}`, now, this.limits.refusalCount, this.limits.refusalWindowMs);
+                if (warning) warnings.push({ code: 'refusal_loop', message: `rule ${event.rule} refused ${event.act} at ${event.at || '?'} ${warning} times (${event.reason}): whoever asks does not take no for an answer` });
+                break;
+            }
+            default:
+                break;
+        }
+        return warnings;
+    }
+
+    sample(sample: Sample): Warning[] {
+        const warnings: Warning[] = [];
+        const { now } = sample;
+        if (sample.busy && !this.busy) this.restart(now);
+        this.busy = sample.busy;
+
+        if (!this.anchor || far(this.anchor, sample.at) >= this.limits.stuckDistance) {
+            this.anchor = sample.at;
+            this.advanced(now);
+        }
+        if (this.busy) {
+            const sheltering = now - this.shelteredAt < this.limits.shelterGraceMs;
+            if (!sheltering && !this.stuckWarned && now - this.lastAdvance >= this.limits.stuckMs) {
+                this.stuckWarned = true;
+                warnings.push({ code: 'stuck', message: `nothing done and no stride taken for ${Math.round((now - this.lastAdvance) / 1000)} s, at ${where(sample.at)}` });
+            }
+            if (!this.noProgressWarned && now - this.lastProgress >= this.limits.noProgressMs) {
+                this.noProgressWarned = true;
+                warnings.push({ code: 'no_progress', message: `the task has not come any closer for ${Math.round((now - this.lastProgress) / 60_000)} min (now at ${where(sample.at)})` });
+            }
+        }
+
+        // The body: one warning when a threshold is crossed, again only once it has recovered.
+        if (this.lastHealth !== null && this.lastHealth - sample.health >= this.limits.hurtDrop && now - this.lastHurt >= this.limits.hurtEveryMs) {
+            this.lastHurt = now;
+            warnings.push({ code: 'hurt', message: `lost ${this.lastHealth - sample.health} health in one sample (${sample.health}/20) at ${where(sample.at)}` });
+        }
+        this.lastHealth = sample.health;
+        if (!this.lowHealth && sample.health <= this.limits.lowHealth) {
+            this.lowHealth = true;
+            warnings.push({ code: 'low_health', message: `health ${sample.health}/20 at ${where(sample.at)}` });
+        } else if (sample.health >= this.limits.healthyAgain) this.lowHealth = false;
+        if (!this.starving && sample.food <= this.limits.starving) {
+            this.starving = true;
+            warnings.push({ code: 'starving', message: `food ${sample.food}/20` });
+        } else if (sample.food >= this.limits.fedAgain) this.starving = false;
+        if (!this.drowning && sample.air <= this.limits.drowning) {
+            this.drowning = true;
+            warnings.push({ code: 'drowning', message: `breath ${sample.air}/20 at ${where(sample.at)}` });
+        } else if (sample.air >= 20) this.drowning = false;
+        return warnings;
+    }
+
+    /** A new task, or one picked up after a pause: the clocks start again. */
+    private restart(now: number): void {
+        this.gained(now);
+        this.noProgressWarned = false;
+    }
+
+    /** Something was done: not stuck, though not necessarily any closer. */
+    private advanced(now: number): void {
+        this.lastAdvance = now;
+        this.stuckWarned = false;
+    }
+
+    /** What the task wants came closer. */
+    private gained(now: number): void {
+        this.advanced(now);
+        this.lastProgress = now;
+        this.noProgressWarned = false;
+        this.plansSinceGain = 0;
+        this.churnWarned = false;
+    }
+
+    /** Count one more of the same thing; the count to report when it calls for a warning, else null. */
+    private repeated(counts: Map<string, Repeats>, key: string, now: number, count: number, windowMs: number): number | null {
+        const entry = counts.get(key) ?? { times: [], warnedAt: -Infinity };
+        entry.times = [...entry.times.filter(time => now - time < windowMs), now];
+        counts.set(key, entry);
+        // Old keys are dropped now and then, so a long session does not keep every target it ever missed.
+        if (counts.size > 200) {
+            for (const [other, value] of counts) if (value.times.every(time => now - time >= windowMs)) counts.delete(other);
+        }
+        if (entry.times.length < count || now - entry.warnedAt < windowMs) return null;
+        entry.warnedAt = now;
+        return entry.times.length;
+    }
+}
