@@ -20,9 +20,15 @@ export class History {
         this.max_messages = settings.max_messages;
 
         // Number of messages to remove from current history and save into memory
-        this.summary_chunk_size = 5; 
+        this.summary_chunk_size = 5;
         // chunking reduces expensive calls to promptMemSaving and appendFullHistory
         // and improves the quality of the memory summary
+
+        // The summary runs in the background, one at a time: a player waits for no summary before
+        // being answered, and two summaries never start from the same old notes and overwrite each
+        // other. Bumped by clear(), so that a summary of turns that are gone is dropped.
+        this.summarizing = null;
+        this.generation = 0;
     }
 
     getHistory() { // expects an Examples object
@@ -67,25 +73,48 @@ export class History {
             content = `${name}: ${content}`;
         }
         this.turns.push({role, content});
-
-        if (this.turns.length >= this.max_messages) {
-            let chunk = this.turns.splice(0, this.summary_chunk_size);
-            while (this.turns.length > 0 && this.turns[0].role === 'assistant')
-                chunk.push(this.turns.shift()); // remove until turns starts with system/user message
-
-            await this.summarizeMemories(chunk);
-            await this.appendFullHistory(chunk);
-        }
+        // Saved at once: a crash between two answers must not lose what happened in between.
+        this.save();
+        this.summarizeOverflow();
     }
 
-    async save() {
+    /**
+     * Fold the oldest turns into the summary once the window is full. They stay in the window
+     * until their summary is written, so the model never loses sight of them in between; turns
+     * that arrive meanwhile are only appended, which keeps the indices of the chunk valid.
+     */
+    summarizeOverflow() {
+        // Written so that a missing max_messages setting means "never", not "always" (an empty chunk in a loop).
+        if (this.summarizing || !(this.turns.length >= this.max_messages) || this.turns.length === 0) return;
+        let size = Math.min(this.summary_chunk_size, this.turns.length);
+        while (size < this.turns.length && this.turns[size].role === 'assistant')
+            size++; // the window must go on starting with a system or user message
+        const chunk = this.turns.slice(0, size);
+        const generation = this.generation;
+        this.summarizing = (async () => {
+            try {
+                await this.summarizeMemories(chunk);
+                if (generation !== this.generation) return;
+                this.turns.splice(0, size);
+                this.save();
+                await this.appendFullHistory(chunk);
+            } catch (error) {
+                // The turns stay in the window: the next message tries again.
+                console.error('Failed to summarize history:', error);
+            } finally {
+                this.summarizing = null;
+            }
+            if (generation === this.generation) this.summarizeOverflow();
+        })();
+    }
+
+    save() {
         try {
             const data = {
                 memory: this.memory,
                 turns: this.turns,
             };
             writeFileSync(this.memory_fp, JSON.stringify(data, null, 2));
-            console.log('Saved memory to:', this.memory_fp);
         } catch (error) {
             console.error('Failed to save history:', error);
             throw error;
@@ -110,6 +139,7 @@ export class History {
     }
 
     clear() {
+        this.generation++;
         this.turns = [];
         this.memory = '';
     }

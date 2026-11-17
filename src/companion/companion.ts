@@ -80,6 +80,22 @@ const MAX_RECOVERY_DISTANCE = 300;
  */
 const JOURNAL_SHOWN = 5;
 
+/**
+ * A turn as it goes back into the conversation: only the fields that say something. A full turn
+ * is mostly defaults ("keep", [], null) and was the heaviest part of the window for a small model.
+ * The output schema still forces the full form, so the model is not taught to leave fields out.
+ */
+export function compactTurn(turn: Turn): string {
+    const said = (value: unknown) => value !== null && !(Array.isArray(value) && value.length === 0);
+    const kept: Record<string, unknown> = {};
+    if (turn.queue !== 'keep') kept['queue'] = turn.queue;
+    if (turn.tasks.length > 0) kept['tasks'] = turn.tasks.map(task => Object.fromEntries(Object.entries(task).filter(([, value]) => said(value))));
+    if (turn.stance !== 'keep') kept['stance'] = turn.stance;
+    if (turn.remember.length > 0) kept['remember'] = turn.remember;
+    if (turn.reply.trim()) kept['reply'] = turn.reply.trim();
+    return JSON.stringify(kept);
+}
+
 /** Dying this many times within this long means the bot is out of its depth: it stops instead of going back for more. */
 export const DEATHS_TOO_MANY = 2;
 export const DEATHS_WINDOW_MS = 10 * 60_000;
@@ -355,13 +371,17 @@ export class Companion {
             .map(([label]) => label)
             .join(', ');
         const position = world.position();
+        // An outcome still in the conversation window is already there as a SYSTEM line: saying it
+        // twice costs tokens and reads as two events. The state line carries those the window has lost.
+        const inWindow = new Set(this.options.history.getHistory().map(turn => turn.content));
+        const lately = this.options.memory.recentJournal(JOURNAL_SHOWN).filter(text => !inWindow.has(text));
         return [
             `[STATE] Health ${vitals.health}/20, food ${vitals.food}/20, ${vitals.night ? 'night' : 'day'}. Position ${position.x} ${position.y} ${position.z}.`,
             `Inventory: ${inventory || 'empty'}.`,
             `Current task: ${current ? describeTask(current) : 'none'}${queued.length > 0 ? `, then: ${queued.map(describeTask).join('; ')}` : ''}.`,
             `Stance: ${describeStance(stance)}.`,
             `In sight: ${inSight || 'nothing notable'}.`,
-            `Lately, oldest first: ${this.options.memory.recentJournal(JOURNAL_SHOWN).join(' | ') || 'nothing yet'}`,
+            `Earlier outcomes, oldest first: ${lately.join(' | ') || 'none beyond the conversation'}`,
         ].join('\n');
     }
 
@@ -387,7 +407,7 @@ export class Companion {
         this.options.observe?.({ type: 'turn', trigger: trigger.kind, turn });
         if (!validation.ok) {
             this.options.observe?.({ type: 'rejected', errors: validation.errors });
-            await history.add(name, JSON.stringify(turn));
+            await history.add(name, compactTurn(turn));
             if (!trigger.retried) {
                 await history.add(
                     'system',
@@ -413,7 +433,7 @@ export class Companion {
             stance = null;
         }
 
-        await history.add(name, JSON.stringify(turn));
+        await history.add(name, compactTurn(turn));
         if (turn.reply.trim()) this.say(turn.reply.trim());
         this.clearReports();
 
