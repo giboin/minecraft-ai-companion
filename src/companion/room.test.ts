@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cellKey, fillColumns, roomCells, roomProblem, torchSpots } from './room.ts';
+import { cellKey, fillColumns, liquidBeside, openRoof, roomCells, roomProblem, underGround } from './room.ts';
 
 const origin = { x: 100, y: 64, z: 200 };
 const key = (p: { x: number; y: number; z: number }) => `${p.x},${p.y},${p.z}`;
@@ -59,18 +59,6 @@ test('limits', () => {
     assert.match(roomProblem({ width: 4, length: 5, height: 3, depth: 200 }) ?? '', /depth/);
 });
 
-test('torches: one in a small room, a grid in a large one, some in long stairs', () => {
-    const site = { origin, facing: 'north' as const };
-    assert.equal(torchSpots({ width: 3, length: 3, height: 2, depth: 2 }, site).length, 1);
-    const large = torchSpots({ width: 14, length: 14, height: 3, depth: 13 }, site);
-    // Two in the 13 steps, then a 2 by 2 grid: spots at 2 and 8 cover 14 blocks.
-    assert.equal(large.length, 2 + 2 * 2);
-    // All on a floor block that is part of the dig.
-    const { stairs, room } = roomCells({ width: 14, length: 14, height: 3, depth: 13 }, site);
-    const cells = new Set([...stairs, ...room].map(cellKey));
-    assert.ok(large.every(spot => cells.has(cellKey(spot))));
-});
-
 test('filling never stands on a block already filled, nor inside the column being filled', () => {
     const spec = { width: 5, length: 4, height: 3, depth: 3 };
     const site = { origin, facing: 'east' as const };
@@ -102,4 +90,38 @@ test('only blocks that were dug are put back', () => {
     const cells = fillColumns(spec, site, dug).flatMap(column => column.cells);
     assert.equal(cells.length, dug.length);
     assert.ok(cells.every(cell => cell.y <= origin.y));
+});
+
+test('a room is under ground only when its ceiling is: dug from the top of a slope, it is not', () => {
+    const spec = { width: 5, length: 7, height: 3, depth: 6 };
+    const site = { origin, facing: 'east' as const };
+    // Level ground at the bot's feet: six blocks down, the ceiling is rock.
+    const level = (p: { y: number }) => p.y < origin.y;
+    assert.equal(openRoof(spec, site, level), 0);
+    assert.equal(underGround(spec, site, level), null);
+    // The hill falls away eastwards, a block down for every two across: beside it, the room stands in the air.
+    const slope = (p: { x: number; y: number }) => p.y < origin.y - Math.floor((p.x - origin.x) / 2);
+    const found = underGround(spec, site, slope);
+    assert.ok(found && found.open > 0.25);
+    // Deeper, the same room is in the rock again.
+    assert.ok(found.depth !== null && found.depth > spec.depth);
+    assert.equal(underGround({ ...spec, depth: found.depth }, site, slope), null);
+    // At feet level on flat ground, it would be a trench under the sky.
+    assert.ok(underGround({ ...spec, depth: 0 }, site, level));
+});
+
+test('water or lava beside a block to dig is found before digging', () => {
+    const spec = { width: 3, length: 3, height: 2, depth: 0 };
+    const site = { origin, facing: 'north' as const };
+    const dry = () => 'stone';
+    assert.equal(liquidBeside(spec, site, dry), null);
+    // Just beyond the far wall of the room.
+    const far = { x: origin.x, y: origin.y, z: origin.z - 4 };
+    const wet = (p: { x: number; y: number; z: number }) => (key(p) === key(far) ? 'water' : 'stone');
+    assert.deepEqual(liquidBeside(spec, site, wet), { at: far, liquid: 'water' });
+});
+
+test('down a slope steeper than the stairs, no depth puts the room under ground', () => {
+    const steep = (p: { x: number; y: number }) => p.y < origin.y - (p.x - origin.x);
+    assert.deepEqual(underGround({ width: 5, length: 7, height: 3, depth: 6 }, { origin, facing: 'east' }, steep)?.depth, null);
 });

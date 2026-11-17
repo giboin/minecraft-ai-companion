@@ -252,33 +252,57 @@ export function shapeCells(shape: Exclude<Shape, { kind: 'space' }>, frame: Fram
 }
 
 /** Torches lit a block at 14 and lose one per block: one every six blocks keeps monsters from spawning. */
-const TORCH_SPACING = 6;
+/** Below this, monsters spawn and the player cannot see: a floor this dark wants a torch. */
+export const DARK = 8;
+/** A torch gives 14 and one level is lost per block: it keeps this far from it out of the dark. */
+const TORCH_REACH = 14 - DARK;
 
-/**
- * What to do with an open space the bot perceived (its walk-through cells).
- * Filling puts `block` everywhere; lighting puts torches on a grid over its floor,
- * the floor being the lowest cell of each column.
- */
-export function spaceCells(space: readonly Position[], mode: 'fill' | 'light', block: BlockName, anchor: Position): PlannedCell[] {
-    if (mode === 'fill') return space.map(cell => ({ ...cell, block }));
+/** The floor of a space: the lowest walk-through cell of each column, where one stands and a torch stands. */
+function floorsOf(space: readonly Position[]): Position[] {
     const floors = new Map<string, Position>();
     for (const cell of space) {
         const key = `${cell.x},${cell.z}`;
         const lowest = floors.get(key);
         if (!lowest || cell.y < lowest.y) floors.set(key, cell);
     }
-    const modulo = (n: number) => ((n % TORCH_SPACING) + TORCH_SPACING) % TORCH_SPACING;
-    const onGrid = [...floors.values()].filter(
-        cell => modulo(cell.x) === modulo(anchor.x) && modulo(cell.z) === modulo(anchor.z),
-    );
-    // A space too small or too crooked for the grid still gets one torch, as close to the anchor as possible.
-    if (onGrid.length === 0) {
-        const nearest = [...floors.values()].sort(
-            (a, b) => Math.hypot(a.x - anchor.x, a.z - anchor.z) - Math.hypot(b.x - anchor.x, b.z - anchor.z),
-        )[0];
-        if (nearest) onGrid.push(nearest);
+    return [...floors.values()];
+}
+
+/** Every floor cell of a space that is dark, as it is lit now. */
+export function darkFloors(space: readonly Position[], lightAt: (cell: Position) => number | null): Position[] {
+    return floorsOf(space).filter(cell => (lightAt(cell) ?? 0) < DARK);
+}
+
+/**
+ * Where torches go so that no floor of the space stays dark: only where it is dark now, each
+ * one where it brings the most dark floor into the light, the nearest to `from` among equals.
+ * A space already lit gets none. How far a torch reaches is counted in blocks, as the light
+ * spreads, so what a wall hides is found dark again when the space is looked at once more.
+ */
+export function torchCells(space: readonly Position[], lightAt: (cell: Position) => number | null, from: Position): PlannedCell[] {
+    const reach = (a: Position, b: Position) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.z - b.z);
+    const near = (cell: Position) => Math.hypot(cell.x - from.x, cell.y - from.y, cell.z - from.z);
+    let dark = darkFloors(space, lightAt).sort((a, b) => near(a) - near(b));
+    const torches: PlannedCell[] = [];
+    while (dark.length > 0) {
+        let best = dark[0]!;
+        let lit = 0;
+        for (const spot of dark) {
+            const count = dark.filter(cell => reach(cell, spot) <= TORCH_REACH).length;
+            if (count > lit) {
+                best = spot;
+                lit = count;
+            }
+        }
+        torches.push({ ...best, block: 'torch' });
+        dark = dark.filter(cell => reach(cell, best) > TORCH_REACH);
     }
-    return onGrid.map(cell => ({ ...cell, block: 'torch' }));
+    return torches;
+}
+
+/** Filling an open space the bot perceived (its walk-through cells): `block` everywhere. */
+export function spaceCells(space: readonly Position[], block: BlockName): PlannedCell[] {
+    return space.map(cell => ({ ...cell, block }));
 }
 
 /**

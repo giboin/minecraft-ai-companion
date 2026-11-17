@@ -50,6 +50,89 @@ export function blockAt(bot: BrickBot, cell: Cell): string | null {
 }
 
 /** Brick 15, continued: the creatures of some kinds within range, nearest first. */
+/** What gives light when put down, and how much: what a player lights a place with. */
+const EMITTERS: Readonly<Record<string, number>> = {
+    torch: 14,
+    wall_torch: 14,
+    soul_torch: 10,
+    soul_wall_torch: 10,
+    lantern: 15,
+    soul_lantern: 10,
+    glowstone: 15,
+    sea_lantern: 15,
+    jack_o_lantern: 15,
+    shroomlight: 15,
+    campfire: 15,
+    soul_campfire: 10,
+    lava: 15,
+    end_rod: 14,
+    ochre_froglight: 15,
+    verdant_froglight: 15,
+    pearlescent_froglight: 15,
+    redstone_torch: 7,
+    redstone_wall_torch: 7,
+};
+/** How far around a cell light sources are looked for: no light reaches further. */
+const EMITTER_SEARCH = 15;
+/** Light sources and their light are worked out again after this long: a torch just put down counts at once. */
+const LIGHT_MEMORY_MS = 300;
+const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
+
+interface LightField {
+    readonly at: number;
+    readonly around: Vec3;
+    /** Light given by the sources around, by cell key. */
+    readonly levels: Map<string, number>;
+}
+const fields = new WeakMap<BrickBot, LightField>();
+const keyOf = (x: number, y: number, z: number) => `${x},${y},${z}`;
+
+/**
+ * The light the sources around a cell give, spread as the game spreads it: through open cells,
+ * one level lost a block. Worked out by the bot itself, since the game sends light only with a
+ * chunk: what is dug or lit after that never comes, and the light the client holds goes stale.
+ */
+function fieldAround(bot: BrickBot, cell: Cell): LightField {
+    const known = fields.get(bot);
+    const now = Date.now();
+    if (known && now - known.at < LIGHT_MEMORY_MS && known.around.distanceTo(new Vec3(cell.x, cell.y, cell.z)) <= 4) return known;
+    const around = new Vec3(cell.x, cell.y, cell.z);
+    const ids = Object.keys(EMITTERS).flatMap(name => bot.registry.blocksByName[name]?.id ?? []);
+    const levels = new Map<string, number>();
+    const open = (x: number, y: number, z: number) => bot.blockAt(new Vec3(x, y, z))?.boundingBox === 'empty';
+    for (const source of bot.findBlocks({ matching: ids, maxDistance: EMITTER_SEARCH + 4, count: 64, point: around })) {
+        const level = EMITTERS[bot.blockAt(source)?.name ?? ''] ?? 0;
+        // Breadth first from the source: each ring one level darker, walls stopping it.
+        let ring = [[source.x, source.y, source.z] as const];
+        const seen = new Set([keyOf(source.x, source.y, source.z)]);
+        for (let lit = level; lit > 0 && ring.length > 0; lit--) {
+            const next: (readonly [number, number, number])[] = [];
+            for (const [x, y, z] of ring) {
+                const key = keyOf(x, y, z);
+                levels.set(key, Math.max(levels.get(key) ?? 0, lit));
+                for (const [dx, dy, dz] of SIDES) {
+                    const step = keyOf(x + dx, y + dy, z + dz);
+                    if (seen.has(step) || !open(x + dx, y + dy, z + dz)) continue;
+                    seen.add(step);
+                    next.push([x + dx, y + dy, z + dz]);
+                }
+            }
+            ring = next;
+        }
+    }
+    const field = { at: now, around, levels };
+    fields.set(bot, field);
+    return field;
+}
+
+/** How lit a cell is, 0 to 15: from the sky as the chunk came, or from the light sources around it, whichever is higher. */
+export function lightAround(bot: BrickBot, cell: Cell): number | null {
+    const here = bot.blockAt(new Vec3(cell.x, cell.y, cell.z));
+    if (!here) return null;
+    const lit = fieldAround(bot, cell).levels.get(keyOf(cell.x, cell.y, cell.z)) ?? 0;
+    return Math.max(here.light, here.skyLight, lit);
+}
+
 export function creatures(bot: BrickBot, kinds: readonly string[], range: number) {
     const here = bot.entity.position;
     return Object.values(bot.entities)

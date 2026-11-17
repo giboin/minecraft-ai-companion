@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { data, FakeGame } from '../fake_game.ts';
-import type { ExecutorEvent, ExecutorState, ItemName, Position, RoomRecord, Task } from '../types.ts';
+import type { ExecutorEvent, ExecutorState, ItemName, Position, RoomRecord, Task, Whereabouts } from '../types.ts';
 import { Engine } from './engine.ts';
+import { spotBeside } from './spots.ts';
 
 function setup() {
     const game = new FakeGame();
     const events: ExecutorEvent[] = [];
-    const places = new Map<string, Position>();
+    const noted: { kind: string; at: Position; detail?: string }[] = [];
+    // The places as a map, plus what the engine notes of what it builds.
+    const places = Object.assign(new Map<string, Position>(), {
+        note: (kind: string, at: Position, _where: Whereabouts, detail?: string) => void noted.push({ kind, at, ...(detail ? { detail } : {}) }),
+    });
     const rooms: RoomRecord[] = [];
     let saved: ExecutorState = { queue: [], stance: { kind: 'free' } };
     const executor = new Engine({
@@ -23,7 +28,7 @@ function setup() {
         sleep: () => new Promise(resolve => setImmediate(resolve)),
     });
     const reports = () => events.flatMap(event => (event.type === 'task_finished' ? [event.report] : []));
-    return { game, events, places, rooms, executor, reports, saved: () => saved };
+    return { game, events, places, noted, rooms, executor, reports, saved: () => saved };
 }
 
 const obtain = (item: ItemName, count = 1): Task => ({ type: 'obtain', items: [item], count });
@@ -241,19 +246,6 @@ test('a room next to the nearest tree, and the cases where the spot cannot be fo
 
 const dig = (spec: typeof room): Task => ({ type: 'dig', room: spec, where: { kind: 'here' }, direction: null, site: null });
 
-test('lighting the last room crafts the torches it needs and places them', async () => {
-    const { game, executor, reports } = setup();
-    game.inv = { stone_pickaxe: 1, crafting_table: 1, coal: 1, stick: 3 };
-    await executor.submit('replace', [dig({ width: 5, length: 14, height: 3, depth: 6 }), { type: 'light' }]);
-    await executor.settled();
-    assert.deepEqual(reports().map(r => r.outcome), ['done', 'done']);
-    // One in the stairs, then a grid in the room: 14 long gives 2 rows, 5 wide gives 1.
-    assert.equal([...game.placed.values()].filter(block => block === 'torch').length, 3);
-    // One craft gives four torches, three are placed.
-    assert.equal(game.inv.torch, 1);
-    assert.ok(game.calls.includes('craft torch'));
-});
-
 test('filling puts back exactly what was dug, standing on the way out', async () => {
     const { game, executor, reports, rooms } = setup();
     game.inv = { stone_pickaxe: 1, stick: 2, crafting_table: 1, cobblestone: 64, dirt: 10 };
@@ -286,9 +278,20 @@ test('filling without enough blocks says how many are missing, unless a material
     assert.ok(game.calls.includes('mine cobblestone'));
 });
 
-test('lighting or filling before any room was dug is refused', async () => {
+test('a station is never put down where the work wants the ground open', async () => {
+    const { game } = setup();
+    // The only free side of the bot (south) is a cell of the room being dug: the table goes into the rock beside instead.
+    const south = { x: game.here.x, y: game.here.y, z: game.here.z + 1 };
+    const spared = (position: Position) => position.x === south.x && position.y === south.y && position.z === south.z;
+    assert.deepEqual(spotBeside(game, 0), { at: south, clear: [] });
+    const spot = spotBeside(game, 0, spared);
+    assert.ok(!spared(spot.at));
+    assert.deepEqual(spot.clear, [spot.at]);
+});
+
+test('filling before any room was dug is refused', async () => {
     const { executor, reports } = setup();
-    await executor.submit('replace', [{ type: 'light' }]);
+    await executor.submit('replace', [{ type: 'fill', materials: null }]);
     await executor.settled();
     const [report] = reports();
     assert.ok(report?.outcome === 'blocked' && report.reason === 'no_room');
@@ -296,6 +299,47 @@ test('lighting or filling before any room was dug is refused', async () => {
 
 const build = (shape: Extract<Task, { type: 'build' }>['shape'], block: string | null, where: Extract<Task, { type: 'build' }>['where'] = { kind: 'here' }): Task =>
     ({ type: 'build', shape, block, where, direction: null, cells: null });
+
+/** A cave 5 wide, 14 long and 3 high, its floor at y 40: what the bot perceives around it. */
+function cave(game: FakeGame): void {
+    const space: Position[] = [];
+    for (let x = 0; x < 5; x++) for (let z = 0; z < 14; z++) for (let y = 40; y < 43; y++) space.push({ x, y, z });
+    game.perceived = space;
+    game.here = { x: 2, y: 40, z: 2 };
+}
+
+test('lighting looks at the space the bot stands in: torches where it is dark, none once it is lit', async () => {
+    const { game, executor, reports } = setup();
+    game.inv = { stone_pickaxe: 1, crafting_table: 1, coal: 1, stick: 3 };
+    cave(game);
+    // No room was dug: what is lit is what the bot sees, whatever made the space.
+    await executor.submit('replace', [build({ kind: 'space', mode: 'light' }, 'torch')]);
+    await executor.settled();
+    assert.deepEqual(reports().map(r => r.outcome), ['done']);
+    const torches = () => [...game.placed.values()].filter(block => block === 'torch').length;
+    const first = torches();
+    assert.ok(first > 0 && first <= 3, `${first} torches for 70 blocks of floor`);
+    assert.ok((game.perceived ?? []).filter(cell => cell.y === 40).every(cell => game.lightAt(cell) >= 8));
+    // Asked again, the space is already lit: nothing more is put down.
+    await executor.submit('replace', [build({ kind: 'space', mode: 'light' }, 'torch')]);
+    await executor.settled();
+    assert.deepEqual(reports().map(r => r.outcome), ['done', 'done']);
+    assert.equal(torches(), first);
+});
+
+test('a space lit by the sky needs no torch, and no space in sight is said as such', async () => {
+    const { game, executor, reports } = setup();
+    cave(game);
+    game.ambient = 15;
+    await executor.submit('replace', [build({ kind: 'space', mode: 'light' }, 'torch')]);
+    await executor.settled();
+    assert.equal([...game.placed.values()].filter(block => block === 'torch').length, 0);
+    game.perceived = [];
+    await executor.submit('replace', [build({ kind: 'space', mode: 'light' }, 'torch')]);
+    await executor.settled();
+    const last = reports().at(-1);
+    assert.ok(last?.outcome === 'blocked' && last.reason === 'no_space');
+});
 
 test('building a wall fetches the missing blocks, then places them all', async () => {
     const { game, executor, reports, events } = setup();
@@ -358,7 +402,7 @@ test('lighting and filling a space the bot perceives, without having dug it', as
     assert.equal(game.inv.dirt, 30 - dirt);
 });
 
-test('in the open, a space means the last room dug; with no room either, it is refused', async () => {
+test('in the open, there is no space to light, even with a room dug elsewhere; filling falls back on that room', async () => {
     const { game, executor, reports } = setup();
     game.inv = { stone_pickaxe: 1, stick: 2, crafting_table: 1, torch: 3 };
     await executor.submit('replace', [build({ kind: 'space', mode: 'light' }, 'torch')]);
@@ -368,8 +412,8 @@ test('in the open, a space means the last room dug; with no room either, it is r
 
     await executor.submit('replace', [dig(room), build({ kind: 'space', mode: 'light' }, 'torch')]);
     await executor.settled();
-    assert.equal(reports().at(-1)?.outcome, 'done');
-    assert.equal([...game.placed.values()].filter(block => block === 'torch').length, 1);
+    const after = reports().at(-1);
+    assert.ok(after?.outcome === 'blocked' && after.reason === 'no_space');
 
     game.perceived = null;
     game.here = { x: 500, y: 64, z: 500 };
@@ -698,7 +742,7 @@ test('armor put on as soon as it is made is not made again', async () => {
 });
 
 test('a nether portal out of two bricks: an obsidian frame, then a fire lit at its foot', async () => {
-    const { game, executor, reports } = setup();
+    const { noted, game, executor, reports } = setup();
     game.inv = { obsidian: 14, flint_and_steel: 1, stone_pickaxe: 1, stick: 2, crafting_table: 1 };
     game.groundLevel = 64;
     // Two bricks: a frame, then a fire. In an obsidian frame the fire becomes a portal.
@@ -710,6 +754,8 @@ test('a nether portal out of two bricks: an obsidian frame, then a fire lit at i
     assert.equal(placed.filter(block => block === 'nether_portal').length, 1);
     assert.equal(game.calls.at(-1), 'use flint_and_steel');
     assert.equal(game.inv.obsidian, undefined);
+    // The fire became a portal: that is what is remembered, not the obsidian around it.
+    assert.deepEqual(noted.map(landmark => landmark.kind), ['nether_portal']);
 });
 
 test('a hungry bot eats before going on with its task', async () => {

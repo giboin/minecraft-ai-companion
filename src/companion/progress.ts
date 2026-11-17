@@ -39,6 +39,7 @@ const REASONS: Readonly<Record<TaskBlockReason, string>> = {
     missing_blocks: 'I am {subject} blocks short',
     no_room: 'I have not dug a room yet',
     no_space: 'I am out in the open, I see no enclosed space to work on here',
+    open_ground: 'the room would come out in the open there, the ground does not cover it',
     too_big: 'that is more blocks than I take on at once',
     hazard: 'I hit water or lava and stopped digging',
     unsafe: 'going on meant digging the ground from under my own feet, with nowhere to step aside',
@@ -117,8 +118,6 @@ export function describeTask(task: Task): string {
         }
         case 'script':
             return task.label;
-        case 'light':
-            return 'light the room with torches';
         case 'fill':
             return `fill the room back in${task.materials ? ` with ${itemsLabel(task.materials)}` : ''}`;
         case 'dig': {
@@ -148,7 +147,14 @@ export function describeReason(report: Extract<TaskReport, { outcome: 'blocked' 
 
 /** A report as the LLM reads it, in the conversation history. */
 export function describeReport(report: TaskReport, dropped: readonly Task[]): string {
-    if (report.outcome === 'done') return `TASK DONE: ${describeTask(report.task)}.`;
+    if (report.outcome === 'done') {
+        const { task } = report;
+        // Nothing was dark: say so, or the player is told of torches that were never put down.
+        if (task.type === 'build' && task.shape.kind === 'space' && task.shape.mode === 'light' && task.cells?.length === 0) {
+            return `TASK DONE: ${describeTask(task)}: it was lit already, no torch was needed.`;
+        }
+        return `TASK DONE: ${describeTask(task)}.`;
+    }
     // Not a failure: there is simply nothing to do until it has grown.
     if (report.reason === 'not_ready' || report.reason === 'resting') {
         const waiting = `TASK WAITING: ${describeTask(report.task)}. ${describeReason(report)}. Nothing went wrong: tell the player to ask again later.`;

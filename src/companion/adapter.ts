@@ -4,7 +4,7 @@ import { Vec3 } from 'vec3';
 import * as skills from '../agent/library/skills.js';
 import { isHostile } from '../utils/mcdata.js';
 import { runBrick } from './bricks/console.ts';
-import { CLEARING, enforceCaution, HAZARD, installHands, permitted } from './bricks/index.ts';
+import { CLEARING, enforceCaution, HAZARD, installHands, lightAround, permitted } from './bricks/index.ts';
 import { cropKind } from './crops.ts';
 import * as gestures from './compositions.ts';
 import type { CompanionBot } from './compositions.ts';
@@ -185,8 +185,8 @@ export function createWorldView(agent: AgentHandle): WorldView {
             return counts;
         },
         light() {
-            const block = bot.blockAt(bot.entity.position.offset(0, 0.5, 0));
-            return block ? Math.max(block.light, block.skyLight) : 15;
+            const feet = bot.entity.position.offset(0, 0.5, 0).floored();
+            return lightAround(bot, feet) ?? 15;
         },
         surroundings(): Surroundings {
             return {
@@ -245,6 +245,14 @@ export function createWorldView(agent: AgentHandle): WorldView {
         blockAt: position => bot.blockAt(new Vec3(position.x, position.y, position.z))?.name ?? null,
         openSpace: (from, limit) => gestures.openSpace(bot, from, limit),
         solidCount: cells => cells.filter(cell => gestures.isDiggable(bot, cell)).length,
+        lightAt: position => lightAround(bot, position),
+        whereabouts: position => {
+            const at = position ? new Vec3(position.x, position.y, position.z) : bot.entity.position;
+            // Older servers say "minecraft:overworld", newer ones "overworld": one spelling for both.
+            const dimension = String(bot.game?.dimension ?? 'overworld').replace(/^minecraft:/, '');
+            const biome = bot.blockAt(at)?.biome?.name;
+            return { dimension, biome: biome && biome.length > 0 ? biome : null };
+        },
         vitals: () => ({
             health: Math.round(bot.health),
             food: Math.round(bot.food),

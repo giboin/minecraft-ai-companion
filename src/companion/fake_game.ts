@@ -391,6 +391,24 @@ export class FakeGame implements Skills, WorldView {
     chestNearby() {
         return this.chest !== null;
     }
+    /** Light everywhere before any torch: 0 underground. */
+    ambient = 0;
+    /** As the game has it: a torch gives 14, one level lost per block walked away from it. */
+    lightAt(position: Position) {
+        let level = this.ambient;
+        for (const [key, block] of this.placed) {
+            if (block !== 'torch') continue;
+            const [x, y, z] = key.split(',').map(Number) as [number, number, number];
+            level = Math.max(level, 14 - Math.abs(position.x - x) - Math.abs(position.y - y) - Math.abs(position.z - z));
+        }
+        return level;
+    }
+    /** The whole fake world is one biome, set by a test that tells places apart by it. */
+    dimension = 'overworld';
+    biome: string | null = 'plains';
+    whereabouts() {
+        return { dimension: this.dimension, biome: this.biome };
+    }
     vitals() {
         return { health: this.health, food: this.hunger, air: this.air, night: this.night };
     }

@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { Vec3 } from 'vec3';
 import { installHands, permitted, Refused, refusals } from './hands.ts';
 import { enforceCaution, HAZARD, keepOwnBlocks } from './rules.ts';
+import { lightAround } from './senses.ts';
 import type { BrickBot } from './types.ts';
 
 enforceCaution();
@@ -30,6 +31,14 @@ function world(blocks: Record<string, string> = {}) {
         registry: { blocksByName: { stone: { id: 1, boundingBox: 'block' }, cobblestone: { id: 2, boundingBox: 'block' }, torch: { id: 3, boundingBox: 'empty' }, tnt: { id: 4, boundingBox: 'block' }, magma_block: { id: 5 }, cactus: { id: 6 } } },
         inventory: { items: () => items },
         blockAt,
+        /** The blocks of the map of these kinds near a point, as the game's search finds them. */
+        findBlocks: ({ matching, maxDistance, point }: { matching: number[]; maxDistance: number; point: Vec3 }) => {
+            const ids: Record<string, number> = { stone: 1, cobblestone: 2, torch: 3, tnt: 4 };
+            return [...map.entries()]
+                .filter(([, name]) => matching.includes(ids[name] ?? -1))
+                .map(([key]) => new Vec3(...(key.split(',').map(Number) as [number, number, number])))
+                .filter(position => position.distanceTo(point) <= maxDistance);
+        },
         equip: async (stack: { name: string }) => {
             bot.heldItem = stack;
         },
@@ -226,6 +235,24 @@ test('careful walk: short drops, no leap into water, no jump over a gap, nothing
     const strict = { maxDropDown: 1, infiniteLiquidDropdownDistance: false, allowParkour: false, blocksToAvoid: new Set<number>() };
     bot.pathfinder.setMovements(strict as never);
     assert.equal(strict.maxDropDown, 1);
+});
+
+test('light is worked out from the torches around: the game does not send it again after a chunk is loaded', () => {
+    // A tunnel two high along x, cut in solid rock, a torch at its start and a wall across it at x 6.
+    const blocks: Record<string, string> = {};
+    for (let x = -2; x <= 11; x++) for (let y = 62; y <= 67; y++) for (let z = -2; z <= 2; z++) blocks[`${x},${y},${z}`] = 'stone';
+    for (let x = 0; x <= 10; x++) for (const y of [64, 65]) blocks[`${x},${y},0`] = x === 6 ? 'stone' : 'air';
+    blocks['0,64,0'] = 'torch';
+    const dark = world(blocks);
+    dark.light.block = 0;
+    dark.light.sky = 0;
+    const level = (x: number) => lightAround(dark.bot, { x, y: 64, z: 0 });
+    // One level lost a block along the tunnel; nothing gets past the wall.
+    assert.deepEqual([1, 2, 5].map(level), [13, 12, 9]);
+    assert.equal(level(7), 0);
+    // What the chunk said still counts when it is higher: the sky, or a light that was there already.
+    dark.light.sky = 15;
+    assert.equal(level(7), 15);
 });
 
 test('torch: digging in the dark underground puts one down at the feet, and gives the tool back', async () => {

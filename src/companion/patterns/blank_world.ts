@@ -27,4 +27,6 @@ export const BLANK_WORLD: WorldView = {
     blockAt: () => 'air',
     openSpace: () => [],
     solidCount: () => 0,
+    lightAt: () => 15,
+    whereabouts: () => ({ dimension: 'overworld', biome: null }),
 };

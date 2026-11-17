@@ -6,6 +6,8 @@ import type { Position, WorldView } from '../types.ts';
 import { AIR } from './model.ts';
 
 const HEARTH_REACH = 6;
+/** How far from the bot a station may go down: still within reach of the hand. */
+const STATION_REACH = 4;
 
 /** Where a fire is lit: on the nearest obsidian with room above it (the foot of a portal frame), else on the ground in front. */
 export function hearth(world: WorldView, frame: Frame): Position {
@@ -39,10 +41,26 @@ export function freeSpot(world: WorldView, frame: Frame, long: boolean): Positio
     return toWorld(frame, 0, 0, 1);
 }
 
-/** Where to put a station down: a free cell beside the bot with ground under it, or failing that one to dig out. */
-export function spotBeside(world: WorldView, turn: number): { at: Position; clear: Position[] } {
+/**
+ * Where to put a station down: a free cell beside the bot with ground under it, or failing that one
+ * to dig out. Never a cell the work in hand wants open (`spared`): a table put down in the room being
+ * dug is dug out again at once, and then wanted again, round and round.
+ */
+export function spotBeside(world: WorldView, turn: number, spared: (position: Position) => boolean = () => false): { at: Position; clear: Position[] } {
     const here = world.position();
-    const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx = 0, dz = 0]) => ({ x: here.x + dx, y: here.y, z: here.z + dz }));
+    const around = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx = 0, dz = 0]) => ({ x: here.x + dx, y: here.y, z: here.z + dz }));
+    // In the middle of a wide room being dug, every side may be wanted open: then further out, ring by ring, within reach.
+    let sides = around.filter(side => !spared(side));
+    for (let distance = 2; sides.length === 0 && distance <= STATION_REACH; distance++) {
+        const ring: Position[] = [];
+        for (let dx = -distance; dx <= distance; dx++) {
+            for (let dz = -distance; dz <= distance; dz++) {
+                if (Math.max(Math.abs(dx), Math.abs(dz)) === distance) ring.push({ x: here.x + dx, y: here.y, z: here.z + dz });
+            }
+        }
+        sides = ring.filter(side => !spared(side));
+    }
+    if (sides.length === 0) sides = around;
     const solid = (position: Position) => world.solidCount([position]) === 1;
     // A station is not put down in a field: the `field` rule would refuse it, and the crop with it.
     const field = (position: Position) => inAField(world.blockAt(position), world.blockAt({ ...position, y: position.y - 1 }));

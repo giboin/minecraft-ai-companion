@@ -2,8 +2,9 @@
 // conditions true: perceive, plan, do the first action, perceive again. Nothing is kept
 // between two turns but the queue, so an interruption, a failed gesture or a restart need
 // no special handling. No LLM in here.
-import { fillColumns, roomCells, roomFrame, torchSpots } from '../room.ts';
-import { BUILD_LIMITS, type Frame, orderCells, type PlannedCell, shapeCells, spaceCells, toWorld } from '../shapes.ts';
+import { landmarkKindOf } from '../places.ts';
+import { coversOf, fillColumns, openGroundProblem, roomCells, roomFrame, underGround } from '../room.ts';
+import { BUILD_LIMITS, darkFloors, type Frame, orderCells, type PlannedCell, shapeCells, spaceCells, torchCells, toWorld } from '../shapes.ts';
 import { cropKind, CROPS, kindOf } from '../crops.ts';
 import { ALERT, ARMED, HORIZON, respond, type Response, type Situation } from '../defense.ts';
 import { LIVESTOCK } from '../livestock.ts';
@@ -28,7 +29,7 @@ import type {
     WorldView,
 } from '../types.ts';
 import { indexOf, knowledgeOf } from './knowledge.ts';
-import { type Action, AIR, all, type Atom, type Condition, count, has, held, holds, type Knowledge, type State, unmet } from './model.ts';
+import { type Action, AIR, all, type Atom, atoms, type Condition, count, has, held, holds, type Knowledge, type State, unmet } from './model.ts';
 import { actionKey, describeAction, fieldOrder, searchFor as lookingFor, sowFirst, stepInfo, subjectOf, waterFirst, withoutChurn } from './actions.ts';
 import { perceive } from './perception.ts';
 import { plan } from './planner.ts';
@@ -103,6 +104,8 @@ const STEADY_TICKS = 8;
 const FIGHT_WATCH_MS = 400;
 /** A rule of the trade: digging in the dark with torches in the bags, the bot lights its way. */
 const LIT: Atom = { kind: 'lit', min: 8 };
+/** How many times a lit space is looked at again for corners still dark. */
+const LIGHT_ROUNDS = 2;
 /** How often a running gesture is checked against the standing goals. */
 const WATCH_MS = 700;
 /** After this many attempts in a row that did not restore safety, the task goes on for a while. */
@@ -135,6 +138,8 @@ export class Engine {
     private entries = 0;
     /** Crafting tables and furnaces the bot put down and has not taken back yet. */
     private stations: { block: string; at: Position }[] = [];
+    /** Cells the work in hand wants open, where no station may be put down. */
+    private spared: (position: Position) => boolean = () => false;
     /** Set when a station could not be put down where the bot stands (up a tree, on a ledge). */
     private clumsy = false;
     /** Set while the bot is dug in, waiting for the monsters to go. */
@@ -254,8 +259,8 @@ export class Engine {
                 let report: TaskReport;
                 let dropped: Task[] = [];
                 if (verdict === 'done') {
-                    this.queue.shift();
-                    report = { outcome: 'done', task };
+                    // The task as it ended, with what it was laid out into: a space already lit had no torch to place.
+                    report = { outcome: 'done', task: this.queue.shift() ?? task };
                 } else if (task.type === 'recover') {
                     // Not getting its things back does not stop the bot from doing what it was asked.
                     this.queue.shift();
@@ -567,7 +572,7 @@ export class Engine {
                 return this.pursue({ kind: 'near', to: { pos: target }, within: ARRIVAL_DISTANCE }, run, { subject: task.place });
             }
             case 'mark':
-                places.set(task.place, world.position());
+                places.set(task.place, world.position(), world.whereabouts(), 'player');
                 return Promise.resolve('done');
             case 'explore':
                 return this.pursue({ kind: 'explored', key: this.entry(), hops: 1 }, run);
@@ -590,8 +595,6 @@ export class Engine {
                 return this.build(task, run);
             case 'script':
                 return this.script(task, run);
-            case 'light':
-                return this.light(run);
             case 'fill':
                 return this.fill(task.materials, run);
         }
@@ -682,6 +685,9 @@ export class Engine {
             const arrival = await this.goToLocation(task.where, run);
             if (arrival !== 'done') return arrival;
             site = { origin: world.position(), facing: task.direction ?? world.facing() };
+            // Looked at again from where the bot actually stands: a room in the open air is not dug, nor reported dug.
+            const open = underGround(task.room, site, coversOf(world));
+            if (open) return blocked('open_ground', 'room', openGroundProblem(task.room, open));
             this.queue[0] = { ...task, site };
             this.deps.persist(this.state());
             // Remember which blocks were rock: lighting and filling the room later rely on it.
@@ -730,7 +736,10 @@ export class Engine {
             }
         }
         // The named spots of a pattern become places, for the steps that come after the build.
-        for (const mark of task.marks ?? []) this.deps.places.set(mark.place, toWorld(frame, ...mark.at));
+        for (const mark of task.marks ?? []) {
+            const at = toWorld(frame, ...mark.at);
+            this.deps.places.set(mark.place, at, world.whereabouts(at), 'pattern');
+        }
 
         let cells: PlannedCell[];
         if (task.terrain && task.site?.footprint) {
@@ -751,6 +760,12 @@ export class Engine {
             if (found === null) return blocked('unreachable', 'the spot to clear');
             if (found.length > CLEAR_LIMIT) return blocked('too_big', `${found.length} blocks to clear`);
             cells = found;
+        } else if (task.shape.kind === 'space' && task.shape.mode === 'light') {
+            // Lit is what the bot sees as lit: the space it stands in (or the one it was sent to), whatever dug it.
+            const space = world.openSpace(frame.origin, BUILD_LIMITS.cells);
+            if (space === null) return blocked('too_big', 'space');
+            if (space.length === 0) return blocked('no_space', 'space');
+            cells = torchCells(space, position => world.lightAt(position), frame.origin);
         } else if (task.shape.kind === 'space') {
             const record = rooms.last();
             // Inside a room the bot dug itself, its own record is better than what it can see:
@@ -763,7 +778,7 @@ export class Engine {
             if (space.length === 0) {
                 // Nothing enclosed in sight: what is meant is the room dug earlier, if there is one.
                 if (!record) return blocked('no_space', 'space');
-                return task.shape.mode === 'light' ? this.light(run) : this.fill(task.block ? [task.block] : null, run);
+                return this.fill(task.block ? [task.block] : null, run);
             }
             let block = task.block;
             if (!block) {
@@ -775,7 +790,7 @@ export class Engine {
                         .sort((a, b) => (inventory[b] ?? 0) - (inventory[a] ?? 0))[0] ?? null;
                 if (!block) return blocked('missing_blocks', String(space.length));
             }
-            cells = spaceCells(space, task.shape.mode, block, frame.origin);
+            cells = spaceCells(space, block);
         } else {
             const block = task.block ?? AIR;
             const passable = data.isWalkThrough(block);
@@ -805,16 +820,64 @@ export class Engine {
         // A fire is a fire, and in a portal frame it turns into a portal.
         const accepted = (block: string) => (block === AIR ? inside : block === 'fire' ? ['fire', 'nether_portal'] : block.endsWith('_bed') ? beds : [block]);
         // Ground that is fine as it is stays as it is: grass or sand under sugar cane.
-        const verdict = await this.pursue(all(cells.map(planned => cell(planned, planned.accept ?? accepted(planned.block)))), run, { work, subject: 'build' });
+        let verdict = await this.pursue(all(cells.map(planned => cell(planned, planned.accept ?? accepted(planned.block)))), run, { work, subject: 'build' });
+        if (verdict === 'done' && work === 'lighting') verdict = await this.checkLit(run);
+        if (verdict !== 'done') return verdict;
+        const { places, world } = this.deps;
         // A shelter has an inside: remember where, so that what comes next can be put there.
-        if (verdict === 'done' && task.shape.kind === 'box' && task.shape.hollow) {
+        if (task.shape.kind === 'box' && task.shape.hollow) {
             const floor = cells.reduce((lowest, planned) => Math.min(lowest, planned.y), Infinity);
             const middle = (pick: (planned: PlannedCell) => number) => Math.round(cells.reduce((sum, planned) => sum + pick(planned), 0) / cells.length);
-            this.deps.places.set(INSIDE, { x: middle(planned => planned.x), y: floor + 1, z: middle(planned => planned.z) });
+            const inside = { x: middle(planned => planned.x), y: floor + 1, z: middle(planned => planned.z) };
+            places.set(INSIDE, inside, world.whereabouts(inside), 'pattern');
             const east = cells.reduce((furthest, planned) => Math.max(furthest, planned.x), -Infinity);
-            this.deps.places.set(OUTSIDE, { x: east + CLEARANCE, y: floor, z: middle(planned => planned.z) });
+            const outside = { x: east + CLEARANCE, y: floor, z: middle(planned => planned.z) };
+            places.set(OUTSIDE, outside, world.whereabouts(outside), 'pattern');
+            places.note?.('shelter', inside, world.whereabouts(inside));
         }
+        this.noteLandmarks(cells);
         return verdict;
+    }
+
+    /**
+     * Torches put down, the space is looked at again as it is now lit: a corner a wall kept in the
+     * dark gets a torch of its own. A few rounds at most, the game taking a moment to spread the light.
+     */
+    private async checkLit(run: Run): Promise<Verdict> {
+        const { world } = this.deps;
+        for (let round = 0; round < LIGHT_ROUNDS; round++) {
+            await this.sleep(SETTLE_MS);
+            const space = world.openSpace(world.position(), BUILD_LIMITS.cells);
+            if (!space || space.length === 0 || darkFloors(space, position => world.lightAt(position)).length === 0) return 'done';
+            const more = torchCells(space, position => world.lightAt(position), world.position());
+            const verdict = await this.pursue(all(more.map(planned => cell(planned, ['torch']))), run, { work: 'lighting', subject: 'build' });
+            if (verdict !== 'done') return verdict;
+        }
+        return 'done';
+    }
+
+    /**
+     * What was just built that means something to a player (a bed, a chest, a field, a portal)
+     * becomes a landmark: one per kind of thing in the build, where most of it stands.
+     */
+    private noteLandmarks(cells: readonly PlannedCell[]): void {
+        const { places, world } = this.deps;
+        if (!places.note) return;
+        const found = new Map<string, { detail: string | undefined; cells: Position[] }>();
+        for (const planned of cells) {
+            // What stands there now: the fire lit in an obsidian frame is a portal.
+            const block = planned.block === 'fire' ? (world.blockAt(planned) ?? planned.block) : planned.block;
+            const kind = landmarkKindOf(block);
+            if (!kind) continue;
+            const entry = found.get(kind) ?? { detail: kind === 'field' ? block : undefined, cells: [] };
+            entry.cells.push(planned);
+            found.set(kind, entry);
+        }
+        for (const [kind, { detail, cells: spots }] of found) {
+            const at = (pick: (spot: Position) => number) => Math.round(spots.reduce((sum, spot) => sum + pick(spot), 0) / spots.length);
+            const middle = { x: at(spot => spot.x), y: at(spot => spot.y), z: at(spot => spot.z) };
+            places.note(kind, middle, world.whereabouts(middle), detail);
+        }
     }
 
     /**
@@ -866,14 +929,6 @@ export class Engine {
             await this.sleep(SETTLE_MS);
         }
         return met() ? 'done' : blocked('step_failed', task.label, detail);
-    }
-
-    /** Torches in the last room dug. */
-    private light(run: Run): Promise<Verdict> {
-        const record = this.deps.rooms.last();
-        if (!record) return Promise.resolve(blocked('no_room', 'room'));
-        const spots = torchSpots(record.room, record.site);
-        return this.pursue(all(spots.map(spot => cell(spot, ['torch']))), run, { work: 'lighting', subject: 'torch' });
     }
 
     /** Put back what was dug out of the last room, from its far end towards the way out. */
@@ -974,6 +1029,9 @@ export class Engine {
         const failures = new Map<string, number>();
         let hops = 0;
         let litAt = '';
+        // The cells this work wants open: no station goes down in one of them.
+        const open = new Set(atoms(goal).flatMap(atom => (atom.kind === 'block' && atom.blocks.includes(AIR) ? [`${atom.at.x},${atom.at.y},${atom.at.z}`] : [])));
+        this.spared = position => open.has(`${position.x},${position.y},${position.z}`);
 
         // Where the time of a step goes, for the log: waiting for the bot, thinking, acting.
         let lapStart = Date.now();
@@ -1159,7 +1217,7 @@ export class Engine {
             }
             case 'put': {
                 // A different side each time: what failed once is not tried again straight away.
-                const spot = spotBeside(this.deps.world, this.puts++);
+                const spot = spotBeside(this.deps.world, this.puts++, this.spared);
                 return skills.build([...spot.clear.map(position => ({ ...position, block: AIR })), { ...spot.at, block: action.block }]).then(outcome => {
                     if (this.deps.world.blockAt(spot.at) === action.block) this.stations.push({ block: action.block, at: spot.at });
                     // Twice without success: stop insisting, the crafting gesture will manage from the bags.

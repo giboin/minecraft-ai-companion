@@ -256,11 +256,27 @@ export class Companion {
                 if (!this.offeredSearches.has(item)) this.offeredSearches.set(item, this.playerTurns);
             }
             void this.options.history.add('system', text);
+            this.offerToName();
         } else if (event.type === 'queue_empty') {
             if (this.unreported.length === 0) this.checkSettled();
             else if (this.debugOrigin) this.sayCannedReports();
             else this.request('report');
         }
+    }
+
+    /**
+     * What the bot just built made a place of the spot (a bed by a chest is a base): the player is
+     * offered to name it, once. A place is easier to send the bot back to by a name the player chose.
+     */
+    private offerToName(): void {
+        const { memory, world, history } = this.options;
+        const site = memory.siteToName(world.position(), world.whereabouts());
+        if (!site) return;
+        const what = `${site.kind}${site.biome ? ` in ${site.biome.replaceAll('_', ' ')}` : ''}`;
+        void history.add(
+            'system',
+            `PLACE: this spot has become a ${what} (${site.landmarks.map(landmark => landmark.detail ?? landmark.kind.replaceAll('_', ' ')).join(', ')}), known as ${memory.label(site)}. When you tell the player about your tasks, offer to remember it by a name of their choice; when they give one while you are here, send {"type":"mark","place":<name>}.`,
+        );
     }
 
     // ---- LLM access: one call at a time, the latest player message wins -----------------
@@ -351,7 +367,7 @@ export class Companion {
             turns: history.getHistory(),
             summary: history.memory,
             facts: this.speaker ? memory.facts(this.speaker) : [],
-            places: memory.placeNames(),
+            places: memory.view(this.options.world.position(), this.options.world.whereabouts()).far,
             patterns: catalogue(this.options.patterns ?? new Map()),
             patternExamples: examples(this.options.patterns ?? new Map()),
             state: this.stateText(),
@@ -381,6 +397,7 @@ export class Companion {
             `Current task: ${current ? describeTask(current) : 'none'}${queued.length > 0 ? `, then: ${queued.map(describeTask).join('; ')}` : ''}.`,
             `Stance: ${describeStance(stance)}.`,
             `In sight: ${inSight || 'nothing notable'}.`,
+            `You are at: ${this.options.memory.view(position, world.whereabouts()).here ?? 'no place you know'}.`,
             `Earlier outcomes, oldest first: ${lately.join(' | ') || 'none beyond the conversation'}`,
         ].join('\n');
     }
@@ -394,6 +411,7 @@ export class Companion {
             world,
             player: this.speaker,
             knownPlaces: memory.placeNames(),
+            places: memory,
             hasRoom: memory.last() !== undefined,
             placeAt: place => memory.get(place),
             // A search is agreed to when the player was told of it before their last message.
@@ -623,6 +641,7 @@ export class Companion {
                 world,
                 player,
                 knownPlaces: memory.placeNames(),
+                places: memory,
                 hasRoom: memory.last() !== undefined,
                 placeAt: place => memory.get(place),
                 ...(this.options.patterns ? { patterns: this.options.patterns } : {}),

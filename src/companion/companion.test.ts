@@ -165,7 +165,8 @@ test('facts and places survive a restart', async () => {
     const memory = new Memory(first.path);
     assert.deepEqual(memory.facts('louis'), ['Their name is Louis']);
     assert.deepEqual(memory.get('base'), { x: 5, y: 70, z: 9 });
-    assert.deepEqual(memory.placeNames(), ['base']);
+    // The spot, and the site it makes on its own.
+    assert.deepEqual(memory.placeNames(), ['base', 'spot@base']);
 });
 
 test('a slow LLM does not hold back the report', async () => {

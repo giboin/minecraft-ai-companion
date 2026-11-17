@@ -25,9 +25,11 @@ export function openSpace(bot: CompanionBot, from: Position, limit: number): Pos
         const block = at(cell);
         return block !== null && block.boundingBox === 'empty' && !isLiquid(block);
     };
+    // A canopy is no roof: under the trees of a forest, the bot is out in the open.
     const roofed = (cell: Position) => {
         for (let dy = 1; dy <= ROOF_SEARCH; dy++) {
-            if (at({ ...cell, y: cell.y + dy })?.boundingBox === 'block') return true;
+            const block = at({ ...cell, y: cell.y + dy });
+            if (block?.boundingBox === 'block' && !block.name.endsWith('_leaves')) return true;
         }
         return false;
     };

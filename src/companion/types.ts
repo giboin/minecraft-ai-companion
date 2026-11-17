@@ -131,8 +131,6 @@ export type Task =
      * A word "@place" in a gesture stands for the three coordinates of that place.
      */
     | { readonly type: 'script'; readonly label: string; readonly ensures: ScriptGoal; readonly bricks: readonly string[] }
-    /** Put torches in the last room dug. */
-    | { readonly type: 'light' }
     /** Fill the last room dug back in, with `materials` or with whatever building blocks are carried when null. */
     | { readonly type: 'fill'; readonly materials: readonly ItemName[] | null }
     /**
@@ -230,6 +228,8 @@ export type TaskBlockReason =
     | 'no_room'
     /** No enclosed space around to light or fill. */
     | 'no_space'
+    /** The room would come out in the open: the ground slopes away, or there is too little of it above. */
+    | 'open_ground'
     /** The build has more blocks than the bot takes on at once. */
     | 'too_big'
     | 'unknown_place';
@@ -368,6 +368,10 @@ export interface WorldView {
     openSpace(from: Position, limit: number): Position[] | null;
     /** How many of these blocks are still solid. */
     solidCount(cells: readonly Position[]): number;
+    /** How lit a walk-through cell is, 0 to 15, from torches or from the sky. Null when the area is not loaded. */
+    lightAt(position: Position): number | null;
+    /** The dimension and the biome of a position (of the bot when left out). */
+    whereabouts(position?: Position): Whereabouts;
 }
 
 export interface Vitals {
@@ -384,7 +388,39 @@ export const INSIDE = 'inside';
 /** And of a clear spot beside it, far enough for something to be laid out there whichever way the bot faces. */
 export const OUTSIDE = 'outside';
 
+/** Which world a position is in, and what the land is like there: what tells two places apart. */
+export interface Whereabouts {
+    /** "overworld", "the_nether", "the_end". */
+    readonly dimension: string;
+    /** "plains", "birch_forest"... Null when the game does not say. */
+    readonly biome: string | null;
+}
+
+/**
+ * Something at a spot that means something to a player: a bed, a chest, a field, a portal, a spot
+ * the player named. Landmarks close to one another make a site (see places.ts).
+ */
+export interface Landmark extends Whereabouts {
+    /** Stable key: the name for a named spot, "<kind>_<n>" for the others. */
+    readonly id: string;
+    /** A kind of the landmark table (bed, chest, field...), or "mark" for a spot named by someone. */
+    readonly kind: string;
+    readonly at: Position;
+    /** For a mark: the name it was given. A name given by the player names the site it is in. */
+    readonly name?: string;
+    /** What it holds when that tells it apart: the crop of a field. */
+    readonly detail?: string;
+    /** Who made it known: the player naming a spot, a pattern placing a spot of its own, the bot building it. */
+    readonly source: 'player' | 'pattern' | 'built';
+    readonly since: string;
+}
+
+/** Where the places the engine names (`mark`, the marks of a pattern) are kept. */
 export interface Places {
+    /** A named spot, a landmark by id, or a site by key (see places.ts). */
     get(name: string): Position | undefined;
-    set(name: string, position: Position): void;
+    /** Name a spot. `source` is "player" for a spot the player asked to remember. */
+    set(name: string, position: Position, where?: Whereabouts, source?: Landmark['source']): void;
+    /** Something meaningful was built here (a bed, a chest, a field...). */
+    note?(kind: string, position: Position, where: Whereabouts, detail?: string): void;
 }

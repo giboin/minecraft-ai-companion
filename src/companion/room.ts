@@ -1,4 +1,4 @@
-import type { Position } from './types.ts';
+import type { Position, WorldView } from './types.ts';
 
 export type Facing = 'north' | 'south' | 'east' | 'west';
 
@@ -75,6 +75,72 @@ function geometry(spec: RoomSpec, site: Site): Geometry {
 }
 
 const up = (position: Position, dy: number): Position => ({ ...position, y: position.y + dy });
+
+/** Past this share of its roof open, a room is no room: it comes out in the open, on a slope or under the sky. */
+const OPEN_ROOF = 0.25;
+
+/** What makes a ceiling: solid ground, not the canopy of a tree, which leaves a room open to the sky beside it. */
+export function coversOf(world: Pick<WorldView, 'solidCount' | 'blockAt'>): (position: Position) => boolean {
+    return position => {
+        if (world.solidCount([position]) !== 1) return false;
+        const block = world.blockAt(position) ?? '';
+        return !block.endsWith('_leaves') && !block.endsWith('_log');
+    };
+}
+
+/** The share of the room's roof, the blocks right over it, that is not solid. */
+export function openRoof(spec: RoomSpec, site: Site, solid: (position: Position) => boolean): number {
+    const shape = geometry(spec, site);
+    let open = 0;
+    for (let slice = 0; slice < spec.length; slice++) {
+        for (let across = shape.leftmost; across < shape.leftmost + spec.width; across++) {
+            if (!solid(up(shape.roomFloor(slice, across), spec.height))) open++;
+        }
+    }
+    return open / (spec.length * spec.width);
+}
+
+/**
+ * Whether a room dug from this site would be under ground: null when it would, otherwise the
+ * least depth that puts it there (null too when no depth does). Dug from the top of a slope, a
+ * room six blocks down can stand in the open air beside the hill, every cell of it already empty.
+ */
+export function underGround(spec: RoomSpec, site: Site, solid: (position: Position) => boolean): { readonly open: number; readonly depth: number | null } | null {
+    const open = openRoof(spec, site, solid);
+    if (open <= OPEN_ROOF) return null;
+    for (let depth = spec.depth + 1; depth <= ROOM_LIMITS.depth; depth++) {
+        if (openRoof({ ...spec, depth }, site, solid) <= OPEN_ROOF) return { open, depth };
+    }
+    return { open, depth: null };
+}
+
+const SIDES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
+
+/**
+ * The first water or lava touching a block to dig: digging it would let the liquid in, and the
+ * digging stops there. The game holds every block of the chunks around, behind rock too, so this
+ * is known before the first stroke.
+ */
+export function liquidBeside(spec: RoomSpec, site: Site, blockAt: (position: Position) => string | null): { readonly at: Position; readonly liquid: string } | null {
+    const { stairs, room } = roomCells(spec, site);
+    for (const cell of [...stairs, ...room]) {
+        for (const [dx, dy, dz] of SIDES) {
+            const at = { x: cell.x + dx, y: cell.y + dy, z: cell.z + dz };
+            const liquid = blockAt(at);
+            if (liquid === 'water' || liquid === 'lava') return { at, liquid };
+        }
+    }
+    return null;
+}
+
+/** What to tell the model of a room that would come out in the open. */
+export function openGroundProblem(spec: RoomSpec, found: { readonly open: number; readonly depth: number | null }): string {
+    const share = `${Math.round(found.open * 100)}% of its ceiling would be open`;
+    return found.depth !== null
+        ? `A room ${spec.depth} blocks down from here would not be under ground: ${share} (the ground slopes away, or it is level with the surface). With "depth": ${found.depth} it is.`
+        : `A room cannot be dug under ground from here: ${share} at any depth. Ask the player for another spot.`;
+}
+
 export const cellKey = (position: Position): string => `${position.x},${position.y},${position.z}`;
 
 /**
@@ -106,27 +172,6 @@ export function roomCells(spec: RoomSpec, site: Site): { readonly stairs: Positi
 export function roomFrame(spec: RoomSpec, site: Site): { origin: Position; facing: Facing } {
     const shape = geometry(spec, site);
     return { origin: shape.roomFloor(0, shape.leftmost), facing: site.facing };
-}
-
-/** Torches lit a block at 14 and lose one per block: one every six blocks keeps monsters from spawning. */
-const TORCH_SPACING = 6;
-
-function spread(size: number): number[] {
-    if (size <= TORCH_SPACING) return [Math.floor(size / 2)];
-    const spots: number[] = [];
-    for (let at = 2; at < size; at += TORCH_SPACING) spots.push(at);
-    return spots;
-}
-
-/** Floor blocks on which to put torches: a grid in the room, and one every few steps in the stairs. */
-export function torchSpots(spec: RoomSpec, site: Site): Position[] {
-    const shape = geometry(spec, site);
-    const spots: Position[] = [];
-    for (let step = TORCH_SPACING; step <= spec.depth; step += TORCH_SPACING) spots.push(shape.stairFloor(step));
-    for (const slice of spread(spec.length)) {
-        for (const across of spread(spec.width)) spots.push(shape.roomFloor(slice, shape.leftmost + across));
-    }
-    return spots;
 }
 
 export interface FillColumn {

@@ -8,17 +8,21 @@ import { has } from './engine/model.ts';
 import { expand, type PlainRequest } from './patterns/expand.ts';
 import { isScript, type Pattern } from './patterns/schema.ts';
 import { CLEAR_LIMIT, terrainCells } from './site.ts';
-import { roomProblem } from './room.ts';
-import { type Box, type Shape, shapeProblem } from './shapes.ts';
+import { coversOf, liquidBeside, openGroundProblem, roomProblem, underGround } from './room.ts';
+import { type Box, BUILD_LIMITS, type Shape, shapeProblem } from './shapes.ts';
+import { type PlaceFound, placeKey } from './places.ts';
 import type { TaskRequest, Turn } from './schema.ts';
-import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type DigLocation, type GameData, type ItemName, type Position, type Stance, type Task, type WorldView } from './types.ts';
+import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type DigLocation, type GameData, type ItemName, type Position, type Stance, type Task, type Whereabouts, type WorldView } from './types.ts';
 
 export interface ValidationContext {
     readonly data: GameData;
     readonly world: WorldView;
     /** Player the turn answers to; null when the turn was triggered by a report. */
     readonly player: string | null;
+    /** Names that lead to a place as they are written: those known, and those the turn makes up to here. */
     readonly knownPlaces: readonly string[];
+    /** The places as a player names them: "home" for the one base. Left out, only exact names are known. */
+    readonly places?: { find(name: string, position: Position, where: Whereabouts): PlaceFound };
     /** True once the bot has dug a room it can light or fill. */
     readonly hasRoom: boolean;
     /** The patterns the bot was taught, by name. */
@@ -63,9 +67,39 @@ const unknownItem = (name: string, suggestions: readonly string[]): string =>
 const HERE = new Set(['', 'here', 'ici', 'la', 'there']);
 const AT_PLAYER = new Set(['player', 'me', 'moi', 'you', 'toi', 'your_feet', 'my_feet']);
 
+type PlaceResolution = { readonly ok: true; readonly place: string } | { readonly ok: false; readonly error: string; readonly unknown: boolean };
+
+/**
+ * The place a name means. A player rarely says a place the same way twice: "home", "the base",
+ * "la maison" lead to the one base. When the name leads nowhere, or to several places, or to
+ * another dimension, the model is told what to say instead of guessing.
+ */
+function resolvePlace(name: string, context: ValidationContext): PlaceResolution {
+    const key = placeKey(name);
+    if (context.knownPlaces.includes(key)) return { ok: true, place: key };
+    const { world } = context;
+    const where = world.whereabouts();
+    const found: PlaceFound = context.places?.find(name, world.position(), where) ?? { kind: 'none', known: context.knownPlaces };
+    if (found.kind === 'one') {
+        if (found.dimension !== where.dimension) {
+            return { ok: false, unknown: false, error: `"${name}" is in ${found.dimension.replaceAll('_', ' ')} and I am in ${where.dimension.replaceAll('_', ' ')}: I cannot travel between dimensions yet. Send no task for it and tell the player so.` };
+        }
+        return { ok: true, place: found.key };
+    }
+    if (found.kind === 'many') {
+        return { ok: false, unknown: false, error: `"${name}" could be ${found.candidates.length} places: ${found.candidates.join('; ')}. Send no task for it: ask the player which one they mean, naming them as written here (the biome and the distance tell them apart).` };
+    }
+    const known = found.known.length > 0 ? `Places I know: ${found.known.join('; ')}.` : 'I know no place yet.';
+    return {
+        ok: false,
+        unknown: true,
+        error: `I do not know a place called "${name}". ${known} Do not guess: tell the player you do not know it yet, and offer to remember it the next time you are both there (they say its name, you send {"type":"mark","place":...}).`,
+    };
+}
+
 /** Where to dig: here, at the player, at a named place, or next to the nearest block of a kind. */
 function resolveDigLocation(at: string | null, context: ValidationContext): DigLocation | string {
-    const name = (at ?? '').trim().toLowerCase().replace(/\s+/g, '_');
+    const name = placeKey(at ?? '');
     if (HERE.has(name)) return { kind: 'here' };
     if (AT_PLAYER.has(name) || name === context.player?.toLowerCase()) {
         return context.player
@@ -75,9 +109,13 @@ function resolveDigLocation(at: string | null, context: ValidationContext): DigL
     if (context.knownPlaces.includes(name)) return { kind: 'place', place: name };
     const resolved = resolveItem(name, context.data);
     const blocks = resolved.ok ? resolved.items.filter(item => context.data.isBlock(item)) : [];
+    // "Next to the chest": the one in sight, before any chest remembered far away.
+    if (blocks.length > 0 && context.world.nearestBlock(blocks)) return { kind: 'block', blocks };
+    const place = resolvePlace(at ?? '', context);
+    if (place.ok) return { kind: 'place', place: place.place };
     if (blocks.length > 0) return { kind: 'block', blocks };
-    const known = context.knownPlaces.length > 0 ? context.knownPlaces.join(', ') : 'none yet';
-    return `I do not know where "${at}" is. "at" can be null (where I stand), "player", a named place (${known}), or a block to dig next to, like "spruce_log" or "chest".`;
+    if (!place.unknown) return place.error;
+    return `${place.error} "at" can also be null (where I stand), "player", or a block to dig next to, like "spruce_log" or "chest".`;
 }
 
 const AT_ROOM = new Set(['room', 'the_room', 'piece', 'la_piece', 'salle']);
@@ -228,6 +266,12 @@ function resolveBuild(request: Extract<TaskRequest, { type: 'build' }>, context:
         where = resolveDigLocation(request.at, context);
     }
     if (typeof where === 'string') return where;
+    // Lighting "here" is lighting the enclosed space the bot is in: none, and there is nothing to promise.
+    if (shape.kind === 'space' && shape.mode === 'light' && where.kind === 'here') {
+        const space = context.world.openSpace(context.world.position(), BUILD_LIMITS.cells);
+        if (space === null) return 'The space I am in is too large to light in one go (a cave system, or wide open). Ask the player where exactly, or light a room I dug ("at": "room").';
+        if (space.length === 0) return 'I am not in an enclosed space (a room, a cave, a tunnel), so there is nothing here to light. Light the room I dug with "at": "room", or a named place; otherwise ask the player to bring me there.';
+    }
     return { type: 'build', shape, block, where, direction: request.direction, cells: null };
 }
 
@@ -362,13 +406,11 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
         case 'come':
             return player ? { type: 'come', player } : 'come needs a player to go to, and nobody is talking to me.';
         case 'goto': {
-            const place = request.place.trim().toLowerCase().replace(/\s+/g, '_');
-            if (context.knownPlaces.includes(place)) return { type: 'goto', place };
-            const known = context.knownPlaces.length > 0 ? context.knownPlaces.join(', ') : 'none yet';
-            return `I do not know a place called "${request.place}". Known places: ${known}.`;
+            const place = resolvePlace(request.place, context);
+            return place.ok ? { type: 'goto', place: place.place } : place.error;
         }
         case 'mark': {
-            const place = request.place.trim().toLowerCase().replace(/\s+/g, '_');
+            const place = placeKey(request.place);
             return place.length > 0 ? { type: 'mark', place } : 'mark needs a place name.';
         }
         case 'explore':
@@ -394,11 +436,9 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             const animal = livestockNamed(request.animal);
             if (!animal) return `"${request.animal}" is not an animal I know how to lead. I lead: ${LIVESTOCK.map(kept => kept.mob).join(', ')}.`;
             if (request.count !== null && request.count < 1) return `count for "herd" must be at least 1.`;
-            const place = request.to.trim().toLowerCase().replace(/\s+/g, '_');
-            if (!context.knownPlaces.includes(place)) {
-                const known = context.knownPlaces.length > 0 ? context.knownPlaces.join(', ') : 'none yet';
-                return `I do not know a place called "${request.to}" to lead the ${animal.mob}s to. Known places: ${known}. A pen that was built has one ("pen.center"); {"type":"mark",...} names the spot where I stand.`;
-            }
+            const found = resolvePlace(request.to, context);
+            if (!found.ok) return `${found.error} To lead the ${animal.mob}s there, a pen that was built has a spot of its own ("pen.center").`;
+            const place = found.place;
             // None in sight is no reason to refuse: they are looked for around, as prey is when hunting.
             const { result } = dryRun(has(animal.food, 1), world, data);
             if (!result.ok) {
@@ -435,6 +475,24 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             if (problem) return problem;
             const where = resolveDigLocation(request.at, context);
             if (typeof where === 'string') return where;
+            // Looked at from where the digging starts, when that is known now: a room has to be under ground.
+            const { world } = context;
+            const origin = where.kind === 'here' ? world.position() : where.kind === 'player' ? world.playerPosition(where.player) : where.kind === 'place' ? (context.placeAt?.(where.place) ?? null) : null;
+            if (origin) {
+                const start = { x: Math.floor(origin.x), y: Math.floor(origin.y), z: Math.floor(origin.z) };
+                const site = { origin: start, facing: request.direction ?? world.facing() };
+                const solid = coversOf(world);
+                const open = underGround(room, site, solid);
+                if (open) return openGroundProblem(room, open);
+                const wet = liquidBeside(room, site, position => world.blockAt(position));
+                if (wet) {
+                    const fine = (['north', 'east', 'south', 'west'] as const).filter(
+                        facing => facing !== site.facing && !underGround(room, { origin: start, facing }, solid) && !liquidBeside(room, { origin: start, facing }, position => world.blockAt(position)),
+                    );
+                    const instead = fine.length > 0 ? `Towards ${fine.join(' or ')} there is none: send "direction": "${fine[0]}", and tell the player why.` : 'Every way from here meets some: ask the player for another spot.';
+                    return `${wet.liquid} lies right beside where the room would be dug ${site.facing} (at ${wet.at.x} ${wet.at.y} ${wet.at.z}): digging would let it in. ${instead}`;
+                }
+            }
             return { type: 'dig', room, where, direction: request.direction, site: null };
         }
     }

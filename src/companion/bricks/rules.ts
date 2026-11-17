@@ -10,6 +10,7 @@ import { type Crop, CROPS, cropOfBlock, inAField, stageOf } from '../crops.ts';
 import { BREEDERS_KEPT, LIVESTOCK, PEN_BLOCK, PEN_REACH } from '../livestock.ts';
 import { Vec3 } from 'vec3';
 import { type Act, addRule, hasPermit, type Movements, type Rule } from './hands.ts';
+import { lightAround } from './senses.ts';
 import type { BrickBot } from './types.ts';
 
 const UP = new Vec3(0, 1, 0);
@@ -416,7 +417,7 @@ export const torch: Rule = {
         const here = bot.blockAt(feet);
         const floor = bot.blockAt(groundOf(bot));
         if (!here || !floor || floor.boundingBox !== 'block' || !/^(air|cave_air)$/.test(here.name)) return;
-        if (Math.max(here.light, here.skyLight) >= DARK) return;
+        if ((lightAround(bot, feet) ?? 0) >= DARK) return;
         const stack = bot.inventory.items().find(item => item.name === 'torch');
         if (!stack) return;
         const before = bot.heldItem;

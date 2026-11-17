@@ -1,22 +1,36 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { ExecutorState, Places, Position, RoomRecord, Rooms } from './types.ts';
+import { findPlace, type PlaceFound, placeKey, placesView, SAME_LANDMARK, type Site, siteAt, siteByKey, siteLabel, sitesOf } from './places.ts';
+import type { ExecutorState, Landmark, Places, Position, RoomRecord, Rooms, Whereabouts } from './types.ts';
 
 export const MAX_FACTS = 30;
 export const CONSOLIDATED_FACTS = 15;
 const MAX_JOURNAL = 30;
-const MAX_ROOMS = 5;
+/** Past this, the oldest of what the bot built is forgotten; what the player named never is. */
+const MAX_LANDMARKS = 300;
+/** Where a place written before dimensions were remembered most likely is. */
+const OLD_DIMENSION = 'overworld';
 
 interface JournalEntry {
     readonly at: string;
     readonly text: string;
 }
 
+/** A site the player was offered to name, by its kind and where it was: asked once, not at every task. */
+interface Offer extends Whereabouts {
+    readonly kind: string;
+    readonly at: Position;
+}
+
 interface Stored {
     facts: Record<string, string[]>;
-    places: Record<string, Position>;
+    landmarks: Landmark[];
+    offered: Offer[];
+    /** Numbers the landmarks that have no name: "chest_3". */
+    counter: number;
     journal: JournalEntry[];
-    rooms: RoomRecord[];
+    /** The room dug last: what "at": "room", lighting and filling it back refer to. */
+    room: RoomRecord | null;
     executor: ExecutorState;
     /** Blocks the bot put down itself ("x,y,z"): its own to break again after a restart. */
     own: string[];
@@ -24,19 +38,39 @@ interface Stored {
 
 const empty = (): Stored => ({
     facts: {},
-    places: {},
+    landmarks: [],
+    offered: [],
+    counter: 0,
     journal: [],
-    rooms: [],
+    room: null,
     executor: { queue: [], stance: { kind: 'free' } },
     own: [],
 });
 
-const placeKey = (name: string) => name.trim().toLowerCase().replace(/\s+/g, '_');
 const factKey = (fact: string) => fact.trim().toLowerCase().replace(/[\s.!]+/g, ' ').trim();
 
+/** What files written by an older version hold, and this one no longer does. */
+interface Legacy {
+    places?: Record<string, Position>;
+    rooms?: RoomRecord[];
+}
+
+/** A file of any version, brought to this one. */
+function migrate(stored: Partial<Stored> & Legacy): Stored {
+    const { places, rooms, ...rest } = stored;
+    const data: Stored = { ...empty(), ...rest };
+    // Named places were bare positions: each becomes a spot the player named, most likely in the overworld.
+    for (const [name, at] of Object.entries(places ?? {})) {
+        if (data.landmarks.some(landmark => landmark.name === name)) continue;
+        data.landmarks.push({ id: name, kind: 'mark', name, at, dimension: OLD_DIMENSION, biome: null, source: 'player', since: new Date(0).toISOString() });
+    }
+    if (rooms && rooms.length > 0 && !data.room) data.room = rooms.at(-1) ?? null;
+    return data;
+}
+
 /**
- * What the companion keeps across sessions: facts about players, named places, a short
- * journal, and the task queue so that a restarted process resumes its work.
+ * What the companion keeps across sessions: facts about players, the landmarks the places are
+ * made of, a short journal, and the task queue so that a restarted process resumes its work.
  * One small JSON file, rewritten on every change.
  */
 export class Memory implements Places, Rooms {
@@ -48,7 +82,7 @@ export class Memory implements Places, Rooms {
         this.data = empty();
         if (existsSync(path)) {
             try {
-                this.data = { ...empty(), ...(JSON.parse(readFileSync(path, 'utf8')) as Partial<Stored>) };
+                this.data = migrate(JSON.parse(readFileSync(path, 'utf8')) as Partial<Stored> & Legacy);
             } catch (err) {
                 console.error(`Could not read ${path}, starting with an empty memory:`, err);
             }
@@ -91,27 +125,100 @@ export class Memory implements Places, Rooms {
 
     // ---- places ------------------------------------------------------------------
 
-    get(name: string): Position | undefined {
-        return this.data.places[placeKey(name)];
+    landmarks(): readonly Landmark[] {
+        return this.data.landmarks;
     }
 
-    set(name: string, position: Position): void {
-        this.data.places[placeKey(name)] = position;
+    sites(): Site[] {
+        return sitesOf(this.data.landmarks);
+    }
+
+    /** A named spot, a landmark by id, or a site by name or key. */
+    get(name: string): Position | undefined {
+        const key = placeKey(name);
+        const landmark = this.data.landmarks.find(found => found.name === key || found.id === key);
+        if (landmark) return landmark.at;
+        const sites = this.sites();
+        return (sites.find(site => site.names.includes(key)) ?? siteByKey(sites, key))?.at;
+    }
+
+    /** Name a spot: a spot of the same name is moved here. A name the player gives names the site it is in. */
+    set(name: string, position: Position, where: Whereabouts = { dimension: OLD_DIMENSION, biome: null }, source: Landmark['source'] = 'player'): void {
+        const key = placeKey(name);
+        const landmarks = this.data.landmarks.filter(landmark => landmark.name !== key);
+        landmarks.push({ id: key, kind: 'mark', name: key, at: position, dimension: where.dimension, biome: where.biome, source, since: new Date().toISOString() });
+        this.data.landmarks = landmarks;
         this.write();
     }
 
+    /** Something meaningful was built. The same kind of thing again at the same spot is the same landmark. */
+    note(kind: string, position: Position, where: Whereabouts, detail?: string): void {
+        const same = this.data.landmarks.find(
+            landmark => landmark.kind === kind && landmark.dimension === where.dimension && Math.hypot(landmark.at.x - position.x, landmark.at.y - position.y, landmark.at.z - position.z) <= SAME_LANDMARK,
+        );
+        const since = new Date().toISOString();
+        const extra = detail ? { detail } : {};
+        const landmarks = this.data.landmarks.filter(landmark => landmark !== same);
+        landmarks.push({ id: same?.id ?? `${kind}_${++this.data.counter}`, kind, at: position, dimension: where.dimension, biome: where.biome, source: 'built', since: same?.since ?? since, ...extra });
+        // Forget the oldest of what was built, never a name the player gave.
+        while (landmarks.length > MAX_LANDMARKS) {
+            const oldest = landmarks.findIndex(landmark => landmark.source === 'built');
+            if (oldest < 0) break;
+            landmarks.splice(oldest, 1);
+        }
+        this.data.landmarks = landmarks;
+        this.write();
+    }
+
+    /** Every name that leads to a place, for the checks that want an exact one. */
     placeNames(): readonly string[] {
-        return Object.keys(this.data.places);
+        const names = new Set<string>();
+        for (const landmark of this.data.landmarks) names.add(landmark.name ?? landmark.id);
+        for (const site of this.sites()) {
+            names.add(site.key);
+            for (const name of site.names) names.add(name);
+        }
+        return [...names];
+    }
+
+    /** The place a player means by a word (see findPlace). */
+    find(name: string, position: Position, where: Whereabouts): PlaceFound {
+        return findPlace(name, this.sites(), position, where);
+    }
+
+    view(position: Position, where: Whereabouts): ReturnType<typeof placesView> {
+        return placesView(this.sites(), position, where);
+    }
+
+    /**
+     * The site the bot stands in, when it has become something (a base, a farm) that has no name
+     * yet and the player was never offered to name. Asking marks it as offered.
+     */
+    siteToName(position: Position, where: Whereabouts): Site | undefined {
+        const site = siteAt(this.sites(), position, where);
+        if (!site || site.kind === 'spot' || site.names.length > 0) return undefined;
+        const offered = this.data.offered.some(
+            offer => offer.kind === site.kind && offer.dimension === site.dimension && Math.hypot(offer.at.x - site.at.x, offer.at.z - site.at.z) <= site.radius,
+        );
+        if (offered) return undefined;
+        this.data.offered.push({ kind: site.kind, at: site.at, dimension: site.dimension, biome: site.biome });
+        this.write();
+        return site;
+    }
+
+    /** How the model is told to name a site. */
+    label(site: Site): string {
+        return siteLabel(site);
     }
 
     // ---- rooms -------------------------------------------------------------------
 
     last(): RoomRecord | undefined {
-        return this.data.rooms.at(-1);
+        return this.data.room ?? undefined;
     }
 
     save(record: RoomRecord): void {
-        this.data.rooms = [...this.data.rooms, record].slice(-MAX_ROOMS);
+        this.data.room = record;
         this.write();
     }
 

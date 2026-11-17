@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { orderCells, shapeCells, shapeProblem, spaceCells, toWorld, type Frame } from './shapes.ts';
+import { orderCells, shapeCells, shapeProblem, spaceCells, toWorld, torchCells, type Frame } from './shapes.ts';
 
 const frame: Frame = { origin: { x: 10, y: 64, z: 20 }, facing: 'north' };
 const keys = (cells: { x: number; y: number; z: number }[]) => cells.map(c => `${c.x},${c.y},${c.z}`).sort();
@@ -60,16 +60,22 @@ test('free boxes: both corners included, later boxes win', () => {
     assert.equal(cells.filter(c => c.block === 'air').length, 2);
 });
 
-test('a perceived space is filled whole, or lit on a grid over its floor', () => {
+test('a perceived space is filled whole, or lit where it is dark', () => {
     const space = [];
     for (let x = 0; x < 13; x++) for (let z = 0; z < 7; z++) for (let y = 50; y < 53; y++) space.push({ x, y, z });
     const anchor = { x: 2, y: 50, z: 2 };
-    assert.equal(spaceCells(space, 'fill', 'dirt', anchor).length, space.length);
-    const torches = spaceCells(space, 'light', 'torch', anchor);
-    assert.deepEqual(keys(torches), ['2,50,2', '8,50,2']);
-    assert.ok(torches.every(c => c.block === 'torch'));
-    // A cranny off the grid still gets its torch.
-    assert.deepEqual(keys(spaceCells([{ x: 3, y: 9, z: 3 }, { x: 3, y: 10, z: 3 }], 'light', 'torch', { x: 0, y: 9, z: 0 })), ['3,9,3']);
+    assert.equal(spaceCells(space, 'dirt').length, space.length);
+    const dark = () => 0;
+    const torches = torchCells(space, dark, anchor);
+    assert.ok(torches.length > 0 && torches.every(c => c.block === 'torch' && c.y === 50));
+    // Each floor cell ends up within a torch's reach.
+    const floor = space.filter(cell => cell.y === 50);
+    assert.ok(floor.every(cell => torches.some(t => Math.abs(t.x - cell.x) + Math.abs(t.z - cell.z) <= 6)));
+    // Lit already, none; lit on one side, only the other side gets them.
+    assert.deepEqual(torchCells(space, () => 15, anchor), []);
+    assert.ok(torchCells(space, cell => (cell.x < 7 ? 15 : 0), anchor).every(t => t.x >= 7));
+    // A cranny still gets its torch, on its floor.
+    assert.deepEqual(keys(torchCells([{ x: 3, y: 9, z: 3 }, { x: 3, y: 10, z: 3 }], dark, { x: 0, y: 9, z: 0 })), ['3,9,3']);
 });
 
 test('working order: digs from the top, then placements from the bottom and from the far side', () => {

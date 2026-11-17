@@ -1,6 +1,7 @@
 ---
 paths:
   - src/companion/memory.ts
+  - src/companion/places.ts
   - src/companion/brain.ts
   - src/companion/companion.ts
   - src/agent/history.js
@@ -15,7 +16,7 @@ paths:
 | Store | Written by | Holds | Read back |
 |---|---|---|---|
 | `bots/<name>/memory.json` | `History` (`src/agent/history.js`, Mindcraft's) | The conversation window (`turns`, about `max_messages`) and a rolling free-text summary (`memory`, at most 500 characters) | Only when the process restarts after a crash (`load_memory`); a normal launch starts with an empty conversation |
-| `bots/<name>/companion.json` | `Memory` (`src/companion/memory.ts`) | `facts` per player, `places`, `journal` (task outcomes), `rooms`, `executor` (queue and stance), `own` (blocks the bot put down) | Always; a normal launch only empties the queue (`Companion.start(false)`) |
+| `bots/<name>/companion.json` | `Memory` (`src/companion/memory.ts`) | `facts` per player, `landmarks` (see Places below) and the sites already `offered` to be named, `journal` (task outcomes), `room` (the last one dug, which `"at": "room"` and filling refer to), `executor` (queue and stance), `own` (blocks the bot put down) | Always; a normal launch only empties the queue (`Companion.start(false)`) |
 | `bots/<name>/histories/*.json` | `History` | Turns that left the window, as an archive | Never |
 | `bots/<name>/events.jsonl` | `Monitor` | The black box: bricks, reports, errors | Never by the bot: diagnosis only |
 
@@ -23,6 +24,25 @@ Two families, two owners: the **conversation** (what was said, kept by Mindcraft
 **companion memory** (what is known and decided, kept by `Memory`). The engine reaches `Memory` only
 through ports (`Places`, `Rooms`, `persist`); the caution rules reach `own` through the `OwnStore`
 handed to `keepOwnBlocks`.
+
+## Places
+
+A place is not a name on a coordinate, it is what a player would remember (`src/companion/places.ts`):
+
+- **Landmarks** are kept: a spot the player named (`mark`), the spots a pattern names (`pen.center`,
+  `inside`), and what the bot built that means something (a bed, a chest, a field, a portal, a
+  shelter). Each keeps its dimension and its biome, which tell two places apart.
+- **Sites** are worked out, never stored: landmarks close to one another make one site, whose kind
+  (base, farm, portal, camp...) comes from what it holds. A name the player gives inside a site
+  names the whole site. Its key (`base@bed_1`) hangs on its oldest landmark, so a queued task that
+  names it survives the site growing or changing kind.
+- **The model sees** one line per site far away, and the spots of the site the bot stands in.
+- **A name is resolved** by `findPlace`, called by the validator: exact name or key, then a word for a
+  kind of place ("home", "la maison" for the one base), then a shared word with a given name. Several
+  places, none, or another dimension come back as a REJECTED line telling the model what to ask or
+  offer instead of guessing.
+- What a block or a group means, and the words for each kind, are the three tables at the top of
+  `places.ts`: a new kind of landmark, of site or a new word is a line there, never a branch.
 
 ## How it reaches the model
 

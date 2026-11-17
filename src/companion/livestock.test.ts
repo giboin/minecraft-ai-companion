@@ -148,7 +148,7 @@ test('the turn: what cannot be done is said before anything is promised', () => 
         game.visible.add('short_grass');
     };
     assert.deepEqual(check(hens, { type: 'herd', animal: 'chicken', count: 2, to: 'pen.center' }), [{ type: 'herd', mob: 'chicken', count: 2, place: 'pen.center' }]);
-    assert.match(String(check(hens, { type: 'herd', animal: 'chicken', count: 2, to: 'the barn' })[0]), /^I do not know a place called "the barn" to lead the chickens to\. Known places: pen\.center\./);
+    assert.match(String(check(hens, { type: 'herd', animal: 'chicken', count: 2, to: 'the barn' })[0]), /^I do not know a place called "the barn"\. Places I know: pen\.center\..*Do not guess.*\("pen\.center"\)\.$/);
     // None in sight: they are looked for around, as prey is.
     const grass = (game: FakeGame) => void game.visible.add('short_grass');
     assert.deepEqual(check(grass, { type: 'herd', animal: 'chicken', count: 2, to: 'pen.center' }), [{ type: 'herd', mob: 'chicken', count: 2, place: 'pen.center' }]);

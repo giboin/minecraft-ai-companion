@@ -1,0 +1,23 @@
+diff --git a/node_modules/prismarine-chunk/src/pc/1.18/ChunkColumn.js b/node_modules/prismarine-chunk/src/pc/1.18/ChunkColumn.js
+index 5f50220..06b523f 100644
+--- a/node_modules/prismarine-chunk/src/pc/1.18/ChunkColumn.js
++++ b/node_modules/prismarine-chunk/src/pc/1.18/ChunkColumn.js
+@@ -278,8 +278,16 @@ module.exports = (Block, mcData) => {
+           sections[y] = bitArray
+ 
+           if (!isEmpty) {
+-            const sectionReader = Buffer.from(data[currentSectionIndex++])
+-            bitArray.readBuffer(SmartBuffer.fromBuffer(sectionReader))
++            const raw = data[currentSectionIndex++]
++            if (raw.length === 2048) {
++              // Sent as the game keeps it, a nibble array: two values a byte, the even index in the low half.
++              // Read as big-endian longs instead, the bytes of every eight came out reversed: the light of a
++              // torch landed blocks away. Sky light hid it, being 15 or 0 over whole runs of blocks.
++              for (let i = 0; i < 4096; i++) bitArray.set(i, (raw[i >> 1] >> ((i & 1) * 4)) & 15)
++            } else {
++              const sectionReader = Buffer.from(raw)
++              bitArray.readBuffer(SmartBuffer.fromBuffer(sectionReader))
++            }
+           }
+         }
+       }
