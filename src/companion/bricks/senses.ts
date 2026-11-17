@@ -141,6 +141,16 @@ export function creatures(bot: BrickBot, kinds: readonly string[], range: number
 }
 
 /** Brick 16: say something in the chat. */
+/**
+ * Is this animal a young one? The game sends its "baby" flag only for the young, at an index that
+ * depends on the version: read by its name from the game data, not by its number.
+ */
+export function isYoung(bot: { registry?: { entitiesByName?: Record<string, { metadataKeys?: readonly string[] }> } }, entity: { name?: string; metadata?: unknown[] }): boolean {
+    const keys = entity.name ? bot.registry?.entitiesByName?.[entity.name]?.metadataKeys : undefined;
+    const index = keys?.indexOf('baby') ?? -1;
+    return entity.metadata?.[index >= 0 ? index : 16] === true;
+}
+
 export function say(bot: BrickBot, text: string): Done {
     bot.chat(text.replaceAll('\n', ' '));
     return done;

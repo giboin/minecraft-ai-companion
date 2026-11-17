@@ -49,6 +49,12 @@ const Param = Type.Union([NumberParam, ChoiceParam, FlagParam]);
 
 const Char = Type.String({ minLength: 1, maxLength: 1 });
 
+/**
+ * Which way a block put down faces (a gate, stairs, a door, a furnace), in the frame of the build:
+ * "forward" is away from the builder. Only for blocks the game orients.
+ */
+const Heading = Type.Union([Type.Literal('forward'), Type.Literal('back'), Type.Literal('left'), Type.Literal('right')]);
+
 const Structure = Type.Object(
     {
         /** Height of the lowest layer above the bot's feet: 0 stands on the ground, -1 replaces it. */
@@ -58,7 +64,7 @@ const Structure = Type.Object(
         /** Bottom layer first. In a layer, the first row is the far side; in a row, the first character is the left. */
         layers: Type.Optional(Type.Array(Type.Array(Type.String()))),
         /** Filled boxes, both corners included, applied after the layers; a later one overrides what is under it. */
-        boxes: Type.Optional(Type.Array(Type.Object({ block: Type.String(), from: Coords, to: Coords }, strict))),
+        boxes: Type.Optional(Type.Array(Type.Object({ block: Type.String(), from: Coords, to: Coords, facing: Type.Optional(Heading) }, strict))),
         /** Named spots: a legend character that appears exactly once in this structure, or coordinates. */
         marks: Type.Optional(Type.Record(Name, Type.Union([Char, Coords]))),
     },
@@ -111,6 +117,7 @@ export type Structure = Static<typeof Structure>;
 export type ScriptStep = Static<typeof ScriptStep>;
 export type Ensures = Static<typeof Ensures>;
 export type Expr = Static<typeof Expr>;
+export type Heading = Static<typeof Heading>;
 export type Param = Static<typeof Param>;
 export type ChoiceParam = Static<typeof ChoiceParam>;
 export type FlagParam = Static<typeof FlagParam>;

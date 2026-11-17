@@ -2,7 +2,7 @@ import type { Block } from 'prismarine-block';
 import * as skills from '../../agent/library/skills.js';
 import { mustCollectManually } from '../../utils/mcdata.js';
 import type { BlockName, ItemName } from '../types.ts';
-import { type CompanionBot, SCAN_RANGE, held, inSight, isExposed, movementsForMining, safeToMine } from './shared.ts';
+import { type CompanionBot, SCAN_RANGE, held, inSight, isExposed, isUnreachable, markUnreachable, movementsForMining, safeToMine } from './shared.ts';
 
 // ---- mine ------------------------------------------------------------------------
 
@@ -44,7 +44,7 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
         const here = bot.entity.position;
         let best: { block: Block; score: number } | undefined;
         for (const position of bot.findBlocks({ matching: ids, maxDistance: SCAN_RANGE, count: MINE_CANDIDATES })) {
-            if (skipped.has(position.toString())) continue;
+            if (skipped.has(position.toString()) || isUnreachable(bot, position)) continue;
             // No boring a shaft towards something far below: what is out of sight is looked for properly.
             if (!inSight(bot, position, here) || !safeToMine(bot, position)) continue;
             const block = bot.blockAt(position);
@@ -97,6 +97,7 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
             }
             console.log(`[mine] failed: ${err instanceof Error ? err.message : String(err)}`);
             skipped.add(best.block.position.toString());
+            markUnreachable(bot, best.block.position);
             skills.log(bot, `Failed to collect ${best.block.name}: ${err instanceof Error ? err.message : String(err)}.`);
             if (++failures >= MAX_MINE_FAILURES) break;
         } finally {

@@ -46,10 +46,12 @@ class ScriptedModel implements ChatModel {
     }
 }
 
-function setup(reportTimeoutMs = 10_000) {
+/** `turns`: the conversation saved by a process that stopped, for the one that starts. */
+function setup(reportTimeoutMs = 10_000, turns: ChatTurn[] = []) {
     const game = new FakeGame();
     const model = new ScriptedModel();
     const history = new FakeHistory();
+    history.turns = turns;
     const said: string[] = [];
     const path = join(mkdtempSync(join(tmpdir(), 'companion-')), 'companion.json');
     const memory = new Memory(path);
@@ -111,6 +113,24 @@ test('an invalid turn is retried once with the error, and nothing is said meanwh
     assert.ok(!said.includes('Sure!'));
     assert.ok(model.calls[1]!.turns.some(t => t.content.includes('Closest names: stone_pickaxe')));
     assert.equal(game.inv.stone_pickaxe, 1);
+});
+
+test('refused twice: a third answer that sends no task speaks in its own words; one that still sends tasks is not believed', async () => {
+    const egg = turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'ender_pearl', count: 1 }], reply: 'On it!' });
+    const honest = setup();
+    honest.model.script = [egg, egg, turn({ reply: 'I cannot get ender pearls, sorry.' })];
+    await honest.companion.onPlayerMessage('louis', 'find me an ender pearl');
+    await until(() => honest.said.length > 0, 'a reply');
+    assert.deepEqual(honest.said, ['I cannot get ender pearls, sorry.']);
+    assert.ok(honest.model.calls[2]!.turns.some(t => t.content.startsWith('REJECTED again')));
+    assert.deepEqual(honest.game.calls, []);
+
+    const stubborn = setup();
+    stubborn.model.script = [egg, egg, turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'ender_pearl', count: 1 }], reply: 'Found one, coming!' })];
+    await stubborn.companion.onPlayerMessage('louis', 'find me an ender pearl');
+    await until(() => stubborn.said.length > 0, 'a reply');
+    assert.deepEqual(stubborn.said, ['I cannot do that.']);
+    assert.deepEqual(stubborn.game.calls, []);
 });
 
 test('an item with no known source is refused instead of promised', async () => {
@@ -199,8 +219,10 @@ test('a finished task does not let the model start something nobody asked for', 
         turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'raw_iron', count: 3 }], stance: 'follow', reply: 'Wood is here.' }),
     ];
     await companion.onPlayerMessage('louis', 'get me two logs');
-    await until(() => said.includes('Wood is here.'), 'the report');
+    await until(() => said.some(line => line.startsWith('Done:')), 'the report');
     await new Promise(resolve => setTimeout(resolve, 30));
+    // Its reply came with tasks nobody asked for: what happened is said instead, so nothing is promised.
+    assert.ok(!said.includes('Wood is here.'));
     assert.equal(model.calls.length, 2);
     assert.equal(game.inv.raw_iron, undefined);
     assert.ok(!game.calls.includes('follow'));
@@ -237,4 +259,23 @@ test('a death with empty bags, or far from where the bot respawns, is not worth 
     await until(() => model.calls.length === 1, 'the report');
     assert.ok(!game.calls.includes('goTo'));
     assert.ok(history.turns.some(t => t.content.includes('not worth the trip back')));
+});
+
+test('a process that stopped before answering answers when it starts again, as many tries in as it was', async () => {
+    const asked: ChatTurn[] = [{ role: 'user', content: 'louis: come here' }];
+    const fresh = setup(10_000, asked);
+    fresh.model.script = [turn({ reply: 'Coming!' })];
+    await until(() => fresh.said.includes('Coming!'), 'the answer owed');
+
+    // Stopped after a second refusal: the last try, then the player is told.
+    const refused: ChatTurn[] = [...asked, { role: 'assistant', content: '{}' }, { role: 'system', content: 'REJECTED again, nothing was said or done: no.' }];
+    const late = setup(10_000, refused);
+    late.model.script = [turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'ender_pearl', count: 1 }], reply: 'Found one!' })];
+    await until(() => late.said.length > 0, 'the last answer');
+    assert.deepEqual(late.said, ['I cannot do that.']);
+
+    // Answered already: nothing is asked.
+    const answered = setup(10_000, [...asked, { role: 'assistant', content: '{}' }]);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(answered.model.calls.length, 0);
 });

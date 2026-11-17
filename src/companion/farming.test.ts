@@ -412,3 +412,11 @@ test('sowing a field: the grass its seeds come from is looked at', async () => {
     const relevant = relevantKinds([{ kind: 'block', at: { x: 0, y: 64, z: 0 }, blocks: ['wheat'] }], knowledgeOf(data));
     assert.ok(relevant.blocks.includes('short_grass'), relevant.blocks.join(', '));
 });
+
+test('tilling earth that is not there: the earth it is made from is looked at, and the water of the field too', async () => {
+    const { knowledgeOf } = await import('./engine/knowledge.ts');
+    const { relevantKinds } = await import('./engine/perception.ts');
+    const at = { x: 0, y: 63, z: 0 };
+    const relevant = relevantKinds([{ kind: 'block', at, blocks: ['farmland'] }, { kind: 'block', at: { ...at, x: 1 }, blocks: ['water'] }], knowledgeOf(data));
+    for (const block of ['grass_block', 'dirt', 'water']) assert.ok(relevant.blocks.includes(block), `${block} missing from ${relevant.blocks.join(', ')}`);
+});

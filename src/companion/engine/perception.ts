@@ -2,9 +2,11 @@
 // up: the cells they name, and the kinds of blocks and animals their items can come from.
 import type { WorldView } from '../types.ts';
 import { indexOf, sturdyTools } from './knowledge.ts';
-import { AIR, type Atom, atoms, type Condition, key, type Knowledge, neighbours, type Pos, type State } from './model.ts';
+import { AIR, type Atom, atoms, type Condition, herdKey, key, type Knowledge, neighbours, type Pos, type State } from './model.ts';
 
 const THREAT_RANGE = 16;
+/** How far around the bot animals to lead are counted. */
+const ANIMAL_RANGE = 48;
 const SHORING_DEPTH = 6;
 const STATIONS = ['crafting_table', 'furnace'] as const;
 
@@ -26,19 +28,21 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
         else if (atom.kind === 'block') {
             start.push(...atom.blocks.filter(block => block !== AIR));
             digs ||= atom.blocks.includes(AIR);
-        }
+        } else if (atom.kind === 'creatures') start.push(...(know.livestock[atom.mob] ?? []));
     }
+    // The animals themselves, to lead or to breed.
+    const herded = conditions.flatMap(atoms).flatMap(atom => (atom.kind === 'creatures' ? [atom.mob] : []));
     // What digging rock asks for.
     if (digs) start.push(...sturdyTools(index.tools.get('stone') ?? []));
 
-    const cacheKey = [...new Set(start)].sort().join('|');
+    const cacheKey = [...new Set([...start, ...herded.map(mob => `mob:${mob}`)])].sort().join('|');
     let byGoal = relevantCache.get(know);
     if (!byGoal) relevantCache.set(know, (byGoal = new Map()));
     const cached = byGoal.get(cacheKey);
     if (cached) return cached;
 
     const blocks = new Set<string>();
-    const mobs = new Set<string>();
+    const mobs = new Set<string>(herded);
     const seen = new Set<string>();
     const queue = [...start];
     for (let item = queue.pop(); item !== undefined; item = queue.pop()) {
@@ -56,19 +60,24 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
             mobs.add(mob);
             queue.push(...Object.keys(know.weapons));
         }
-        if (item === 'obsidian') queue.push('water_bucket');
+        // What an item used on a block makes (farmland from earth, water from a bucket, obsidian
+        // from lava): the item, and the blocks it is used on, both to be found and to be carried.
+        for (const use of know.uses) {
+            const makes = use.change?.into.includes(item) || (use.gives[item] ?? 0) > 0 || use.reveals === item;
+            if (!makes) continue;
+            queue.push(...use.tools);
+            if (use.on === 'any') continue;
+            for (const block of use.on) blocks.add(block);
+            queue.push(...use.on);
+        }
         // A crop is put down as its seed: the grass the seeds come from is worth looking at.
         const seed = know.placedWith[item];
         if (seed) queue.push(seed);
         // Whoever goes down for ore takes meals along.
         if (index.drops.get(item)?.some(drop => know.underground[drop.block] !== undefined && drop.block !== 'stone')) queue.push(...Object.keys(know.foods));
-        if (item === 'water_bucket') queue.push('bucket');
         const inputs = know.smelting[item];
         if (inputs) queue.push(...inputs, 'furnace', ...Object.keys(know.fuels));
     }
-    // What some items are made from without being dropped by it.
-    if (seen.has('water_bucket')) blocks.add('water');
-    if (seen.has('obsidian')) blocks.add('lava');
     const relevant = { blocks: [...blocks], mobs: [...mobs] };
     byGoal.set(cacheKey, relevant);
     return relevant;
@@ -128,10 +137,10 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         }
     }
     // Around the bot: where it could step out of a cell it must fill (level with it, or a step
-    // up out of a hole), or put a crafting table down.
+    // up out of a hole), or put a crafting table down, and what it would stand on there.
     if (all.some(atom => atom.kind === 'block' && !atom.blocks.includes(AIR))) {
         for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-            for (const dy of [0, 1, 2]) {
+            for (const dy of [-1, 0, 1, 2]) {
                 const p = { x: at.x + dx, y: at.y + dy, z: at.z + dz };
                 if (cells[key(p)] === undefined) look(p);
             }
@@ -143,6 +152,7 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
     const relevant = sight ? relevantKinds(conditions, know) : { blocks: [], mobs: [] };
     const surroundings = world.surroundings();
     if (relevant.blocks.length > 0 || relevant.mobs.length > 0) {
+        surroundings.nearbyBlocks.scan?.(relevant.blocks);
         for (const block of relevant.blocks) {
             if (surroundings.nearbyBlocks.has(block)) visible[block] = surroundings.nearbyBlocks.distance?.(block) ?? 0;
         }
@@ -165,8 +175,12 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         if (distance !== null) players[name] = { at: world.playerPosition(name), distance };
     }
 
+    const wanted: Record<string, readonly string[]> = {};
+    for (const atom of all) if (atom.kind === 'block') wanted[key(atom.at)] = atom.blocks;
+
     return {
         at,
+        wanted,
         health: world.vitals().health,
         food: world.vitals().food,
         air: world.vitals().air,
@@ -183,6 +197,10 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         lastResort: false,
         assumed: [],
         far: deps.far === true,
+        animals: Object.fromEntries(all.flatMap(atom => (atom.kind === 'creatures' ? [[atom.mob, world.creatures(atom.mob, null, ANIMAL_RANGE).adults] as const] : []))),
+        herds: Object.fromEntries(
+            all.flatMap(atom => (atom.kind === 'creatures' ? [[herdKey(atom.mob, atom.at), world.creatures(atom.mob, atom.at, atom.within)] as const] : [])),
+        ),
     };
 }
 

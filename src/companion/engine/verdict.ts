@@ -30,6 +30,8 @@ export function whyStuck(stuck: Atom, state: State, subject: string | undefined,
             return 'done';
         case 'support':
             return blocked('step_failed', subject ?? 'build', 'Nothing to rest a block on.');
+        case 'creatures':
+            return blocked(know.livestock[stuck.mob] ? 'not_found' : 'unsupported', stuck.mob);
         default:
             // Say which condition nothing brings about: it is the only lead to what is missing.
             return blocked('step_failed', subject ?? 'it', `No way to get: ${JSON.stringify(stuck)}.`);

@@ -1,6 +1,8 @@
 // Bricks 2 to 5: what a player does to a block within reach.
 import type { Block } from 'prismarine-block';
 import { Vec3 } from 'vec3';
+import type { Facing } from '../room.ts';
+import { yawToFace } from './orientation.ts';
 import { type BrickBot, type Cell, type Done, done, failed, REACH, sleep } from './types.ts';
 
 const vec = (cell: Cell) => new Vec3(cell.x, cell.y, cell.z);
@@ -96,8 +98,13 @@ export async function breakBlock(bot: BrickBot, cell: Cell): Promise<Done> {
     }
 }
 
-/** Brick 3: put the named item down as a block in a cell, against whatever solid block touches it. */
-export async function placeBlock(bot: BrickBot, item: string, cell: Cell): Promise<Done> {
+/**
+ * Brick 3: put the named item down as a block in a cell, against whatever solid block touches it.
+ * With `facing`, a block the game turns by the look of whoever puts it down (a gate, stairs, a
+ * furnace) is put down looking the way that makes it face there, and checked: one that came out
+ * facing elsewhere is taken back up, and the brick says so.
+ */
+export async function placeBlock(bot: BrickBot, item: string, cell: Cell, facing?: Facing): Promise<Done> {
     const stack = carried(bot, item);
     if (!stack) return failed('no_item', item);
     if (!withinReach(bot, cell)) return failed('out_of_reach');
@@ -107,16 +114,41 @@ export async function placeBlock(bot: BrickBot, item: string, cell: Cell): Promi
     const against = bot.blockAt(at.plus(face));
     if (!against) return failed('no_target');
     const before = bot.blockAt(at)?.name;
+    const yaw = facing ? yawToFace(item, facing) : null;
     try {
         await bot.equip(stack, 'hand');
-        await bot.lookAt(against.position.offset(0.5, 0.5, 0.5));
-        // The face of the neighbour that looks towards the cell.
-        await bot.placeBlock(against, face.scaled(-1));
+        if (yaw === null) {
+            await bot.lookAt(against.position.offset(0.5, 0.5, 0.5));
+            // The face of the neighbour that looks towards the cell.
+            await bot.placeBlock(against, face.scaled(-1));
+        } else {
+            // The game reads the way the player looks, not where they click: look that way, and
+            // keep that look for the click instead of turning to the block as placing usually does.
+            await bot.look(yaw, -0.6, true);
+            await bot.waitForTicks?.(2);
+            await (bot as unknown as PlaceWithOptions)._placeBlockWithOptions(against, face.scaled(-1), { forceLook: 'ignore' });
+        }
     } catch {
         // The game often confirms late: what the cell holds now decides.
     }
     await sleep(150);
-    return bot.blockAt(at)?.name !== before ? done : failed('refused', 'the block did not appear');
+    const placed = bot.blockAt(at);
+    if (placed?.name === before) return failed('refused', 'the block did not appear');
+    if (yaw === null || !facing) return done;
+    const faces: unknown = placed?.getProperties?.().facing;
+    if (faces === undefined || faces === facing) return done;
+    // Wrong way round: a gate across the path is no gate. Taken back, so that it can be put down again.
+    try {
+        if (placed) await bot.dig(placed, true);
+    } catch {
+        // Left as it is: the failure says how it faces.
+    }
+    return failed('refused', `it faces ${String(faces)}, not ${facing}`);
+}
+
+/** In mineflayer, missing from its type declarations: placing with options, among them not turning to the block. */
+interface PlaceWithOptions {
+    _placeBlockWithOptions(block: Block, face: Vec3, options: { forceLook?: boolean | 'ignore' }): Promise<void>;
 }
 
 /** Brick 4: use an item on a block: a hoe on earth, flint and steel on obsidian, a bucket on water. */

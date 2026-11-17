@@ -26,7 +26,12 @@ export type WarningCode =
     /** Validated, dry-run, accepted, and then blocked for a reason the dry run should have seen. */
     | 'broken_promise'
     /** The LLM answered twice in a row with a turn the validator refused. */
-    | 'rejected_twice';
+    | 'rejected_twice'
+    /**
+     * The process did nothing else for a while: some code ran without letting go. The game drops
+     * a client that does not answer its keep-alive for long, which looks like a lost connection.
+     */
+    | 'blocked';
 
 export interface Warning {
     readonly code: WarningCode;
@@ -43,6 +48,8 @@ export interface Sample {
     readonly air: number;
     /** A task is in the queue. */
     readonly busy: boolean;
+    /** How late this sample came, beyond its interval: time the process spent unable to do anything else. */
+    readonly lag?: number;
 }
 
 export type Watched = ObserverEvent | Trace;
@@ -66,6 +73,8 @@ export const LIMITS = {
     starving: 6,
     fedAgain: 10,
     drowning: 6,
+    /** The game times a client out after about 15 s without an answer: well before that is worth a word. */
+    blockedMs: 3_000,
 };
 export type Limits = typeof LIMITS;
 
@@ -190,6 +199,7 @@ export class Watchdog {
     sample(sample: Sample): Warning[] {
         const warnings: Warning[] = [];
         const { now } = sample;
+        if ((sample.lag ?? 0) >= this.limits.blockedMs) warnings.push({ code: 'blocked', message: `the process was held up for ${((sample.lag ?? 0) / 1000).toFixed(1)} s` });
         if (sample.busy && !this.busy) this.restart(now);
         this.busy = sample.busy;
 

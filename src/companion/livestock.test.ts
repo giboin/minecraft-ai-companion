@@ -10,6 +10,7 @@ import { Engine } from './engine/engine.ts';
 import { data, FakeGame } from './fake_game.ts';
 import { livestockNamed } from './livestock.ts';
 import { checkPattern } from './patterns/check.ts';
+import { DEFAULT_LIBRARY, loadLibrary } from './patterns/library.ts';
 import { describeReport } from './progress.ts';
 import type { Turn } from './schema.ts';
 import type { ExecutorEvent, Position, Task, TaskReport } from './types.ts';
@@ -132,14 +133,15 @@ test('the turn: what cannot be done is said before anything is promised', () => 
     };
     assert.deepEqual(check(cows(4), { type: 'breed', animal: 'cows', count: null }), [{ type: 'breed', mob: 'cow', pairs: 1 }]);
     assert.deepEqual(check(cows(5), { type: 'breed', animal: 'cow', count: 8 }), [{ type: 'breed', mob: 'cow', pairs: 2 }]);
-    assert.match(String(check(cows(1), { type: 'breed', animal: 'cow', count: null })[0]), /^Breeding takes two grown cows, and I see 1 around\. Send no task for it/);
+    assert.match(String(check(cows(1), { type: 'breed', animal: 'cow', count: null })[0]), /^Breeding takes two grown cows, and I see 1 around\. Add before this task {"type":"herd","animal":"cow"/);
     assert.match(String(check(() => {}, { type: 'breed', animal: 'wolf', count: null })[0]), /^"wolf" is not an animal I know how to breed\. I breed: cow, mooshroom, sheep, chicken, pig, rabbit\.$/);
     // The food is the obstacle: wheat that is still growing, carrots that are far to seek.
     const growing = (game: FakeGame) => {
         game.herds.cow = { adults: 2, young: 0, led: 0 };
         game.visible.add('wheat:growing');
     };
-    assert.match(String(check(growing, { type: 'breed', animal: 'cow', count: null })[0]), /^cows are fed with wheat to breed\. Nothing to do for now for wheat: the wheat around here is sown and still growing/);
+    // Still growing: accepted, the task will end waiting for it rather than the whole turn being refused.
+    assert.deepEqual(check(growing, { type: 'breed', animal: 'cow', count: null }), [{ type: 'breed', mob: 'cow', pairs: 1 }]);
     const pigs = (game: FakeGame) => void (game.herds.pig = { adults: 2, young: 0, led: 0 });
     assert.match(String(check(pigs, { type: 'breed', animal: 'pig', count: null })[0]), /^pigs are fed with carrot to breed\. Getting carrot means a long search: carrot only comes from the fields of a village/);
 
@@ -148,7 +150,7 @@ test('the turn: what cannot be done is said before anything is promised', () => 
         game.visible.add('short_grass');
     };
     assert.deepEqual(check(hens, { type: 'herd', animal: 'chicken', count: 2, to: 'pen.center' }), [{ type: 'herd', mob: 'chicken', count: 2, place: 'pen.center' }]);
-    assert.match(String(check(hens, { type: 'herd', animal: 'chicken', count: 2, to: 'the barn' })[0]), /^I do not know a place called "the barn"\. Places I know: pen\.center\..*Do not guess.*\("pen\.center"\)\.$/);
+    assert.match(String(check(hens, { type: 'herd', animal: 'chicken', count: 2, to: 'the barn' })[0]), /^I know no place called "the barn" to lead the chickens to\. Places I know: pen\.center\. Lead them to one of those\.$/);
     // None in sight: they are looked for around, as prey is.
     const grass = (game: FakeGame) => void game.visible.add('short_grass');
     assert.deepEqual(check(grass, { type: 'herd', animal: 'chicken', count: 2, to: 'pen.center' }), [{ type: 'herd', mob: 'chicken', count: 2, place: 'pen.center' }]);
@@ -156,7 +158,17 @@ test('the turn: what cannot be done is said before anything is promised', () => 
     const wheat = (game: FakeGame) => void game.visible.add('wheat:ripe');
     assert.deepEqual(check(wheat, { type: 'herd', animal: 'cow', count: 2, to: 'pen.center' }, { type: 'breed', animal: 'cow', count: null }), [
         { type: 'herd', mob: 'cow', count: 2, place: 'pen.center' },
-        { type: 'breed', mob: 'cow', pairs: 1 },
+        // Bred where they are led, not wherever the bot happens to stand.
+        { type: 'breed', mob: 'cow', pairs: 1, place: 'pen.center' },
+    ]);
+    // No wheat anywhere: refused, with the field to put first; with that field first, the whole farm is accepted and waits for it.
+    const bare = (game: FakeGame) => void game.visible.add('short_grass');
+    assert.match(String(check(bare, { type: 'herd', animal: 'sheep', count: 2, to: 'pen.center' })[0]), /Add a field before this task .* and keep every task/);
+    const field: Turn['tasks'][number] = { type: 'build', shape: 'floor', block: 'wheat', width: 3, length: 3, height: null, at: null, direction: null, boxes: [] };
+    const farm = check(bare, field, { type: 'herd', animal: 'sheep', count: 2, to: 'pen.center' }, { type: 'breed', animal: 'sheep', count: null });
+    assert.deepEqual(farm.slice(1), [
+        { type: 'herd', mob: 'sheep', count: 2, place: 'pen.center' },
+        { type: 'breed', mob: 'sheep', pairs: 1, place: 'pen.center' },
     ]);
 });
 
@@ -232,4 +244,82 @@ test('in a pen, the last two grown ones are kept to breed; a third is not', () =
     const mixed = pasture(fences, [{ id: 1, name: 'cow', at: [5, 64, 5] }, { id: 2, name: 'sheep', at: [6, 64, 5] }, { id: 3, name: 'sheep', at: [5, 64, 6] }, { id: 4, name: 'zombie', at: [5, 64, 4] }]);
     assert.equal(spared(mixed.bot, mixed.entity(1)), 'the last 2 cows of a pen are kept to breed');
     assert.equal(spared(mixed.bot, mixed.entity(4)), null);
+});
+
+test('a field sown by a pattern feeds the animals led and bred after it, in the same turn', () => {
+    const game = new FakeGame();
+    game.visible.add('short_grass');
+    const { patterns } = loadLibrary(DEFAULT_LIBRARY, data);
+    const turn: Turn = {
+        queue: 'replace',
+        tasks: [
+            { type: 'do', pattern: 'pen', args: { width: null, length: null }, at: null, direction: null, site: null, terrain: null },
+            { type: 'do', pattern: 'field', args: { crop: 'wheat', width: null, length: null, irrigate: null }, at: null, direction: null, site: null, terrain: null },
+            { type: 'herd', animal: 'sheep', count: 2, to: 'pen.center' },
+            { type: 'breed', animal: 'sheep', count: null },
+        ],
+        stance: 'keep',
+        remember: [],
+        reply: '',
+    };
+    const validation = validateTurn(turn, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, patterns });
+    assert.ok(validation.ok, validation.ok ? '' : validation.errors.join('\n'));
+    assert.deepEqual(validation.tasks.slice(-2).map(task => task.type), ['herd', 'breed']);
+});
+
+test('a herd with nowhere to go and nothing to lead them with: both said in one refusal', () => {
+    const game = new FakeGame();
+    game.visible.add('short_grass');
+    const turn: Turn = { queue: 'replace', tasks: [{ type: 'herd', animal: 'sheep', count: 4, to: 'pen.center' }], stance: 'keep', remember: [], reply: '' };
+    const validation = validateTurn(turn, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
+    assert.ok(!validation.ok);
+    assert.match(validation.errors.join(' '), /I know no place called "pen\.center".*sheeps follow whoever holds wheat/);
+    // With the pen pattern taught, the refusal names the task that makes the place.
+    const { patterns } = loadLibrary(DEFAULT_LIBRARY, data);
+    const taught = validateTurn(turn, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, patterns });
+    assert.ok(!taught.ok);
+    assert.match(taught.errors.join(' '), /Add before this task \{"type":"do","pattern":"pen".*"to":"pen\.center"/);
+});
+
+test('what this turn builds is not torn down by a later build put "exactly" on it', () => {
+    const game = new FakeGame();
+    const { patterns } = loadLibrary(DEFAULT_LIBRARY, data);
+    const pen = { type: 'do', pattern: 'pen', args: { width: null, length: null }, at: null, direction: null, site: null, terrain: null } as const;
+    const field = { type: 'do', pattern: 'field', args: { crop: 'wheat', width: null, length: null, irrigate: null }, at: 'pen.center', direction: null, site: 'exact', terrain: null } as const;
+    const turn = { queue: 'replace', tasks: [pen, field], stance: 'keep', remember: [], reply: '' } as unknown as Turn;
+    const validation = validateTurn(turn, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, patterns });
+    assert.ok(!validation.ok);
+    assert.match(validation.errors.join(' '), /"site":"exact" at "pen\.center" would tear down/);
+    assert.equal(validation.kept.length, 1);
+});
+
+test('breeding asked on its own, the animals already in a pen: they are bred there, wherever the bot stands', async () => {
+    const pen = { x: 10, y: 64, z: 10 };
+    const game = new FakeGame();
+    game.herds.sheep = { adults: 2, young: 0, led: 2 };
+    game.ledTo = pen;
+    game.inv = { wheat: 2 };
+    const turn: Turn = { queue: 'replace', tasks: [{ type: 'breed', animal: 'sheep', count: null }], stance: 'keep', remember: [], reply: '' };
+    const validation = validateTurn(turn, { data, world: game, player: 'louis', knownPlaces: ['pen.center'], placeAt: () => pen, hasRoom: false });
+    assert.ok(validation.ok, validation.ok ? '' : validation.errors.join(' '));
+    assert.deepEqual(validation.tasks, [{ type: 'breed', mob: 'sheep', pairs: 1, place: 'pen.center' }]);
+});
+
+test('the ground of a pen is its inside: what stands across the fence is not in it, however close', async () => {
+    const { groundOf } = await import('./compositions/farm.ts');
+    // A 5 by 5 pen of fences on flat grass at y 64, its centre at 0,0; a gate on the east side.
+    const fence = (x: number, z: number) => Math.abs(x) === 2 || Math.abs(z) === 2;
+    const blockAt = (p: { x: number; y: number; z: number }) => {
+        const name = p.y < 64 ? 'grass_block' : p.y === 64 && fence(p.x, p.z) ? (p.x === 2 && p.z === 0 ? 'oak_fence_gate' : 'oak_fence') : 'air';
+        return { name, boundingBox: name === 'air' ? 'empty' : 'block', getProperties: () => ({}) };
+    };
+    const bot = { blockAt } as unknown as Parameters<typeof groundOf>[0];
+    const ground = groundOf(bot, { x: 0, y: 64, z: 0 }, 4);
+    assert.equal(ground.size, 9);
+    for (const outside of ['-3,0', '3,0', '0,3', '3,-3', '2,0']) assert.ok(!ground.has(outside), outside);
+    // A spot on the gate stands for what it closes in, not for the grass outside it.
+    assert.deepEqual([...groundOf(bot, { x: 2, y: 64, z: 0 }, 4)].sort(), [...ground].sort());
+    // In the open, all the cells around.
+    const open = groundOf({ blockAt: (p: { y: number }) => ({ name: p.y < 64 ? 'grass_block' : 'air', boundingBox: p.y < 64 ? 'block' : 'empty', getProperties: () => ({}) }) } as unknown as Parameters<typeof groundOf>[0], { x: 0, y: 64, z: 0 }, 2);
+    assert.equal(open.size, 25);
 });

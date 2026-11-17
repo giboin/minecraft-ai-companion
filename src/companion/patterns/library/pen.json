@@ -12,7 +12,7 @@
             "boxes": [
                 { "block": "fence", "from": [0, 0, 0], "to": ["=width - 1", 0, "=length - 1"] },
                 { "block": "air", "from": [1, 0, 1], "to": ["=width - 2", 0, "=length - 2"] },
-                { "block": "fence_gate", "from": ["=width / 2", 0, 0], "to": ["=width / 2", 0, 0] }
+                { "block": "fence_gate", "from": ["=width / 2", 0, 0], "to": ["=width / 2", 0, 0], "facing": "forward" }
             ],
             "marks": {
                 "gate": ["=width / 2", 0, 0],

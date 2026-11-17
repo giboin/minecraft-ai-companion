@@ -1,12 +1,12 @@
 import { type Family, familyNamed, resolveItem } from './items.ts';
 import { dryRun } from './engine/dry_run.ts';
 import { cropNamed, CROPS } from './crops.ts';
-import { LIVESTOCK, livestockNamed } from './livestock.ts';
+import { LIVESTOCK, type Livestock, livestockNamed, PEN_REACH } from './livestock.ts';
 import { knowledgeOf } from './engine/knowledge.ts';
 import { type Obstacle, obstacleTo, scarceBehind } from './engine/obstacle.ts';
 import { has } from './engine/model.ts';
 import { expand, type PlainRequest } from './patterns/expand.ts';
-import { isScript, type Pattern } from './patterns/schema.ts';
+import { isChoice, isScript, type Pattern } from './patterns/schema.ts';
 import { CLEAR_LIMIT, terrainCells } from './site.ts';
 import { coversOf, liquidBeside, openGroundProblem, roomProblem, underGround } from './room.ts';
 import { type Box, BUILD_LIMITS, type Shape, shapeProblem } from './shapes.ts';
@@ -33,8 +33,8 @@ export interface ValidationContext {
     readonly choices?: Choices;
     /** Crops sown by a field earlier in this turn: not there to harvest yet. */
     readonly sown?: Set<string>;
-    /** Animals led to a place earlier in this turn: they will be there to breed, though not in sight yet. */
-    readonly herded?: Set<string>;
+    /** Animals led to a place earlier in this turn, and where to: they will be there to breed, though not in sight yet. */
+    readonly herded?: Map<string, string>;
     /**
      * Long searches the player was told about. One is only accepted once the player has
      * answered: `agreed` says whether they were told of it at an earlier turn, `offered`
@@ -45,7 +45,8 @@ export interface ValidationContext {
 
 export type Validation =
     | { readonly ok: true; readonly tasks: readonly Task[]; readonly stance: Stance | null }
-    | { readonly ok: false; readonly errors: readonly string[] };
+    /** `kept`: what the model asked for that was fine, to keep in its next answer. */
+    | { readonly ok: false; readonly errors: readonly string[]; readonly kept: readonly TaskRequest[] };
 
 const MAX_TASKS = 10;
 /** How far animals are counted from. */
@@ -245,7 +246,7 @@ function resolveBuild(request: Extract<TaskRequest, { type: 'build' }>, context:
                 if (context.data.isBlock(of) || context.data.hasItem(of) || of === 'air' || of === 'water') {
                     const [r0 = 0, u0 = 0, f0 = 0] = entry.from;
                     const [r1 = 0, u1 = 0, f1 = 0] = entry.to;
-                    boxes.push({ block: of, from: [r0, u0, f0], to: [r1, u1, f1] });
+                    boxes.push({ block: of, from: [r0, u0, f0], to: [r1, u1, f1], ...(entry.facing ? { facing: entry.facing } : {}) });
                 } else return of;
             }
             shape = { kind: 'boxes', boxes };
@@ -279,7 +280,7 @@ function resolveBuild(request: Extract<TaskRequest, { type: 'build' }>, context:
  * What cannot be done right now, and what to tell the player instead of promising it: still
  * growing, just sown in this very turn, never sown, a long way off, or out of reach.
  */
-function standsInTheWay(item: ItemName, obstacle: Obstacle, context: ValidationContext): string {
+function standsInTheWay(item: ItemName, obstacle: Obstacle, context: ValidationContext, waits = false): string {
     if (obstacle.kind === 'scarce' || obstacle.kind === 'beyond') {
         const { rare } = obstacle;
         const what = item === rare.item ? rare.item : `${item} (it takes ${rare.item})`;
@@ -293,7 +294,68 @@ function standsInTheWay(item: ItemName, obstacle: Obstacle, context: ValidationC
     // the harvest goes, or the model drops everything but the field.
     if (context.sown?.has(block)) return `The ${gives} sown in this turn needs time to grow: drop the task asking for ${what}, keep the other tasks, and tell the player to ask for it later.`;
     if (obstacle.kind === 'not_ready') return `Nothing to do for now for ${what}: the ${gives} around here is sown and still growing. Send no task for it; tell the player it is not ripe yet and to ask again later.`;
-    return `No ${gives} is growing around here, so there is none to harvest for ${what}. A field has to be sown first ({"type":"build","shape":"floor","block":"${block}",...}), and then it takes time to grow: put the field in place of the task asking for ${what}, keep the other tasks, and tell the player to ask again later.`;
+    const field = sowing(block, context);
+    // Animals wait for their food (see foodGrows): the field goes before them, they stay.
+    if (waits) return `No ${gives} is growing around here yet. Add a field before this task (${field}) and keep every task: they wait for the ${gives} to grow. Tell the player the animals come once it has grown.`;
+    return `No ${gives} is growing around here, so there is none to harvest for ${what}. A field has to be sown first (${field}), and then it takes time to grow: put the field in place of the task asking for ${what}, keep the other tasks, and tell the player to ask again later.`;
+}
+
+/**
+ * What stands in the way of leading animals of a kind to a place, all of it at once: a small
+ * model fixes one thing per answer, and has only so many answers before the player is told it
+ * cannot be done.
+ */
+function herdProblems(animal: Livestock, to: string, context: ValidationContext): string[] {
+    const { world, data } = context;
+    const problems: string[] = [];
+    const found = resolvePlace(to, context);
+    if (!found.ok) problems.push(`I know no place called "${to}" to lead the ${animal.mob}s to.${penning(context)}`);
+    // None in sight is no reason to refuse: they are looked for around, as prey is when hunting.
+    const { result } = dryRun(has(animal.food, 1), world, data);
+    if (!result.ok) {
+        const obstacle = obstacleTo(result.stuck, world, knowledgeOf(data));
+        const food = animal.food[0] ?? '';
+        if (!foodGrows(obstacle, context)) problems.push(obstacle ? `${animal.mob}s follow whoever holds ${food}. ${standsInTheWay(food, obstacle, context, true)}` : unobtainable(food, food, context));
+    }
+    return problems;
+}
+
+/**
+ * Animals whose food is growing, or sown by an earlier task of this turn: accepted all the same.
+ * When the bot gets to them the food is still growing, and the task ends waiting (TASK WAITING), so
+ * the whole farm is asked for at once instead of the model having to split it across two answers.
+ */
+function foodGrows(obstacle: Obstacle | null, context: ValidationContext): boolean {
+    if (!obstacle || obstacle.kind === 'scarce' || obstacle.kind === 'beyond') return false;
+    return obstacle.kind === 'not_ready' || (context.sown?.has(obstacle.crop.block) ?? false);
+}
+
+/** The task that makes a place to keep animals: the pattern whose marks include "center" ("pen.center"), when one is taught. */
+function penning(context: ValidationContext): string {
+    const places = context.knownPlaces.length > 0 ? ` Places I know: ${context.knownPlaces.join(', ')}.` : '';
+    for (const pattern of context.patterns?.values() ?? []) {
+        const marks = Object.values(pattern.structures ?? {}).flatMap(structure => Object.keys(structure.marks ?? {}));
+        if (!marks.includes('center')) continue;
+        const args = Object.fromEntries(Object.keys(pattern.params ?? {}).map(name => [name, null]));
+        const task = JSON.stringify({ type: 'do', pattern: pattern.name, args, at: null, direction: null, site: null, terrain: null });
+        return `${places} Add before this task ${task}, and lead them to its centre: "to":"${pattern.name}.center".`;
+    }
+    return places ? `${places} Lead them to one of those.` : ' Ask the player where they should go.';
+}
+
+/**
+ * The task that sows a crop: a taught pattern that offers it among its choices, which finds
+ * ground fit for it, or else a floor of it right where the bot stands.
+ */
+function sowing(block: BlockName, context: ValidationContext): string {
+    for (const pattern of context.patterns?.values() ?? []) {
+        const params = Object.entries(pattern.params ?? {});
+        const choice = params.find(([, param]) => isChoice(param) && param.choices.includes(block));
+        if (!choice) continue;
+        const args = Object.fromEntries(params.map(([name]) => [name, name === choice[0] ? block : null]));
+        return JSON.stringify({ type: 'do', pattern: pattern.name, args, at: null, direction: null, site: null, terrain: null });
+    }
+    return `{"type":"build","shape":"floor","block":"${block}",...}`;
 }
 
 /**
@@ -303,6 +365,14 @@ function standsInTheWay(item: ItemName, obstacle: Obstacle, context: ValidationC
 function unobtainable(item: ItemName, lacking: ItemName, context: ValidationContext): string {
     const { data } = context;
     const start = `I have no way to obtain "${item}"`;
+    // A small model reaches for spawn eggs when it wants animals: point it at the live ones.
+    const hatched = /^(.+)_spawn_egg$/.exec(item)?.[1];
+    const kept = hatched ? livestockNamed(hatched) : undefined;
+    if (kept) {
+        // What leading them will take is said now, or the next answer is refused for it in turn.
+        const before = herdProblems(kept, 'pen.center', context);
+        return `${start}: spawn eggs cannot be had in survival. Living ${kept.mob}s are found around and led to a place with {"type":"herd","animal":"${kept.mob}","count":...,"to":...}, which also breeds them there when there are not enough.${before.length > 0 ? ` For it: ${before.join(' ')}` : ''}`;
+    }
     // A pattern that is there to produce it: the way to get it exists, under another task.
     for (const pattern of context.patterns?.values() ?? []) {
         const makes = pattern.steps.some(step => isScript(step) && 'has' in step.ensures && step.ensures.has === item);
@@ -419,34 +489,36 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             const animal = livestockNamed(request.animal);
             if (!animal) return `"${request.animal}" is not an animal I know how to breed. I breed: ${LIVESTOCK.map(kept => kept.mob).join(', ')}.`;
             if (request.count !== null && request.count < 1) return `count for "breed" is a number of pairs, at least 1.`;
-            // Led to a pen by an earlier task of this turn: they will be there by then.
-            const herded = context.herded?.has(animal.mob) ?? false;
-            const { adults } = world.creatures(animal.mob, null, HERD_RANGE);
-            if (adults < 2 && !herded) return `Breeding takes two grown ${animal.mob}s, and I see ${adults} around. Send no task for it; tell the player, who may want some brought here first ({"type":"herd",...} leads animals to a named place).`;
+            // Where they are bred, settled here once and kept in the task: where an earlier task of this
+            // turn leads them (they will be there by then), else a place known to hold a pair of them,
+            // else around the bot. The engine counts them there, and nowhere else.
+            const ledTo = context.herded?.get(animal.mob);
+            const herded = ledTo !== undefined;
+            const kept = ledTo ?? context.knownPlaces.find(name => {
+                const at = context.placeAt?.(name);
+                return at !== undefined && world.creatures(animal.mob, at, PEN_REACH).adults >= 2;
+            });
+            const { adults } = kept !== undefined && !herded ? world.creatures(animal.mob, context.placeAt?.(kept) ?? null, PEN_REACH) : world.creatures(animal.mob, null, HERD_RANGE);
+            // As for the food: the task that brings them is said, to go before this one, rather than giving up on the breed.
+            if (adults < 2 && !herded) return `Breeding takes two grown ${animal.mob}s, and I see ${adults} around. Add before this task {"type":"herd","animal":"${animal.mob}","count":2,"to":...}, which finds them around and leads them to a named place (a pen built with "do" has "pen.center"), and keep this task.`;
             const pairs = herded ? (request.count ?? 1) : Math.min(request.count ?? 1, Math.floor(adults / 2));
             const { result } = dryRun(has(animal.food, pairs * 2), world, data);
             if (!result.ok) {
                 const obstacle = obstacleTo(result.stuck, world, knowledgeOf(data));
                 const food = animal.food[0] ?? '';
-                return obstacle ? `${animal.mob}s are fed with ${food} to breed. ${standsInTheWay(food, obstacle, context)}` : unobtainable(food, food, context);
+                if (!foodGrows(obstacle, context)) return obstacle ? `${animal.mob}s are fed with ${food} to breed. ${standsInTheWay(food, obstacle, context, true)}` : unobtainable(food, food, context);
             }
-            return { type: 'breed', mob: animal.mob, pairs };
+            return { type: 'breed', mob: animal.mob, pairs, ...(kept !== undefined ? { place: kept } : {}) };
         }
         case 'herd': {
             const animal = livestockNamed(request.animal);
             if (!animal) return `"${request.animal}" is not an animal I know how to lead. I lead: ${LIVESTOCK.map(kept => kept.mob).join(', ')}.`;
             if (request.count !== null && request.count < 1) return `count for "herd" must be at least 1.`;
+            const problems = herdProblems(animal, request.to, context);
             const found = resolvePlace(request.to, context);
-            if (!found.ok) return `${found.error} To lead the ${animal.mob}s there, a pen that was built has a spot of its own ("pen.center").`;
+            if (!found.ok || problems.length > 0) return problems.join(' ');
             const place = found.place;
-            // None in sight is no reason to refuse: they are looked for around, as prey is when hunting.
-            const { result } = dryRun(has(animal.food, 1), world, data);
-            if (!result.ok) {
-                const obstacle = obstacleTo(result.stuck, world, knowledgeOf(data));
-                const food = animal.food[0] ?? '';
-                return obstacle ? `${animal.mob}s follow whoever holds ${food}. ${standsInTheWay(food, obstacle, context)}` : unobtainable(food, food, context);
-            }
-            context.herded?.add(animal.mob);
+            context.herded?.set(animal.mob, place);
             return { type: 'herd', mob: animal.mob, count: request.count ?? 2, place };
         }
         case 'search': {
@@ -517,33 +589,42 @@ export function validateTurn(turn: Turn, context: ValidationContext): Validation
     const tasks: Task[] = [];
     if (turn.tasks.length > MAX_TASKS) errors.push(`At most ${MAX_TASKS} tasks per turn.`);
     // What is picked for one task holds for the next: the same wood, the same colour all along.
-    context = { ...context, choices: context.choices ?? new Map(), sown: context.sown ?? new Set(), herded: context.herded ?? new Set() };
+    context = { ...context, choices: context.choices ?? new Map(), sown: context.sown ?? new Set(), herded: context.herded ?? new Map() };
     // A `mark` earlier in the same turn makes its place known to the tasks after it.
     const knownPlaces = [...context.knownPlaces];
+    // What a task accepted in this turn tells the tasks after it, whether written by the model or
+    // expanded from a pattern: the field of a farm counts as sown for the animals that follow it.
+    const accept = (task: Task): void => {
+        tasks.push(task);
+        // A field laid out in this turn: what it is sown with is not there to harvest yet.
+        if (task.type === 'build' && task.shape.kind === 'floor' && task.block && CROPS.some(crop => crop.plot !== null && crop.block === task.block)) context.sown?.add(task.block);
+        if (task.type === 'mark') knownPlaces.push(task.place);
+        // The marks of what it builds are places for the tasks after it.
+        if (task.type === 'build') {
+            knownPlaces.push(...(task.marks ?? []).map(mark => mark.place));
+            for (const mark of task.marks ?? []) builtThisTurn.add(mark.place);
+        }
+        // A shelter built earlier in the same turn has an inside the next tasks can be sent to.
+        if (task.type === 'build' && task.shape.kind === 'box' && task.shape.hollow && !knownPlaces.includes(INSIDE)) knownPlaces.push(INSIDE, OUTSIDE);
+    };
+    const kept: TaskRequest[] = [];
+    // Places that what is built earlier in this turn will stand on.
+    const builtThisTurn = new Set<string>();
     for (const request of turn.tasks.slice(0, MAX_TASKS)) {
-        if (request.type === 'do') {
-            const expanded = resolvePattern(request, { ...context, knownPlaces });
-            if (typeof expanded === 'string') errors.push(expanded);
-            else {
-                tasks.push(...expanded);
-                // The marks of what it builds are places for the tasks after it.
-                for (const task of expanded) if (task.type === 'build') knownPlaces.push(...(task.marks ?? []).map(mark => mark.place));
-            }
+        // "exact" clears what stands at the spot: there, it would be what this very turn builds first.
+        if (request.type === 'do' && request.site === 'exact' && request.at !== null && builtThisTurn.has(request.at)) {
+            errors.push(`"site":"exact" at "${request.at}" would tear down what an earlier task of this turn builds there. Leave "site" null: the ${request.pattern} goes on clear ground nearby.`);
             continue;
         }
-        const task = resolveTask(request, { ...context, knownPlaces });
-        if (typeof task === 'string') errors.push(task);
+        const resolved = request.type === 'do' ? resolvePattern(request, { ...context, knownPlaces }) : resolveTask(request, { ...context, knownPlaces });
+        if (typeof resolved === 'string') errors.push(resolved);
         else {
-            // A field laid out in this turn: what it is sown with is not there to harvest yet.
-            if (task.type === 'build' && task.shape.kind === 'floor' && task.block && CROPS.some(crop => crop.plot !== null && crop.block === task.block)) context.sown?.add(task.block);
-            tasks.push(task);
-            if (task.type === 'mark') knownPlaces.push(task.place);
-            // A shelter built earlier in the same turn has an inside the next tasks can be sent to.
-            if (task.type === 'build' && task.shape.kind === 'box' && task.shape.hollow && !knownPlaces.includes(INSIDE)) knownPlaces.push(INSIDE, OUTSIDE);
+            kept.push(request);
+            for (const task of Array.isArray(resolved) ? resolved : [resolved]) accept(task);
         }
     }
     const stance = resolveStance(turn.stance, context.player);
     if (typeof stance === 'string') errors.push(stance);
-    if (errors.length > 0 || typeof stance === 'string') return { ok: false, errors };
+    if (errors.length > 0 || typeof stance === 'string') return { ok: false, errors, kept };
     return { ok: true, tasks, stance };
 }

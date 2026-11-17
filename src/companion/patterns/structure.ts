@@ -2,14 +2,16 @@
 // the builder standing at the origin and looking forward. Together they are centred on the
 // builder's axis and start one block ahead, so the bot never stands inside what it builds.
 // They share that frame: a cell written at the same coordinates in two structures is the same cell.
+import { orientationOf } from '../bricks/orientation.ts';
 import { type Env, evaluate, nameOf } from './expr.ts';
-import { AIR, type Diagnostic, type Expr, KEEP, type Structure } from './schema.ts';
+import { AIR, type Diagnostic, type Expr, type Heading, KEEP, type Structure } from './schema.ts';
 
 export type Triple = readonly [number, number, number];
 
 export interface LocalCell {
     readonly at: Triple;
     readonly block: string;
+    readonly facing?: Heading;
 }
 
 export interface LaidOut {
@@ -23,6 +25,7 @@ interface Raw {
     y: number;
     z: number;
     block: string;
+    facing?: Heading;
 }
 
 const keyOf = (x: number, y: number, z: number) => `${x},${y},${z}`;
@@ -74,6 +77,7 @@ export function layOut(structures: Readonly<Record<string, Structure>>, env: Env
         (structure.boxes ?? []).forEach((box, index) => {
             const path = `${root}/boxes/${index}`;
             const block = blockOf(box.block, `${path}/block`);
+            if (box.facing && block !== KEEP && orientationOf(block) === null) problems.push({ path: `${path}/facing`, message: `${block} is not a block the game turns when it is put down: leave "facing" out` });
             const from = box.from.map((expr, axis) => number(expr, `${path}/from/${axis}`));
             const to = box.to.map((expr, axis) => number(expr, `${path}/to/${axis}`));
             const span = (axis: number) => [Math.min(from[axis]!, to[axis]!), Math.max(from[axis]!, to[axis]!)] as const;
@@ -84,7 +88,7 @@ export function layOut(structures: Readonly<Record<string, Structure>>, env: Env
                 for (let z = z0; z <= z1; z++) {
                     for (let x = x0; x <= x1; x++) {
                         if (block === KEEP) cells.delete(keyOf(x, y, z));
-                        else cells.set(keyOf(x, y, z), { x, y, z, block });
+                        else cells.set(keyOf(x, y, z), { x, y, z, block, ...(box.facing ? { facing: box.facing } : {}) });
                     }
                 }
             }
@@ -114,7 +118,7 @@ export function layOut(structures: Readonly<Record<string, Structure>>, env: Env
     const framed = (x: number, y: number, z: number): Triple => [x + shift, y, z + ahead];
 
     return {
-        structures: Object.fromEntries(Object.entries(raw).map(([name, cells]) => [name, cells.map(cell => ({ at: framed(cell.x, cell.y, cell.z), block: cell.block }))])),
+        structures: Object.fromEntries(Object.entries(raw).map(([name, cells]) => [name, cells.map(cell => ({ at: framed(cell.x, cell.y, cell.z), block: cell.block, ...(cell.facing ? { facing: cell.facing } : {}) }))])),
         marks: Object.fromEntries(Object.entries(marks).map(([name, [x, y, z]]) => [name, framed(x, y, z)])),
         problems,
     };

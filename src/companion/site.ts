@@ -72,9 +72,9 @@ const GROWS = /_(log|wood|stem|hyphae)$/;
  * level ground with nothing in the way. Each column is judged on its own ground, wherever that
  * is: from a tree top the build goes down to the forest floor, not onto the canopy. The
  * starting point itself when it will do; otherwise the nearest spot that does; when none is
- * clear, the one with the least in the way.
+ * clear, the one with the least in the way. With `soil`, ground of another kind counts as in the way.
  */
-export function chooseSite(ground: Ground, start: Position, facing: Facing, footprint: Footprint, radius = SITE_RADIUS): Position {
+export function chooseSite(ground: Ground, start: Position, facing: Facing, footprint: Footprint, radius = SITE_RADIUS, soil?: ReadonlySet<BlockName>): Position {
     const height = Math.max(footprint.max[1] + 1, 2);
     const free = (block: BlockName | null) => isFree(ground, block);
     // The level a column is walked on (the block above its ground), null when it has none: water,
@@ -105,6 +105,8 @@ export function chooseSite(ground: Ground, start: Position, facing: Facing, foot
         if (levelOf(x, z) !== level) return true;
         // A field is taken ground, though what grows on it can be walked through.
         if (inAField(ground.blockAt({ x, y: level, z }), ground.blockAt({ x, y: level - 1, z }))) return true;
+        // What is sown wants its own ground: bare rock would have to be dug out and earth brought in.
+        if (soil && !soil.has(ground.blockAt({ x, y: level - 1, z }) ?? '')) return true;
         for (let up = 0; up < height; up++) if (!free(ground.blockAt({ x, y: level + up, z }))) return true;
         return false;
     };

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createGameData } from '../game_data.ts';
-import { describeAction, fieldOrder, sowFirst, waterFirst } from './actions.ts';
+import { describeAction, keepCourse, waterFirst } from './actions.ts';
 import { knowledgeOf } from './knowledge.ts';
 import { AIR, all, type Atom, type Condition, has, type Pos, type State } from './model.ts';
 import { plan } from './planner.ts';
@@ -29,6 +29,9 @@ function state(partial: Partial<State> = {}): State {
         ledger: {},
         lastResort: false,
         assumed: [],
+        herds: {},
+        animals: {},
+        wanted: {},
         ...partial,
     };
 }
@@ -175,8 +178,11 @@ test('over a drop, a set of blocks with nothing to rest on is shored up from the
 
 test('filling the cell the bot stands in: it steps out first, unless it is a torch', () => {
     const here = at(0, 0);
-    const cells = ground(here);
+    const cells = ground(here, at(1, 0), at(-1, 0), at(0, 1), at(0, -1));
     assert.deepEqual(steps(block(here, 'cobblestone'), state({ inventory: { cobblestone: 1 }, cells })), ['move', 'place cobblestone']);
+    // Not onto water or into a hole: the bot would sink there, and stand in the way all the same.
+    const pond = { ...ground(here, at(1, 0)), [cellKey(at(1, 0, 63))]: 'water' };
+    assert.ok(!plan(block(here, 'cobblestone'), state({ inventory: { cobblestone: 1 }, cells: pond }), know).ok);
     assert.deepEqual(steps(block(here, 'torch'), state({ inventory: { torch: 1 }, cells })), ['place torch']);
     // Nor a seed: sowing at one's feet takes a jump, and the landing tramples the tilled earth.
     const field = { ...cells, [cellKey({ ...here, y: 63 })]: 'farmland' };
@@ -303,17 +309,15 @@ test('one brick, many uses: what an item does to a block is a line of knowledge,
     assert.deepEqual(steps(block(at(2, 0), 'short_grass'), state({ inventory: { bone_meal: 1 }, cells: { [cellKey(here)]: 'dirt' } }), more), ['use bone_meal']);
 });
 
-test('tilled earth is sown at once, before it turns back to dirt', () => {
-    const tilled = at(2, 0, 63);
-    const other = at(3, 0, 63);
-    const s = state({ inventory: { wooden_hoe: 1, wheat_seeds: 2 }, cells: { [cellKey(tilled)]: 'farmland', [cellKey(other)]: 'dirt' } });
-    const later = { op: 'place' as const, block: 'wheat', at: at(2, 0) };
-    const actions = [{ op: 'use' as const, use: 0, at: other }, { op: 'dig' as const, at: at(4, 0) }, later];
-    assert.deepEqual(sowFirst(actions, s, know)[0], later);
-    // No seed to put down, or no tilled earth under it yet: the plan stays as it is.
-    assert.deepEqual(sowFirst(actions, state({ ...s, inventory: { wooden_hoe: 1 } }), know), actions);
-    const untilled = state({ ...s, cells: { [cellKey(tilled)]: 'dirt' } });
-    assert.deepEqual(sowFirst(actions, untilled, know), actions);
+test('tilled earth with no water planned near it is only made with the seed in the bags, so that it is sown at once', () => {
+    const earth = at(2, 0, 63);
+    const plant = at(2, 0);
+    const goal = all([block(earth, 'farmland'), block(plant, 'wheat')]);
+    const wanted = { [cellKey(earth)]: ['farmland'], [cellKey(plant)]: ['wheat'] };
+    // No seed yet: the grass it comes from is gone after before the hoe touches the earth.
+    const order = steps(goal, state({ inventory: { wooden_hoe: 1 }, cells: { [cellKey(earth)]: 'dirt' }, wanted, visible: { short_grass: 3 } }));
+    assert.ok(order.indexOf('mine wheat_seeds x1') < order.indexOf('use wooden_hoe'), order.join(' > '));
+    assert.equal(order.at(-1), 'place wheat');
 });
 
 test('down the hole it has to fill: a step up onto the ground around, then the block', () => {
@@ -337,23 +341,54 @@ test('sugar cane waits for the water beside its ground, whatever else comes firs
     assert.deepEqual(waterFirst([{ ...cane, block: 'wheat' }, dig], know, () => 'dirt').map(action => action.op), ['place', 'dig']);
 });
 
-test('with water in the bags, a field goes ground, water, tilling, sowing', () => {
-    const pour = { op: 'use', use: know.uses.findIndex(use => use.tools.includes('water_bucket') && use.change?.into.includes('water')), at: at(0, 0, 63) } as const;
-    const till = { op: 'use', use: know.uses.findIndex(use => use.change?.into.includes('farmland')), at: at(2, 0, 63) } as const;
-    const dig = { op: 'dig', at: at(0, 0, 63) } as const;
-    const ground = { op: 'place', block: 'dirt', at: at(1, 0, 63) } as const;
-    const seed = { op: 'place', block: 'wheat', at: at(2, 0) } as const;
-    const name = (action: { op: string; block?: string; use?: number }) => (action.op === 'place' ? action.block : action.op === 'use' ? (action === pour || action.use === pour.use ? 'pour' : 'till') : action.op);
-    const bags = { water_bucket: 1, wooden_hoe: 1, wheat_seeds: 4, dirt: 4 };
-    // What comes first, one step at a time, as the engine replans after each.
-    assert.equal(name(fieldOrder([seed, till, pour, ground, dig], state({ inventory: bags }), know)[0]!), 'dirt');
-    assert.equal(name(fieldOrder([seed, till, pour], state({ inventory: bags }), know)[0]!), 'pour');
-    const watered = { [cellKey(at(0, 0, 63))]: 'water' };
-    assert.equal(name(fieldOrder([seed, till], state({ inventory: bags, cells: watered }), know)[0]!), 'till');
-    // A field with no water: the seed still goes in first.
-    assert.equal(name(fieldOrder([seed, till], state({ inventory: bags }), know)[0]!), 'wheat');
-    // No water in the bags: the order stays as it was (the seed goes in first, see sowFirst).
-    assert.equal(name(fieldOrder([seed, till, pour], state({ inventory: { wooden_hoe: 1, wheat_seeds: 4 } }), know)[0]!), 'wheat');
-    // Nor is the hoe brought forward before it is made.
-    assert.equal(name(fieldOrder([seed, till, pour], state({ inventory: { water_bucket: 1, wheat_seeds: 4 } }), know)[0]!), 'pour');
+test('tilled earth only lasts near water: when the goal puts water within reach, it is poured before any tilling', () => {
+    const earth = at(2, 0, 63);
+    const pool = at(0, 0, 63);
+    const goal = all([block(earth, 'farmland'), block(pool, 'water')]);
+    const plot = state({ inventory: { wooden_hoe: 1, water_bucket: 1 }, cells: { [cellKey(earth)]: 'dirt', [cellKey(pool)]: 'dirt' }, wanted: { [cellKey(earth)]: ['farmland'], [cellKey(pool)]: ['water'] } });
+    const order = steps(goal, plot);
+    assert.ok(order.indexOf('use water_bucket') < order.indexOf('use wooden_hoe'), order.join(' > '));
+    // No water anywhere in the goal: tilled at once, nothing to wait for.
+    const dry = state({ inventory: { wooden_hoe: 1 }, cells: { [cellKey(earth)]: 'dirt' }, wanted: { [cellKey(earth)]: ['farmland'] } });
+    assert.deepEqual(steps(block(earth, 'farmland'), dry), ['use wooden_hoe']);
+});
+
+test('animals at a spot: grown ones in sight are led there, the rest are bred from them, or looked for first', () => {
+    const pen = at(10, 10);
+    const goal: Condition = { kind: 'creatures', mob: 'sheep', at: pen, within: 4, count: 4 };
+    const wheat = { inventory: { wheat: 8 } };
+    // Enough of them around: led there, nothing else.
+    assert.deepEqual(steps(goal, state({ ...wheat, visible: { sheep: 5 }, animals: { sheep: 5 } })), ['herd sheep x4']);
+    // Two around: both led there, then bred, one pair at a time (the game makes a pair rest in between).
+    assert.deepEqual(steps(goal, state({ ...wheat, visible: { sheep: 5 }, animals: { sheep: 2 } })), ['herd sheep x2', 'move', 'breed sheep x1', 'breed sheep x1']);
+    // None in sight: looked for.
+    assert.deepEqual(steps(goal, state(wheat)), ['explore for sheep', 'herd sheep x4']);
+    // What they follow is fetched first, like anything else.
+    assert.deepEqual(steps(goal, state({ visible: { 'wheat:ripe': 3 } })).slice(0, 1), ['mine wheat x1']);
+    // Already there: nothing to do. Grown ones asked for are never bred.
+    assert.deepEqual(steps(goal, state({ herds: { [`sheep@${cellKey(pen)}`]: { adults: 2, young: 2 } } })), []);
+    // Young ones wanted: only breeding makes them, however many grown ones could be led there.
+    const lamb: Condition = { kind: 'creatures', mob: 'sheep', at: pen, within: 4, count: 1, of: 'young' };
+    const penned = state({ ...wheat, visible: { sheep: 5 }, animals: { sheep: 6 }, herds: { [`sheep@${cellKey(pen)}`]: { adults: 3, young: 0 } }, at: pen });
+    assert.deepEqual(steps(lamb, penned), ['breed sheep x1']);
+    const grown: Condition = { ...goal, of: 'grown' } as Condition;
+    assert.ok(!steps(grown, state({ ...wheat, visible: { sheep: 5 }, animals: { sheep: 5 } })).some(step => step.startsWith('breed')));
+});
+
+test('the course already taken is kept: a table put down is used, not taken back to be put down again', () => {
+    const sword = know.recipes.findIndex(recipe => recipe.item === 'stone_sword' && recipe.ingredients.cobblestone !== undefined);
+    const put = { op: 'put', block: 'crafting_table' } as const;
+    const collect = { op: 'collect', block: 'crafting_table' } as const;
+    const craft = { op: 'craft', recipe: sword, times: 1 } as const;
+    const hunt = { op: 'hunt', mob: 'pig', item: 'porkchop', count: 3, weapon: 'stone_sword' } as const;
+    // The table was just put down for the sword; planned afresh, the same work comes out in another order.
+    const course = [put, craft, collect, hunt];
+    const fresh = [collect, put, craft, hunt];
+    const s = state({ inventory: { cobblestone: 2, stick: 1 }, stations: ['crafting_table'], placed: ['crafting_table'] });
+    assert.deepEqual(keepCourse(course.slice(1), fresh, s, know)[0], craft);
+    // What can no longer be done is passed over: no table to take back when none stands there.
+    const away = state({ inventory: { cobblestone: 2, stick: 1 } });
+    assert.notDeepEqual(keepCourse([collect, hunt], [hunt, collect], away, know)[0], collect);
+    // Nothing of the course left in the fresh plan: the fresh order is taken up.
+    assert.deepEqual(keepCourse([{ op: 'explore', what: ['oak_log'], key: null }], fresh, s, know), fresh);
 });

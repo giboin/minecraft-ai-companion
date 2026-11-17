@@ -605,3 +605,36 @@ test('water is a block a structure can hold: a fenced field, sown and watered in
     assert.equal(game.blockAt({ x: 1, y: 63, z: -3 }), 'farmland');
     assert.equal(game.blockAt({ x: 1, y: 64, z: -3 }), 'wheat');
 });
+
+test('a gate faces the way its pattern says, turned with the frame, down to the cell the hands put down', async () => {
+    const { headingToWorld } = await import('../shapes.ts');
+    const { yawToFace } = await import('../bricks/orientation.ts');
+    // Forward is the way the frame faces; right turns clockwise.
+    assert.equal(headingToWorld({ origin: { x: 0, y: 0, z: 0 }, facing: 'north' }, 'forward'), 'north');
+    assert.equal(headingToWorld({ origin: { x: 0, y: 0, z: 0 }, facing: 'north' }, 'right'), 'east');
+    assert.equal(headingToWorld({ origin: { x: 0, y: 0, z: 0 }, facing: 'west' }, 'back'), 'east');
+    // A gate faces the way one looks, a furnace faces the one who puts it down; stone is not turned.
+    assert.equal(yawToFace('oak_fence_gate', 'north'), 0);
+    assert.equal(yawToFace('furnace', 'north'), Math.PI);
+    assert.equal(yawToFace('stone', 'north'), null);
+
+    const pen = {
+        format: 1,
+        name: 'gated',
+        doc: 'A gate.',
+        structures: { s: { boxes: [{ block: 'oak_fence_gate', from: [0, 0, 0], to: [0, 0, 0], facing: 'forward' }] } },
+        steps: [{ type: 'structure', name: 's' }],
+    };
+    assert.deepEqual(checkPattern(pen, { data }), []);
+    const turn = { queue: 'replace', tasks: [{ type: 'do', pattern: 'gated', args: {}, at: null, direction: 'east', site: null, terrain: null }], stance: 'keep', remember: [], reply: '' } as const;
+    const validation = validateTurn(turn as never, { data, world: new FakeGame(), player: 'louis', knownPlaces: [], hasRoom: false, patterns: new Map([['gated', pen as never]]) });
+    assert.ok(validation.ok, validation.ok ? '' : validation.errors.join('\n'));
+    const build = validation.tasks.find(task => task.type === 'build');
+    assert.ok(build?.type === 'build' && build.shape.kind === 'boxes');
+    const cells = shapeCells(build.shape, { origin: { x: 0, y: 64, z: 0 }, facing: 'east' }, 'air', false);
+    assert.equal(cells[0]?.facing, 'east');
+
+    // On a block the game does not turn, "facing" is a mistake, said where it is.
+    const stone = { ...pen, structures: { s: { boxes: [{ block: 'stone', from: [0, 0, 0], to: [0, 0, 0], facing: 'forward' }] } } };
+    assert.match(checkPattern(stone, { data }).map(problem => `${problem.path}: ${problem.message}`).join('\n'), /\/structures\/s\/boxes\/0\/facing: stone is not a block the game turns/);
+});

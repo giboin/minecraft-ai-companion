@@ -24,6 +24,11 @@ node main.js                                          # run in the background, k
 `events.jsonl` is kept: each agent process opens a new session in it, and `scripts/events.ts`
 reads the last one by default.
 
+The world is part of the slate: what an earlier try left around (a field still growing, a pen, a
+chest, a dug room) changes what validation says and what the engine plans. Move the bot to ground
+no try has touched rather than building over the player's world: `!say /spreadplayers <x> <z> 0 20
+false andy`, a few hundred blocks from the last spot.
+
 ## Driving the bot
 
 - `node scripts/ask.ts "<message>"` sends a chat message as the player and prints everything the
@@ -69,9 +74,10 @@ A session listed with `NO EXIT RECORD` was killed hard (or is still running).
 | `no_progress` | moving and acting for 5 min, nothing gained | exploring targets, the knowledge table for that item |
 | `failing_loop` | same brick on the same target, or same walk, failing 3 times in 60 s | the composition that retries; reach and tool choice |
 | `refusal_loop` | a rule of caution refusing the same act again and again | whoever plans the act: planners should not ask what a rule refuses |
-| `plan_churn` | 8 plan changes with nothing gained | planner and engine ordering rules (`sowFirst`, `fieldOrder`...) |
+| `plan_churn` | 8 plan changes with nothing gained | the planner's model (an operator's `needs`, a knowledge line) and `keepCourse` |
 | `broken_promise` | validated by the dry run, then blocked for a reason it should have seen | `validate.ts` / `dry_run.ts` against the operator or knowledge line |
 | `rejected_twice` | the LLM gave two invalid turns in a row | the prompt vocabulary and the REJECTED message |
+| `blocked` | the process did nothing else for seconds; past ~15 s the game drops the bot (`lost connection: Timed out` in the game's `logs/latest.log`) | synchronous work over the world: perception scans (`nearestOfEach`), dry runs in `validate.ts` |
 | `hurt`, `low_health`, `starving`, `drowning`, `died` | the body | standing goals and defence in the engine |
 
 Fix at the layer where the fault is (see CLAUDE.md), then try again from a clean slate.

@@ -12,6 +12,8 @@ export interface PlannedCell extends Position {
     readonly with?: string;
     /** Blocks the cell is just as good holding: ground that is fine as it is (grass or sand for sugar cane). */
     readonly accept?: readonly BlockName[];
+    /** Which way it faces, for a block the game orients (a gate, stairs): the hands see to it when they put it down. */
+    readonly facing?: Facing;
 }
 
 /** Where a shape is laid out: a starting block and the way "forward" points. */
@@ -25,6 +27,19 @@ export interface Box {
     readonly block: BlockName;
     readonly from: readonly [number, number, number];
     readonly to: readonly [number, number, number];
+    /** Which way the blocks face, in the frame: "forward" is away from the builder. */
+    readonly facing?: Heading;
+}
+
+export type Heading = 'forward' | 'back' | 'left' | 'right';
+
+const TURNS: Readonly<Record<Heading, number>> = { forward: 0, right: 1, back: 2, left: 3 };
+/** Clockwise seen from above. */
+const CLOCKWISE: readonly Facing[] = ['north', 'east', 'south', 'west'];
+
+/** A heading in a frame, as a direction in the world. */
+export function headingToWorld(frame: Frame, heading: Heading): Facing {
+    return CLOCKWISE[(CLOCKWISE.indexOf(frame.facing) + TURNS[heading]) % 4]!;
 }
 
 export type Shape =
@@ -131,7 +146,7 @@ function boxCells(frame: Frame, box: Box): PlannedCell[] {
     const [f0, f1] = range(box.from[2], box.to[2]);
     for (let up = u0; up <= u1; up++) {
         for (let forward = f0; forward <= f1; forward++) {
-            for (let right = r0; right <= r1; right++) cells.push({ ...toWorld(frame, right, up, forward), block: box.block });
+            for (let right = r0; right <= r1; right++) cells.push({ ...toWorld(frame, right, up, forward), block: box.block, ...(box.facing ? { facing: headingToWorld(frame, box.facing) } : {}) });
         }
     }
     return cells;

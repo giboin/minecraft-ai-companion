@@ -2,6 +2,7 @@
 // rest of the companion sees of the game goes through the typed ports implemented here.
 import { Vec3 } from 'vec3';
 import * as skills from '../agent/library/skills.js';
+import * as world from '../agent/library/world.js';
 import { isHostile } from '../utils/mcdata.js';
 import { runBrick } from './bricks/console.ts';
 import { CLEARING, enforceCaution, HAZARD, installHands, lightAround, permitted } from './bricks/index.ts';
@@ -99,7 +100,7 @@ export function createSkills(agent: AgentHandle): Skills {
         build: cells => act('build', MINUTES.dig, () => gestures.build(bot, cells)),
         useOnBlock: (tool, target) => act('use', MINUTES.short, () => gestures.useOnBlock(bot, tool, target)),
         useOnEntity: (tool, kind, item, count) => act('use on', MINUTES.short, () => gestures.useOnEntity(bot, tool, kind, item, count)),
-        breed: (mob, foods, pairs) => act('breed', MINUTES.short, () => gestures.breed(bot, mob, foods, pairs)),
+        breed: (mob, foods, pairs, near) => act('breed', MINUTES.short, () => gestures.breed(bot, mob, foods, pairs, near)),
         herd: (mob, foods, count, to) => act('herd', MINUTES.long, () => gestures.herd(bot, mob, foods, count, to)),
         consume: item => act('eat', MINUTES.short, () => gestures.consume(bot, item)),
         collect: block => act('collect', MINUTES.short, () => skills.collectBlock(bot, block, 1)),
@@ -153,21 +154,41 @@ export function createSkills(agent: AgentHandle): Skills {
 /** Lookup that asks the world once per block type, then remembers the answer. */
 function cachedLookup(bot: CompanionBot, range: number): BlockLookup {
     const distances = new Map<BlockName, number | null>();
-    const distance = (block: BlockName): number | null => {
-            let found = distances.get(block);
-            if (found === undefined) {
-                const nearest = gestures.nearestInSight(bot, block, range);
-                const here = bot.entity.position;
-                found = nearest ? Math.hypot(nearest.x - here.x, nearest.z - here.z) + 3 * Math.abs(nearest.y - here.y) : null;
-                distances.set(block, found);
-            }
-            return found;
+    const scan = (blocks: readonly BlockName[]): void => {
+        const unknown = blocks.filter(block => !distances.has(block));
+        if (unknown.length === 0) return;
+        const nearest = gestures.nearestOfEach(bot, unknown, range);
+        const here = bot.entity.position;
+        for (const block of unknown) {
+            const at = nearest.get(block);
+            distances.set(block, at ? Math.hypot(at.x - here.x, at.z - here.z) + 3 * Math.abs(at.y - here.y) : null);
+        }
     };
-    return { has: block => distance(block) !== null, distance };
+    const distance = (block: BlockName): number | null => {
+        scan([block]);
+        return distances.get(block) ?? null;
+    };
+    return { scan, has: block => distance(block) !== null, distance };
+}
+
+/** How long a look around stays good, the bot standing still: a moment, not a gesture. */
+const SIGHT_FRESH_MS = 1000;
+
+/** A yes-or-no question asked once per answer. */
+function memo(ask: (name: string) => boolean): { has(name: string): boolean } {
+    const answers = new Map<string, boolean>();
+    return {
+        has(name) {
+            let answer = answers.get(name);
+            if (answer === undefined) answers.set(name, (answer = ask(name)));
+            return answer;
+        },
+    };
 }
 
 export function createWorldView(agent: AgentHandle): WorldView {
     const { bot } = agent;
+    let sight: { at: string; until: number; value: Surroundings } | null = null;
     return {
         // Main inventory and hotbar only: worn armor is not something to craft with or hand over.
         inventory(): Inventory {
@@ -189,11 +210,21 @@ export function createWorldView(agent: AgentHandle): WorldView {
             return lightAround(bot, feet) ?? 15;
         },
         surroundings(): Surroundings {
-            return {
+            // One look around per moment, shared by every perception of that moment: checking a turn
+            // runs a dry run per task, and each used to scan the area anew, block kind after block
+            // kind, holding the process up long enough for the game to drop the bot.
+            const here = bot.entity.position.floored().toString();
+            if (sight && sight.at === here && Date.now() < sight.until) return sight.value;
+            const value: Surroundings = {
                 nearbyBlocks: cachedLookup(bot, gestures.SCAN_RANGE),
-                stations: cachedLookup(bot, gestures.STATION_RANGE),
-                nearbyMobs: { has: mob => gestures.nearestMob(bot, [mob], gestures.HUNT_RANGE) !== undefined },
+                // The question the crafting and smelting gestures ask, answered the same way: any station of
+                // that kind within their range, which they walk up to. Not a block in sight that is safe to
+                // mine: a table beside water is no less a table to craft on.
+                stations: memo(block => world.getNearestBlock(bot, block, gestures.STATION_RANGE) !== null),
+                nearbyMobs: memo(mob => gestures.nearestMob(bot, [mob], gestures.HUNT_RANGE) !== undefined),
             };
+            sight = { at: here, until: Date.now() + SIGHT_FRESH_MS, value };
+            return value;
         },
         position(): Position {
             // The block the bot's feet are in.

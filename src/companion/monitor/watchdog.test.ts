@@ -155,3 +155,12 @@ describe('traced bricks', () => {
         );
     });
 });
+
+describe('watchdog, the process itself', () => {
+    it('says when the process was held up for seconds: the game would soon drop the bot for it', () => {
+    const dog = new Watchdog();
+    const at = { x: 0, y: 64, z: 0 };
+    assert.deepEqual(dog.sample({ now: 0, at, health: 20, food: 20, air: 20, busy: false, lag: 50 }), []);
+    assert.deepEqual(dog.sample({ now: 2000, at, health: 20, food: 20, air: 20, busy: false, lag: 8000 }).map(w => w.code), ['blocked']);
+});
+});

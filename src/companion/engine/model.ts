@@ -39,6 +39,8 @@ export interface State {
     inventory: Record<string, number>;
     /** Content of the cells the goals talk about, by "x,y,z"; "air" for anything one can walk through. */
     cells: Record<string, string>;
+    /** What the goals ask of those cells, by "x,y,z": the blocks any of which will do. */
+    wanted: Record<string, readonly string[]>;
     /** Kinds of blocks and mobs in sight, with how far the nearest is (0 when unknown). Where exactly is the gesture's business. */
     visible: Record<string, number>;
     /** Crafting table and furnace close enough to be used. */
@@ -57,6 +59,10 @@ export interface State {
     lastResort: boolean;
     /** Planning only: kinds an exploration is expected to bring in sight. */
     assumed: string[];
+    /** Animals standing at the spots the goals talk about, by `herdKey`: grown ones and young ones. */
+    herds: Record<string, { adults: number; young: number }>;
+    /** Grown animals of the kinds the goals talk about, in sight around the bot, wherever they stand. */
+    animals: Record<string, number>;
     /** True when a long search far from here was agreed to: what is scarce may then be gone after. */
     far?: boolean;
 }
@@ -96,7 +102,9 @@ export type Atom =
           readonly count: number;
       }
     /** That many exploration hops made, counted in the ledger under `key`. */
-    | { readonly kind: 'explored'; readonly key: string; readonly hops: number };
+    | { readonly kind: 'explored'; readonly key: string; readonly hops: number }
+    /** At least `count` animals of a kind stand within `within` blocks of a spot: of any age, or only the grown or the young ones. */
+    | { readonly kind: 'creatures'; readonly mob: string; readonly at: Pos; readonly within: number; readonly count: number; readonly of?: Age };
 
 export type Condition = Atom | { readonly kind: 'all'; readonly of: readonly Condition[] };
 
@@ -138,7 +146,11 @@ export type Action =
     | { readonly op: 'consume'; readonly item: string; readonly times: number }
     | { readonly op: 'surface' }
     | { readonly op: 'fight'; readonly within: number }
-    | { readonly op: 'flee'; readonly distance: number };
+    | { readonly op: 'flee'; readonly distance: number }
+    /** Lead grown animals of a kind to a spot, their food in hand, until `total` of them stand there. */
+    | { readonly op: 'herd'; readonly mob: string; readonly at: Pos; readonly within: number; readonly count: number; readonly total: number }
+    /** Feed grown animals at a spot two by two: one young per pair. */
+    | { readonly op: 'breed'; readonly mob: string; readonly at: Pos; readonly within: number; readonly pairs: number };
 
 // ---- what is known of the game ---------------------------------------------------
 
@@ -175,6 +187,11 @@ export interface BlockUse {
     readonly reveals: string | null;
     /** Only works with nothing solid on top: earth is tilled in the open, not under a block of grass. */
     readonly open?: boolean;
+    /**
+     * What it makes only lasts with this block close by, on its level (tilled earth dries back to
+     * dirt away from water). When the goal puts such a block within reach, that block comes first.
+     */
+    readonly lastsNear?: { readonly block: string; readonly within: number };
 }
 
 /** What using an item on a creature gives (brick 7). */
@@ -211,6 +228,8 @@ export interface Knowledge {
     readonly underground: Readonly<Record<string, number>>;
     /** Blocks one can walk through once placed (a torch). */
     readonly passable: ReadonlySet<string>;
+    /** Animals that are kept: what they follow and are bred with, the first being the one to fetch. */
+    readonly livestock: Readonly<Record<string, readonly string[]>>;
 }
 
 // ---- reading a state -------------------------------------------------------------
@@ -224,6 +243,15 @@ export const count = (s: State, item: string): number => s.inventory[item] ?? 0;
 export const held = (s: State, items: readonly string[]): number => items.reduce((sum, item) => sum + count(s, item), 0);
 export const all = (of: readonly Condition[]): Condition => ({ kind: 'all', of });
 export const has = (items: readonly string[], n: number): Atom => ({ kind: 'has', items, count: n });
+export const herdKey = (mob: string, at: Pos): string => `${mob}@${key(at)}`;
+
+/** How many animals of a kind a condition counts at its spot. */
+export type Age = 'grown' | 'young';
+
+export function herdCount(s: State, mob: string, at: Pos, of?: Age): number {
+    const herd = s.herds[herdKey(mob, at)] ?? { adults: 0, young: 0 };
+    return of === 'grown' ? herd.adults : of === 'young' ? herd.young : herd.adults + herd.young;
+}
 
 export const neighbours = (p: Pos): Pos[] => [
     { ...p, y: p.y - 1 },
@@ -275,6 +303,8 @@ export function holds(c: Condition, s: State, know: Knowledge): boolean {
         case 'delivered':
         case 'explored':
             return (s.ledger[c.key] ?? 0) >= (c.kind === 'delivered' ? c.count : c.hops);
+        case 'creatures':
+            return herdCount(s, c.mob, c.at, c.of) >= c.count;
     }
 }
 

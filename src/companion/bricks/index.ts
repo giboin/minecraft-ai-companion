@@ -16,7 +16,7 @@ export { traceTo, type Trace } from './trace.ts';
 export { halt, DETERMINED, LIGHT_FOOTED, type Destination, type Gait } from './move.ts';
 export { TOP } from './blocks.ts';
 export { type Move, type Wear } from './items.ts';
-export { look, blockAt, creatures, lightAround, say, type Glance } from './senses.ts';
+export { look, blockAt, creatures, isYoung, lightAround, say, type Glance } from './senses.ts';
 export { type BrickBot, type Cell, type Done, type Failure, done, failed, REACH, sleep } from './types.ts';
 
 export const goTo = traced('go_to', move.goTo);

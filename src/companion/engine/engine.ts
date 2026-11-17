@@ -3,11 +3,11 @@
 // between two turns but the queue, so an interruption, a failed gesture or a restart need
 // no special handling. No LLM in here.
 import { landmarkKindOf } from '../places.ts';
-import { coversOf, fillColumns, openGroundProblem, roomCells, roomFrame, underGround } from '../room.ts';
+import { coversOf, type Facing, fillColumns, openGroundProblem, roomCells, roomFrame, underGround } from '../room.ts';
 import { BUILD_LIMITS, darkFloors, type Frame, orderCells, type PlannedCell, shapeCells, spaceCells, torchCells, toWorld } from '../shapes.ts';
+import { PEN_REACH } from '../livestock.ts';
 import { cropKind, CROPS, kindOf } from '../crops.ts';
 import { ALERT, ARMED, HORIZON, respond, type Response, type Situation } from '../defense.ts';
-import { LIVESTOCK } from '../livestock.ts';
 import { FAR_HOPS } from '../scarce.ts';
 import { chooseSite, CLEAR_LIMIT, terrainCells } from '../site.ts';
 import { INSIDE, OUTSIDE } from '../types.ts';
@@ -29,8 +29,8 @@ import type {
     WorldView,
 } from '../types.ts';
 import { indexOf, knowledgeOf } from './knowledge.ts';
-import { type Action, AIR, all, type Atom, atoms, type Condition, count, has, held, holds, type Knowledge, type State, unmet } from './model.ts';
-import { actionKey, describeAction, fieldOrder, searchFor as lookingFor, sowFirst, stepInfo, subjectOf, waterFirst, withoutChurn } from './actions.ts';
+import { type Action, AIR, all, type Atom, atoms, type Condition, count, has, held, holds, key, type Knowledge, type State, unmet } from './model.ts';
+import { actionKey, describeAction, keepCourse, searchFor as lookingFor, stepInfo, subjectOf, waterFirst, withoutChurn } from './actions.ts';
 import { perceive } from './perception.ts';
 import { plan } from './planner.ts';
 import { freeSpot, hearth, spotBeside } from './spots.ts';
@@ -66,9 +66,10 @@ const CLEARANCE = 12;
 const MAX_EXPLORE_HOPS = 12;
 /** How many steps of a plan are written to the log. */
 const PLAN_SHOWN = 40;
-/** How far animals are counted from, and how close to a spot they have to stand to be there. */
-const HERD_RANGE = 48;
+/** How close to a spot animals have to stand to be there. */
 const HERD_ARRIVAL = 4;
+/** How far around the bot animals are counted when no place is named, as the check of the turn does. */
+const HERD_RANGE = 48;
 /** Seeds kept back when everything is given away or stored: enough to start a field again. */
 const SEED_RESERVE = 8;
 const MAX_TUNNEL_STRETCHES = 48;
@@ -150,6 +151,8 @@ export class Engine {
     /** True while a long search that was agreed to is under way: what is scarce may be gone after. */
     private far = false;
     private puts = 0;
+    /** Which way the blocks of the build at hand face, by cell ("x,y,z"), for those the game orients. */
+    private facings = new Map<string, Facing>();
     private struggles = 0;
     private calmUntil = 0;
     private readonly idleWatch: ReturnType<typeof setInterval>;
@@ -600,63 +603,37 @@ export class Engine {
         }
     }
 
-    /** Feed grown animals two by two: there must be two of them, and food for each, which is fetched like anything else. */
+    /**
+     * Feed grown animals two by two where they are kept (saved when the task starts, so that a
+     * restart breeds the same herd): a goal of that many more young ones there, which only
+     * breeding brings about; grown ones are led there first when there are not two.
+     */
     private async breed(task: Extract<Task, { type: 'breed' }>, run: Run): Promise<Verdict> {
-        const { world, skills } = this.deps;
-        const animal = LIVESTOCK.find(kept => kept.mob === task.mob);
-        if (!animal) return blocked('unsupported', task.mob);
-        const { adults } = world.creatures(task.mob, null, HERD_RANGE);
-        if (adults < 2) return blocked('no_pair', task.mob);
-        const pairs = Math.min(task.pairs, Math.floor(adults / 2));
-        // No food at hand: wheat that is still growing, or carrots that are far to seek, say so here.
-        const fed = await this.pursue(has(animal.food, pairs * 2), run, { subject: animal.food[0] ?? task.mob });
-        if (fed !== 'done') return fed;
-        for (let attempt = 0; attempt < MAX_STEP_FAILURES; attempt++) {
-            const outcome = await this.gesture(run, () => skills.breed(task.mob, animal.food, pairs));
-            if (!outcome) return 'cancelled';
-            if (outcome.interrupted) continue;
-            return outcome.code ? blocked(outcome.code, task.mob, outcome.log) : 'done';
+        const { world, places } = this.deps;
+        if (!this.know.livestock[task.mob]) return blocked('unsupported', task.mob);
+        // Where the check of the turn found them (a pen), else around the bot, as far as that check looked.
+        const kept = task.place !== undefined ? places.get(task.place) : undefined;
+        if (task.place !== undefined && !kept) return blocked('unknown_place', task.place);
+        const within = kept ? PEN_REACH : HERD_RANGE;
+        let goal = task.goal;
+        if (!goal) {
+            const at = kept ?? world.position();
+            const { adults, young } = world.creatures(task.mob, at, within);
+            if (adults < 2) return blocked('no_pair', task.mob);
+            // Young ones more than there are now: leading another grown one there is no breeding.
+            goal = { at, count: young + Math.min(task.pairs, Math.floor(adults / 2)) };
+            this.queue[0] = { ...task, goal };
+            this.deps.persist(this.state());
         }
-        return blocked('step_failed', task.mob);
+        return this.pursue({ kind: 'creatures', mob: task.mob, at: goal.at, within, count: goal.count, of: 'young' }, run, { subject: task.mob });
     }
 
-    /** Lead animals to a named place: done when enough of them stand there. */
-    private async herd(task: Extract<Task, { type: 'herd' }>, run: Run): Promise<Verdict> {
-        const { world, skills, places } = this.deps;
-        const animal = LIVESTOCK.find(kept => kept.mob === task.mob);
-        if (!animal) return blocked('unsupported', task.mob);
-        const target = places.get(task.place);
-        if (!target) return blocked('unknown_place', task.place);
-        const there = () => {
-            const found = world.creatures(task.mob, target, HERD_ARRIVAL);
-            return found.adults + found.young;
-        };
-        if (there() >= task.count) return 'done';
-        const fed = await this.pursue(has(animal.food, 1), run, { subject: animal.food[0] ?? task.mob });
-        if (fed !== 'done') return fed;
-        /** Some to lead around the bot: more of them in sight than already stand at the spot. */
-        const inSight = () => {
-            const around = world.creatures(task.mob, null, HERD_RANGE);
-            return around.adults + around.young > there();
-        };
-        let detail = '';
-        let hops = 0;
-        for (let attempt = 0; attempt < MAX_STEP_FAILURES; ) {
-            // None in sight: looked for around, as prey is; then led back from wherever they were found.
-            if (!inSight()) {
-                if (hops++ >= MAX_EXPLORE_HOPS) return blocked('not_found', task.mob, detail);
-                this.deps.emit({ type: 'exploring', searchFor: [task.mob] });
-                const outcome = await this.gesture(run, () => skills.explore([task.mob], 'mobs'));
-                if (!outcome) return 'cancelled';
-                continue;
-            }
-            attempt++;
-            const outcome = await this.gesture(run, () => skills.herd(task.mob, animal.food, task.count, target));
-            if (!outcome) return 'cancelled';
-            detail = outcome.log;
-            if (there() >= task.count) return 'done';
-        }
-        return blocked('step_failed', task.mob, detail);
+    /** Animals of a kind standing at a named place: a goal, reached by leading grown ones there, or by breeding those already there. */
+    private herd(task: Extract<Task, { type: 'herd' }>, run: Run): Promise<Verdict> {
+        if (!this.know.livestock[task.mob]) return Promise.resolve(blocked('unsupported', task.mob));
+        const target = this.deps.places.get(task.place);
+        if (!target) return Promise.resolve(blocked('unknown_place', task.place));
+        return this.pursue({ kind: 'creatures', mob: task.mob, at: target, within: HERD_ARRIVAL, count: task.count }, run, { subject: task.mob });
     }
 
     /** Give or store what is carried: one counter per kind of item, so that what was really handed over is known. */
@@ -699,6 +676,17 @@ export class Engine {
         return this.pursue(all([...stairs, ...room].map(position => cell(position, [AIR]))), run, { work: 'digging', subject: 'room' });
     }
 
+    /**
+     * The ground a crop floor is best laid on: the crop's own ground, and whatever an item used on
+     * it turns into that ground (earth, for farmland). Undefined for anything else.
+     */
+    private soilFor(task: Extract<Task, { type: 'build' }>): ReadonlySet<string> | undefined {
+        const ground = task.shape.kind === 'floor' && task.block ? this.know.growsOn[task.block] : undefined;
+        if (!ground || ground.length === 0) return undefined;
+        const workable = this.know.uses.flatMap(use => (use.change?.cell === 'itself' && use.on !== 'any' && use.change.into.some(block => ground.includes(block)) ? use.on : []));
+        return new Set([...ground, ...workable]);
+    }
+
     /** Lay a build out into cells, once, when the task starts. */
     private async layOut(task: Extract<Task, { type: 'build' }>, run: Run): Promise<readonly PlannedCell[] | Verdict> {
         const { data, world, rooms } = this.deps;
@@ -718,7 +706,7 @@ export class Engine {
             if (named) frame = { origin: { x: Math.floor(named.x), y: Math.floor(named.y), z: Math.floor(named.z) }, facing: frame.facing };
             // Otherwise what a pattern builds goes where there is room for all of it, not on top of what is there.
             else if (task.site?.footprint) {
-                const origin = chooseSite({ blockAt: position => world.blockAt(position), isWalkThrough: block => data.isWalkThrough(block) }, frame.origin, frame.facing, task.site.footprint);
+                const origin = chooseSite({ blockAt: position => world.blockAt(position), isWalkThrough: block => data.isWalkThrough(block) }, frame.origin, frame.facing, task.site.footprint, undefined, this.soilFor(task));
                 if (origin.x !== frame.origin.x || origin.z !== frame.origin.z) {
                     const moved = await this.pursue({ kind: 'near', to: { pos: origin }, within: 1 }, run, { subject: 'a clear spot' });
                     if (moved !== 'done') return moved;
@@ -812,6 +800,8 @@ export class Engine {
             this.queue[0] = { ...task, cells };
             this.deps.persist(this.state());
         }
+        // The planner only knows which block goes where: which way it faces is handed to the hands from the layout.
+        this.facings = new Map(cells.flatMap(planned => (planned.facing ? [[key(planned), planned.facing] as const] : [])));
         const work: CellWork = task.shape.kind !== 'space' ? 'building' : task.shape.mode === 'light' ? 'lighting' : 'filling';
         // Inside a frame the cells are empty, until a fire lit in an obsidian one fills them: both are fine.
         const inside = task.shape.kind === 'frame' ? [AIR, 'nether_portal'] : [AIR];
@@ -1029,6 +1019,8 @@ export class Engine {
         const failures = new Map<string, number>();
         let hops = 0;
         let litAt = '';
+        /** The order the bot is working in: kept from one gesture to the next (see keepCourse). */
+        let course: readonly Action[] = [];
         // The cells this work wants open: no station goes down in one of them.
         const open = new Set(atoms(goal).flatMap(atom => (atom.kind === 'block' && atom.blocks.includes(AIR) ? [`${atom.at.x},${atom.at.y},${atom.at.z}`] : [])));
         this.spared = position => open.has(`${position.x},${position.y},${position.z}`);
@@ -1049,10 +1041,11 @@ export class Engine {
             // Walled in by its own work: do everything else, the cells it stands in stay open.
             const partial = !planned.ok && planned.stuck.kind === 'off' && planned.actions.length > 0;
             if (!planned.ok && !partial) return whyStuck(planned.stuck, state, options.subject, this.deps.world, this.know);
-            // Sowing comes early, but not before the water a crop needs beside it; with water in the
-            // bags, a field goes ground, water, tilling, sowing.
-            const sown = waterFirst(sowFirst(withoutChurn(planned.actions), state, this.know), this.know, at => this.deps.world.blockAt(at));
-            const actions = fieldOrder(sown, state, this.know);
+            // The order of a field (water before tilling, the seed right after) comes from the knowledge
+            // table; sugar cane still waits here for the water running down its channel.
+            const sown = waterFirst(withoutChurn(planned.actions), this.know, at => this.deps.world.blockAt(at));
+            const actions = keepCourse(course, sown, state, this.know);
+            course = actions;
             const first = actions[0];
             if (!first) return 'done';
             // What the bot is about to do and why, whenever it changes: the first thing to read when it does something odd.
@@ -1208,7 +1201,8 @@ export class Engine {
                     // Some blocks are put down with an item of another name: wheat, with seeds.
                     if (next.op === 'place') {
                         const item = this.know.placedWith[next.block];
-                        cells.push({ ...next.at, block: next.block, ...(item ? { with: item } : {}) });
+                        const facing = this.facings.get(key(next.at));
+                        cells.push({ ...next.at, block: next.block, ...(item ? { with: item } : {}), ...(facing ? { facing } : {}) });
                     }
                     else if (next.op === 'dig') cells.push({ ...next.at, block: AIR });
                     else break;
@@ -1258,6 +1252,10 @@ export class Engine {
                 return skills.fight(action.within);
             case 'flee':
                 return skills.flee(action.distance);
+            case 'herd':
+                return skills.herd(action.mob, this.know.livestock[action.mob] ?? [], action.total, action.at);
+            case 'breed':
+                return skills.breed(action.mob, this.know.livestock[action.mob] ?? [], action.pairs, { at: action.at, within: action.within });
         }
     }
 }

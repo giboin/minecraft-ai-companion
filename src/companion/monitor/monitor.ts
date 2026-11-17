@@ -171,10 +171,15 @@ export class Monitor {
     startSampling(read: () => Sample | null, context: () => Context | null, everyMs = SAMPLE_MS): void {
         this.context = context;
         if (this.sampler) clearInterval(this.sampler);
+        let expected = Date.now() + everyMs;
         this.sampler = setInterval(() => {
+            // A timer that fires late says the process was busy with something that did not let go.
+            const lag = Math.max(0, Date.now() - expected);
+            expected = Date.now() + everyMs;
             try {
-                const sample = read();
-                if (!sample) return;
+                const reading = read();
+                if (!reading) return;
+                const sample = { ...reading, lag };
                 for (const warning of this.watchdog.sample(sample)) this.warn(warning.code, warning.message);
             } catch (err) {
                 console.warn('[monitor] sampling failed:', err);

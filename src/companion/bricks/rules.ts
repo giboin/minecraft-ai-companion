@@ -10,7 +10,7 @@ import { type Crop, CROPS, cropOfBlock, inAField, stageOf } from '../crops.ts';
 import { BREEDERS_KEPT, LIVESTOCK, PEN_BLOCK, PEN_REACH } from '../livestock.ts';
 import { Vec3 } from 'vec3';
 import { type Act, addRule, hasPermit, type Movements, type Rule } from './hands.ts';
-import { lightAround } from './senses.ts';
+import { lightAround, isYoung } from './senses.ts';
 import type { BrickBot } from './types.ts';
 
 const UP = new Vec3(0, 1, 0);
@@ -168,7 +168,6 @@ export const allies: Rule = {
 };
 
 /** A young animal: it gives nothing, and it is what the herd grows from. */
-const isYoung = (entity: { metadata?: unknown[] }): boolean => entity.metadata?.[16] === true;
 
 /** Is this animal kept in a pen, as opposed to met in the wild? A fence, a gate or a wall close to it says so. */
 export function penned(bot: BrickBot, entity: { position: Vec3 }): boolean {
@@ -190,10 +189,10 @@ export function penned(bot: BrickBot, entity: { position: Vec3 }): boolean {
  */
 export function spared(bot: BrickBot, entity: { name?: string; position: Vec3; metadata?: unknown[]; id?: number }): string | null {
     if (!LIVESTOCK.some(animal => animal.mob === entity.name)) return null;
-    if (isYoung(entity)) return `that ${entity.name} is still young`;
+    if (isYoung(bot, entity)) return `that ${entity.name} is still young`;
     if (!penned(bot, entity)) return null;
     const others = Object.values(bot.entities).filter(
-        other => other.name === entity.name && other.id !== entity.id && !isYoung(other) && other.position.distanceTo(entity.position) <= PEN_REACH * 3 && penned(bot, other),
+        other => other.name === entity.name && other.id !== entity.id && !isYoung(bot, other) && other.position.distanceTo(entity.position) <= PEN_REACH * 3 && penned(bot, other),
     );
     return others.length < BREEDERS_KEPT ? `the last ${BREEDERS_KEPT} ${entity.name}s of a pen are kept to breed` : null;
 }
@@ -244,6 +243,61 @@ export const unripe: Rule = {
         return crop.ripe === 'stacked' ? `that is the foot of the ${crop.block}, it grows back from it` : `that ${crop.block} is still growing`;
     },
 };
+
+/**
+ * What keeps animals in (a fence, a wall, a gate) is not broken on the way somewhere: a path-finder
+ * cutting through a pen, or a reflex backing away, lets out what was led in. Only a build that
+ * clears its own ground takes one down (the clearing permit).
+ */
+export const enclosure: Rule = {
+    name: 'enclosure',
+    before(bot, act) {
+        const block = dig(act);
+        if (!block || !PEN_BLOCK.test(block.name) || hasPermit(bot, CLEARING)) return null;
+        return `that ${block.name} keeps animals in`;
+    },
+    // Told to the path-finder too, so that it goes round by the gate instead of planning to dig through.
+    movements(bot, movements) {
+        for (const block of Object.values(bot.registry.blocksByName)) if (PEN_BLOCK.test(block.name)) movements.blocksCantBreak.add(block.id);
+    },
+};
+
+/**
+ * A gate the path-finder opens to walk through is shut behind the bot: left open, it lets out what
+ * a pen keeps in. Shut once the bot has gone through and still has it within reach. A gate opened
+ * on purpose (a brick asked for it) is left as it is: the path-finder is told apart by who calls.
+ */
+const openedOnTheWay = new WeakSet<object>();
+
+export const shutBehind: Rule = {
+    name: 'shut behind',
+    // Who calls is only known while the call is made: the act is marked here, watched once done.
+    before(_bot, act) {
+        if (act.kind === 'activate' && act.block.name.endsWith('_fence_gate') && (new Error().stack ?? '').includes('mineflayer-pathfinder')) openedOnTheWay.add(act);
+        return null;
+    },
+    after(bot, act) {
+        if (act.kind !== 'activate' || !openedOnTheWay.has(act)) return;
+        openedOnTheWay.delete(act);
+        const at = act.block.position;
+        const centre = at.offset(0.5, 0, 0.5);
+        const started = Date.now();
+        const watch = setInterval(() => {
+            const gate = bot.blockAt(at);
+            const open = gate !== null && String(gate.getProperties().open) === 'true';
+            if (!open || Date.now() - started > SHUT_WITHIN_MS) return void clearInterval(watch);
+            const away = bot.entity.position.distanceTo(centre);
+            if (away < 1.8 || away > 4) return;
+            clearInterval(watch);
+            void bot.activateBlock(gate).catch(() => {
+                // Out of sight or reach after all: the gate stays open, nothing worse.
+            });
+        }, 200);
+    },
+};
+
+/** How long after going through a gate the bot still turns round to shut it. */
+const SHUT_WITHIN_MS = 15_000;
 
 /** A plant that was harvested is sown again on the spot, when there is seed in the bags: the field stays a field. */
 export const replant: Rule = {
@@ -429,7 +483,7 @@ export const torch: Rule = {
 };
 
 /** The rules of caution, in the order they are asked. */
-export const CAUTION: readonly Rule[] = [footing, flood, caveIn, belongings, body, kindling, unripe, field, allies, breeders, hazard, carefulWalk, trample, wary, torch, replant];
+export const CAUTION: readonly Rule[] = [footing, flood, caveIn, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, breeders, hazard, carefulWalk, trample, wary, torch, replant];
 
 let enforced = false;
 

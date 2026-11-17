@@ -51,6 +51,8 @@ export interface GameData {
 }
 
 export interface BlockLookup {
+    /** Look for all these kinds at once, before asking about them one by one: one sweep of the area instead of one each. */
+    scan?(blocks: readonly BlockName[]): void;
     has(block: BlockName): boolean;
     /** How far the nearest one is, a level of height counting for three blocks. Null when unknown. */
     distance?(block: BlockName): number | null;
@@ -91,7 +93,15 @@ export type Task =
     | { readonly type: 'mark'; readonly place: string }
     | { readonly type: 'explore' }
     /** Feed adults of a kind in pairs so that they breed. */
-    | { readonly type: 'breed'; readonly mob: MobName; readonly pairs: number }
+    | {
+          readonly type: 'breed';
+          readonly mob: MobName;
+          readonly pairs: number;
+          /** Where the animals to breed are kept, settled when the turn is checked; around the bot when left out. */
+          readonly place?: string;
+          /** Set when the task starts and saved: where the herd is, and how many animals are wanted there in the end. */
+          readonly goal?: { readonly at: Position; readonly count: number };
+      }
     /** Lead animals of a kind to a named place, food in hand, and leave them there. */
     | { readonly type: 'herd'; readonly mob: MobName; readonly count: number; readonly place: string }
     /** Go far looking for something that is not found around here. Only ever sent once the player agreed to it. */
@@ -299,7 +309,8 @@ export interface Skills {
     /** Use an item on creatures of a kind until `count` more of `item` is held. */
     useOnEntity(tool: ItemName, kind: MobName, item: ItemName, count: number): Promise<SkillOutcome>;
     /** Feed adults of a kind, two by two, with whichever of these foods is carried. */
-    breed(mob: MobName, foods: readonly ItemName[], pairs: number): Promise<SkillOutcome>;
+    /** Feed grown animals two by two, mates close to each other; those on the ground of `near` when given (see groundOf). */
+    breed(mob: MobName, foods: readonly ItemName[], pairs: number, near?: { readonly at: Position; readonly within: number }): Promise<SkillOutcome>;
     /** Lead up to `count` animals of a kind to a position, one of these foods in hand, then leave and shut the gates behind. */
     herd(mob: MobName, foods: readonly ItemName[], count: number, to: Position): Promise<SkillOutcome>;
     /** Eat or drink one of an item. */

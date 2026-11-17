@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Vec3 } from 'vec3';
 import { installHands, permitted, Refused, refusals } from './hands.ts';
-import { enforceCaution, HAZARD, keepOwnBlocks } from './rules.ts';
+import { CLEARING, enforceCaution, HAZARD, keepOwnBlocks } from './rules.ts';
 import { lightAround } from './senses.ts';
 import type { BrickBot } from './types.ts';
 
@@ -290,4 +290,19 @@ test('the same act refused three times in a row calls off the walk that keeps as
     assert.equal(bot.pathfinder.goal, 'somewhere');
     await dig(0, 63, 0);
     assert.equal(bot.pathfinder.goal, null);
+});
+
+test("enclosure: a fence, a wall or a gate is not broken on the way, even the bot's own; a build clearing its ground does", async () => {
+    const { dig, place, bot } = world({ '3,64,0': 'oak_fence', '4,64,0': 'cobblestone_wall', '5,64,0': 'spruce_fence_gate', '2,63,2': 'stone' });
+    assert.equal(await dig(3, 64, 0), 'enclosure: that oak_fence keeps animals in');
+    assert.equal(await dig(4, 64, 0), 'enclosure: that cobblestone_wall keeps animals in');
+    assert.equal(await dig(5, 64, 0), 'enclosure: that spruce_fence_gate keeps animals in');
+    // Its own fence too: whoever cuts through a pen lets out what is in it.
+    assert.equal(await place('oak_fence', [2, 63, 2], [0, 1, 0]), null);
+    assert.equal(await dig(2, 64, 2), 'enclosure: that oak_fence keeps animals in');
+    let refused: string | null = 'not run';
+    await permitted(bot, CLEARING, async () => {
+        refused = await dig(3, 64, 0);
+    });
+    assert.equal(refused, null);
 });

@@ -16,7 +16,7 @@ export const DEFAULT_LINES = {
     resumed: 'Back to it.',
     done: 'Done: {task}.',
     blocked: 'I could not finish ({task}): {reason}.',
-    refused: 'I cannot do that: {reason}',
+    refused: 'I cannot do that.',
 } as const;
 
 export type LineKey = keyof typeof DEFAULT_LINES;

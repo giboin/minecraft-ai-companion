@@ -6,6 +6,7 @@ import * as bricks from '../bricks/index.ts';
 import type { FailureCode, ItemName, MobName, Position } from '../types.ts';
 import { type CompanionBot, SCAN_RANGE, cropsAt, held } from './shared.ts';
 import { HUNT_RANGE } from './hunt.ts';
+import { PEN_BLOCK } from '../livestock.ts';
 
 // ---- harvest -----------------------------------------------------------------------
 
@@ -54,13 +55,75 @@ export async function harvest(bot: CompanionBot, crop: Crop, count: number): Pro
 // ---- livestock ---------------------------------------------------------------------
 
 /** The creatures of a kind within range of a point (of the bot when null), nearest first, grown and young apart. */
+/**
+ * What bounds the ground of a spot: a fence, a wall, a gate (open or not: an animal led in
+ * through an open gate is in once past it, not while it stands in the gateway or outside).
+ */
+function holdsIn(bot: CompanionBot, x: number, y: number, z: number): boolean {
+    const block = bot.blockAt(new Vec3Class(x, y, z));
+    if (!block) return true;
+    return PEN_BLOCK.test(block.name) || block.boundingBox === 'block';
+}
+
+/** The cells reached on foot from a cell, within `within` blocks of `spot`, without going through what keeps animals in. As "x,z". */
+function flood(bot: CompanionBot, from: Position, spot: Position, within: number): Set<string> {
+    const region = new Set<string>([`${from.x},${from.z}`]);
+    const queue: Position[] = [from];
+    for (let cell = queue.shift(); cell; cell = queue.shift()) {
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+            const x = cell.x + dx;
+            const z = cell.z + dz;
+            if (region.has(`${x},${z}`) || Math.max(Math.abs(x - spot.x), Math.abs(z - spot.z)) > within) continue;
+            // Level, a step up, or a step down, with room for the body. Never onto or over what keeps
+            // animals in: the top of a fence is air, but nothing gets over a fence.
+            const fenced = (level: number) => PEN_BLOCK.test(bot.blockAt(new Vec3Class(x, level, z))?.name ?? '');
+            const y = [cell.y, cell.y + 1, cell.y - 1].find(
+                level => !holdsIn(bot, x, level, z) && !holdsIn(bot, x, level + 1, z) && !fenced(level - 1) && !(level > cell.y && fenced(cell.y)),
+            );
+            if (y === undefined) continue;
+            region.add(`${x},${z}`);
+            queue.push({ x, y, z });
+        }
+    }
+    return region;
+}
+
+/**
+ * The ground that belongs with a spot: the cells reached from it on foot, within `within` blocks,
+ * without going through a fence, a wall or a gate (a step up or down is fine). In the open, all the
+ * cells around; in a pen, its inside and nothing beyond the fence. A spot on the fence or the gate
+ * itself stands for the side it closes in: the smaller of the grounds on either side. `inside` is
+ * a cell of that ground, to walk to. Ground as "x,z".
+ */
+export function groundOf(bot: CompanionBot, spot: Position, within: number): Set<string> {
+    return groundAndInside(bot, spot, within).ground;
+}
+
+export function groundAndInside(bot: CompanionBot, spot: Position, within: number): { ground: Set<string>; inside: Position } {
+    if (!holdsIn(bot, spot.x, spot.y, spot.z)) return { ground: flood(bot, spot, spot, within), inside: spot };
+    let best: { ground: Set<string>; inside: Position } | null = null;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const side = { x: spot.x + dx, y: spot.y, z: spot.z + dz };
+        if (holdsIn(bot, side.x, side.y, side.z) || holdsIn(bot, side.x, side.y + 1, side.z)) continue;
+        const ground = flood(bot, side, spot, within);
+        if (!best || ground.size < best.ground.size) best = { ground, inside: side };
+    }
+    return best ?? { ground: new Set([`${spot.x},${spot.z}`]), inside: spot };
+}
+
+/**
+ * Animals of a kind, grown and young: around the bot within `within`, or with `near`, on the
+ * ground of that spot (see `groundOf`): those across a fence are not in the pen, however close.
+ */
 export function creaturesNear(bot: CompanionBot, mob: MobName, near: Position | null, within: number): { adults: Entity[]; young: Entity[] } {
     const centre = near ? new Vec3Class(near.x + 0.5, near.y, near.z + 0.5) : bot.entity.position;
+    const ground = near ? groundOf(bot, near, within) : null;
     const found = Object.values(bot.entities)
         .filter(entity => entity !== bot.entity && entity.name === mob && entity.position.distanceTo(centre) <= within)
+        .filter(entity => !ground || ground.has(`${Math.floor(entity.position.x)},${Math.floor(entity.position.z)}`))
         .sort((a, b) => a.position.distanceTo(centre) - b.position.distanceTo(centre));
-    const isYoung = (entity: Entity) => Boolean(entity.metadata[16]);
-    return { adults: found.filter(entity => !isYoung(entity)), young: found.filter(isYoung) };
+    const young = (entity: Entity) => bricks.isYoung(bot, entity);
+    return { adults: found.filter(entity => !young(entity)), young: found.filter(young) };
 }
 
 /** Of several foods that do the same, the one carried in the largest number. */
@@ -72,22 +135,39 @@ function foodAtHand(bot: CompanionBot, foods: readonly ItemName[]): ItemName | u
  * Feed grown animals of a kind so that they breed: two by two, each one fed from beside it.
  * An animal that bred a few minutes ago does not take the food, and neither does a young one.
  */
-export async function breed(bot: CompanionBot, mob: MobName, foods: readonly ItemName[], pairs: number): Promise<FailureCode | undefined> {
+export async function breed(
+    bot: CompanionBot,
+    mob: MobName,
+    foods: readonly ItemName[],
+    pairs: number,
+    near?: { readonly at: Position; readonly within: number },
+): Promise<FailureCode | undefined> {
     const food = foodAtHand(bot, foods);
     if (!food) {
         skills.log(bot, `Nothing to feed the ${mob}s with: it takes ${foods.join(' or ')}.`);
         return undefined;
     }
     let fed = 0;
-    for (const animal of creaturesNear(bot, mob, null, HUNT_RANGE).adults) {
-        if (fed >= pairs * 2 || held(bot, food) === 0 || bot.interrupt_code) break;
+    const feed = async (animal: Entity): Promise<boolean> => {
         // Walking only: a pen is entered by its gate, never through its fence.
         const walked = await bricks.goTo(bot, { entity: animal, within: 2 }, bricks.LIGHT_FOOTED);
-        if (!walked.ok && animal.position.distanceTo(bot.entity.position) > 4) continue;
+        if (!walked.ok && animal.position.distanceTo(bot.entity.position) > 4) return false;
         const before = held(bot, food);
         await bricks.useOnEntity(bot, food, animal);
         await bricks.wait(bot, 300);
-        if (held(bot, food) < before) fed++;
+        return held(bot, food) < before;
+    };
+    // Two by two, the mates close to each other: fed far apart, they never find each other.
+    const left = [...creaturesNear(bot, mob, near?.at ?? null, near?.within ?? HUNT_RANGE).adults];
+    while (fed < pairs * 2 && left.length >= 2 && held(bot, food) >= 2 && !bot.interrupt_code) {
+        const first = left.sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position)).shift()!;
+        left.sort((a, b) => a.position.distanceTo(first.position) - b.position.distanceTo(first.position));
+        const mate = left[0]!;
+        if (mate.position.distanceTo(first.position) > MATE_REACH) continue;
+        if (!(await feed(first))) continue;
+        fed++;
+        left.shift();
+        if (await feed(mate)) fed++;
     }
     if (bot.interrupt_code) return undefined;
     const made = Math.floor(fed / 2);
@@ -99,6 +179,9 @@ export async function breed(bot: CompanionBot, mob: MobName, foods: readonly Ite
     skills.log(bot, `Fed ${fed} ${mob}(s) with ${food}: ${made} pair(s) will breed${fed % 2 === 1 ? ', one was left without a mate' : ''}. The young take a while to grow.`);
     return undefined;
 }
+
+/** How far apart two animals fed together still find each other to breed. */
+const MATE_REACH = 8;
 
 /** How far ahead of an animal the bot lets itself get before waiting for it. */
 const LEAD = 6;
@@ -117,16 +200,18 @@ function openGates(bot: CompanionBot, around: Position): Vec3[] {
 /**
  * Lead animals of a kind to a spot, one after the other: they follow whoever holds what they
  * eat. The bot keeps to their pace, waits for them at the spot, puts the food away so that
- * they stay, walks back out, and shuts behind it the gates it found shut.
+ * they stay, walks back out, and shuts the gates around the spot behind it: all of them, those
+ * found open too, since an open gate lets out what was just led in.
  */
-export async function herd(bot: CompanionBot, mob: MobName, foods: readonly ItemName[], count: number, to: Position): Promise<void> {
+export async function herd(bot: CompanionBot, mob: MobName, foods: readonly ItemName[], count: number, spot: Position): Promise<void> {
+    // A spot on the gate or the fence: they are led to the side it closes in, not into the gateway.
+    const to = groundAndInside(bot, spot, HERD_NEAR).inside;
     const food = foodAtHand(bot, foods);
     if (!food) {
         skills.log(bot, `Nothing to lead the ${mob}s with: it takes ${foods.join(' or ')}.`);
         return;
     }
     const from = bot.entity.position.floored();
-    const wereOpen = new Set(openGates(bot, to).map(String));
     const there = () => {
         const { adults, young } = creaturesNear(bot, mob, to, HERD_NEAR);
         return adults.length + young.length;
@@ -135,22 +220,31 @@ export async function herd(bot: CompanionBot, mob: MobName, foods: readonly Item
     while (there() < count && !bot.interrupt_code) {
         const centre = new Vec3Class(to.x + 0.5, to.y, to.z + 0.5);
         const { adults, young } = creaturesNear(bot, mob, null, HUNT_RANGE);
-        const animal = [...adults, ...young].find(candidate => !tried.has(candidate.id) && candidate.position.distanceTo(centre) > HERD_NEAR);
+        const { ground } = groundAndInside(bot, to, HERD_NEAR);
+        const inside = (entity: Entity) => ground.has(`${Math.floor(entity.position.x)},${Math.floor(entity.position.z)}`) && entity.position.distanceTo(centre) <= HERD_NEAR;
+        const animal = [...adults, ...young].find(candidate => !tried.has(candidate.id) && !inside(candidate));
         console.log(`[herd] ${there()}/${count} there, ${adults.length} grown and ${young.length} young ${mob} around, ${animal ? `leading one from ${animal.position.floored()}` : 'none left to lead'}`);
         if (!animal) break;
         tried.add(animal.id);
         await bricks.hold(bot, food);
         await bricks.goTo(bot, { entity: animal, within: 3 }, bricks.LIGHT_FOOTED);
+        // Into the far end of the ground from where the animal comes: it stops a block or two short
+        // of whoever it follows, and stopping in the gateway would leave it outside.
+        const [fx = to.x, fz = to.z] = [...ground]
+            .map(cell => cell.split(',').map(Number))
+            .sort((a, b) => Math.hypot(b[0]! - animal.position.x, b[1]! - animal.position.z) - Math.hypot(a[0]! - animal.position.x, a[1]! - animal.position.z))[0] ?? [];
+        const deep = { x: fx, y: to.y, z: fz };
+        const deepCentre = new Vec3Class(deep.x + 0.5, deep.y, deep.z + 0.5);
         // To the spot, at the animal's pace: the walk is dropped whenever it falls behind, and taken up again once it has caught up.
         const started = Date.now();
         while (!bot.interrupt_code && Date.now() - started < LEG_TIMEOUT_MS && bot.entities[animal.id] !== undefined) {
-            if (bot.entity.position.distanceTo(centre) <= 1.5) break;
+            if (bot.entity.position.distanceTo(deepCentre) <= 1) break;
             const behind = () => animal.position.distanceTo(bot.entity.position) > LEAD;
             const watch = setInterval(() => {
                 if (behind()) bricks.halt(bot);
             }, 250);
             try {
-                await bricks.goTo(bot, { cell: to, within: 1 }, bricks.LIGHT_FOOTED);
+                await bricks.goTo(bot, { cell: deep, within: 0 }, bricks.LIGHT_FOOTED);
             } finally {
                 clearInterval(watch);
             }
@@ -158,18 +252,27 @@ export async function herd(bot: CompanionBot, mob: MobName, foods: readonly Item
             if (behind()) break; // it lost interest: the next one
         }
         // Let it come all the way in.
-        await bricks.wait(bot, () => animal.position.distanceTo(centre) <= HERD_NEAR || bot.entities[animal.id] === undefined, 10_000);
+        await bricks.wait(bot, () => inside(animal) || bot.entities[animal.id] === undefined, 10_000);
         console.log(`[herd] bot at ${bot.entity.position.floored()}, the ${mob} at ${animal.position.floored()}, ${animal.position.distanceTo(centre).toFixed(1)} from the spot`);
     }
     // Food out of the hand, or they follow the bot back out.
     const other = bot.inventory.items().find(stack => !foods.includes(stack.name));
     if (other) await bricks.hold(bot, other.name);
-    await bricks.goTo(bot, { cell: { x: from.x, y: from.y, z: from.z }, within: 1 }, bricks.LIGHT_FOOTED);
+    // Out through the gate and shut it at once, from just outside: on the way back to where the bot
+    // came from, an open gate lets out what was just led in.
+    const { ground } = groundAndInside(bot, to, HERD_NEAR);
     for (const gate of openGates(bot, to)) {
-        if (wereOpen.has(String(gate)) || bot.interrupt_code) continue;
+        if (bot.interrupt_code) break;
         const cell = { x: gate.x, y: gate.y, z: gate.z };
-        await bricks.goTo(bot, { cell, within: 3 }, bricks.LIGHT_FOOTED);
+        const outside = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+            .map(([dx, dz]) => ({ x: gate.x + dx!, y: gate.y, z: gate.z + dz! }))
+            .find(side => !ground.has(`${side.x},${side.z}`) && bot.blockAt(new Vec3Class(side.x, side.y, side.z))?.boundingBox === 'empty');
+        await bricks.goTo(bot, { cell: outside ?? cell, within: outside ? 0 : 3 }, bricks.LIGHT_FOOTED);
         await bricks.activateBlock(bot, cell);
+    }
+    // Back where it came from, if no gate was on the way.
+    if (openGates(bot, to).length === 0 && ground.has(`${Math.floor(bot.entity.position.x)},${Math.floor(bot.entity.position.z)}`)) {
+        await bricks.goTo(bot, { cell: { x: from.x, y: from.y, z: from.z }, within: 1 }, bricks.LIGHT_FOOTED);
     }
     skills.log(bot, `${there()} ${mob}(s) at x:${to.x} y:${to.y} z:${to.z}.`);
 }

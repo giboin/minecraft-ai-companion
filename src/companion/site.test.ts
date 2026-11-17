@@ -93,3 +93,14 @@ test('levelling: holes and water under the footprint are filled, the ground that
     // Nothing can be said of ground that is not loaded.
     assert.equal(terrainCells(ground({}, position => position.z > -3), frame, footprint, new Set(), 'clear'), null);
 });
+
+test('a field goes on earth: bare rock around the bot is passed over for the nearest grass', () => {
+    // Stone everywhere, but a patch of grass to the east.
+    const things: Record<string, string> = {};
+    for (let x = 6; x <= 14; x++) for (let z = -8; z <= 4; z++) things[`${x},63,${z}`] = 'grass_block';
+    const soil = new Set(['farmland', 'dirt', 'grass_block']);
+    const site = chooseSite(ground(things), start, 'north', footprint, undefined, soil);
+    assert.ok(site.x >= 7 && site.x <= 13, JSON.stringify(site));
+    // Without a soil to prefer, the rock where the bot stands will do.
+    assert.deepEqual(chooseSite(ground(things), start, 'north', footprint), start);
+});

@@ -1,5 +1,6 @@
 // What the engine knows of the game, read once from the game data.
 import { CROPS, kindOf } from '../crops.ts';
+import { LIVESTOCK } from '../livestock.ts';
 import { SCARCE } from '../scarce.ts';
 import type { GameData } from '../types.ts';
 import type { BlockUse, Drop, EntityUse, Knowledge, Mob, Recipe } from './model.ts';
@@ -117,7 +118,7 @@ function build(data: GameData): Knowledge {
     const known = (entry: BlockUse) => entry.tools.some(tool => data.hasItem(tool));
     // Brick 4, line by line. A new use of an item on a block is a line here, not code.
     const everyUse: BlockUse[] = [
-        { tools: hoes, on: ['dirt', 'grass_block'], change: { cell: 'itself', into: ['farmland'] }, takes: {}, gives: {}, reveals: null, open: true },
+        { tools: hoes, on: ['dirt', 'grass_block'], change: { cell: 'itself', into: ['farmland'] }, takes: {}, gives: {}, reveals: null, open: true, lastsNear: { block: 'water', within: 4 } },
         { tools: ['flint_and_steel'], on: 'any', change: { cell: 'above', into: ['nether_portal', 'fire'] }, takes: {}, gives: {}, reveals: null },
         { tools: ['water_bucket'], on: 'any', change: { cell: 'above', into: ['water'] }, takes: { water_bucket: 1 }, gives: { bucket: 1 }, reveals: null },
         { tools: ['bucket'], on: ['water'], change: null, takes: { bucket: 1 }, gives: { water_bucket: 1 }, reveals: null },
@@ -135,7 +136,8 @@ function build(data: GameData): Knowledge {
     const growsOn = Object.fromEntries(grown.map(crop => [crop.block, crop.ground]));
     const wetBeside = grown.filter(crop => crop.wetBeside).map(crop => crop.block);
     const foods = Object.fromEntries(Object.entries(FOODS).filter(([item]) => data.hasItem(item)));
-    return { recipes, drops, mobs, weapons, smelting, uses, entityUses, placedWith, growsOn, wetBeside, foods, fuels, underground, passable };
+    const livestock = Object.fromEntries(LIVESTOCK.map(kept => [kept.mob, kept.food.filter(food => data.hasItem(food))] as const).filter(([, food]) => food.length > 0));
+    return { recipes, drops, mobs, weapons, smelting, uses, entityUses, placedWith, growsOn, wetBeside, foods, fuels, underground, passable, livestock };
 }
 
 // ---- lookups ---------------------------------------------------------------------

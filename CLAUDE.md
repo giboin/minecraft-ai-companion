@@ -36,9 +36,11 @@ Each layer only knows the one below it. A capability lives in the **lowest layer
   `knowledge.ts` (for example the hoe on dirt, or water from a bucket). A new kind of action is a new
   operator. The planner never names an item.
 - **Fix at the layer where the fault is.** Examples from past sessions: a craft that left items
-  in the 2x2 grid was fixed in the craft skill, not by retrying higher up. Tilled earth reverting to dirt
-  was fixed by an engine ordering rule (`sowFirst`), not by a farm pattern. "Earth under a block cannot be
-  tilled" is a property (`open`) of the hoe's line in the knowledge table.
+  in the 2x2 grid was fixed in the craft skill, not by retrying higher up. "Earth under a block cannot be
+  tilled" is a property (`open`) of the hoe's line in the knowledge table, and so is "tilled earth only
+  lasts near water or sown" (`lastsNear`): the planner then puts the water or the seed first by itself.
+  An order between actions is a need of an operator, never a reordering of the plan after the fact:
+  two such reorderings undid each other and made the bot put a table down and take it back for minutes.
 - **Robust to restarts.** The agent process is restarted often (crashes, code reloads). Nothing that
   matters may live only in memory: the queue, the frame a pattern is laid out in, named places, and the
   blocks the bot put down itself are all persisted in `bots/<name>/companion.json`. Save state as soon
@@ -48,8 +50,11 @@ Each layer only knows the one below it. A capability lives in the **lowest layer
 - **Promise nothing unchecked.** Every task, including every step of a pattern, goes through
   `validate.ts` with a dry run of the plan. A refusal returns to the LLM as a REJECTED line that tells it what to
   say or ask instead.
-- **Small local model.** The LLM is a small local model (LM Studio, see `andy.json`). Keep the prompt
-  lean and the vocabulary small. Behaviour belongs in the engine, not in prompt instructions.
+- **Small local model, generic prompt.** The LLM is a small local model (LM Studio, see `andy.json`).
+  The `companion` prompt is the vocabulary, true for every request: never add a rule or an example
+  for the request under test. When the model picks the wrong tasks, the layer that refused them says
+  what to do instead (a REJECTED message of `validate.ts`, worked out from the knowledge tables). Test
+  for a prompt line: would it still help if the player had asked for something else?
 - **Caution is a rule, not a plan.** Planners should not ask for what a rule refuses. When they do, the
   refusal comes back as a failure naming the rule, never as a silent retry.
 
@@ -82,8 +87,8 @@ Each layer only knows the one below it. A capability lives in the **lowest layer
 - Bot memory: `bots/<name>/memory.json` is Mindcraft's LLM-written conversation summary, reloaded on every
   agent restart. `bots/<name>/companion.json` holds facts, places, the task journal (the last outcomes
   are shown to the LLM), the queue and the blocks the bot owns. Delete them, with the bot stopped, for a clean slate.
-- `node_modules/mineflayer` carries local fixes (window resync between crafts in `craft.js`, `_syncWindow` in
-  `inventory.js`) that `patches/mineflayer+4.39.0.patch` does not cover yet: run
-  `npx patch-package mineflayer` before any `npm install`, or they are lost.
+- `node_modules/mineflayer` carries local fixes (window resync between crafts, the bot's own breath only),
+  kept in `patches/mineflayer+4.39.0.patch`. After changing a file there, run `npx patch-package mineflayer`
+  at once, or the change is lost at the next `npm install`.
 - Style: comments in English prose that say *why*, in the voice of the existing code. Commit messages
   on one line, conventional commits.

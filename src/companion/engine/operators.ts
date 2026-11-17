@@ -15,6 +15,8 @@ import {
     dist,
     has,
     held,
+    herdCount,
+    herdKey,
     key,
     hungerTarget,
     type Knowledge,
@@ -96,6 +98,8 @@ const missing = (need: Extract<Atom, { kind: 'has' }>, s: State): number => need
 
 
 /** A free cell to step into right next to the bot, undefined when it is walled in. */
+const LIQUIDS: ReadonlySet<string> = new Set(['water', 'lava']);
+
 function freeNeighbour(s: State, avoid: Pos): Pos | undefined {
     const sides = [
         { x: 1, z: 0 },
@@ -104,8 +108,13 @@ function freeNeighbour(s: State, avoid: Pos): Pos | undefined {
         { x: 0, z: -1 },
     ].map(d => ({ x: s.at.x + d.x, y: s.at.y, z: s.at.z + d.z }));
     const roomAt = (p: Pos) => key(p) !== key(avoid) && cellAt(s, p) === AIR && cellAt(s, { ...p, y: p.y + 1 }) === AIR;
+    // Something to stand on: not a hole, and not water, which would close over the bot's head.
+    const ground = (p: Pos) => {
+        const under = cellAt(s, { ...p, y: p.y - 1 });
+        return under !== AIR && !LIQUIDS.has(under);
+    };
     // Level with the bot, else one step up: down a hole it has to fill, the sides are the ground around.
-    return sides.find(roomAt) ?? sides.map(p => ({ ...p, y: p.y + 1 })).find(p => cellAt(s, { ...p, y: p.y - 1 }) !== AIR && roomAt(p));
+    return sides.find(p => ground(p) && roomAt(p)) ?? sides.map(p => ({ ...p, y: p.y + 1 })).find(p => ground(p) && roomAt(p));
 }
 
 const craft: Operator<Of<'craft'>> = {
@@ -358,7 +367,9 @@ const collect: Operator<Of<'collect'>> = {
         if (need.kind !== 'has') return [];
         return need.items.filter(item => s.placed.includes(item)).map(block => ({ op: 'collect' as const, block }));
     },
-    needs: () => NOTHING,
+    // Only a station that stands there can be taken back: said here, not only when proposing, so
+    // that whoever checks a plan step by step (keepCourse) sees it too.
+    needs: action => ({ requires: [{ kind: 'station', block: action.block }], consumes: {} }),
     cost: () => 0.5,
     apply(action, s) {
         add(s, action.block, 1);
@@ -444,6 +455,21 @@ const store: Operator<Of<'store'>> = {
 // One operator per brick, whatever the item: what a hoe, a bucket or flint and steel does is
 // a line of the knowledge table.
 
+/** The nearest cell on the same level, within reach, that the goal wants holding `near.block`; null when there is none. */
+function keeperOf(at: Pos, near: { readonly block: string; readonly within: number }, s: State): Pos | null {
+    let best: Pos | null = null;
+    let bestDistance = Infinity;
+    for (const [cell, blocks] of Object.entries(s.wanted)) {
+        if (!blocks.includes(near.block)) continue;
+        const [x = 0, y = 0, z = 0] = cell.split(',').map(Number);
+        const distance = Math.max(Math.abs(x - at.x), Math.abs(z - at.z));
+        if (y !== at.y || distance > near.within || distance >= bestDistance) continue;
+        best = { x, y, z };
+        bestDistance = distance;
+    }
+    return best;
+}
+
 const use: Operator<Of<'use'>> = {
     propose(need, s, know) {
         const found: Of<'use'>[] = [];
@@ -473,6 +499,15 @@ const use: Operator<Of<'use'>> = {
             // Worked from above: whatever solid stands on it goes first.
             const top = { x: action.at.x, y: action.at.y + 1, z: action.at.z };
             if (entry.open && cellAt(s, top) !== AIR && !(know.placedWith[cellAt(s, top)] !== undefined)) requires.push({ kind: 'block', at: top, blocks: [AIR] });
+            // What it makes would not last without the block the goal puts close by: that block first.
+            // With none planned, it only lasts once something is put on it: what goes there is in the
+            // bags before the work starts, so that it goes down right after.
+            const keeper = entry.lastsNear ? keeperOf(action.at, entry.lastsNear, s) : null;
+            if (keeper) requires.push({ kind: 'block', at: keeper, blocks: [entry.lastsNear!.block] });
+            else if (entry.lastsNear) {
+                const sown = (s.wanted[key(top)] ?? []).flatMap(block => (know.placedWith[block] ? [know.placedWith[block]] : []));
+                if (sown.length > 0 && held(s, sown) === 0) requires.push(has(sown, 1));
+            }
         } else if (cellAt(s, action.at) !== AIR) {
             requires.push({ kind: 'block', at: action.at, blocks: [AIR] });
         }
@@ -576,6 +611,71 @@ const flee: Operator<Of<'flee'>> = {
     },
 };
 
+// ---- animals kept: led to a spot, bred there -------------------------------------
+// What each animal follows and is bred with is the `livestock` line of the knowledge table.
+
+/** The herd a condition counts, as it stands in the state. */
+const herdOf = (s: State, mob: string, at: Pos): { adults: number; young: number } => (s.herds[herdKey(mob, at)] ??= { adults: 0, young: 0 });
+
+const herd: Operator<Of<'herd'>> = {
+    propose(need, s, know) {
+        // Leading brings grown ones: no help when young ones are wanted.
+        if (need.kind !== 'creatures' || need.of === 'young' || !know.livestock[need.mob]) return [];
+        const gap = need.count - herdCount(s, need.mob, need.at, need.of);
+        if (gap <= 0) return [];
+        // Only grown ones that are not there yet can be led there. None in sight: more may be found
+        // further off (the search is what `sees` asks for); some in sight, all there already: none to lead.
+        const free = (s.animals[need.mob] ?? 0) - herdCount(s, need.mob, need.at, 'grown');
+        const inSight = s.visible[need.mob] !== undefined || s.assumed.includes(need.mob);
+        const count = inSight && (s.animals[need.mob] ?? 0) > 0 ? Math.min(gap, free) : gap;
+        if (count <= 0) return [];
+        const total = herdCount(s, need.mob, need.at) + count;
+        return [{ op: 'herd', mob: need.mob, at: need.at, within: need.within, count, total }];
+    },
+    // They follow whoever holds their food, and have to be found first.
+    needs: (action, s, know) => ({ requires: [has(know.livestock[action.mob] ?? [], 1), { kind: 'sees', what: [action.mob] }], consumes: {} }),
+    cost: action => 3 + action.count * 0.5,
+    apply(action, s) {
+        herdOf(s, action.mob, action.at).adults += action.count;
+        // Those found by a search are counted as being around now.
+        s.animals[action.mob] = Math.max(s.animals[action.mob] ?? 0, herdCount(s, action.mob, action.at, 'grown'));
+    },
+};
+
+const breed: Operator<Of<'breed'>> = {
+    propose(need, s, know) {
+        // Breeding makes young ones: no help when grown ones are wanted.
+        if (need.kind !== 'creatures' || need.of === 'grown' || !know.livestock[need.mob]) return [];
+        const gap = need.count - herdCount(s, need.mob, need.at, need.of);
+        if (gap <= 0) return [];
+        // As many pairs as wanted, or as many as the grown ones known of make: two of them breed
+        // again later for the rest. Out of sight, more may be found: no limit then.
+        const known = s.visible[need.mob] !== undefined ? Math.max(s.animals[need.mob] ?? 0, herdCount(s, need.mob, need.at, 'grown')) : Infinity;
+        const pairs = [...new Set([gap, Math.min(gap, Math.floor(known / 2))])].filter(n => n > 0);
+        return pairs.map(n => ({ op: 'breed' as const, mob: need.mob, at: need.at, within: need.within, pairs: n }));
+    },
+    // Two grown ones per pair where they are to be bred, a ration each, and the bot there with them.
+    needs: (action, s, know) => ({
+        requires: [
+            has(know.livestock[action.mob] ?? [], action.pairs * 2),
+            { kind: 'creatures', mob: action.mob, at: action.at, within: action.within, count: action.pairs * 2, of: 'grown' },
+            { kind: 'near', to: { pos: action.at }, within: action.within },
+        ],
+        consumes: {},
+    }),
+    // Dearer than leading animals that are already grown: the young take time to grow, and a pair rests between two breedings.
+    cost: action => 6 + action.pairs,
+    apply(action, s, know) {
+        herdOf(s, action.mob, action.at).young += action.pairs;
+        let left = action.pairs * 2;
+        for (const food of know.livestock[action.mob] ?? []) {
+            const used = Math.min(left, count(s, food));
+            add(s, food, -used);
+            left -= used;
+        }
+    },
+};
+
 export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     craft,
     mine,
@@ -596,6 +696,8 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     surface,
     fight,
     flee,
+    herd,
+    breed,
 };
 
 /** The operator of an action, typed loosely: the action's own tag guarantees the match. */

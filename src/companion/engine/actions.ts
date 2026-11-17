@@ -1,9 +1,10 @@
 // What an action is, said in words: its key between two attempts, how it reads in a plan, what
-// the player hears it was after, and what to look for while exploring for it. Plus the two
-// orderings the engine applies to a plan before doing its first action.
+// the player hears it was after, and what to look for while exploring for it. Plus what the
+// engine does with a plan before its first action: keep to the course taken, and the orderings left.
 import type { StepInfo } from '../types.ts';
 import { indexOf } from './knowledge.ts';
-import { type Action, AIR, cellAt, type Condition, count, type Knowledge, neighbours, type Pos, type State } from './model.ts';
+import { type Action, AIR, cellAt, type Condition, count, holds, type Knowledge, neighbours, type Pos, type State } from './model.ts';
+import { operatorOf } from './operators.ts';
 import { relevantKinds } from './perception.ts';
 
 /** Two actions with the same key are the same attempt, whatever the quantities. */
@@ -32,64 +33,6 @@ export function actionKey(action: Action): string {
 const STAYS_PUT = new Set<Action['op']>(['craft', 'smelt', 'put', 'collect']);
 
 /**
- * Tilled earth with nothing sown on it turns back to dirt before long, unless water is near,
- * and the water may well come last. So a seed goes down as soon as there is tilled earth for
- * it: a planned sowing that can be done right now comes first.
- */
-export function sowFirst(actions: readonly Action[], s: State, know: Knowledge): readonly Action[] {
-    const ready = actions.findIndex(
-        action =>
-            action.op === 'place' &&
-            know.placedWith[action.block] !== undefined &&
-            cellAt(s, action.at) === AIR &&
-            (know.growsOn[action.block] ?? []).includes(cellAt(s, { x: action.at.x, y: action.at.y - 1, z: action.at.z })) &&
-            count(s, know.placedWith[action.block]!) > 0,
-    );
-    if (ready <= 0) return actions;
-    return [actions[ready]!, ...actions.slice(0, ready), ...actions.slice(ready + 1)];
-}
-
-/**
- * A field in the order a player works it once the water is at hand: the ground first (holes
- * dug or filled, channels dug), then the water, poured once nothing is left open for it to run
- * into, then the tilling, then the sowing. Each kind of gesture comes in one go, without going
- * back and forth between the hoe and the seeds, and nothing tilled dries out on the way since
- * the water is already there. Without water in the bags (it is at the end of a long trip for
- * iron), or for a field with no water at all, this does nothing: then a seed goes in as soon
- * as it can (see `sowFirst`).
- * Only what can be done right now is brought forward: the item or the tool is in the bags.
- */
-export function fieldOrder(actions: readonly Action[], s: State, know: Knowledge): readonly Action[] {
-    const pours = (action: Action) => action.op === 'use' && action.at !== null && (know.uses[action.use]?.change?.into.includes('water') ?? false);
-    // Ground is what something grows on (earth to fill a hole with); a fence or a wall keeps its place in the plan.
-    const ground = new Set(Object.values(know.growsOn).flat());
-    const phase = (action: Action): number | null => {
-        if (action.op === 'dig') return 0;
-        if (action.op === 'place') return know.placedWith[action.block] !== undefined ? 3 : ground.has(action.block) ? 0 : null;
-        if (action.op === 'use' && action.at !== null) return pours(action) ? 1 : 2;
-        return null;
-    };
-    const first = actions[0];
-    if (!first || phase(first) === null) return actions;
-    const water = actions.find(pours);
-    const tools = (action: Action) => (action.op === 'use' ? (know.uses[action.use]?.tools ?? []) : []);
-    // The water of the field already poured: a cell of the goal that is to hold water does.
-    const poured = Object.values(s.cells).includes('water');
-    if (!poured && (!water || !tools(water).some(tool => count(s, tool) > 0))) return actions;
-    const ready = (action: Action): boolean => {
-        if (action.op === 'place') return count(s, know.placedWith[action.block] ?? action.block) > 0;
-        if (action.op === 'use') return tools(action).some(tool => count(s, tool) > 0);
-        return true;
-    };
-    let best = 0;
-    actions.forEach((action, index) => {
-        const of = phase(action);
-        if (of !== null && of < phase(actions[best]!)! && ready(action)) best = index;
-    });
-    return best === 0 ? actions : [actions[best]!, ...actions.slice(0, best), ...actions.slice(best + 1)];
-}
-
-/**
  * What only takes with water right beside its ground (sugar cane) waits for that water: the
  * channel is dug and filled by other actions of the plan, and water reaches its far end by
  * running down it. Until then such a sowing goes after everything else. `blockAt` reads the
@@ -105,10 +48,41 @@ export function waterFirst(actions: readonly Action[], know: Knowledge, blockAt:
     return [...actions.filter(action => !waiting(action)), ...actions.filter(waiting)];
 }
 
+/** An action without its quantities: the same step of a plan, however much of it is left. */
+function stepIdentity(action: Action): string {
+    const { count: _count, times: _times, fuelCount: _fuel, total: _total, pairs: _pairs, ...identity } = action as Action & Record<string, unknown>;
+    return JSON.stringify(identity);
+}
+
+/** Can the action be done now: what it requires holds and what it uses up is in the bags. */
+export function ready(action: Action, s: State, know: Knowledge): boolean {
+    const needs = operatorOf(action).needs(action, s, know);
+    return needs.requires.every(condition => holds(condition, s, know)) && Object.entries(needs.consumes).every(([item, n]) => count(s, item) >= n);
+}
+
+/**
+ * Keep to the course already taken. The plan made afresh after each gesture says what is still to
+ * do; the order is the one the bot started on: the first step of that earlier plan that is still
+ * in the fresh one and can be done now comes first. Without that, two plans that cost the same
+ * take turns, and each gesture undoes the one before (a table put down, taken back, put down).
+ * The fresh order is only taken up when nothing of the course still fits.
+ */
+export function keepCourse(course: readonly Action[], fresh: readonly Action[], s: State, know: Knowledge): readonly Action[] {
+    for (const step of course) {
+        const identity = stepIdentity(step);
+        const match = fresh.find(action => stepIdentity(action) === identity);
+        if (match && ready(match, s, know)) return match === fresh[0] ? fresh : [match, ...fresh.filter(action => action !== match)];
+    }
+    return fresh;
+}
+
 /**
  * A station taken back only to be put down again before the bot goes anywhere stays where it
  * is. The plan is right on paper (the table is counted in the bags, then used), but carried
- * out one action at a time it would pick the table up and put it down for ever.
+ * out one action at a time it would pick the table up and put it down for ever. Once a course is
+ * taken, `keepCourse` holds it; this covers the first plan of a task. The planner itself should see
+ * that taking the table early breaks a step that needs it standing (a threat to a causal link):
+ * until it does, this stays, and it is the only reordering of that kind left with `waterFirst`.
  */
 export function withoutChurn(actions: readonly Action[]): readonly Action[] {
     let plan = actions;
@@ -154,6 +128,10 @@ export function describeAction(action: Action, know: Knowledge): string {
         case 'give':
         case 'store':
             return `${action.op} ${action.item} x${action.count}`;
+        case 'herd':
+            return `herd ${action.mob} x${action.count}`;
+        case 'breed':
+            return `breed ${action.mob} x${action.pairs}`;
         default:
             return action.op;
     }
@@ -174,6 +152,9 @@ export function subjectOf(action: Action, fallback: string | undefined, know: Kn
             return action.output;
         case 'move':
             return action.to !== 'self' && 'player' in action.to ? action.to.player : 'there';
+        case 'herd':
+        case 'breed':
+            return action.mob;
         default:
             return fallback ?? 'it';
     }

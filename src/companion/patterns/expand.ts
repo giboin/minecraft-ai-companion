@@ -139,7 +139,7 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
                 height: null,
                 at: context.at,
                 direction: context.direction,
-                boxes: cells.map(cell => ({ block: cell.block, from: [...cell.at], to: [...cell.at] })),
+                boxes: cells.map(cell => ({ block: cell.block, from: [...cell.at], to: [...cell.at], ...(cell.facing ? { facing: cell.facing } : {}) })),
             });
             if (task?.type !== 'build') return;
             // The first task laid out fixes the frame, and with it where every mark is.

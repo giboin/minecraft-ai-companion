@@ -56,7 +56,8 @@ export type ObserverEvent =
     /** Nothing left to do or to say: no LLM call pending, queue empty, everything reported. */
     | { readonly type: 'settled' };
 
-type Trigger = { readonly kind: 'player' | 'report'; readonly retried: boolean };
+/** `retries`: how many answers to this trigger were rejected already. */
+type Trigger = { readonly kind: 'player' | 'report'; readonly retries: number };
 
 /** Resources worth mentioning to the model when they are in sight. */
 const NOTABLE_BLOCKS: readonly (readonly [label: string, blocks: readonly string[]])[] = [
@@ -178,6 +179,25 @@ export class Companion {
         } else {
             this.options.memory.saveExecutorState({ queue: [], stance: { kind: 'free' } });
         }
+        this.answerOwed();
+    }
+
+    /**
+     * The conversation is saved as it goes, an answer is not: a process that stopped between a
+     * player's message (or a refusal of the model's answer) and the answer to it owes that answer.
+     * Asked again from where it was, the same number of tries in.
+     */
+    private answerOwed(): void {
+        const turns = this.options.history.getHistory();
+        const last = turns.at(-1);
+        if (!last) return;
+        const rejected = last.role === 'system' && last.content.startsWith('REJECTED');
+        if (last.role !== 'user' && !rejected) return;
+        const player = [...turns].reverse().find(turn => turn.role === 'user')?.content.split(':')[0]?.trim();
+        if (player) this.speaker = player;
+        // Once whoever started the companion is done setting it up.
+        const retries = rejected ? (last.content.startsWith('REJECTED again') ? 2 : 1) : 0;
+        setImmediate(() => this.request('player', retries));
     }
 
     /** The task being worked on, for whoever watches the bot from outside. */
@@ -281,9 +301,9 @@ export class Companion {
 
     // ---- LLM access: one call at a time, the latest player message wins -----------------
 
-    private request(kind: Trigger['kind'], retried = false): void {
+    private request(kind: Trigger['kind'], retries = 0): void {
         // A player message outranks a pending report: both are in the history, one answer covers them.
-        if (!this.wanted || kind === 'player' || retried) this.wanted = { kind, retried };
+        if (!this.wanted || kind === 'player' || retries > 0) this.wanted = { kind, retries };
         if (kind === 'player') this.thinking?.abort();
         if (kind === 'report' && !this.reportTimer) {
             this.reportTimer = setTimeout(() => this.onReportTimeout(), this.options.reportTimeoutMs ?? 15_000);
@@ -424,18 +444,28 @@ export class Companion {
 
         this.options.observe?.({ type: 'turn', trigger: trigger.kind, turn });
         if (!validation.ok) {
+            // Refused for the third time: no more tries. What it says goes to the player in its own
+            // words rather than the refusal, which is written for the model, unless it still sent
+            // tasks: its reply then announces what will not happen.
+            if (trigger.retries >= 2) {
+                this.options.observe?.({ type: 'rejected', errors: validation.errors });
+                await history.add(name, compactTurn({ ...turn, tasks: [] }));
+                this.say(turn.tasks.length === 0 && turn.reply.trim() ? turn.reply : this.progress.line('refused', {}));
+                await history.add('system', 'The player was told it could not be done.');
+                return;
+            }
             this.options.observe?.({ type: 'rejected', errors: validation.errors });
             await history.add(name, compactTurn(turn));
-            if (!trigger.retried) {
-                await history.add(
-                    'system',
-                    `REJECTED, nothing was said or done: ${validation.errors.join(' ')} Answer again; if it cannot be done, say so in "reply" with no tasks.`,
-                );
-                this.request(trigger.kind, true);
-            } else {
-                this.say(this.progress.line('refused', { reason: validation.errors[0] ?? '' }));
-                await history.add('system', 'The player was told it could not be done.');
-            }
+            const last = trigger.retries >= 1;
+            // What was fine is said too: a small model fixing one task tends to drop the others.
+            const keep = validation.kept.length > 0 ? ` These tasks were fine: keep them, in this order, with what is missing added where it goes: ${JSON.stringify(validation.kept)}.` : '';
+            await history.add(
+                'system',
+                last
+                    ? `REJECTED again, nothing was said or done: ${validation.errors.join(' ')}${keep} Answer one last time; if it still cannot be done, send no task and tell the player in "reply", in a few words of your own, what cannot be done and why.`
+                    : `REJECTED, nothing was said or done: ${validation.errors.join(' ')}${keep} Answer again; if it cannot be done, say so in "reply" with no tasks.`,
+            );
+            this.request(trigger.kind, trigger.retries + 1);
             return;
         }
 
@@ -451,6 +481,14 @@ export class Companion {
             stance = null;
         }
 
+        // Its reply announces tasks that were dropped: said, it would be a promise nobody keeps. What
+        // happened is said in plain words instead, and the model hears that its tasks were not taken.
+        if (tasks.length < validation.tasks.length) {
+            await history.add(name, compactTurn({ ...turn, tasks: [] }));
+            await history.add('system', 'Nobody asked for those tasks: they were not started, and the player was told only what happened.');
+            this.sayCannedReports();
+            return;
+        }
         await history.add(name, compactTurn(turn));
         if (turn.reply.trim()) this.say(turn.reply.trim());
         this.clearReports();

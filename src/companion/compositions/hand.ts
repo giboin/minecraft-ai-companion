@@ -2,7 +2,7 @@ import { Vec3 as Vec3Class } from 'vec3';
 import * as skills from '../../agent/library/skills.js';
 import * as bricks from '../bricks/index.ts';
 import type { BlockName, ItemName, MobName, Position } from '../types.ts';
-import { type CompanionBot, SCAN_RANGE, held, isLiquid, nearestInSight } from './shared.ts';
+import { type CompanionBot, SCAN_RANGE, held, isLiquid, markUnreachable, nearestInSight } from './shared.ts';
 import { HUNT_RANGE, nearestMob } from './hunt.ts';
 
 // ---- using what is in hand: bricks 4, 7 and 9, with the walk that brings them within reach ----
@@ -51,6 +51,8 @@ export async function useOnBlock(bot: CompanionBot, tool: ItemName, target: { re
     const above = bot.blockAt(at3(cell).offset(0, 1, 0));
     if (above && above.name !== 'air' && above.boundingBox === 'empty' && !isLiquid(above)) await bricks.breakBlock(bot, { ...cell, y: cell.y + 1 });
     let used = await bricks.useOnBlock(bot, tool, cell);
+    // A block picked among others that could not be reached: the next look goes past it.
+    if (!('at' in target) && !used.ok && used.why === 'out_of_reach') markUnreachable(bot, cell);
     // Something stood in the line of sight: from another side, if there is one.
     if (!used.ok && used.why === 'hidden' && !bot.interrupt_code) {
         const other = besideCell(bot, { ...cell, y: cell.y + 1 }, beside);

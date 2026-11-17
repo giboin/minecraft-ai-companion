@@ -26,6 +26,22 @@ index 5ae5552..af28eef 100644
      const creative = bot.game.gameMode === 'creative'
      return block.digTime(
        type,
+diff --git a/node_modules/mineflayer/lib/plugins/entities.js b/node_modules/mineflayer/lib/plugins/entities.js
+index 9fcb6f9..db791b4 100644
+--- a/node_modules/mineflayer/lib/plugins/entities.js
++++ b/node_modules/mineflayer/lib/plugins/entities.js
+@@ -494,8 +494,9 @@ function inject (bot) {
+         }
+       }
+ 
+-      // Breathing (formerly in breath.js)
+-      if (metas.air_supply != null) {
++      // Breathing (formerly in breath.js): the bot's own breath only. Every entity has an air
++      // supply, and a sheep swimming nearby would otherwise read as the bot running out of air.
++      if (metas.air_supply != null && entity === bot.entity) {
+         bot.oxygenLevel = Math.round(metas.air_supply / 15)
+         bot.emit('breath')
+       }
 diff --git a/node_modules/mineflayer/lib/plugins/place_block.js b/node_modules/mineflayer/lib/plugins/place_block.js
 index dc86e1e..4582967 100644
 --- a/node_modules/mineflayer/lib/plugins/place_block.js

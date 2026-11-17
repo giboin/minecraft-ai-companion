@@ -236,16 +236,22 @@ export class FakeGame implements Skills, WorldView {
     light() {
         return this.brightness;
     }
-    /** Animals by kind: how many grown, how many young, and how many of them stand at the spot they were led to. */
+    /**
+     * Animals by kind: how many grown, how many young, and how many grown ones stand at the spot
+     * they were led to. The others are around the bot, wherever it is.
+     */
     herds: Record<string, { adults: number; young: number; led: number }> = {};
     /** When true the animals do not take food: they bred a moment ago. */
     resting = false;
     ledTo: Position | null = null;
     creatures(mob: string, near: Position | null) {
         const herd = this.herds[mob] ?? { adults: 0, young: 0, led: 0 };
+        const same = (a: Position, b: Position | null) => b !== null && a.x === b.x && a.y === b.y && a.z === b.z;
         if (near === null) return { adults: herd.adults, young: herd.young };
-        const here = this.ledTo !== null && near.x === this.ledTo.x && near.y === this.ledTo.y && near.z === this.ledTo.z;
-        return { adults: here ? herd.led : 0, young: 0 };
+        // Led somewhere: the grown ones led there, and the young once bred there.
+        if (same(near, this.ledTo)) return { adults: herd.led, young: same(this.here, this.ledTo) ? herd.young : 0 };
+        if (same(near, this.here)) return { adults: herd.adults, young: herd.young };
+        return { adults: 0, young: 0 };
     }
     breed(mob: string, foods: readonly ItemName[], pairs: number) {
         return this.attempt(`breed ${mob}`, () => {}).then(outcome => {
@@ -263,12 +269,15 @@ export class FakeGame implements Skills, WorldView {
         return this.attempt(`herd ${mob}`, () => {
             const herd = this.herds[mob];
             if (!herd || !foods.some(food => (this.inv[food] ?? 0) > 0)) return;
-            herd.led = Math.min(count, herd.adults + herd.young);
+            herd.led = Math.min(count, herd.adults);
             this.ledTo = to;
         });
     }
     surroundings() {
-        return { nearbyBlocks: this.visible, stations: this.visible, nearbyMobs: this.mobs };
+        // Animals of a herd are in sight, as they would be around the bot.
+        const herded = Object.entries(this.herds).filter(([, herd]) => herd.adults + herd.young > 0).map(([mob]) => mob);
+        const nearbyMobs = herded.length > 0 ? new Set([...this.mobs, ...herded]) : this.mobs;
+        return { nearbyBlocks: this.visible, stations: this.visible, nearbyMobs };
     }
     position() {
         return this.here;
