@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Vec3 } from 'vec3';
 import { type Act, addRule, installHands, Refused, refusals } from './hands.ts';
+import { type Trace, traceTo } from './trace.ts';
 import type { BrickBot } from './types.ts';
 
 function stub() {
@@ -138,4 +139,27 @@ test('installing twice wraps once', async () => {
         await bot.dig(block('stone'));
     });
     assert.equal(count, 1);
+});
+
+test('a block put down by the path-finder is told with what the cell held, not the stone it marks it with first', async () => {
+    const { bot, block } = stub();
+    const cells = new Map<string, string>([['0,65,0', 'air']]);
+    const key = (at: Vec3) => `${at.x},${at.y},${at.z}`;
+    // The fake bot carries no world of its own: these stand in for it.
+    Object.assign(bot as unknown as Record<string, unknown>, {
+        blockAt: (at: Vec3) => ({ name: cells.get(key(at)) ?? 'stone', position: at }),
+        // The path-finder's copy of the world: it writes the stone in, then asks to place.
+        world: { setBlockStateId: (at: Vec3) => void cells.set(key(at), 'stone') },
+        heldItem: { name: 'dirt' },
+    });
+    const traces: Trace[] = [];
+    traceTo(bot, event => void traces.push(event));
+    installHands(bot);
+    // As the path-finder does it: the cell marked first, the placement asked in the same turn.
+    const finder = bot as unknown as { world: { setBlockStateId(at: Vec3, state: number): void }; placeBlock(against: unknown, face: Vec3): Promise<void> };
+    finder.world.setBlockStateId(new Vec3(0, 65, 0), 1);
+    await finder.placeBlock(block('grass_block', 0, 64, 0), new Vec3(0, 1, 0));
+    const placed = traces.find(event => event.type === 'placed');
+    assert.ok(placed?.type === 'placed');
+    assert.deepEqual({ item: placed.item, at: placed.at, was: placed.was }, { item: 'dirt', at: '0,65,0', was: 'air' });
 });

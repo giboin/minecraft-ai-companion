@@ -14,23 +14,35 @@ function standsOn(bot: CompanionBot, cell: Position): boolean {
     return bot.entity.onGround && Math.floor(x) === cell.x && Math.floor(z) === cell.z && Math.floor(y - 0.01) === cell.y;
 }
 
+/** What a cell holds, as far as standing in it goes. */
+type CellView = (cell: Position) => { readonly name: string; readonly boundingBox: string } | null;
+
 /**
- * Step off the block the bot stands on, onto a spot beside it: one with ground that is not
- * about to be dug when there is one. False when there is nowhere to go.
+ * Where to stand instead of the cell at `feet`: beside it, on ground that is not about to be dug
+ * first. A step up or down will do when there is none level: at the bottom of a stairway, the
+ * way aside is the last step, a block higher. Empty when there is nowhere to go.
  */
+export function spotsAside(at: CellView, feet: Position, toDig: ReadonlySet<string>): Position[] {
+    const open = (cell: Position) => {
+        const block = at(cell);
+        return block !== null && block.boundingBox === 'empty' && block.name !== 'water' && block.name !== 'lava';
+    };
+    // A step up needs room for the jump above the head.
+    const rises = [0, ...(open({ ...feet, y: feet.y + 2 }) ? [1] : []), -1];
+    const spots = rises
+        .flatMap(dy => [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]].map(([dx, dz]) => ({ x: feet.x + dx!, y: feet.y + dy, z: feet.z + dz! })))
+        // Diagonally, a step up or down would be a jump past a corner: only straight ones.
+        .filter(spot => spot.y === feet.y || spot.x === feet.x || spot.z === feet.z)
+        .filter(spot => at({ ...spot, y: spot.y - 1 })?.boundingBox === 'block' && open(spot) && open({ ...spot, y: spot.y + 1 }));
+    const lasting = spots.filter(spot => !toDig.has(`${spot.x},${spot.y - 1},${spot.z}`));
+    return [...lasting, ...spots.filter(spot => !lasting.includes(spot))];
+}
+
+/** Step off the block the bot stands on (see `spotsAside`). False when there is nowhere to go. */
 async function stepOff(bot: CompanionBot, toDig: ReadonlySet<string>): Promise<boolean> {
     const { x, y, z } = bot.entity.position;
     const feet = { x: Math.floor(x), y: Math.floor(y + 0.01), z: Math.floor(z) };
-    const at = (cell: Position) => bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z));
-    const open = (cell: Position) => {
-        const block = at(cell);
-        return block !== null && block.boundingBox === 'empty' && !isLiquid(block);
-    };
-    const spots = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
-        .map(([dx, dz]) => ({ x: feet.x + dx!, y: feet.y, z: feet.z + dz! }))
-        .filter(spot => at({ ...spot, y: spot.y - 1 })?.boundingBox === 'block' && open(spot) && open({ ...spot, y: spot.y + 1 }));
-    const lasting = spots.filter(spot => !toDig.has(`${spot.x},${spot.y - 1},${spot.z}`));
-    for (const spot of [...lasting, ...spots.filter(spot => !lasting.includes(spot))]) {
+    for (const spot of spotsAside(cell => bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z)), feet, toDig)) {
         await bricks.goTo(bot, { cell: spot, within: 0 }, bricks.LIGHT_FOOTED);
         const now = bot.entity.position;
         if (Math.floor(now.x) !== feet.x || Math.floor(now.z) !== feet.z) return true;

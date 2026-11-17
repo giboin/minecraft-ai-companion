@@ -22,7 +22,7 @@ export type BrickBot = Bot & {
     /** Until this time, the item-collecting reflex leaves items on the ground alone. */
     no_pickup_until?: number;
     /** mineflayer-tool, loaded by the collectblock plugin. */
-    tool: { equipForBlock(block: Block): Promise<void> };
+    tool: { equipForBlock(block: Block, options?: { requireHarvest?: boolean }): Promise<void> };
 };
 
 export interface Cell {

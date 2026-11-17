@@ -66,11 +66,11 @@ function stub(): Stub {
     return { bot: bot as unknown as BrickBot, calls, blocks, items };
 }
 
-test('break: the best tool, then the block; nothing to break, bedrock and what is out of reach are refused', async () => {
+test('break: the block; nothing to break, bedrock and what is out of reach are refused', async () => {
     const { bot, calls, blocks } = stub();
     blocks.set('1,64,0', 'stone').set('2,64,0', 'bedrock').set('30,64,0', 'stone');
     assert.deepEqual(await breakBlock(bot, { x: 1, y: 64, z: 0 }), { ok: true });
-    assert.deepEqual(calls, ['equip best tool', 'dig 1,64,0']);
+    assert.deepEqual(calls, ['dig 1,64,0']);
     assert.equal((await breakBlock(bot, { x: 1, y: 65, z: 0 })).ok, false);
     const bedrock = await breakBlock(bot, { x: 2, y: 64, z: 0 });
     assert.ok(!bedrock.ok && bedrock.why === 'refused');

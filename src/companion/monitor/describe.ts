@@ -50,6 +50,8 @@ export function describeRecord(event: MonitorRecord): string | null {
             return `path ${event.goal}: ${event.ok ? 'ok' : `FAILED ${event.error ?? ''}`} (${event.took} ms)`;
         case 'placed':
             return `placed ${event.item} at ${event.at} (was ${event.was})`;
+        case 'dug':
+            return `dug ${event.block} at ${event.at} holding ${event.holding}`;
         case 'refused':
             return `rule ${event.rule} refused ${event.act} at ${event.at}: ${event.reason}`;
         case 'rule_failed':

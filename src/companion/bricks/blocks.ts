@@ -82,14 +82,13 @@ function carried(bot: BrickBot, item: string) {
     return bot.inventory.items().find(stack => stack.name === item) ?? (bot.inventory.slots[45]?.name === item ? bot.inventory.slots[45] : null);
 }
 
-/** Brick 2: break the block in a cell, with the best tool carried for it (bare hands if none). */
+/** Brick 2: break the block in a cell. The door picks what to hold for it (tools.ts): the best tool carried, or bare hands. */
 export async function breakBlock(bot: BrickBot, cell: Cell): Promise<Done> {
     const block = bot.blockAt(vec(cell));
     if (!block || block.boundingBox === 'empty' && block.name.endsWith('air')) return failed('no_target', 'nothing there');
     if (!withinReach(bot, cell)) return failed('out_of_reach');
     if (block.name === 'bedrock' || block.name === 'water' || block.name === 'lava') return failed('refused', `${block.name} cannot be broken`);
     try {
-        await bot.tool.equipForBlock(block);
         await bot.dig(block, true);
         return done;
     } catch (err) {

@@ -6,11 +6,13 @@
 //
 // A rule can refuse an act before it happens, do something once it is done, and adjust
 // how the bot walks. There is none in this file: this is only the door. The rules of
-// caution are in rules.ts.
+// caution are in rules.ts. The door does one thing of its own: a block is broken with what
+// it calls for (tools.ts), since every digger used to choose its tool its own way.
 import type pathfinder from 'mineflayer-pathfinder';
 import type { Block } from 'prismarine-block';
 import type { Entity } from 'prismarine-entity';
 import type { Vec3 } from 'vec3';
+import { holdFor, toolFor } from './tools.ts';
 import { cellOf, trace } from './trace.ts';
 import type { BrickBot } from './types.ts';
 
@@ -181,13 +183,24 @@ export function installHands(bot: BrickBot): void {
             const act = describe(...args);
             const refused = act ? refusal(bot, act) : null;
             if (refused) return settles ? Promise.reject(refused) : undefined;
+            // A block is broken with what it calls for, whoever asks: see tools.ts.
+            if (act?.kind === 'dig' && settles) {
+                return holding(act.block).then(() => {
+                    trace(bot, { type: 'dug', block: act.block.name, at: cellOf(act.block) ?? '?', holding: bot.heldItem?.name ?? 'nothing' });
+                    return go(act, args);
+                });
+            }
+            return go(act, args);
+        }) as Method;
+
+        const go = (act: Act | null, args: unknown[]): unknown => {
             const result = (original as (...all: unknown[]) => unknown).apply(bot, args);
             if (!act) return result;
             // Every block put down that is not sown, and who asked for it: what changes the world unasked shows up here.
             if (act.kind === 'place' && act.face && !SOWN.test(bot.heldItem?.name ?? '')) {
                 const at = act.against.position.plus(act.face);
                 const caller = (new Error().stack ?? '').split('\n').slice(2).find(line => !line.includes('hands.ts'))?.trim() ?? '?';
-                const was = bot.blockAt?.(at)?.name ?? '?';
+                const was = overwritten?.key === keyOf(at) ? overwritten.was : (bot.blockAt?.(at)?.name ?? '?');
                 console.log(`[hand] ${bot.heldItem?.name ?? 'nothing'} put at ${at.x},${at.y},${at.z} (was ${was}), by ${caller}`);
                 trace(bot, { type: 'placed', item: bot.heldItem?.name ?? 'nothing', at: `${at.x},${at.y},${at.z}`, was, by: caller });
             }
@@ -199,8 +212,29 @@ export function installHands(bot: BrickBot): void {
             }
             void afterwards(bot, act);
             return result;
-        }) as Method;
+        };
     };
+
+    // The path-finder marks a cell as stone in its own copy of the world right before it puts a
+    // block there, so the cell read at that moment is always stone. What it held before is
+    // remembered for the length of that synchronous turn, the time for the placement to be told.
+    let overwritten: { key: string; was: string } | null = null;
+    const keyOf = (at: Vec3) => `${Math.floor(at.x)},${Math.floor(at.y)},${Math.floor(at.z)}`;
+    const world = bot.world as { setBlockStateId?: (at: Vec3, state: number) => void } | undefined;
+    const setState = world?.setBlockStateId;
+    if (world && typeof setState === 'function') {
+        world.setBlockStateId = (at: Vec3, state: number) => {
+            overwritten = { key: keyOf(at), was: bot.blockAt?.(at)?.name ?? '?' };
+            queueMicrotask(() => {
+                overwritten = null;
+            });
+            setState.call(world, at, state);
+        };
+    }
+
+    /** A swap that fails leaves the bot digging with what it holds: slower or wasteful, but not stuck. */
+    const holding = (target: Block): Promise<void> =>
+        holdFor(bot, target).catch((err: unknown) => console.warn(`[hands] could not hold the tool for ${target.name}:`, err instanceof Error ? err.message : err));
 
     const block = (value: unknown): Block | null => (typeof value === 'object' && value !== null && 'position' in value ? (value as Block) : null);
     const entity = (value: unknown): Entity | null => (typeof value === 'object' && value !== null && 'position' in value ? (value as Entity) : null);
@@ -216,8 +250,23 @@ export function installHands(bot: BrickBot): void {
     gate('useOn', false, target => (entity(target) ? { kind: 'use_on', entity: entity(target)! } : null));
     gate('activateEntity', true, target => (entity(target) ? { kind: 'use_on', entity: entity(target)! } : null));
 
-    // Walking: whatever rules of movement are handed to the path-finder pass here first.
+    // The path-finder and the tool plugin each had their own way of choosing a tool; both now
+    // ask the same question as the door, so that nothing is taken in hand only to be put away
+    // again right before the dig.
     const finder = bot.pathfinder as typeof bot.pathfinder | undefined;
+    if (finder && typeof finder.bestHarvestTool === 'function') finder.bestHarvestTool = (target: Block) => toolFor(bot, target);
+    const plugin = bot.tool as BrickBot['tool'] | undefined;
+    if (plugin && typeof plugin.equipForBlock === 'function') {
+        plugin.equipForBlock = async (target: Block, options?: { requireHarvest?: boolean }) => {
+            await holdFor(bot, target);
+            // The collect plugin asks for a tool able to harvest, and expects to be told when there is none.
+            if (options?.requireHarvest && !target.canHarvest(bot.heldItem?.type ?? null)) {
+                throw Object.assign(new Error('Bot does not have a harvestable tool!'), { name: 'NoItem' });
+            }
+        };
+    }
+
+    // Walking: whatever rules of movement are handed to the path-finder pass here first.
     const setMovements = finder?.setMovements;
     if (finder && typeof setMovements === 'function') {
         finder.setMovements = (movements: Movements) => {

@@ -569,25 +569,6 @@ export async function pickupNearbyItems(bot) {
 }
 
 
-const TOOL_TIERS = ['stone', 'iron', 'diamond', 'netherite'];
-
-/**
- * Rock is dug with the humblest tool able to take it: a stone pickaxe costs three cobblestones,
- * an iron one a trip for ore. The best tool is kept for what only it can harvest.
- */
-async function spareBestTool(bot, block) {
-    const held = bot.heldItem;
-    const match = held && /^(\w+?)_(pickaxe|shovel|axe)$/.exec(held.name);
-    if (!match || TOOL_TIERS.indexOf(match[1]) <= 0) return;
-    for (const tier of TOOL_TIERS.slice(0, TOOL_TIERS.indexOf(match[1]))) {
-        const humbler = bot.inventory.items().find(item => item.name === `${tier}_${match[2]}`);
-        if (humbler && block.canHarvest(humbler.type)) {
-            await bot.equip(humbler, 'hand');
-            return;
-        }
-    }
-}
-
 export async function breakBlockAt(bot, x, y, z) {
     /**
      * Break the block at the given position. Will use the bot's equipped item.
@@ -626,7 +607,6 @@ export async function breakBlockAt(bot, x, y, z) {
                 log(bot, `Don't have right tools to break ${block.name}.`);
                 return false;
             }
-            await spareBestTool(bot, block);
         }
         await bot.dig(block, true);
         log(bot, `Broke ${block.name} at x:${x.toFixed(1)}, y:${y.toFixed(1)}, z:${z.toFixed(1)}.`);
