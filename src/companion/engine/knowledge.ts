@@ -26,7 +26,8 @@ const FUELS: readonly { readonly match: (item: string) => boolean; readonly smel
 // Where a miner goes for each ore. The deepslate variant of an ore is looked for at the same place.
 // Rock itself is on the list: under grass and dirt it is reached by going down, not by walking around.
 // Lava is there too: it lies in lakes at the bottom of the world, and is what obsidian is made from.
-const DIG_LEVELS: Readonly<Record<string, number>> = { stone: 40, deepslate: -10, lava: -52 };
+// Its level is the bottom itself: the gallery runs a few blocks above it (LEVEL_SLACK), where the lakes are.
+const DIG_LEVELS: Readonly<Record<string, number>> = { stone: 40, deepslate: -10, lava: -60 };
 
 // Drops the game data leaves out because they are a matter of luck.
 const CHANCE_DROPS: readonly { readonly block: string; readonly item: string }[] = [
@@ -123,7 +124,7 @@ function build(data: GameData): Knowledge {
         { tools: ['water_bucket'], on: 'any', change: { cell: 'above', into: ['water'] }, takes: { water_bucket: 1 }, gives: { bucket: 1 }, reveals: null },
         { tools: ['bucket'], on: ['water'], change: null, takes: { bucket: 1 }, gives: { water_bucket: 1 }, reveals: null },
         // Water over a lake of lava turns it into obsidian.
-        { tools: ['water_bucket'], on: ['lava'], change: null, takes: { water_bucket: 1 }, gives: {}, reveals: 'obsidian' },
+        { tools: ['water_bucket'], on: ['lava'], change: null, takes: { water_bucket: 1 }, gives: { bucket: 1 }, reveals: 'obsidian', leftToRun: true },
     ];
     const uses = everyUse.filter(known);
     // Brick 7, likewise.

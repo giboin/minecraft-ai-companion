@@ -1,5 +1,5 @@
 diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflayer-pathfinder/index.js
-index b38bd30..2ca8205 100644
+index b38bd30..e3cdd94 100644
 --- a/node_modules/mineflayer-pathfinder/index.js
 +++ b/node_modules/mineflayer-pathfinder/index.js
 @@ -14,6 +14,7 @@ const interactableBlocks = require('./lib/interactable.json')
@@ -10,7 +10,17 @@ index b38bd30..2ca8205 100644
    const ladderId = bot.registry.blocksByName.ladder.id
    const vineId = bot.registry.blocksByName.vine.id
    let stateMovements = new Movements(bot)
-@@ -61,6 +62,10 @@ function inject (bot) {
+@@ -26,6 +27,9 @@ function inject (bot) {
+   let digging = false
+   let placing = false
+   let placingBlock = null
++  // The cell a scaffolding block is being put into, while it is (see the blockUpdate listener).
++  let placingDest = null
++  let resetGeneration = 0
+   let lastNodeTime = performance.now()
+   let returningPos = null
+   let stopPathing = false
+@@ -61,6 +65,10 @@ function inject (bot) {
    }
  
    bot.pathfinder.getPathTo = (movements, goal, timeout) => {
@@ -21,7 +31,16 @@ index b38bd30..2ca8205 100644
      const generator = bot.pathfinder.getPathFromTo(movements, bot.entity.position, goal, { timeout })
      const { value: { result, astarContext: context } } = generator.next()
      astarContext = context
-@@ -170,6 +175,16 @@ function inject (bot) {
+@@ -121,6 +129,8 @@ function inject (bot) {
+   }
+ 
+   function resetPath (reason, clearStates = true) {
++    // A gesture started before the reset (an equip on its way to a placement) must not carry on after it.
++    resetGeneration++
+     if (!stopPathing && path.length > 0) bot.emit('path_reset', reason)
+     path = []
+     if (digging) {
+@@ -170,6 +180,16 @@ function inject (bot) {
        const curPoint = path[i]
        if (curPoint.toBreak.length > 0 || curPoint.toPlace.length > 0) break
        const b = bot.blockAt(new Vec3(curPoint.x, curPoint.y, curPoint.z))
@@ -38,7 +57,17 @@ index b38bd30..2ca8205 100644
        if (b && (b.type === waterType || ((b.type === ladderId || b.type === vineId) && i + 1 < path.length && path[i + 1].y < curPoint.y))) {
          curPoint.x = Math.floor(curPoint.x) + 0.5
          curPoint.y = Math.floor(curPoint.y)
-@@ -524,6 +539,9 @@ function inject (bot) {
+@@ -397,6 +417,9 @@ function inject (bot) {
+ 
+   bot.on('blockUpdate', (oldBlock, newBlock) => {
+     if (!oldBlock || !newBlock) return
++    // The cell being filled with scaffolding changes twice by our own doing (the placeholder written
++    // before placing, then the block the server confirms): neither is news that calls for a new path.
++    if (placingDest && oldBlock.position.equals(placingDest)) return
+     if (isPositionNearPath(oldBlock.position, path) && oldBlock.type !== newBlock.type) {
+       resetPath('block_updated', false)
+     }
+@@ -524,6 +547,9 @@ function inject (bot) {
          bot.activateBlock(bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))).then(() => {
            lockUseBlock.release()
            placingBlock = nextPoint.toPlace.shift()
@@ -48,15 +77,23 @@ index b38bd30..2ca8205 100644
          }, err => {
            console.error(err)
            lockUseBlock.release()
-@@ -550,6 +568,7 @@ function inject (bot) {
+@@ -545,11 +571,15 @@ function inject (bot) {
+       }
+       if (canPlace) {
+         if (!lockEquipItem.tryAcquire()) return
++        const generation = resetGeneration
+         bot.equip(block, 'hand')
+           .then(function () {
              lockEquipItem.release()
++            if (generation !== resetGeneration) return
              const refBlock = bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z), false)
              if (!lockPlaceBlock.tryAcquire()) return
-+            bot.world.setBlockStateId(refBlock.position.offset(placingBlock.dx, placingBlock.dy, placingBlock.dz), 1)
++            placingDest = refBlock.position.offset(placingBlock.dx, placingBlock.dy, placingBlock.dz)
++            bot.world.setBlockStateId(placingDest, 1)
              if (interactableBlocks.includes(refBlock.name)) {
                bot.setControlState('sneak', true)
              }
-@@ -557,6 +576,7 @@ function inject (bot) {
+@@ -557,18 +587,25 @@ function inject (bot) {
                .then(function () {
                  // Dont release Sneak if the block placement was not successful
                  bot.setControlState('sneak', false)
@@ -64,7 +101,26 @@ index b38bd30..2ca8205 100644
                  if (bot.pathfinder.LOSWhenPlacingBlocks && placingBlock.returnPos) returningPos = placingBlock.returnPos.clone()
                })
                .catch(_ignoreError => {
-@@ -576,7 +596,7 @@ function inject (bot) {
++                // The placeholder written before placing is no block: left there, the bot would step onto air.
++                const fake = placingDest && bot.blockAt(placingDest, false)
++                if (fake && fake.stateId === 1) bot.world.setBlockStateId(placingDest, 0)
+                 resetPath('place_error')
+               })
+               .then(() => {
++                placingDest = null
+                 lockPlaceBlock.release()
+                 placing = false
+                 lastNodeTime = performance.now()
+               })
+           })
+-          .catch(_ignoreError => {})
++          // An equip that failed must hand the lock back: kept, no scaffolding is ever put down
++          // again and the bot stands there, deaf to being stopped.
++          .catch(_ignoreError => { lockEquipItem.release() })
+       }
+       return
+     }
+@@ -576,7 +613,7 @@ function inject (bot) {
      let dx = nextPoint.x - p.x
      const dy = nextPoint.y - p.y
      let dz = nextPoint.z - p.z
@@ -73,7 +129,17 @@ index b38bd30..2ca8205 100644
        // arrived at next point
        lastNodeTime = performance.now()
        if (stopPathing) {
-@@ -611,6 +631,9 @@ function inject (bot) {
+@@ -590,6 +627,9 @@ function inject (bot) {
+         if (!dynamicGoal && stateGoal && (stateGoal.isEnd(p.floored()) || stateGoal.isEnd(p.floored().offset(0, 1, 0)))) {
+           bot.emit('goal_reached', stateGoal)
+           stateGoal = null
++        } else {
++          // The end of a stretch thought out in part (a long way): the rest is thought out from here.
++          pathUpdated = false
+         }
+         fullStop()
+         return
+@@ -611,6 +651,9 @@ function inject (bot) {
      if (bot.entity.isInWater) {
        bot.setControlState('jump', true)
        bot.setControlState('sprint', false)
@@ -83,6 +149,21 @@ index b38bd30..2ca8205 100644
      } else if (stateMovements.allowSprinting && physics.canStraightLine(path, true)) {
        bot.setControlState('jump', false)
        bot.setControlState('sprint', true)
+diff --git a/node_modules/mineflayer-pathfinder/lib/goto.js b/node_modules/mineflayer-pathfinder/lib/goto.js
+index 0b8b9de..7a71845 100644
+--- a/node_modules/mineflayer-pathfinder/lib/goto.js
++++ b/node_modules/mineflayer-pathfinder/lib/goto.js
+@@ -25,7 +25,9 @@ function goto (bot, goal) {
+       } else if (results.status === 'noPath') {
+         cleanup(error('NoPath', 'No path to the goal!'))
+       } else if (results.status === 'timeout') {
+-        cleanup(error('Timeout', 'Took to long to decide path to goal!'))
++        // A long way is not thought out in one go: the best stretch found so far is walked, and
++        // the rest is thought out from its end. Giving up here made any trip of a hundred blocks
++        // through rock fail. A walk that really leads nowhere is stopped by whoever watches it.
+       }
+     }
+ 
 diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/mineflayer-pathfinder/lib/movements.js
 index a7e3505..84a0841 100644
 --- a/node_modules/mineflayer-pathfinder/lib/movements.js

@@ -276,19 +276,141 @@ export function installHands(bot: BrickBot): void {
     }
     // Every walk, whoever asks for it: a path-finder that gives up again and again is the
     // first sign of a bot going round in circles.
+    keepOffEdges(bot);
     const goto = finder?.goto;
     if (finder && typeof goto === 'function') {
         finder.goto = async (goal: Parameters<typeof goto>[0]) => {
             const start = Date.now();
-            const described = `${goal?.constructor?.name ?? 'goal'} ${cellOf(goal) ?? ''}`.trim();
+            const kind = goal?.constructor?.name ?? 'goal';
+            const described = `${kind} ${cellOf(goal) ?? ''}`.trim();
+            await cutLoose(bot);
+            // Marking time on the spot (a way the path-finder keeps trying and never takes) is given
+            // up as a failed walk, so that whoever asked can try another way. Not when following or
+            // keeping away from something: standing still beside it is the point.
+            let stalled = false;
+            let mark = bot.entity.position.clone();
+            let markedAt = Date.now();
+            // Digging the way through is work done standing still: each block that comes away counts.
+            // (The block being dug is no sign: it stays named when a dig is left hanging.)
+            const dugOne = () => {
+                markedAt = Date.now();
+            };
+            bot.on('diggingCompleted', dugOne);
+            const watch = /Follow|Invert/.test(kind)
+                ? null
+                : setInterval(() => {
+                      const at = bot.entity.position;
+                      if (at.distanceTo(mark) >= STILL_RADIUS) {
+                          mark = at.clone();
+                          markedAt = Date.now();
+                      } else if (Date.now() - markedAt > STILL_MS && !stalled) {
+                          stalled = true;
+                          finder.stop();
+                          // A stop waits for a safe point between two steps, which a bot stuck mid-step
+                          // never reaches: then the goal itself is taken away.
+                          setTimeout(() => {
+                              // Only this walk's goal: another walk may have begun meanwhile.
+                              if (finder.goal === goal) finder.setGoal(null);
+                          }, FORCE_STOP_MS);
+                      }
+                  }, 500);
             try {
                 const result = await goto.call(finder, goal);
                 trace(bot, { type: 'path', goal: described, ok: true, took: Date.now() - start });
                 return result;
             } catch (err) {
-                trace(bot, { type: 'path', goal: described, ok: false, took: Date.now() - start, error: err instanceof Error ? err.message : String(err) });
-                throw err;
+                const error = stalled ? `stood still for ${STILL_MS / 1000} s` : err instanceof Error ? err.message : String(err);
+                trace(bot, { type: 'path', goal: described, ok: false, took: Date.now() - start, error });
+                throw stalled ? new Error(error) : err;
+            } finally {
+                // A walk given up leaves its goal behind: Mindcraft's reflexes take a goal for a walk
+                // under way and stand back (no jump to the surface while it is there, in water).
+                if (finder.goal === goal) finder.setGoal(null);
+                if (watch) clearInterval(watch);
+                bot.removeListener('diggingCompleted', dugOne);
             }
         };
     }
+}
+
+/** Less than this far in that long is standing still (Mindcraft's unstuck reflex waits 20 s within 2 blocks). */
+const STILL_RADIUS = 2;
+const STILL_MS = 12_000;
+const FORCE_STOP_MS = 2000;
+
+/** Plants that hold a body like a ladder: in a canopy, the bot believes it climbs while the game keeps it where it was. */
+const ENTANGLING = /^(vine|cave_vines|cave_vines_plant|weeping_vines|weeping_vines_plant|twisting_vines|twisting_vines_plant)$/;
+
+/**
+ * A walk starts free: a vine around the feet or the head is cut first. Caught in one, the bot's
+ * own physics climbs it while the game does not, the two disagree on where the bot is, and no
+ * step is ever taken.
+ */
+async function cutLoose(bot: BrickBot): Promise<void> {
+    const feet = bot.entity.position.floored();
+    for (const dy of [0, 1]) {
+        const block = bot.blockAt(feet.offset(0, dy, 0));
+        if (!block || !ENTANGLING.test(block.name)) continue;
+        try {
+            await bot.dig(block, true);
+        } catch {
+            // Refused by a rule or out of reach: the walk is tried all the same.
+        }
+    }
+}
+
+/** Deeper than this below the feet is a drop worth crouching for: the fall that hurts. */
+const DROP_DEPTH = 4;
+
+/**
+ * True when the bot stands over a drop: on a block with nothing under it (a bridge of its own
+ * blocks), on nothing at all, by lava, or on a block it put down itself with a drop right beside
+ * (the top of a pillar). Not at the edge of natural ground: crouched there it could not step down a ledge
+ * the path-finder planned, and it would stand there.
+ */
+function overDrop(bot: BrickBot, scaffold: ReadonlySet<string>): boolean {
+    const feet = bot.entity.position.floored();
+    const drop = (dx: number, dz: number, from: number) => {
+        for (let depth = from; depth <= from + DROP_DEPTH - 1; depth++) {
+            if (bot.blockAt(feet.offset(dx, -depth, dz))?.boundingBox === 'block') return false;
+        }
+        return true;
+    };
+    if (drop(0, 0, 2)) return true;
+    // Lava right by, level with the feet or down a hole beside them (on a crust of obsidian over a
+    // lake, by a block just mined out of it): crouched, nothing (a step, running water, a reflex)
+    // takes the body over that edge.
+    const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+    if (sides.some(([dx, dz]) => [0, -1, -2].some(dy => bot.blockAt(feet.offset(dx, dy, dz))?.name === 'lava'))) return true;
+    if (!scaffold.has(feet.offset(0, -1, 0).toString())) return false;
+    return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx = 0, dz = 0]) => drop(dx, dz, 1));
+}
+
+/** How many of the blocks it put down last the bot remembers as its own scaffolding. */
+const SCAFFOLD_KEPT = 64;
+
+/**
+ * Crouched over a drop, the way anyone crosses a bridge of their own blocks: the body does not go
+ * over an edge then. Whatever the bot is doing (a walk, a build laying a floor over a cave, a dig),
+ * tick after tick: the path-finder and the gestures let go of the key on their own. Its own blocks
+ * (a pillar, a bridge, a floor over a hollow) are remembered, so that standing on one by a drop
+ * counts as well.
+ */
+function keepOffEdges(bot: BrickBot): void {
+    // Bots made up for the tests have no events.
+    if (typeof bot.on !== 'function') return;
+    const scaffold = new Set<string>();
+    bot.on('blockUpdate', (before: Block | null, after: Block | null) => {
+        if (before?.boundingBox !== 'empty' || after?.boundingBox !== 'block' || after.position.distanceTo(bot.entity.position) >= 4) return;
+        scaffold.add(after.position.toString());
+        if (scaffold.size > SCAFFOLD_KEPT) scaffold.delete(scaffold.values().next().value!);
+    });
+    let crouched = false;
+    bot.on('physicsTick', () => {
+        if (!bot.entity) return;
+        const near = overDrop(bot, scaffold);
+        if (near) bot.setControlState('sneak', true);
+        else if (crouched) bot.setControlState('sneak', false);
+        crouched = near;
+    });
 }

@@ -9,8 +9,9 @@ import type { Block } from 'prismarine-block';
 import { type Crop, CROPS, cropOfBlock, inAField, stageOf } from '../crops.ts';
 import { BREEDERS_KEPT, LIVESTOCK, PEN_BLOCK, PEN_REACH } from '../livestock.ts';
 import { Vec3 } from 'vec3';
+import { FIRE_REACH } from '../fire.ts';
 import { type Act, addRule, hasPermit, type Movements, type Rule } from './hands.ts';
-import { lightAround, isYoung } from './senses.ts';
+import { lightAround, isYoung, runningWater } from './senses.ts';
 import type { BrickBot } from './types.ts';
 
 const UP = new Vec3(0, 1, 0);
@@ -25,10 +26,13 @@ const same = (a: Vec3, b: Vec3) => a.x === b.x && a.y === b.y && a.z === b.z;
 const dig = (act: Act): Block | null => (act.kind === 'dig' ? act.block : null);
 
 /** Sand, gravel and the like: they come down when what holds them is taken away. */
-const FALLS = /^(sand|red_sand|gravel|suspicious_sand|suspicious_gravel|.*_concrete_powder)$/;
+export const FALLS = /^(sand|red_sand|gravel|suspicious_sand|suspicious_gravel|.*_concrete_powder)$/;
 
 /** Digging in to take cover: what makes the `footing` rule stand back. */
 export const BURROW = 'burrow';
+
+/** The rules of movement already told not to dig underfoot: the same ones may be handed over again. */
+const keptOnFooting = new WeakSet<object>();
 
 /** Never dig the block one stands on: what is under it is not known, and it may be a cave or lava. */
 export const footing: Rule = {
@@ -39,25 +43,55 @@ export const footing: Rule = {
         if (!block || !bot.entity.onGround || hasPermit(bot, BURROW)) return null;
         return same(block.position, groundOf(bot)) ? `I am standing on that ${block.name}` : null;
     },
+    // Told to the path-finder too: going straight down by digging out the block underfoot is
+    // the very act refused above, and planning it anyway only brings refusal after refusal.
+    // Dropping through what is already open stays allowed.
+    movements(bot, movements) {
+        // Made-up rules of movement (tests) may have no such move.
+        if (keptOnFooting.has(movements) || typeof movements.getMoveDown !== 'function') return;
+        keptOnFooting.add(movements);
+        const getMoveDown = movements.getMoveDown.bind(movements);
+        movements.getMoveDown = (node, neighbors) => {
+            // A node is a position as far as the path-finder's own lookups go.
+            if (!hasPermit(bot, BURROW) && movements.getBlock(node as unknown as Vec3, 0, -1, 0).physical) return;
+            getMoveDown(node, neighbors);
+        };
+    },
 };
 
 /**
- * Never let lava in: a block with lava above it or beside it is left alone. Lava under it
- * does not come up, and the block is not the one stood on (see `footing`). Water is let in
- * from above only: behind a block higher than the feet it would pour down onto the bot.
+ * Never let lava in: a block with lava above, beside or under it is left alone, unless water
+ * touches it as well (the water gets into the gap first, and what is mined falls onto it). Water
+ * is let in from above only: behind a block higher than the feet it would pour down onto the bot.
  */
 export const flood: Rule = {
     name: 'flood',
     before(bot, act) {
         const block = dig(act);
-        if (!block) return null;
-        const around = [UP, ...SIDES].map(way => nameAt(bot, block.position.plus(way)));
-        if (around.includes('lava')) return `there is lava behind that ${block.name}`;
-        const swimming = bot.entity.isInWater === true;
-        if (!swimming && around.includes('water') && block.position.y > feetOf(bot).y) return `there is water behind that ${block.name}, above me`;
-        return null;
+        return block ? letsLiquidIn(bot, block) : null;
     },
 };
+
+/**
+ * Why breaking a block would let a liquid in, null when it would not: the one answer the `flood`
+ * rule refuses with, and what the bot looks for to mine (compositions/shared.ts) asks too, so that
+ * it never goes for a block the rule will refuse.
+ */
+export function letsLiquidIn(bot: BrickBot, block: { readonly name: string; readonly position: Vec3 }): string | null {
+    const around = [UP, ...SIDES].map(way => nameAt(bot, block.position.plus(way)));
+    // Water that will run into the gap: not the spent end of a stream, which stays where it is.
+    const quenched = [UP, ...SIDES].some(way => runningWater(bot.blockAt(block.position.plus(way))));
+    // Lava under it does not come up, but what is mined falls into it, and so may the bot:
+    // that is lava around as well (only water beside makes it safe, see below).
+    if (nameAt(bot, block.position.offset(0, -1, 0)) === 'lava' && !quenched) return `there is lava under that ${block.name}`;
+    // Lava behind, but water beside too: the water runs into the gap far faster than the lava
+    // does, and turns it (to obsidian, or stone) before it gets in. How a lake of lava is
+    // quenched, and how the obsidian it leaves is mined.
+    if (around.includes('lava') && !quenched) return `there is lava behind that ${block.name}`;
+    const swimming = bot.entity.isInWater === true;
+    if (!swimming && around.includes('water') && block.position.y > feetOf(bot).y) return `there is water behind that ${block.name}, above me`;
+    return null;
+}
 
 /** Never dig upwards under sand or gravel: it comes down on whoever stands below. */
 export const caveIn: Rule = {
@@ -131,7 +165,6 @@ export const body: Rule = {
 /** What burns: the woods of the overworld in every shape (the two nether woods do not), wool, leaves and a few more. */
 const BURNS = /^(stripped_)?(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo)_|_wool$|_carpet$|_leaves$|^(bookshelf|chiseled_bookshelf|lectern|hay_block|dried_kelp_block|bamboo|scaffolding|composter|beehive|bee_nest|target|tnt|loom|cartography_table|fletching_table|smithing_table|crafting_table|note_block|jukebox|barrel)$/;
 /** Lava sets fire to what burns a couple of blocks around it, and further above it than below. */
-const FIRE_REACH = { across: 2, above: 3, below: 1 } as const;
 
 /** Never put something that burns within reach of lava or of a fire: it goes up in flames, and what it was part of with it. */
 export const kindling: Rule = {
@@ -253,14 +286,30 @@ export const enclosure: Rule = {
     name: 'enclosure',
     before(bot, act) {
         const block = dig(act);
-        if (!block || !PEN_BLOCK.test(block.name) || hasPermit(bot, CLEARING)) return null;
+        if (!block || !penning(block) || hasPermit(bot, CLEARING)) return null;
         return `that ${block.name} keeps animals in`;
     },
     // Told to the path-finder too, so that it goes round by the gate instead of planning to dig through.
-    movements(bot, movements) {
-        for (const block of Object.values(bot.registry.blocksByName)) if (PEN_BLOCK.test(block.name)) movements.blocksCantBreak.add(block.id);
+    movements(_bot, movements) {
+        const costs = movements.exclusionAreasBreak as unknown as StepCost[];
+        if (!Array.isArray(costs) || keptPens.has(movements)) return;
+        keptPens.add(movements);
+        costs.push(block => (block && penning(block as unknown as Block) ? NEVER : 0));
     },
 };
+
+/** The rules of movement already told about pens: the same ones may be handed over again. */
+const keptPens = new WeakSet<object>();
+
+/**
+ * A fence or a wall under the open sky: one that may keep animals in. The posts of an old
+ * mineshaft, deep in the rock, pen nothing in, and the bot caught between them has to get out.
+ */
+function penning(block: Block): boolean {
+    if (!PEN_BLOCK.test(block.name)) return false;
+    const sky = (block as Block & { skyLight?: number }).skyLight;
+    return sky === undefined || sky > 0;
+}
 
 /**
  * A gate the path-finder opens to walk through is shut behind the bot: left open, it lets out what
@@ -430,8 +479,38 @@ export const carefulWalk: Rule = {
             const id = bot.registry.blocksByName[name]?.id;
             if (id !== undefined) movements.blocksToAvoid.add(id);
         }
+        // Over a drop, scaffolding is laid flat only: a bridge walked crouching (see `edgeSafe`).
+        // A block put down while jumping (a tower, a step up) leaves the bot in the air over the
+        // void for a moment, and a miss there is a fall to the bottom. Stepping onto the far side
+        // puts nothing down, and stays allowed however it is done.
+        if (keptFlat.has(movements) || typeof movements.getNeighbors !== 'function') return;
+        keptFlat.add(movements);
+        // Lava is not walked by: no step that puts the feet or the head right beside it (the body
+        // catches fire there), and no scaffolding laid into it (a bridge over a lake of lava is
+        // one dig, or one slip, from a death). A bucket is emptied from a shore or a niche instead.
+        const lavaBy = (at: Vec3) => [0, 1].some(dy => SIDES.some(side => nameAt(bot, at.offset(0, dy, 0).plus(side)) === 'lava')) || nameAt(bot, at.offset(0, -1, 0)) === 'lava';
+        const steps = stepCosts(movements);
+        if (Array.isArray(steps)) steps.push(block => (block?.position && lavaBy(block.position) ? NEVER : 0));
+        const places = movements.exclusionAreasPlace as unknown as StepCost[];
+        if (Array.isArray(places)) places.push(block => (block?.position && nameAt(bot, block.position) === 'lava' ? NEVER : 0));
+        const getNeighbors = movements.getNeighbors.bind(movements);
+        const open = (x: number, y: number, z: number) => !movements.getBlock(new Vec3(x, y, z), 0, 0, 0).physical;
+        const overDrop = (x: number, y: number, z: number) => {
+            for (let depth = 1; depth <= MAX_DROP + 1; depth++) if (!open(x, y - depth, z)) return false;
+            return true;
+        };
+        movements.getNeighbors = node => {
+            const moves = getNeighbors(node);
+            return moves.filter(move => {
+                const placed = move.toPlace as unknown as readonly { x: number; y: number; z: number; dx: number; dy: number; dz: number; jump?: boolean; useOne?: boolean }[];
+                return !placed.some(at => !at.useOne && (at.jump === true || move.y !== node.y) && overDrop(at.x + at.dx, at.y + at.dy, at.z + at.dz));
+            });
+        };
     },
 };
+
+/** The rules of movement already told to scaffold flat over a drop: the same ones may be handed over again. */
+const keptFlat = new WeakSet<object>();
 
 /** How near a monster a path may pass before a longer one is preferred, and by how much. */
 const MONSTER_SPACE = 5;
@@ -462,11 +541,13 @@ const DARK = 8;
 /**
  * Digging in the dark with torches in the bags, one is put down: underground only (no sky
  * light), on the floor at the feet, when that spot is free and has something to stand on.
+ * Not while a build lays out its cells: a torch left in the inside of a portal frame keeps the
+ * portal from forming, and the build takes it for empty space.
  */
 export const torch: Rule = {
     name: 'torch',
     async after(bot, act) {
-        if (act.kind !== 'dig' || !bot.entity.onGround) return;
+        if (act.kind !== 'dig' || !bot.entity.onGround || hasPermit(bot, CLEARING)) return;
         const feet = feetOf(bot);
         const here = bot.blockAt(feet);
         const floor = bot.blockAt(groundOf(bot));
@@ -476,6 +557,8 @@ export const torch: Rule = {
         if (!stack) return;
         const before = bot.heldItem;
         await bot.equip(stack, 'hand');
+        // Another gesture may have taken its tool back in hand meanwhile: no pickaxe is put down.
+        if (bot.heldItem?.name !== 'torch') return;
         await bot.placeBlock(floor, UP);
         // Hand back what was held: whoever was digging goes on digging with it.
         if (before && before.name !== 'torch') await bot.equip(before, 'hand');

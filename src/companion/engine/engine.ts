@@ -30,10 +30,10 @@ import type {
 } from '../types.ts';
 import { indexOf, knowledgeOf } from './knowledge.ts';
 import { type Action, AIR, all, type Atom, atoms, type Condition, count, has, held, holds, key, type Knowledge, type State, unmet } from './model.ts';
-import { actionKey, describeAction, keepCourse, searchFor as lookingFor, stepInfo, subjectOf, waterFirst, withoutChurn } from './actions.ts';
+import { actionKey, describeAction, keepCourse, STAYS_PUT, searchFor as lookingFor, stepInfo, subjectOf, waterFirst, withoutChurn } from './actions.ts';
 import { perceive } from './perception.ts';
 import { plan } from './planner.ts';
-import { freeSpot, hearth, spotBeside } from './spots.ts';
+import { freeSpot, hearth, insidePortalFrame, spotBeside } from './spots.ts';
 import { blocked, type Verdict, whyStuck } from './verdict.ts';
 
 export interface EngineDeps {
@@ -73,6 +73,8 @@ const HERD_RANGE = 48;
 /** Seeds kept back when everything is given away or stored: enough to start a field again. */
 const SEED_RESERVE = 8;
 const MAX_TUNNEL_STRETCHES = 48;
+/** Stretches in a row that could not enter a single cell: one per way to turn, then the rock wins. */
+const MAX_STUCK_STRETCHES = 4;
 const ARRIVAL_DISTANCE = 4;
 /** What digging leaves in the bags and that fills a hole without falling or flowing. */
 const FILLERS = /^(cobblestone|dirt|stone|deepslate|cobbled_deepslate|granite|diorite|andesite|tuff|netherrack)$/;
@@ -709,8 +711,11 @@ export class Engine {
                 const origin = chooseSite({ blockAt: position => world.blockAt(position), isWalkThrough: block => data.isWalkThrough(block) }, frame.origin, frame.facing, task.site.footprint, undefined, this.soilFor(task));
                 if (origin.x !== frame.origin.x || origin.z !== frame.origin.z) {
                     const moved = await this.pursue({ kind: 'near', to: { pos: origin }, within: 1 }, run, { subject: 'a clear spot' });
-                    if (moved !== 'done') return moved;
-                    frame = { origin, facing: frame.facing };
+                    if (moved === 'cancelled') return moved;
+                    // A clear spot no walk leads to (down a cliff, across water): the build goes where
+                    // the bot stands, and clears what is in its way there.
+                    if (moved === 'done') frame = { origin, facing: frame.facing };
+                    else frame = { origin: world.position(), facing: frame.facing };
                 }
             }
             // The other builds of the same pattern, still to come, are laid out in this very frame.
@@ -807,10 +812,14 @@ export class Engine {
         const inside = task.shape.kind === 'frame' ? [AIR, 'nether_portal'] : [AIR];
         // A bed is a bed, whatever the colour of the wool that was at hand.
         const beds = this.deps.data.itemNames().filter(item => item.endsWith('_bed'));
-        // A fire is a fire, and in a portal frame it turns into a portal.
-        const accepted = (block: string) => (block === AIR ? inside : block === 'fire' ? ['fire', 'nether_portal'] : block.endsWith('_bed') ? beds : [block]);
+        // A fire is a fire, but in a portal frame only the portal it turns into will do.
+        const accepted = (planned: PlannedCell) => {
+            const block = planned.block;
+            if (block === 'fire') return insidePortalFrame(this.deps.world, planned) ? ['nether_portal'] : ['fire', 'nether_portal'];
+            return block === AIR ? inside : block.endsWith('_bed') ? beds : [block];
+        };
         // Ground that is fine as it is stays as it is: grass or sand under sugar cane.
-        let verdict = await this.pursue(all(cells.map(planned => cell(planned, planned.accept ?? accepted(planned.block)))), run, { work, subject: 'build' });
+        let verdict = await this.pursue(all(cells.map(planned => cell(planned, planned.accept ?? accepted(planned)))), run, { work, subject: 'build' });
         if (verdict === 'done' && work === 'lighting') verdict = await this.checkLit(run);
         if (verdict !== 'done') return verdict;
         const { places, world } = this.deps;
@@ -1018,6 +1027,7 @@ export class Engine {
         const { world, emit } = this.deps;
         const failures = new Map<string, number>();
         let hops = 0;
+        let stuckStretches = 0;
         let litAt = '';
         /** The order the bot is working in: kept from one gesture to the next (see keepCourse). */
         let course: readonly Action[] = [];
@@ -1071,8 +1081,9 @@ export class Engine {
                 }
             }
 
-            // Anything but crafting and smelting takes the bot away: its stations come along.
-            const stays = first.op === 'craft' || first.op === 'smelt' || first.op === 'put';
+            // Anything but work at the stations takes the bot away: its stations come along. Taking
+            // one back is such work: it takes that one, not the furnace the next step smelts in.
+            const stays = STAYS_PUT.has(first.op);
             if (!stays && this.stations.length > 0) {
                 if (!(await this.packUp(run))) return 'cancelled';
                 continue;
@@ -1087,11 +1098,15 @@ export class Engine {
 
             const attempt = actionKey(first);
             const failed = failures.get(attempt) ?? 0;
-            const gathers = first.op === 'mine' || first.op === 'hunt';
+            // Using an item on the nearest block of a kind (a bucket on lava) is gathering too: when
+            // the blocks in sight cannot be reached, more are looked for, as for ore.
+            const gathers = first.op === 'mine' || first.op === 'hunt' || (first.op === 'use' && first.at === null);
             // Out of sight, or in sight but out of reach twice: look somewhere else.
             if (first.op === 'explore' || first.op === 'prospect' || (gathers && failed === MAX_STEP_FAILURES - 1)) {
+                // What was not found is what this search was for, not what the plan gathers later on.
                 const wanted = actions.find(action => action.op === 'mine' || action.op === 'hunt');
-                const subject = wanted && 'item' in wanted ? wanted.item : (options.subject ?? 'it');
+                const sought = first.op === 'explore' && first.what.length > 0 ? first.what[0] : undefined;
+                const subject = sought ?? (wanted && 'item' in wanted ? wanted.item : (options.subject ?? 'it'));
                 const scouting = first.op === 'explore' && first.key !== null;
                 const searchFor = lookingFor(first, goal, state, this.know);
                 // Going down to the right level takes several stretches before the search proper begins.
@@ -1104,6 +1119,10 @@ export class Engine {
                     searchFor.level === null ? skills.explore(searchFor.kinds, searchFor.what) : skills.tunnel(searchFor.kinds, searchFor.level),
                 );
                 if (!outcome) return 'cancelled';
+                // A stretch that went nowhere (rock no pickaxe carried can break, water every way):
+                // counted, or the budget of stretches is spent in seconds digging nothing.
+                stuckStretches = outcome.code ? stuckStretches + 1 : 0;
+                if (stuckStretches >= MAX_STUCK_STRETCHES) return blocked(outcome.code!, subject, outcome.log);
                 if (scouting && !outcome.interrupted) this.ledger[first.key] = (this.ledger[first.key] ?? 0) + 1;
                 if (gathers) failures.set(attempt, 0);
                 await this.sleep(STEP_PAUSE_MS);
@@ -1216,7 +1235,9 @@ export class Engine {
                     if (this.deps.world.blockAt(spot.at) === action.block) this.stations.push({ block: action.block, at: spot.at });
                     // Twice without success: stop insisting, the crafting gesture will manage from the bags.
                     else if (this.puts >= 2) this.clumsy = true;
-                    return outcome;
+                    // A side that would not do (water behind the rock to clear) is no reason to give
+                    // the task up: the next try is another side.
+                    return { interrupted: outcome.interrupted, log: outcome.log };
                 });
             }
             case 'collect':
@@ -1234,9 +1255,10 @@ export class Engine {
                 if (!entry) return Promise.resolve({ interrupted: false, log: '' });
                 const tool = entry.tools.find(item => count(state, item) > 0) ?? entry.tools[0] ?? '';
                 // The block the item is applied to: the cell itself, or the one under the cell that changes.
-                if (action.at === null) return skills.useOnBlock(tool, { kinds: entry.on === 'any' ? [] : entry.on });
+                const leftToRun = entry.leftToRun === true;
+                if (action.at === null) return skills.useOnBlock(tool, { kinds: entry.on === 'any' ? [] : entry.on }, leftToRun);
                 const applied = entry.change?.cell === 'above' ? { ...action.at, y: action.at.y - 1 } : action.at;
-                return skills.useOnBlock(tool, { at: applied });
+                return skills.useOnBlock(tool, { at: applied }, leftToRun);
             }
             case 'useOnEntity': {
                 const entry = this.know.entityUses[action.use];

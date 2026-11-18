@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ChatModel, ChatTurn } from './brain.ts';
-import { Companion, type ConversationLog, queueAfterDeath } from './companion.ts';
+import { Companion, type ConversationLog, queueAfterDeath, relocated } from './companion.ts';
 import { data, FakeGame } from './fake_game.ts';
 import { Memory } from './memory.ts';
 import type { Turn } from './schema.ts';
@@ -278,4 +278,14 @@ test('a process that stopped before answering answers when it starts again, as m
     const answered = setup(10_000, [...asked, { role: 'assistant', content: '{}' }]);
     await new Promise(resolve => setTimeout(resolve, 20));
     assert.equal(answered.model.calls.length, 0);
+});
+
+test('after a death far from a build, the build is laid out again from where the bot came back', () => {
+    const frame = { origin: { x: 2000, y: 70, z: 0 }, facing: 'south' as const };
+    const build = { type: 'build', shape: { kind: 'single' }, block: 'fire', where: { kind: 'here' }, direction: null, cells: [{ x: 2000, y: 71, z: 1, block: 'fire' }], site: { key: 'portal', frame } } as const;
+    const [far] = relocated([build as never], { x: 0, y: 70, z: 0 });
+    assert.deepEqual(far, { ...build, cells: null, site: { key: 'portal', frame: null } });
+    // Close by, the build stays where it was laid out.
+    const [near] = relocated([build as never], { x: 1950, y: 70, z: 0 });
+    assert.deepEqual(near, build);
 });

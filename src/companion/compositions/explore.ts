@@ -1,8 +1,12 @@
 import { type Vec3, Vec3 as Vec3Class } from 'vec3';
 import pathfinder from 'mineflayer-pathfinder';
+import * as bricks from '../bricks/index.ts';
 import * as skills from '../../agent/library/skills.js';
 import type { Position } from '../types.ts';
-import { type CompanionBot, NEIGHBOURS, SCAN_RANGE, blockInRange, goals, isLiquid } from './shared.ts';
+import { type CompanionBot, NEIGHBOURS, SCAN_RANGE, blockInRange, entrances, goals, isLiquid, isUnderground, workable } from './shared.ts';
+
+/** How far off the top of the staircase dug down may be and still be the way back up. */
+const ENTRANCE_REACH = 256;
 import { HUNT_RANGE, nearestMob } from './hunt.ts';
 
 // ---- explore ---------------------------------------------------------------------
@@ -43,16 +47,6 @@ function spiralCell(index: number): { x: number; z: number } {
     return { x, z };
 }
 
-function isUnderground(bot: CompanionBot): boolean {
-    let solid = 0;
-    for (let dy = 2; dy <= 24; dy++) {
-        const block = bot.blockAt(bot.entity.position.offset(0, dy, 0));
-        if (!block || block.boundingBox !== 'block') continue;
-        if (block.name.endsWith('_leaves') || block.name.endsWith('_log')) continue;
-        if (++solid >= 3) return true;
-    }
-    return false;
-}
 
 const MAX_WATER_SKIPS = 8;
 
@@ -119,7 +113,16 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
     const found = () =>
         kind === 'mobs'
             ? nearestMob(bot, searchFor, HUNT_RANGE)?.name
-            : searchFor.find(block => blockInRange(bot, block, SCAN_RANGE));
+            // A liquid counts at its source, as the engine sees it: stopping on running water sends it back out.
+            : searchFor.find(block => blockInRange(bot, workable(block), SCAN_RANGE));
+    if (isUnderground(bot)) {
+        // Back up the staircase it came down by, when it knows where that began: a way all open.
+        const entrance = entrances.get(bot);
+        if (entrance && bot.entity.position.distanceTo(new Vec3Class(entrance.x, entrance.y, entrance.z)) <= ENTRANCE_REACH) {
+            await bricks.goTo(bot, { cell: entrance, within: 1 });
+            if (bot.interrupt_code || found()) return;
+        }
+    }
     if (isUnderground(bot)) {
         // With no pickaxe left the way up is dug by hand: slow, but it beats staying down there.
         if (bot.inventory.items().some(stack => stack.name.endsWith('_pickaxe'))) await skills.goToSurface(bot);

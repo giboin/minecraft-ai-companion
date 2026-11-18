@@ -2,7 +2,7 @@
 // It works backwards (what is missing? which action gives it? what does that action need?)
 // on a simulated copy of the state, so that what one step uses up is no longer there for
 // the next. It knows no item, no mob and no block: all of that is in the operators.
-import { type Action, AIR, type Atom, atoms, type Condition, has, holds, type Knowledge, type State } from './model.ts';
+import { type Action, AIR, type Atom, atoms, type Condition, has, held, holds, type Knowledge, type State } from './model.ts';
 import { allOperators, operatorOf } from './operators.ts';
 
 export type PlanResult =
@@ -41,6 +41,24 @@ const prerequisites = (action: Action, s: State, know: Knowledge): Condition[] =
 };
 
 /**
+ * The ways an operator proposes for a condition, less those that use up as much of what is
+ * sought as they make: cooking meat to have more to eat leaves as much to eat as before.
+ */
+function proposalsFor(c: Atom, s: State, know: Knowledge): Action[] {
+    const proposals = allOperators().flatMap(operator => operator.propose(c, s, know));
+    if (c.kind !== 'has') return proposals;
+    return proposals.filter(action => {
+        const consumes = operatorOf(action).needs(action, s, know).consumes;
+        if (!Object.keys(consumes).some(item => c.items.includes(item))) return true;
+        const after = structuredClone(s);
+        for (const [item, n] of Object.entries(consumes)) after.inventory[item] = (after.inventory[item] ?? 0) + n;
+        const before = held(after, c.items);
+        operatorOf(action).apply(action, after, know);
+        return held(after, c.items) > before;
+    });
+}
+
+/**
  * Rough effort to make conditions true in one given state, without simulating anything.
  * Valid as long as the state does not change: the planner makes a new one after each action.
  */
@@ -77,9 +95,7 @@ class Estimator {
         const cutsBefore = this.cycleCuts;
         const inner = [...pursued, name];
         let best = Infinity;
-        for (const operator of allOperators()) {
-            for (const action of operator.propose(c, this.s, this.know)) best = Math.min(best, this.action(action, inner));
-        }
+        for (const action of proposalsFor(c, this.s, this.know)) best = Math.min(best, this.action(action, inner));
         // "No way" found while cutting a cycle depends on the path taken: do not reuse it. A way
         // that was found stands, even if a cut hid a cheaper one: this is an estimate.
         if (best !== Infinity || this.cycleCuts === cutsBefore) this.memo.set(memoKey, best);
@@ -178,7 +194,7 @@ export function plan(goal: Condition, state: State, know: Knowledge): PlanResult
         try {
             for (let repeat = 0; !holds(c, sim, know); repeat++) {
                 if (repeat >= MAX_REPEATS) return c;
-                const proposals = allOperators().flatMap(operator => operator.propose(c, sim, know));
+                const proposals = proposalsFor(c, sim, know);
                 let chosen: Action | undefined = proposals[0];
                 const hopeless = proposals[0];
                 // One way only (a cell to dig, a field to till): nothing to weigh.

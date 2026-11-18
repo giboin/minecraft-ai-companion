@@ -169,3 +169,18 @@ export async function write(bot: BrickBot, cell: Cell, text: string): Promise<Do
         return failed('refused', err instanceof Error ? err.message : String(err));
     }
 }
+
+/** The last block a stream of water reaches, seven from its source: it spreads no further. */
+const STREAM_END = 7;
+
+/**
+ * Water that goes on running into a gap opened beside it: a source, or a stream short of its
+ * end (falling water included). The last block of a stream does not: a hole dug beside it stays
+ * dry, and what was under the block mined (lava) stays what it was.
+ */
+export function runningWater(block: { name: string; getProperties?: () => Record<string, unknown> } | null | undefined): boolean {
+    if (block?.name !== 'water') return false;
+    // Optional call: blocks made up by hand (tests) may have no properties.
+    const level = Number(block.getProperties?.().level ?? 0);
+    return level !== STREAM_END;
+}

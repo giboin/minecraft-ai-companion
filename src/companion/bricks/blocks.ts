@@ -80,8 +80,50 @@ function withinReach(bot: BrickBot, cell: Cell): boolean {
     return bot.entity.position.offset(0, bot.entity.height, 0).distanceTo(vec(cell).offset(0.5, 0.5, 0.5)) <= REACH + 1;
 }
 
+function buckets(bot: BrickBot, item: string): number {
+    return bot.inventory.items().filter(stack => stack.name === item).length + (bot.inventory.slots[45]?.name === item ? 1 : 0);
+}
+
 function carried(bot: BrickBot, item: string) {
     return bot.inventory.items().find(stack => stack.name === item) ?? (bot.inventory.slots[45]?.name === item ? bot.inventory.slots[45] : null);
+}
+
+/** The first block the look meets, the liquid included: what a bucket click would act on. */
+function sightOf(bot: BrickBot, liquid: string): Block | null {
+    const eye = bot.entity.position.offset(0, ((bot.entity as { eyeHeight?: number }).eyeHeight ?? 1.62), 0);
+    const pitch = bot.entity.pitch;
+    const yaw = bot.entity.yaw;
+    const direction = new Vec3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+    return lineOfSight(bot, eye, direction, liquid);
+}
+
+function lineOfSight(bot: BrickBot, eye: Vec3, direction: Vec3, liquid: string): Block | null {
+    const world = (bot as unknown as { world?: { raycast?: (from: Vec3, dir: Vec3, range: number, matcher: (block: Block, iter: { intersect(shapes: unknown, at: Vec3): unknown }) => boolean) => Block | null } }).world;
+    if (!world?.raycast) return null;
+    return world.raycast(eye, direction, REACH + 1, (block, iter) => (block.name === liquid && isSource(block, liquid)) || (block.boundingBox === 'block' && iter.intersect(block.shapes, block.position) !== null));
+}
+
+/**
+ * Look at a source of liquid at a point in plain sight: the middle of its surface first, then
+ * around it, then its middle. False when something solid hides every one of them. A world
+ * made up for the tests, with no ray-casting, takes the first look at its word.
+ */
+async function aimAtLiquid(bot: BrickBot, at: Vec3, liquid: string): Promise<boolean> {
+    const eye = bot.entity.position.offset(0, ((bot.entity as { eyeHeight?: number }).eyeHeight ?? 1.62), 0);
+    const points = [[0.5, 0.85, 0.5], [0.25, 0.85, 0.25], [0.75, 0.85, 0.25], [0.25, 0.85, 0.75], [0.75, 0.85, 0.75], [0.5, 0.5, 0.5]];
+    for (const [x = 0.5, y = 0.5, z = 0.5] of points) {
+        const target = at.offset(x, y, z);
+        const seen = lineOfSight(bot, eye, target.minus(eye).normalize(), liquid);
+        // Any source of it met first will do (in a pond, the one in front of the one picked):
+        // a bucket fills from whichever it meets. Only something solid in the way does not.
+        if (seen !== null && seen.name !== liquid) continue;
+        await bot.lookAt(target, true);
+        // The look reaches the server with the next movement packet: a click sent at once is aimed
+        // where the bot looked before, and fills nothing.
+        await bot.waitForTicks?.(2);
+        return true;
+    }
+    return false;
 }
 
 /** Brick 2: break the block in a cell. The door picks what to hold for it (tools.ts): the best tool carried, or bare hands. */
@@ -158,9 +200,19 @@ export async function useOnBlock(bot: BrickBot, item: string, cell: Cell, face: 
     const block = bot.blockAt(vec(cell));
     if (!block) return failed('no_target');
     if (!withinReach(bot, cell)) return failed('out_of_reach');
+    // Only a source fills a bucket: running water or lava is clicked in vain.
+    const filling = item === 'bucket' ? (['water', 'lava'] as const).find(liquid => block.name === liquid) : undefined;
+    if (item === 'bucket' && (!filling || !isSource(block, filling))) return failed('refused', `${block.name} at ${cell.x},${cell.y},${cell.z} is not a source to fill a bucket from`);
+    const filledBefore = filling ? buckets(bot, `${filling}_bucket`) : 0;
     try {
         await bot.equip(stack, 'hand');
-        await bot.lookAt(block.position.offset(0.5 + face.x * 0.5, 0.5 + face.y * 0.5, 0.5 + face.z * 0.5), true);
+        if (filling) {
+            // Filled where the look first meets the liquid: a point of it in plain sight, not one
+            // behind the rock of a niche or the rim of a hole.
+            if (!(await aimAtLiquid(bot, block.position, filling))) return failed('hidden', `the ${filling} at ${cell.x},${cell.y},${cell.z} is not in plain sight from here`);
+        } else {
+            await bot.lookAt(block.position.offset(0.5 + face.x * 0.5, 0.5 + face.y * 0.5, 0.5 + face.z * 0.5), true);
+        }
         // A bucket is emptied or filled where the bot looks; anything else is applied to the block's face.
         if (item.endsWith('bucket')) {
             // Emptied where the look lands: on the block in front of a hole at the bottom of it, a
@@ -185,6 +237,14 @@ export async function useOnBlock(bot: BrickBot, item: string, cell: Cell, face: 
                     console.log(`[brick] ${item} emptied, but no ${liquid} source at ${into.x},${into.y},${into.z}${stray ? `: it went to ${stray}, taking it back` : ''}`);
                     if (stray) await scoop(bot, stray);
                     return failed('hidden', `the ${liquid} did not land at ${into.x},${into.y},${into.z}${stray ? ` but at ${stray}` : ''}`);
+                }
+            }
+            // A bucket filled is one more in the bags; none means the click met something else.
+            if (filling) {
+                await sleep(250);
+                if (buckets(bot, `${filling}_bucket`) <= filledBefore) {
+                    const seen = sightOf(bot, filling);
+                    return failed('hidden', `no ${filling}_bucket after clicking the ${filling} at ${cell.x},${cell.y},${cell.z} (the look met ${seen ? `${seen.name} at ${seen.position.x},${seen.position.y},${seen.position.z}` : 'nothing'}, standing at ${bot.entity.position.floored().toString()})`);
                 }
             }
         } else {

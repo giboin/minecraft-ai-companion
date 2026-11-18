@@ -62,6 +62,12 @@ export function createSkills(agent: AgentHandle): Skills {
     ): Promise<SkillOutcome> {
         let code: FailureCode | undefined;
         agent.actions.timedout = false;
+        // Mindcraft's unstuck reflex cuts short any action after 20 s in the same spot, smelting
+        // and waiting included, and a gesture it cuts short is not a failure: the engine asks for
+        // the same again, for ever. The gestures give up a walk that marks time themselves
+        // (bricks/move.ts), and the watchdog tells a task that is stuck.
+        const modes = (bot as unknown as { modes?: { pause(name: string): void; unpause(name: string): void } }).modes;
+        modes?.pause('unstuck');
         const result = await agent.actions.runAction(
             `companion:${label}`,
             async () => {
@@ -73,7 +79,7 @@ export function createSkills(agent: AgentHandle): Skills {
                 if (typeof returned === 'string') code = returned;
             },
             { timeout },
-        );
+        ).finally(() => modes?.unpause('unstuck'));
         console.log(`[companion] ${label}${result.interrupted ? ' (interrupted)' : ''}: ${(result.message ?? '').trim().replaceAll('\n', ' | ')}`);
         return {
             // A timeout also sets the interrupt flag, but it is a failure, not a reflex taking over.
@@ -98,7 +104,7 @@ export function createSkills(agent: AgentHandle): Skills {
         tunnel: (searchFor, level) => act('tunnel', MINUTES.long, () => gestures.tunnel(bot, searchFor, level)),
         explore: (searchFor, kind) => act('explore', MINUTES.short, () => gestures.explore(bot, searchFor, kind)),
         build: cells => act('build', MINUTES.dig, () => gestures.build(bot, cells)),
-        useOnBlock: (tool, target) => act('use', MINUTES.short, () => gestures.useOnBlock(bot, tool, target)),
+        useOnBlock: (tool, target, leftToRun) => act('use', MINUTES.short, () => gestures.useOnBlock(bot, tool, target, leftToRun)),
         useOnEntity: (tool, kind, item, count) => act('use on', MINUTES.short, () => gestures.useOnEntity(bot, tool, kind, item, count)),
         breed: (mob, foods, pairs, near) => act('breed', MINUTES.short, () => gestures.breed(bot, mob, foods, pairs, near)),
         herd: (mob, foods, count, to) => act('herd', MINUTES.long, () => gestures.herd(bot, mob, foods, count, to)),
@@ -157,10 +163,11 @@ function cachedLookup(bot: CompanionBot, range: number): BlockLookup {
     const scan = (blocks: readonly BlockName[]): void => {
         const unknown = blocks.filter(block => !distances.has(block));
         if (unknown.length === 0) return;
-        const nearest = gestures.nearestOfEach(bot, unknown, range);
+        // Seen where it can be worked (a liquid at its source): what the gestures will look for.
+        const nearest = gestures.nearestOfEach(bot, unknown.map(gestures.workable), range);
         const here = bot.entity.position;
         for (const block of unknown) {
-            const at = nearest.get(block);
+            const at = nearest.get(gestures.workable(block));
             distances.set(block, at ? Math.hypot(at.x - here.x, at.z - here.z) + 3 * Math.abs(at.y - here.y) : null);
         }
     };

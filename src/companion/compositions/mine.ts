@@ -1,4 +1,6 @@
 import type { Block } from 'prismarine-block';
+import type { Vec3 } from 'vec3';
+import * as bricks from '../bricks/index.ts';
 import * as skills from '../../agent/library/skills.js';
 import { mustCollectManually } from '../../utils/mcdata.js';
 import type { BlockName, ItemName } from '../types.ts';
@@ -7,6 +9,8 @@ import { type CompanionBot, SCAN_RANGE, held, inSight, isExposed, isUnreachable,
 // ---- mine ------------------------------------------------------------------------
 
 const MINE_CANDIDATES = 128;
+/** Steps aside off the ore stood on, before giving up on it. */
+const MAX_STEPS_OFF = 2;
 const MAX_PICKING_ROUNDS = 12;
 const MAX_MINE_FAILURES = 5;
 /** Extra "distance" given to a block buried in rock, and to each level of height difference. */
@@ -39,10 +43,12 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
     const start = held(bot, item);
     const skipped = new Set<string>();
     let failures = 0;
+    let steppedOff = 0;
 
     while (held(bot, item) - start < count && !bot.interrupt_code) {
         const here = bot.entity.position;
         let best: { block: Block; score: number } | undefined;
+        let standingOn: Vec3 | undefined;
         for (const position of bot.findBlocks({ matching: ids, maxDistance: SCAN_RANGE, count: MINE_CANDIDATES })) {
             if (skipped.has(position.toString()) || isUnreachable(bot, position)) continue;
             // No boring a shaft towards something far below: what is out of sight is looked for properly.
@@ -52,13 +58,23 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
             const underFeet =
                 position.y < here.y && Math.floor(here.x) === position.x && Math.floor(here.z) === position.z;
             // The very block the bot stands on is not for taking: it is never dug from under one's feet.
-            if (underFeet && position.y === Math.floor(here.y - 0.01)) continue;
+            if (underFeet && position.y === Math.floor(here.y - 0.01)) {
+                standingOn = position;
+                continue;
+            }
             const score =
                 position.distanceTo(here) +
                 Math.abs(position.y - here.y) * HEIGHT_PENALTY +
                 (isExposed(bot, position) ? 0 : BURIED_PENALTY) +
                 (underFeet ? UNDER_FEET_PENALTY : 0);
             if (!best || score < best.score) best = { block, score };
+        }
+        // Standing on the only one: a step aside, and it is in front of the feet instead. Seen from
+        // above it counts as found (the tunnel stops for it), so it has to be taken.
+        if (!best && standingOn && steppedOff < MAX_STEPS_OFF) {
+            steppedOff++;
+            await bricks.goTo(bot, { awayFrom: standingOn, distance: 2 }, bricks.LIGHT_FOOTED);
+            continue;
         }
         if (!best) {
             skills.log(bot, `No ${blocks.join('/')} nearby to collect.`);

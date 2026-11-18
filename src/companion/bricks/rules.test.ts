@@ -19,8 +19,10 @@ function world(blocks: Record<string, string> = {}) {
     const light = { block: 15, sky: 15 };
     const keyOf = (p: Vec3) => `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`;
     const blockAt = (p: Vec3) => {
-        const name = map.get(keyOf(p)) ?? 'air';
-        return { name, position: p.floored(), boundingBox: EMPTY.has(name) ? 'empty' : 'block', light: light.block, skyLight: light.sky };
+        // "water:7": a block with a level, the end of a stream.
+        const [name = 'air', level] = (map.get(keyOf(p)) ?? 'air').split(':');
+        const properties = level === undefined ? {} : { level: Number(level) };
+        return { name, position: p.floored(), boundingBox: EMPTY.has(name) ? 'empty' : 'block', light: light.block, skyLight: light.sky, getProperties: () => properties };
     };
     const items: { name: string; count: number }[] = [];
     const bot = {
@@ -103,10 +105,18 @@ test('footing: the block stood on is not dug, the ones around it are', async () 
     assert.deepEqual(calls, ['dig stone', 'dig stone', 'dig stone']);
 });
 
-test('flood: lava above or beside a block keeps it in place, lava under it does not', async () => {
+test('flood: lava above, beside or under a block keeps it in place, unless water touches the block too', async () => {
     assert.equal(await world({ '3,64,0': 'stone', '4,64,0': 'lava' }).dig(3, 64, 0), 'flood: there is lava behind that stone');
     assert.equal(await world({ '3,64,0': 'stone', '3,65,0': 'lava' }).dig(3, 64, 0), 'flood: there is lava behind that stone');
-    assert.equal(await world({ '3,64,0': 'stone', '3,63,0': 'lava' }).dig(3, 64, 0), null);
+    // Under it: what is mined, and maybe the bot, would fall in.
+    assert.equal(await world({ '3,64,0': 'stone', '3,63,0': 'lava' }).dig(3, 64, 0), 'flood: there is lava under that stone');
+    // Water beside it gets into the gap first: how a lake of lava is quenched and its obsidian mined.
+    assert.equal(await world({ '3,64,0': 'obsidian', '4,64,0': 'lava', '2,64,0': 'water' }).dig(3, 64, 0), null);
+    assert.equal(await world({ '3,64,0': 'obsidian', '3,63,0': 'lava', '3,64,1': 'water' }).dig(3, 64, 0), null);
+    // The spent end of a stream, seven blocks from its source, runs into no gap: no help.
+    assert.equal(await world({ '3,64,0': 'obsidian', '3,63,0': 'lava', '3,64,1': 'water:7' }).dig(3, 64, 0), 'flood: there is lava under that obsidian');
+    // Obsidian with no lava about (the frame of a portal taken down): mined like any block.
+    assert.equal(await world({ '3,64,0': 'obsidian', '3,65,0': 'nether_portal', '4,64,0': 'obsidian' }).dig(3, 64, 0), null);
 });
 
 test('flood: water is only kept out when it would pour down from above the feet', async () => {

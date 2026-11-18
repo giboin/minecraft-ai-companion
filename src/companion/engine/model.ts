@@ -185,6 +185,12 @@ export interface BlockUse {
     readonly gives: Readonly<Record<string, number>>;
     /** A kind of block that appears around as a result (obsidian, from water on lava). */
     readonly reveals: string | null;
+    /**
+     * The liquid poured is left running over what it changes (water over lava): poured from a niche
+     * dug beside it, it goes on turning the lava it reaches, under each block mined out included,
+     * so that nothing mined falls into lava.
+     */
+    readonly leftToRun?: boolean;
     /** Only works with nothing solid on top: earth is tilled in the open, not under a block of grass. */
     readonly open?: boolean;
     /**

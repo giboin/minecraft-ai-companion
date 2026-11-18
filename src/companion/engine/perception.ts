@@ -102,6 +102,9 @@ export interface PerceptionDeps {
 }
 
 /** What the planner works from, for the conditions at hand. */
+/** What a cell out of the loaded world is taken for. */
+const UNSEEN = 'stone';
+
 export function perceive(conditions: readonly Condition[], deps: PerceptionDeps): State {
     const { world, know } = deps;
     const at = world.position();
@@ -113,7 +116,15 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
     const cells: Record<string, string> = {};
     // A cell is what its goal names if it holds that, else rock or nothing: grass and water count as nothing.
     const look = (p: Pos, wanted: readonly string[] = []): void => {
-        const name = world.blockAt(p) ?? AIR;
+        const seen = world.blockAt(p);
+        // Out of the loaded world (a site far off, just after a restart): taken for rock. Air
+        // would promise nothing to rest on and refuse a build that only needs the bot to get there;
+        // rock costs at worst a dig that the next look, from close by, takes off the plan.
+        if (seen === null) {
+            cells[key(p)] = UNSEEN;
+            return;
+        }
+        const name = seen;
         const torch = wanted.find(block => block.includes('torch') && name.includes('torch'));
         cells[key(p)] = torch ?? (wanted.includes(name) ? name : world.solidCount([p]) === 0 ? AIR : name);
     };

@@ -1,0 +1,18 @@
+diff --git a/node_modules/mineflayer-collectblock/lib/CollectBlock.js b/node_modules/mineflayer-collectblock/lib/CollectBlock.js
+index 445df38..af46e7b 100644
+--- a/node_modules/mineflayer-collectblock/lib/CollectBlock.js
++++ b/node_modules/mineflayer-collectblock/lib/CollectBlock.js
+@@ -47,7 +47,12 @@ function collectAll(bot, options) {
+                         });
+                     });
+                     yield bot.pathfinder.goto(new mineflayer_pathfinder_1.goals.GoalFollow(closest, 0));
+-                    yield waitForPickup;
++                    // An item resting out of reach (on leaves, across a gap) is never picked up: the wait
++                    // would last until it despawns, five minutes. A few seconds, then it is left there.
++                    let pickupTimer;
++                    yield Promise.race([waitForPickup, new Promise(resolve => { pickupTimer = setTimeout(resolve, 5000); })]);
++                    clearTimeout(pickupTimer);
++                    tempEvents.cleanup();
+                     break;
+                 }
+                 default: {

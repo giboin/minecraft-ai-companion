@@ -23,12 +23,20 @@ export interface Gait {
     readonly build: boolean;
     /** Cross water freely; when false it is a last resort. */
     readonly swim: boolean;
+    /**
+     * Break a block that holds water back. Only for a bot already in the water and out of
+     * breath: what runs in then changes nothing, and the wall between it and the air may be one
+     * block of rock beside the water. Lava stays shut: the `flood` rule never lets it in.
+     */
+    readonly flow?: boolean;
 }
 
 /** Leaves no trace: nothing broken, nothing placed, water avoided. */
 export const LIGHT_FOOTED: Gait = { dig: false, build: false, swim: false };
 /** Gets there whatever it takes. */
 export const DETERMINED: Gait = { dig: true, build: true, swim: true };
+/** Out of the water to breathe, through whatever holds it in. */
+export const DROWNING: Gait = { dig: true, build: true, swim: true, flow: true };
 
 function goalFor(to: Destination): InstanceType<typeof goals.Goal> {
     if ('cell' in to) return new goals.GoalNear(to.cell.x, to.cell.y, to.cell.z, to.within);
@@ -46,9 +54,21 @@ export async function goTo(bot: BrickBot, to: Destination, gait: Gait = DETERMIN
         movements.scafoldingBlocks = [];
     }
     if (!gait.swim) movements.liquidCost = 20;
+    if (gait.flow) movements.dontCreateFlow = false;
     bot.pathfinder.setMovements(movements);
     try {
-        await bot.pathfinder.goto(goalFor(to));
+        const goal = goalFor(to);
+        await bot.pathfinder.goto(goal);
+        // The path-finder also resolves when it found no path at all, without a step: whoever
+        // asked for a walk would then act from where it stood. A place is checked on arrival.
+        if ('cell' in to || 'column' in to) {
+            const at = bot.entity.position;
+            const target = 'cell' in to ? to.cell : { x: to.column.x, y: at.y, z: to.column.z };
+            const off = Math.hypot(at.x - (target.x + 0.5), at.y - target.y, at.z - (target.z + 0.5));
+            // A block and a half of slack: standing on a slab or at the edge of the cell is being there.
+            const within = 'cell' in to ? to.within : 0;
+            if (off > within + 1.5) return failed('no_way', `stopped ${off.toFixed(1)} blocks from the goal`);
+        }
         return done;
     } catch (err) {
         if (bot.interrupt_code) return failed('interrupted');

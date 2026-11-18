@@ -3,7 +3,8 @@ import { Vec3 as Vec3Class, type Vec3 } from 'vec3';
 import pathfinder from 'mineflayer-pathfinder';
 import { type Crop, cropKind, type Stage, stageOf } from '../crops.ts';
 import type { BrickBot } from '../bricks/types.ts';
-import type { BlockName, ItemName } from '../types.ts';
+import { letsLiquidIn } from '../bricks/rules.ts';
+import type { BlockName, ItemName, Position } from '../types.ts';
 
 export type CompanionBot = BrickBot;
 
@@ -60,6 +61,16 @@ export function isUnreachable(bot: CompanionBot, position: { x: number; y: numbe
 }
 
 /** Nearest block of a kind that the bot can be said to see: one with a face in the open, or one right next to it, and not one it failed to get to lately. */
+/** The suffix of a liquid kind that only its sources answer to: `water:source`. */
+export const SOURCE = 'source';
+
+/**
+ * A kind as it is looked for to be worked: a liquid at its source (lava in the open, see
+ * `nearestOfEach`). Running water fills no bucket,
+ * and water poured on running lava makes stone, not obsidian.
+ */
+export const workable = (kind: BlockName): BlockName => (kind === 'water' || kind === 'lava' ? `${kind}:${SOURCE}` : kind);
+
 export function nearestInSight(bot: CompanionBot, block: BlockName, range: number): Vec3 | undefined {
     return nearestOfEach(bot, [block], range).get(block);
 }
@@ -90,11 +101,17 @@ export function nearestOfEach(bot: CompanionBot, kinds: readonly BlockName[], ra
         }
     }
     const byType = new Map<number, BlockName>();
+    // A liquid's source alone ("water:source"): the one state of the block a bucket is filled from.
+    const byState = new Map<number, BlockName>();
     for (const kind of plain) {
-        const id = bot.registry.blocksByName[kind]?.id;
-        if (id !== undefined) byType.set(id, kind);
+        const [name = kind, part] = kind.split(':');
+        const block = bot.registry.blocksByName[name];
+        if (!block) continue;
+        if (part === SOURCE) byState.set(block.minStateId ?? block.defaultState ?? -1, kind);
+        else byType.set(block.id, kind);
     }
-    if (byType.size === 0) return found;
+    if (byType.size === 0 && byState.size === 0) return found;
+    const kindOf = (state: number): BlockName | undefined => byState.get(state) ?? byType.get(bot.registry.blocksByStateId[state]?.id ?? -1);
 
     const here = bot.entity.position;
     const point = here.floored();
@@ -103,7 +120,7 @@ export function nearestOfEach(bot: CompanionBot, kinds: readonly BlockName[], ra
     const minY = game.minY;
     const sectionsHigh = game.height >> 4;
     const best = new Map<BlockName, { at: Vec3; distance: number; tried: number }>();
-    const open = new Set(byType.values());
+    const open = new Set([...byType.values(), ...byState.values()]);
     // Every section within range, nearest first by the nearest of its blocks.
     const sections: { cx: number; sy: number; cz: number; near: number }[] = [];
     const span = Math.ceil(range / 16);
@@ -129,11 +146,11 @@ export function nearestOfEach(bot: CompanionBot, kinds: readonly BlockName[], ra
         const column = bot.world.getColumn(cx, cz) as { sections?: (Section | null)[] } | null;
         const section = column?.sections?.[sy];
         if (!section) continue;
-        if (section.palette && !section.palette.some(state => open.has(byType.get(bot.registry.blocksByStateId[state]?.id ?? -1) ?? ''))) continue;
+        if (section.palette && !section.palette.some(state => open.has(kindOf(state) ?? ''))) continue;
         // The blocks of the kinds still looked for, nearest first: the ones looked at are the nearest ones.
         const candidates: { kind: BlockName; x: number; y: number; z: number; distance: number }[] = [];
         for (let index = 0; index < 4096; index++) {
-            const kind = byType.get(bot.registry.blocksByStateId[section.data.get(index)]?.id ?? -1);
+            const kind = kindOf(section.data.get(index));
             if (kind === undefined || !open.has(kind)) continue;
             const x = cx * 16 + (index & 15);
             const y = sy * 16 + minY + (index >> 8);
@@ -145,9 +162,16 @@ export function nearestOfEach(bot: CompanionBot, kinds: readonly BlockName[], ra
         for (const { kind, x, y, z, distance } of candidates) {
             const held = best.get(kind) ?? { at: position, distance: Infinity, tried: 0 };
             if (distance >= held.distance || held.tried >= SIGHT_CANDIDATES) continue;
-            held.tried++;
             position.set(x, y, z);
-            if (!isUnreachable(bot, position) && inSight(bot, position, here) && safeToMine(bot, position)) {
+            // Out of sight (buried in the rock further off) is no candidate at all: counted, those
+            // used up the tries before the ore right beside the bot was looked at.
+            if (!inSight(bot, position, here)) continue;
+            held.tried++;
+            // A liquid is not mined: what flows around it is no reason to pass it over.
+            const liquid = kind === 'water' || kind === 'lava' || kind.endsWith(`:${SOURCE}`);
+            // Lava is worked by pouring onto it: under a lid of stone it cannot be.
+            const lidded = kind === `lava:${SOURCE}` && bot.blockAt(position.offset(0, 1, 0))?.boundingBox === 'block';
+            if (!isUnreachable(bot, position) && !lidded && (liquid || safeToMine(bot, position))) {
                 held.at = position.clone();
                 held.distance = distance;
             }
@@ -182,12 +206,18 @@ export function movementsForMining(bot: CompanionBot): InstanceType<typeof pathf
     return movements;
 }
 
-/** False for a block whose breaking would let water or lava in. What the bot sees and what it mines must agree on this. */
+/**
+ * False for a block whose breaking would let a liquid in, in the words of the `flood` rule itself
+ * (`letsLiquidIn`): what the bot sees as fit to mine and what its hands agree to break are one answer.
+ */
 export function safeToMine(bot: CompanionBot, position: Vec3): boolean {
     const block = bot.blockAt(position);
+    if (block === null || letsLiquidIn(bot, block) !== null) return false;
     const movements = movementsForMining(bot);
+    // Liquids are judged above; the rest (what may not be broken, what would fall) is the path-finder's.
+    movements.dontCreateFlow = false;
     // The pathfinder types this parameter as its own enriched block; a plain block is what it reads.
-    return block !== null && movements.safeToBreak(block as unknown as Parameters<typeof movements.safeToBreak>[0]);
+    return movements.safeToBreak(block as unknown as Parameters<typeof movements.safeToBreak>[0]);
 }
 
 export function blockInRange(bot: CompanionBot, block: BlockName, range: number): boolean {
@@ -215,3 +245,43 @@ export function isExposed(bot: CompanionBot, position: Vec3): boolean {
 
 export const NEIGHBOURS: readonly (readonly [number, number, number])[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 export const isLiquid = (block: Block | null) => block?.name === 'water' || block?.name === 'lava';
+
+export function isUnderground(bot: CompanionBot): boolean {
+    let solid = 0;
+    for (let dy = 2; dy <= 24; dy++) {
+        const block = bot.blockAt(bot.entity.position.offset(0, dy, 0));
+        if (!block || block.boundingBox !== 'block') continue;
+        if (block.name.endsWith('_leaves') || block.name.endsWith('_log')) continue;
+        if (++solid >= 3) return true;
+    }
+    return false;
+}
+
+/**
+ * Where the last staircase down began, in the open: the way back up. A staircase dug is a path
+ * all open, the cheapest there is; the top of the column overhead may be a mountain of rock.
+ */
+export const entrances = new WeakMap<CompanionBot, Position>();
+
+/** How many blocks in sight are looked at before giving up on finding one to work. */
+export const MAX_LOOKS = 12;
+
+/**
+ * Where to stand right beside a cell, outside it: on the ground next to it, at its level or a
+ * step above, with room for the body. Null when there is no such spot (`not` is one to skip).
+ */
+export function besideCell(bot: CompanionBot, cell: Position, not: Position | null = null): Position | null {
+    const free = (p: Position) => {
+        const block = bot.blockAt(new Vec3Class(p.x, p.y, p.z));
+        return block !== null && block.boundingBox === 'empty' && !isLiquid(block);
+    };
+    const solid = (p: Position) => bot.blockAt(new Vec3Class(p.x, p.y, p.z))?.boundingBox === 'block';
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        for (const dy of [0, 1]) {
+            const feet = { x: cell.x + dx, y: cell.y + dy, z: cell.z + dz };
+            if (not && feet.x === not.x && feet.y === not.y && feet.z === not.z) continue;
+            if (solid({ ...feet, y: feet.y - 1 }) && free(feet) && free({ ...feet, y: feet.y + 1 })) return feet;
+        }
+    }
+    return null;
+}

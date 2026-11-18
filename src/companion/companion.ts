@@ -99,11 +99,25 @@ export function compactTurn(turn: Turn): string {
 
 /** Dying this many times within this long means the bot is out of its depth: it stops instead of going back for more. */
 export const DEATHS_TOO_MANY = 2;
+/** How long the respawn is waited for before the trip back is weighed. */
+const RESPAWN_WAIT_MS = 5000;
 export const DEATHS_WINDOW_MS = 10 * 60_000;
 
 /** The deaths that still count, the latest included. */
 export function recentDeaths(times: readonly number[], now: number): number[] {
     return [...times, now].filter(time => now - time <= DEATHS_WINDOW_MS);
+}
+
+/**
+ * After a death far from where a build was laid out, the build starts again from where the bot
+ * came back to life: what it carried is lost, and so is the point of going back there.
+ */
+export function relocated(queue: readonly Task[], here: Position): Task[] {
+    const far = (at: Position) => Math.hypot(at.x - here.x, at.z - here.z) > MAX_RECOVERY_DISTANCE;
+    return queue.map(task => {
+        if (task.type !== 'build' || !task.site?.frame || !far(task.site.frame.origin)) return task;
+        return { ...task, cells: null, site: { ...task.site, frame: null } };
+    });
 }
 
 /** What is left to do after a death: first the trip back, unless that trip is what killed the bot. */
@@ -239,12 +253,18 @@ export class Companion {
         const { queue } = this.executor.state();
         const again = queue[0]?.type === 'recover';
         // Nothing to go back for when the bags were empty, or when the place is a journey away.
+        // Measured from where the bot comes back to life: the death is told before the respawn,
+        // with the bot still lying where it died.
+        for (const started = Date.now(); Date.now() - started < RESPAWN_WAIT_MS; await new Promise(resolve => setTimeout(resolve, 200))) {
+            const now = this.options.world.position();
+            if (Math.hypot(now.x - at.x, now.y - at.y, now.z - at.z) > 2) break;
+        }
         const here = this.options.world.position();
         const far = Math.hypot(here.x - at.x, here.z - at.z) > MAX_RECOVERY_DISTANCE;
         const worthIt = this.carriedBeforeDeath > 0 && !far;
         this.carriedBeforeDeath = 0;
         if (!worthIt && !again) {
-            await this.executor.submit('replace', queue);
+            await this.executor.submit('replace', far ? relocated(queue, here) : queue);
             await this.onGameEvent(`${description} What you dropped is not worth the trip back: you carry on without it.`);
             return;
         }

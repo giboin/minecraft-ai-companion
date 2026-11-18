@@ -305,6 +305,7 @@ export class FakeGame implements Skills, WorldView {
                     this.add('water_bucket', 1);
                 } else if (tool === 'water_bucket') {
                     this.add('water_bucket', -1);
+                    this.add('bucket', 1);
                     this.visible.add('obsidian');
                 }
                 return;

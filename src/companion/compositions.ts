@@ -10,7 +10,7 @@
 // Each kind of gesture lives in its own module under ./compositions; this file gathers their
 // public face so that callers import one place.
 export type { CompanionBot } from './compositions/shared.ts';
-export { CHEST_RANGE, SCAN_RANGE, STATION_RANGE, blockInRange, containersInRange, nearestInSight, nearestOfEach } from './compositions/shared.ts';
+export { CHEST_RANGE, SCAN_RANGE, STATION_RANGE, blockInRange, containersInRange, nearestInSight, nearestOfEach, workable } from './compositions/shared.ts';
 export * from './compositions/mine.ts';
 export * from './compositions/dig.ts';
 export * from './compositions/build.ts';

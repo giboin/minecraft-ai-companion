@@ -9,6 +9,10 @@ import { isDiggable } from './dig.ts';
 
 const SWIM_UP_MS = 6000;
 const AIR_SEARCH = 12;
+/** How much further a pocket of air below counts, how many are tried, and how long each. */
+const DOWN_PENALTY = 6;
+const POCKETS_TRIED = 3;
+const POCKET_MS = 8000;
 
 /** Get the head out of the water: swim up, and if there is a ceiling, make for the nearest pocket of air. */
 export async function surface(bot: CompanionBot): Promise<void> {
@@ -26,19 +30,30 @@ export async function surface(bot: CompanionBot): Promise<void> {
         return;
     }
     const air = ['air', 'cave_air'].flatMap(name => bot.registry.blocksByName[name]?.id ?? []);
-    // Air with air above it: room for the whole body.
-    const pocket = bot
+    const here = bot.entity.position;
+    // Air with air above it: room for the whole body. Up first: the way the water ends is usually
+    // up, and a pocket below is often a sealed hollow in the rock that no path reaches.
+    const pockets = bot
         .findBlocks({ matching: air, maxDistance: AIR_SEARCH, count: 64 })
-        .find(position => air.includes(bot.blockAt(position.offset(0, 1, 0))?.type ?? -1));
-    if (!pocket) {
+        .filter(position => air.includes(bot.blockAt(position.offset(0, 1, 0))?.type ?? -1))
+        .map(position => ({ position, cost: position.distanceTo(here) + (position.y < Math.floor(here.y) ? DOWN_PENALTY : 0) }))
+        .sort((a, b) => a.cost - b.cost)
+        .slice(0, POCKETS_TRIED);
+    if (pockets.length === 0) {
         skills.log(bot, 'No air within reach.');
         return;
     }
-    try {
-        await skills.goToPosition(bot, pocket.x, pocket.y, pocket.z, 1);
-    } catch {
-        // The breath counter decides whether to try again.
+    // A few seconds for each: breath runs out long before a path-finder that searches gives up.
+    for (const { position } of pockets) {
+        if (!headUnderWater() || bot.interrupt_code) break;
+        const timer = setTimeout(() => bricks.halt(bot), POCKET_MS);
+        try {
+            await bricks.goTo(bot, { cell: { x: position.x, y: position.y, z: position.z }, within: 1 }, bricks.DROWNING);
+        } finally {
+            clearTimeout(timer);
+        }
     }
+    skills.log(bot, headUnderWater() ? 'Still under water.' : 'Out of the water.');
 }
 
 // ---- shelter -----------------------------------------------------------------------

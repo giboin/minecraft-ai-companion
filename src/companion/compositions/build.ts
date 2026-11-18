@@ -5,6 +5,7 @@ import * as bricks from '../bricks/index.ts';
 import type { FailureCode, Position } from '../types.ts';
 import { type CompanionBot, NEIGHBOURS, held, isLiquid } from './shared.ts';
 import { isDiggable } from './dig.ts';
+import { FALLS } from '../bricks/rules.ts';
 
 // ---- build -----------------------------------------------------------------------
 
@@ -51,6 +52,15 @@ async function stepOff(bot: CompanionBot, toDig: ReadonlySet<string>): Promise<b
     return false;
 }
 
+/** How long a falling block takes to land in the cell under it, and how many to dig out in a row. */
+const SETTLE_MS = 600;
+const MAX_REFILLS = 8;
+
+function fallsInto(bot: CompanionBot, position: Vec3Class): boolean {
+    const above = bot.blockAt(position.offset(0, 1, 0));
+    return above !== null && FALLS.test(above.name);
+}
+
 /** Carry out planned cells in the given order: dig those marked air, place the others. */
 export async function build(bot: CompanionBot, cells: readonly PlannedCell[]): Promise<FailureCode | undefined> {
     let dug = 0;
@@ -74,6 +84,8 @@ export async function build(bot: CompanionBot, cells: readonly PlannedCell[]): P
                 return 'unsafe';
             };
             if (standsOn(bot, cell) && !(await stepOff(bot, toDig))) return nowhere();
+            // Sand or gravel resting on the cell comes down into it once it is open.
+            const loose = fallsInto(bot, position);
             let broken: boolean;
             try {
                 broken = await skills.breakBlockAt(bot, cell.x, cell.y, cell.z);
@@ -84,6 +96,12 @@ export async function build(bot: CompanionBot, cells: readonly PlannedCell[]): P
             }
             if (!broken) break;
             dug++;
+            // What came down is let land, and dug out again, as long as more keeps coming.
+            for (let refills = 0; loose && refills < MAX_REFILLS && !bot.interrupt_code; refills++) {
+                await bricks.wait(bot, SETTLE_MS);
+                if (!isDiggable(bot, cell)) break;
+                if (!(await skills.breakBlockAt(bot, cell.x, cell.y, cell.z))) break;
+            }
             continue;
         }
         if (present?.name === cell.block) continue;

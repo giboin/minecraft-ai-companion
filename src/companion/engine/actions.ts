@@ -4,7 +4,7 @@
 import type { StepInfo } from '../types.ts';
 import { indexOf } from './knowledge.ts';
 import { type Action, AIR, cellAt, type Condition, count, holds, type Knowledge, neighbours, type Pos, type State } from './model.ts';
-import { operatorOf } from './operators.ts';
+import { LEFT_BY_SOMEONE, operatorOf } from './operators.ts';
 import { relevantKinds } from './perception.ts';
 
 /** Two actions with the same key are the same attempt, whatever the quantities. */
@@ -30,7 +30,8 @@ export function actionKey(action: Action): string {
     }
 }
 
-const STAYS_PUT = new Set<Action['op']>(['craft', 'smelt', 'put', 'collect']);
+/** What is done where the bot stands: the stations put down around it stay put for it. */
+export const STAYS_PUT: ReadonlySet<Action['op']> = new Set<Action['op']>(['craft', 'smelt', 'put', 'collect']);
 
 /**
  * What only takes with water right beside its ground (sugar cane) waits for that water: the
@@ -62,16 +63,24 @@ export function ready(action: Action, s: State, know: Knowledge): boolean {
 
 /**
  * Keep to the course already taken. The plan made afresh after each gesture says what is still to
- * do; the order is the one the bot started on: the first step of that earlier plan that is still
- * in the fresh one and can be done now comes first. Without that, two plans that cost the same
+ * do; the order is the one the bot started on: the next step of that earlier plan that is still
+ * in the fresh one comes first when it can be done now. Without that, two plans that cost the same
  * take turns, and each gesture undoes the one before (a table put down, taken back, put down).
- * The fresh order is only taken up when nothing of the course still fits.
+ * When that next step cannot be done yet, the fresh order is taken up: looking further down the
+ * course would pull ahead a step that is always ready (a walk about for water) over the one
+ * that was next (the diamonds in sight), and send the bot away from it.
  */
 export function keepCourse(course: readonly Action[], fresh: readonly Action[], s: State, know: Knowledge): readonly Action[] {
     for (const step of course) {
         const identity = stepIdentity(step);
         const match = fresh.find(action => stepIdentity(action) === identity);
-        if (match && ready(match, s, know)) return match === fresh[0] ? fresh : [match, ...fresh.filter(action => action !== match)];
+        if (!match) continue;
+        if (!ready(match, s, know)) return fresh;
+        if (match === fresh[0]) return fresh;
+        const reordered = [match, ...fresh.filter(action => action !== match)];
+        // A station put down just before the bot walks off is packed up at once: not pulled ahead for that.
+        if (match.op === 'put' && reordered[1] !== undefined && !STAYS_PUT.has(reordered[1].op)) return fresh;
+        return reordered;
     }
     return fresh;
 }
@@ -181,8 +190,17 @@ export function searchFor(
     state: State,
     know: Knowledge,
 ): { kinds: readonly string[]; what: 'blocks' | 'mobs'; level: number | null } {
+    const usedOn = action.op === 'use' && action.at === null ? know.uses[action.use]?.on : undefined;
     const named =
-        action.op === 'explore' || action.op === 'prospect' ? action.what : action.op === 'hunt' ? [action.mob] : action.op === 'mine' ? [action.block] : [];
+        action.op === 'explore' || action.op === 'prospect'
+            ? action.what
+            : action.op === 'hunt'
+              ? [action.mob]
+              : action.op === 'mine'
+                ? [action.block]
+                : Array.isArray(usedOn)
+                  ? usedOn
+                  : [];
     if (named.length === 0) return { kinds: [], what: 'blocks', level: null };
     // Ore is dug for, at the height where it is found: any block giving the same thing ends the search.
     const ore = named.find(kind => know.underground[kind] !== undefined);
@@ -197,6 +215,13 @@ export function searchFor(
     // the next plan takes the cheapest way with it.
     // For animals, only those that give the thing being hunted: a cow is no help to someone after wool.
     const sameDrop = action.op === 'hunt' ? (indexOf(know).hunted.get(action.item) ?? []) : named;
-    const others = (mobs ? sameDrop : relevant.blocks).filter(kind => state.visible[kind] === undefined);
+    // Meat is meat: hunting one animal for food, any animal that gives food will do. Looking for
+    // rabbits only, on a plain full of cows, ended the task with "no rabbit found".
+    const feeds = (mob: string) => Object.keys(know.mobs[mob]?.drops ?? {}).some(item => know.foods[item] !== undefined);
+    const food = mobs && sameDrop.some(feeds) ? Object.keys(know.mobs).filter(feeds) : [];
+    // Only what is found by walking about: an ore glimpsed in a cliff, or the cobblestone of the
+    // bot's own stairs, would cut every hop short with nothing the next plan can walk to.
+    const walkedTo = (kind: string) => know.underground[kind] === undefined && !LEFT_BY_SOMEONE.has(kind);
+    const others = (mobs ? [...sameDrop, ...food] : relevant.blocks.filter(walkedTo)).filter(kind => state.visible[kind] === undefined);
     return { kinds: [...new Set([...named, ...others])], what: mobs ? 'mobs' : 'blocks', level: null };
 }

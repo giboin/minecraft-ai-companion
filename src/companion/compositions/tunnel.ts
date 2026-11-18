@@ -1,8 +1,9 @@
+import { Vec3 } from 'vec3';
 import * as skills from '../../agent/library/skills.js';
 import type { PlannedCell } from '../shapes.ts';
 import * as bricks from '../bricks/index.ts';
 import type { BlockName, FailureCode, Position } from '../types.ts';
-import { type CompanionBot, held, nearestInSight, wait } from './shared.ts';
+import { type CompanionBot, entrances, held, isLiquid, isUnderground, nearestInSight, wait, workable } from './shared.ts';
 import { isDiggable } from './dig.ts';
 import { build } from './build.ts';
 import { SPIRAL_RESET_MS } from './explore.ts';
@@ -75,6 +76,25 @@ async function dropRubble(bot: CompanionBot): Promise<void> {
     }
 }
 
+/** What a missing step is made of: the rubble a dig leaves in the bags. */
+const FILLERS = ['cobblestone', 'cobbled_deepslate', 'dirt', 'stone', 'deepslate', 'andesite', 'diorite', 'granite', 'tuff'];
+
+/** How far from water or lava a staircase starts. */
+const DRY_DISTANCE = 6;
+
+/** Water or lava within two blocks of a cell, and down to the depth of the first steps. */
+function liquidAround(bot: CompanionBot, at: Position): Position | null {
+    for (let dy = -3; dy <= 1; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+            for (let dz = -2; dz <= 2; dz++) {
+                const cell = { x: at.x + dx, y: at.y + dy, z: at.z + dz };
+                if (isLiquid(bot.blockAt(new Vec3(cell.x, cell.y, cell.z)))) return cell;
+            }
+        }
+    }
+    return null;
+}
+
 /**
  * Look for ore the way a miner does. Above the level where it is found, go down a
  * staircase; once there, dig a gallery two blocks high, in long legs three blocks apart.
@@ -83,7 +103,7 @@ async function dropRubble(bot: CompanionBot): Promise<void> {
 export async function tunnel(bot: CompanionBot, searchFor: readonly BlockName[], level: number): Promise<FailureCode | undefined> {
     // Found means what the engine will see once this returns: a block beside water does not count.
     // Stopping on one the engine then ignores sends it back here at once, for ever.
-    const found = () => searchFor.map(name => nearestInSight(bot, name, TUNNEL_SIGHT)).find(spot => spot !== undefined);
+    const found = () => searchFor.map(name => nearestInSight(bot, workable(name), TUNNEL_SIGHT)).find(spot => spot !== undefined);
     const feet = () => {
         const { x, y, z } = bot.entity.position;
         return { x: Math.floor(x), y: Math.floor(y + 0.5), z: Math.floor(z) };
@@ -103,6 +123,24 @@ export async function tunnel(bot: CompanionBot, searchFor: readonly BlockName[],
     const advance = async (target: Position, headroom: number): Promise<boolean> => {
         const cells: PlannedCell[] = [];
         for (let dy = headroom; dy >= 0; dy--) cells.push({ ...target, y: target.y + dy, block: 'air' });
+        // A step needs a floor: over a hollow (a cave, an old mineshaft) one is put down first,
+        // with the rubble of the dig. Without a block to spare, another way. A short drop (out of a
+        // tree, onto a ledge) is no hollow: the bot just steps down it.
+        const solidBelow = (depth: number) => bot.blockAt(new Vec3(target.x, target.y - depth, target.z))?.boundingBox === 'block';
+        const ground = [1, 2, 3, 4].find(solidBelow);
+        const hollow = ground === undefined;
+        // Where the feet end up: on the step, or at the bottom of the short drop under it.
+        const landing = { ...target, y: target.y - ((ground ?? 1) - 1) };
+        if (landing.y !== target.y) rebased = true;
+        const floor = bot.blockAt(new Vec3(target.x, target.y - 1, target.z));
+        if (hollow && !isLiquid(floor)) {
+            const filler = FILLERS.find(item => held(bot, item) > 0);
+            if (!filler) {
+                gallery.forward = right;
+                return false;
+            }
+            cells.push({ ...target, y: target.y - 1, block: filler });
+        }
         let outcome: FailureCode | undefined;
         try {
             outcome = await build(bot, cells);
@@ -122,38 +160,43 @@ export async function tunnel(bot: CompanionBot, searchFor: readonly BlockName[],
             return false;
         }
         try {
-            await skills.goToPosition(bot, target.x, target.y, target.z, 0);
+            await skills.goToPosition(bot, landing.x, landing.y, landing.z, 0);
         } catch {
             return false;
         }
         // The next cell is counted from this one: be standing in it, not still on the way down.
         for (let tries = 0; tries < 20 && !bot.interrupt_code; tries++) {
             const now = feet();
-            if (bot.entity.onGround && now.x === target.x && now.y === target.y && now.z === target.z) break;
+            if (bot.entity.onGround && now.x === landing.x && now.y === landing.y && now.z === landing.z) break;
             await wait(100);
         }
         const now = feet();
-        if (bot.interrupt_code || now.x !== target.x || now.y !== target.y || now.z !== target.z) return false;
+        if (bot.interrupt_code || now.x !== landing.x || now.y !== landing.y || now.z !== landing.z) return false;
+        entered++;
         const bottom = bottoms.get(bot);
-        if (!bottom || target.y <= bottom.cell.y || Math.hypot(target.x - bottom.cell.x, target.z - bottom.cell.z) > BOTTOM_REACH) {
-            bottoms.set(bot, { cell: target, forward: gallery.forward });
+        if (!bottom || landing.y <= bottom.cell.y || Math.hypot(landing.x - bottom.cell.x, landing.z - bottom.cell.z) > BOTTOM_REACH) {
+            bottoms.set(bot, { cell: landing, forward: gallery.forward });
         }
         // A torch whenever it gets dark, as long as there are some: a dark gallery fills with monsters.
         const here = bot.blockAt(bot.entity.position.offset(0, 0.5, 0));
         const dark = here !== null && Math.max(here.light, here.skyLight) < DARK;
         if (++gallery.sinceTorch >= MIN_TORCH_SPACING && dark && held(bot, 'torch') > 0) {
             try {
-                if (await skills.placeBlock(bot, 'torch', target.x, target.y, target.z, 'bottom')) gallery.sinceTorch = 0;
+                if (await skills.placeBlock(bot, 'torch', landing.x, landing.y, landing.z, 'bottom')) gallery.sinceTorch = 0;
             } catch {
                 // No wall or floor to hold it here: the next cell will do.
             }
         }
         return true;
     };
-    const report = (what: string): undefined => {
+    // Cells stepped into on this stretch: none, and nothing found, is a stretch that went nowhere.
+    let entered = 0;
+    // Dropped lower than the step planned: the rest of the stretch is counted from somewhere else.
+    let rebased = false;
+    const report = (what: string): FailureCode | undefined => {
         const spotted = found();
         skills.log(bot, spotted ? `Found ${bot.blockAt(spotted)?.name} after ${what}.` : `${what}, nothing found yet (y:${feet().y}).`);
-        return undefined;
+        return spotted || entered > 0 || bot.interrupt_code ? undefined : 'unreachable';
     };
 
     if (found()) return report('looking around');
@@ -177,11 +220,19 @@ export async function tunnel(bot: CompanionBot, searchFor: readonly BlockName[],
         if (start.y > bottom.cell.y + 2) bottoms.delete(bot);
     }
     if (start.y > level + LEVEL_SLACK) {
+        // Going down from the open: remembered as the way back up.
+        if (!isUnderground(bot)) entrances.set(bot, start);
+        // A staircase started by a pond meets its water on every side: a few steps away from it first.
+        const wet = liquidAround(bot, start);
+        if (wet) {
+            await bricks.goTo(bot, { awayFrom: wet, distance: DRY_DISTANCE }, bricks.LIGHT_FOOTED);
+            start = feet();
+        }
         // One block forward and one block down per step, counted from where the stretch starts.
         const steps = Math.min(DESCENT_STEPS, start.y - level);
         for (let step = 1; step <= steps; step++) {
             const target = { x: start.x + gallery.forward.x * step, y: start.y - step, z: start.z + gallery.forward.z * step };
-            if (!(await advance(target, STAIR_HEADROOM)) || found()) break;
+            if (!(await advance(target, STAIR_HEADROOM)) || found() || rebased) break;
         }
         return report('Went down a staircase');
     }
@@ -192,7 +243,7 @@ export async function tunnel(bot: CompanionBot, searchFor: readonly BlockName[],
     for (const [dir, length] of [[along, TUNNEL_LEG], [right, TUNNEL_SIDE]] as const) {
         for (let i = 0; i < length; i++) {
             at = { x: at.x + dir.x, y: at.y, z: at.z + dir.z };
-            if (!(await advance(at, 1)) || found()) return report('Dug a gallery');
+            if (!(await advance(at, 1)) || found() || rebased) return report('Dug a gallery');
         }
     }
     return report('Dug a gallery');

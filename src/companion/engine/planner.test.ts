@@ -239,6 +239,11 @@ test('obsidian is made, not found: a bucket of water poured over lava, then a di
     assert.deepEqual(noLava, ['dig for lava', 'use water_bucket on lava', 'mine obsidian x1']);
 });
 
+test('ore in sight is mined with the pickaxe in hand: no trip up for the sticks of a pickaxe the rock cannot make', () => {
+    const deep = state({ at: at(0, 0, -50), inventory: { iron_pickaxe: 1, bread: 3 }, visible: { deepslate_diamond_ore: 3, deepslate: 1 } });
+    assert.deepEqual(steps(has(['diamond'], 2), deep), ['mine diamond x2']);
+});
+
 test('going down takes a stone pickaxe for the rock, even with a better one in the bags', () => {
     const kit = { iron_pickaxe: 1, stick: 4, crafting_table: 1, bread: 3, cobblestone: 10 };
     assert.deepEqual(steps(has(['raw_gold'], 1), state({ inventory: kit })), ['place crafting_table', 'craft stone_pickaxe x1', 'take back crafting_table', 'dig for gold_ore', 'mine raw_gold x1']);
@@ -256,6 +261,9 @@ test('hunger: eat what is carried, hunt when the bags are empty, and take meals 
     assert.deepEqual(steps({ kind: 'fed', min: 14 }, state({ food: 12, visible: { cow: 0 } })), ['hunt beef x1', 'eat beef']);
     const miner = state({ inventory: { stone_pickaxe: 1, stick: 2, crafting_table: 1 }, visible: { sheep: 0 } });
     assert.deepEqual(steps(has(['raw_iron'], 1), miner), ['hunt mutton x3', 'dig for iron_ore', 'mine raw_iron x1']);
+    // Two meals short of one: cooking them leaves two all the same, the third is hunted.
+    const short = state({ inventory: { stone_pickaxe: 1, stick: 2, crafting_table: 1, furnace: 1, coal: 4, torch: 64, rabbit: 2 } });
+    assert.deepEqual(steps(has(['raw_iron'], 1), short), ['explore for rabbit', 'hunt rabbit x1', 'dig for iron_ore', 'mine raw_iron x1']);
 });
 
 test('a hurt bot eats until it can heal, even when it is not hungry yet', () => {
@@ -391,4 +399,14 @@ test('the course already taken is kept: a table put down is used, not taken back
     assert.notDeepEqual(keepCourse([collect, hunt], [hunt, collect], away, know)[0], collect);
     // Nothing of the course left in the fresh plan: the fresh order is taken up.
     assert.deepEqual(keepCourse([{ op: 'explore', what: ['oak_log'], key: null }], fresh, s, know), fresh);
+    // The next step of the course cannot be done just now: a walk about further down it does not jump the queue.
+    const water = { op: 'explore', what: ['water'], key: null } as const;
+    const notYet = keepCourse([hunt, water], [put, hunt, water], away, know);
+    assert.deepEqual(notYet[0], put);
+    // A step of the course gone from the fresh plan (the rabbit came in sight): the furnace further
+    // down is not put down ahead of a hunt that would pack it up again at once.
+    const furnace = { op: 'put', block: 'furnace' } as const;
+    const withFurnace = state({ inventory: { furnace: 1 } });
+    const fresher = [hunt, furnace];
+    assert.deepEqual(keepCourse([{ op: 'explore', what: ['rabbit'], key: null }, furnace, hunt], fresher, withFurnace, know), fresher);
 });

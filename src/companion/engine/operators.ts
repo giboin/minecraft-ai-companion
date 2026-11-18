@@ -65,7 +65,7 @@ const FIGHT_RANGE = 8;
 const TORCHES_FOR_A_GALLERY = 4;
 const FILLERS = ['dirt', 'cobblestone'];
 /** Blocks that only exist where someone left them, or in another dimension. */
-const LEFT_BY_SOMEONE: ReadonlySet<string> = new Set(['cobblestone', 'cobbled_deepslate', 'blackstone', 'obsidian']);
+export const LEFT_BY_SOMEONE: ReadonlySet<string> = new Set(['cobblestone', 'cobbled_deepslate', 'blackstone', 'obsidian']);
 export const STATIONS: ReadonlySet<string> = new Set(['crafting_table', 'furnace']);
 const PROVISIONS = 3;
 const SPARE_STICKS = 2;
@@ -76,13 +76,33 @@ const isLog = (block: string): boolean => /^(?!stripped_).*_(log|stem)$/.test(bl
  * What work with a tool asks for: the tool, and the makings of the next one. Tools wear out,
  * often deep down where there is no wood: with two sticks and a crafting table in the bags
  * (rock for the head is all around) a broken pickaxe is replaced on the spot, and the bot
- * goes back up for wood while it still has one to dig its way out.
+ * goes back up for wood while it still has one to dig its way out. Only for a tool whose head
+ * is that rock: sticks do not make an iron pickaxe deep down, and a trip up for wood with the
+ * diamonds in sight is a trip for nothing.
  */
-function toolKit(s: State, tools: readonly string[]): Condition[] {
+function toolKit(s: State, tools: readonly string[], know: Knowledge): Condition[] {
     if (tools.length === 0) return [];
     const kit: Condition[] = held(s, tools) === 0 ? [has(tools, 1)] : [];
-    kit.push(has(['stick'], SPARE_STICKS), has(['crafting_table'], 1));
+    if (tools.some(tool => remadeFromRock(tool, know))) kit.push(has(['stick'], SPARE_STICKS), has(['crafting_table'], 1));
     return kit;
+}
+
+/** The rock dug through on the way down: what a new tool head can be made of anywhere underground. */
+const ROCK: readonly string[] = ['stone', 'deepslate'];
+const rockMade = new WeakMap<Knowledge, Map<string, boolean>>();
+
+/** True when a recipe of the tool asks for nothing but sticks and what the rock gives. */
+function remadeFromRock(tool: string, know: Knowledge): boolean {
+    let known = rockMade.get(know);
+    if (!known) rockMade.set(know, (known = new Map()));
+    let answer = known.get(tool);
+    if (answer === undefined) {
+        const index = indexOf(know);
+        const fromRock = (item: string) => (index.drops.get(item) ?? []).some(drop => ROCK.includes(drop.block));
+        answer = (index.recipes.get(tool) ?? []).some(i => Object.keys(know.recipes[i]!.ingredients).every(item => item === 'stick' || fromRock(item)));
+        known.set(tool, answer);
+    }
+    return answer;
 }
 
 const add = (s: State, item: string, n: number): void => {
@@ -160,7 +180,7 @@ const mine: Operator<Of<'mine'>> = {
         const tools = indexOf(know).tools.get(action.block) ?? [];
         // The tool first, then the search: nobody goes down to the diamonds before having the pickaxe for them.
         // Any tool able to harvest the block will do: the planner takes the one that is easiest to get.
-        return { requires: [...toolKit(s, tools), { kind: 'sees', what: [action.block] }], consumes: {} };
+        return { requires: [...toolKit(s, tools, know), { kind: 'sees', what: [action.block] }], consumes: {} };
     },
     // Among blocks in sight, the nearer one wins: stone next door rather than deepslate fifty levels down.
     cost: (action, s) => 1 + Math.min((s.visible[action.block] ?? 0) / 16, 4.5) + action.count * 0.02,
@@ -298,7 +318,7 @@ const prospect: Operator<Of<'prospect'>> = {
         // iron one wears out in a single descent to the diamonds, and costs a trip for ore.
         const sturdy = action.what.includes('stone') ? [] : sturdyTools(indexOf(know).tools.get('stone') ?? []);
         const tools = sturdy.includes('stone_pickaxe') ? ['stone_pickaxe'] : sturdy;
-        requires.push(...toolKit(s, tools));
+        requires.push(...toolKit(s, tools, know));
         // Nothing to eat down there either: a few meals go along.
         if (tools.length > 0) requires.push(has(Object.keys(know.foods), PROVISIONS));
         if (count(s, 'torch') < TORCHES_FOR_A_GALLERY && count(s, 'coal') + count(s, 'charcoal') > 0) requires.push(has(['torch'], TORCHES_FOR_A_GALLERY));
@@ -382,7 +402,7 @@ const dig: Operator<Of<'dig'>> = {
     propose: (need, s) => (need.kind === 'block' && need.blocks.includes(AIR) && cellAt(s, need.at) !== AIR ? [{ op: 'dig', at: need.at }] : []),
     needs(action, s, know) {
         const tools = sturdyTools(indexOf(know).tools.get(cellAt(s, action.at)) ?? []);
-        return { requires: toolKit(s, tools), consumes: {} };
+        return { requires: toolKit(s, tools, know), consumes: {} };
     },
     cost: () => 1,
     apply(action, s) {
