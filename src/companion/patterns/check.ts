@@ -2,6 +2,7 @@
 // names exist, formulas compute, the structures fit, and every step passes the very check a
 // task of the model goes through. Pure: nothing here touches the game.
 import { Value } from '@sinclair/typebox/value';
+import { cropNamed } from '../crops.ts';
 import { familyNamed, suggestItems } from '../items.ts';
 import { BUILD_LIMITS } from '../shapes.ts';
 import type { GameData } from '../types.ts';
@@ -46,9 +47,9 @@ export function sampleEnvs(pattern: Pattern): Env[] {
     return [defaults, pick('min'), pick('max'), ...choices];
 }
 
-/** A choice must name something of the game: a block, an item or a family of them. */
+/** A choice must name something of the game: a block, an item, a family of them, or what is grown ("pumpkins"). */
 function nameProblem(name: string, data: GameData): string | null {
-    if (data.isBlock(name) || data.hasItem(name) || familyNamed(name, data)) return null;
+    if (data.isBlock(name) || data.hasItem(name) || familyNamed(name, data) || cropNamed(name)) return null;
     const close = suggestItems(name, data, 3);
     return `"${name}" is neither a block nor an item.${close.length > 0 ? ` Closest names: ${close.join(', ')}.` : ''}`;
 }

@@ -382,7 +382,7 @@ export const field: Rule = {
     // The way out of a field goes over it or round it, never through a plant: the path-finder
     // would ask for it to be broken, be refused by \`unripe\`, and ask again.
     movements(bot, movements) {
-        for (const name of [...CROPS.map(crop => crop.block), 'farmland']) {
+        for (const name of [...CROPS.flatMap(crop => [crop.block, ...(crop.bears ? [crop.bears.attached] : [])]), 'farmland']) {
             const id = bot.registry.blocksByName[name]?.id;
             if (id !== undefined) movements.blocksCantBreak.add(id);
         }

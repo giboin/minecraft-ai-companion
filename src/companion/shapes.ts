@@ -86,6 +86,12 @@ function fieldCells(crop: Crop, frame: Frame, width: number, length: number, irr
         for (let across = 0; across < width; across++) {
             for (let along = 0; along < length; along++) {
                 const water = irrigated && wetAcross(across) && wetAlong(along);
+                // A stem puts its fruit on the ground beside it: every other row is left bare for it, with nothing standing there.
+                if (crop.bears && across % 2 === 1 && !water) {
+                    cells.push({ ...under(across, along), block: crop.bears.ground[0] ?? 'dirt', accept: crop.bears.ground });
+                    cells.push({ ...toWorld(frame, left + across, 0, 1 + along), block: 'air', accept: ['air', crop.bears.fruit] });
+                    continue;
+                }
                 cells.push({ ...under(across, along), block: water ? 'water' : 'farmland' });
                 if (!water) plant(across, along);
             }

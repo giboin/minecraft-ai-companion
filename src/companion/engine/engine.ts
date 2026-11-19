@@ -6,7 +6,7 @@ import { landmarkKindOf } from '../places.ts';
 import { coversOf, type Facing, fillColumns, openGroundProblem, roomCells, roomFrame, underGround } from '../room.ts';
 import { BUILD_LIMITS, darkFloors, type Frame, orderCells, type PlannedCell, shapeCells, spaceCells, torchCells, toWorld } from '../shapes.ts';
 import { PEN_REACH } from '../livestock.ts';
-import { cropKind, CROPS, kindOf } from '../crops.ts';
+import { CROPS } from '../crops.ts';
 import { ALERT, ARMED, HORIZON, respond, type Response, type Situation } from '../defense.ts';
 import { FAR_HOPS } from '../scarce.ts';
 import { chooseSite, CLEAR_LIMIT, terrainCells } from '../site.ts';
@@ -1087,13 +1087,6 @@ export class Engine {
             if (!stays && this.stations.length > 0) {
                 if (!(await this.packUp(run))) return 'cancelled';
                 continue;
-            }
-
-            // What also grows wild is looked for on foot, but not while some of it is growing right here:
-            // then there is nothing to do for now but let it grow.
-            if (first.op === 'explore') {
-                const young = first.what.map(cropKind).find(found => found !== null && world.surroundings().nearbyBlocks.has(kindOf(found.crop, 'growing')));
-                if (young) return blocked('not_ready', young.crop.gives);
             }
 
             const attempt = actionKey(first);

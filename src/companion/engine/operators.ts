@@ -2,7 +2,7 @@
 // which ones would help with an unmet condition, what each needs before it can run,
 // what it costs, and what it is expected to change. The planner knows nothing else.
 // Giving the bot a new capability means adding an operator here.
-import { cropKind } from '../crops.ts';
+import { cropSeenAs, kindOf } from '../crops.ts';
 import { scarceKind } from '../scarce.ts';
 import { indexOf, sturdyTools } from './knowledge.ts';
 import {
@@ -49,13 +49,14 @@ type Of<K extends Action['op']> = Extract<Action, { op: K }>;
 /**
  * Is this kind of thing looked for by walking around? What is scarce is not, unless a long
  * search was agreed to, and never when it lies where the bot cannot go. What grows is not
- * either: it is harvested where it was sown, when it is ripe; only what also grows wild is.
+ * either: it is harvested where it was sown, when it is ripe; only what also grows wild is, and
+ * not while some of it is growing right here: then there is nothing to do but let it grow.
  */
 function soughtOnFoot(kind: string, s: State): boolean {
     const rare = scarceKind(kind);
     if (rare) return s.far === true && rare.beyond === undefined;
-    const crop = cropKind(kind)?.crop;
-    return crop === undefined || crop.wild;
+    const crop = cropSeenAs(kind);
+    return crop === undefined || (crop.wild && s.visible[kindOf(crop, 'growing')] === undefined);
 }
 
 const NOTHING: Needs = { requires: [], consumes: {} };

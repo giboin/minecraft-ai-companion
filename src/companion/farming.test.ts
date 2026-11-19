@@ -420,3 +420,74 @@ test('tilling earth that is not there: the earth it is made from is looked at, a
     const relevant = relevantKinds([{ kind: 'block', at, blocks: ['farmland'] }, { kind: 'block', at: { ...at, x: 1 }, blocks: ['water'] }], knowledgeOf(data));
     for (const block of ['grass_block', 'dirt', 'water']) assert.ok(relevant.blocks.includes(block), `${block} missing from ${relevant.blocks.join(', ')}`);
 });
+
+// ---- stems: the fruit grows beside the plant, as a block of its own ----------------------
+
+test('melons and pumpkins are grown under their plural name; the fruit alone stays a block to build with', () => {
+    assert.deepEqual(['melons', 'melon_seeds', 'melon_slice', 'pumpkins', 'Pumpkin Seeds'].map(word => cropNamed(word)?.block), ['melon_stem', 'melon_stem', 'melon_stem', 'pumpkin_stem', 'pumpkin_stem']);
+    assert.deepEqual(['melon', 'pumpkin'].map(word => cropNamed(word)), [undefined, undefined]);
+});
+
+test('the plan of a field of pumpkins: a row of stems, a bare row for the fruit, water in the middle', () => {
+    const cells = shapeCells({ kind: 'floor', width: 5, length: 3 }, { origin: { x: 0, y: 64, z: 0 }, facing: 'north' }, 'pumpkin_stem', true);
+    const at = (x: number, y: number, z: number) => cells.find(cell => cell.x === x && cell.y === y && cell.z === z);
+    // Five wide, centred: x -2..2. Stems on x -2, 0 and 2, the water in place of the middle one.
+    assert.deepEqual([-2, 0, 2].map(x => at(x, 64, -1)?.block), ['pumpkin_stem', 'pumpkin_stem', 'pumpkin_stem']);
+    assert.equal(at(0, 63, -2)?.block, 'water');
+    assert.equal(cells.filter(cell => cell.block === 'pumpkin_stem').length, 8);
+    assert.equal(cells.filter(cell => cell.block === 'farmland').length, 8);
+    // Between them, ground that may stay what it is, and nothing standing on it but a fruit.
+    assert.equal(at(-1, 63, -1)?.block, 'dirt');
+    assert.ok(at(-1, 63, -1)?.accept?.includes('grass_block'));
+    assert.deepEqual(at(-1, 64, -1)?.accept, ['air', 'pumpkin']);
+});
+
+test('a field of melons is tilled, watered and sown, every other row left bare', async () => {
+    const { game, run } = setup({ stone_pickaxe: 1, stick: 2, crafting_table: 1, dirt: 14, wooden_hoe: 1, melon_seeds: 8, water_bucket: 1 });
+    game.groundLevel = 64;
+    assert.deepEqual(await run(plot('melon_stem', 5, 3)), ['done']);
+    const placed = [...game.placed.values()];
+    assert.deepEqual([placed.filter(block => block === 'melon_stem').length, placed.filter(block => block === 'water').length], [8, 1]);
+    assert.equal(game.inv.melon_seeds, undefined);
+});
+
+test('a melon in sight is taken like any block; stems without fruit are waited for; with neither, melons are far to seek', async () => {
+    const near = setup({}, ['melon']);
+    assert.deepEqual(await near.run(obtain('melon_slice', 1)), ['done']);
+    assert.ok(near.game.calls.includes('mine melon_slice'), near.game.calls.join(', '));
+    const young = setup({}, ['melon_stem:growing']);
+    assert.deepEqual(await young.run(obtain('melon_slice', 1)), ['not_ready']);
+    assert.equal(young.game.hops, 0);
+    const none = setup();
+    assert.deepEqual(await none.run(obtain('melon_slice', 1)), ['scarce']);
+    assert.equal(none.game.hops, 0);
+});
+
+test('pumpkins lie about in the open: looked for on foot, unless stems are growing right here', async () => {
+    const wild = setup();
+    wild.game.hidden.set('pumpkin', 2);
+    assert.deepEqual(await wild.run(obtain('pumpkin', 1)), ['done']);
+    assert.ok(wild.game.hops > 0);
+    const young = setup({}, ['pumpkin_stem:growing']);
+    assert.deepEqual(await young.run(obtain('pumpkin', 1)), ['not_ready']);
+    assert.equal(young.game.hops, 0);
+});
+
+test('the turn: a field of melons is accepted, and its harvest asked too early is told to wait', () => {
+    const game = new FakeGame();
+    game.inv = { wooden_hoe: 1, melon_seeds: 9, water_bucket: 1 };
+    game.groundLevel = 64;
+    const check = (...tasks: Turn['tasks']) => {
+        const validation = validateTurn(turn(...tasks), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
+        return validation.ok ? validation.tasks.map(task => task.type) : validation.errors;
+    };
+    assert.deepEqual(check(field('melons')), ['build']);
+    assert.deepEqual(check(field('melons'), { type: 'obtain', item: 'melon_slice', count: 1 }), [
+        'The melon sown in this turn needs time to grow: drop the task asking for melon_slice (it takes melon), keep the other tasks, and tell the player to ask for it later.',
+    ]);
+    // Pumpkins also lie about in the open, but nobody is sent looking for them while some are growing right here.
+    game.visible.add('pumpkin_stem:growing');
+    assert.deepEqual(check({ type: 'obtain', item: 'pumpkin', count: 2 }), [
+        'Nothing to do for now for pumpkin: the pumpkin around here is sown and still growing. Send no task for it; tell the player it is not ripe yet and to ask again later.',
+    ]);
+});

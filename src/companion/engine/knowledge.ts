@@ -97,6 +97,8 @@ function build(data: GameData): Knowledge {
     const grown = CROPS.filter(crop => data.isBlock(crop.block) && data.hasItem(crop.gives));
     for (let index = drops.length - 1; index >= 0; index--) if (grown.some(crop => crop.block === drops[index]!.block)) drops.splice(index, 1);
     for (const crop of grown) {
+        // A stem is no source at any age: its fruit is a block of its own, which the game data already knows.
+        if (crop.bears) continue;
         drops.push({ block: kindOf(crop, 'ripe'), item: crop.gives, tools: [] });
         // A ripe plant also gives back what it is sown with.
         if (crop.seed !== crop.gives && data.hasItem(crop.seed)) drops.push({ block: kindOf(crop, 'ripe'), item: crop.seed, tools: [] });

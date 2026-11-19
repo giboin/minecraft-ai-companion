@@ -1,6 +1,7 @@
 // How a task ends, and the reasons it can be blocked for, said so that the player can be told.
 import type { TaskBlockReason, WorldView } from '../types.ts';
 import type { Atom, Knowledge, State } from './model.ts';
+import { grownAs } from '../crops.ts';
 import { obstacleTo } from './obstacle.ts';
 
 export type Verdict = 'done' | 'cancelled' | { readonly reason: TaskBlockReason; readonly subject: string; readonly detail: string };
@@ -11,7 +12,7 @@ export const blocked = (reason: TaskBlockReason, subject: string, detail = ''): 
 export function whyStuck(stuck: Atom, state: State, subject: string | undefined, world: WorldView, know: Knowledge): Verdict {
     // Not everything missing is missing the same way: it may be growing, never sown, far off, or out of reach.
     const obstacle = obstacleTo(stuck, world, know);
-    if (obstacle?.kind === 'not_ready' || obstacle?.kind === 'not_sown') return blocked(obstacle.kind, obstacle.crop.gives);
+    if (obstacle?.kind === 'not_ready' || obstacle?.kind === 'not_sown') return blocked(obstacle.kind, grownAs(obstacle.crop));
     if (obstacle?.kind === 'scarce') return blocked('scarce', `${obstacle.rare.item}, which only comes from ${obstacle.rare.where}`);
     if (obstacle?.kind === 'beyond') return blocked('beyond', `${obstacle.rare.item}: it only comes from ${obstacle.rare.where}, and ${obstacle.rare.beyond}`);
     switch (stuck.kind) {

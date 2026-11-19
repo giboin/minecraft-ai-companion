@@ -1,6 +1,6 @@
 import { type Family, familyNamed, resolveItem } from './items.ts';
 import { dryRun } from './engine/dry_run.ts';
-import { cropNamed, CROPS } from './crops.ts';
+import { cropNamed, CROPS, grownAs } from './crops.ts';
 import { LIVESTOCK, type Livestock, livestockNamed, PEN_REACH } from './livestock.ts';
 import { knowledgeOf } from './engine/knowledge.ts';
 import { type Obstacle, obstacleTo, scarceBehind } from './engine/obstacle.ts';
@@ -288,12 +288,14 @@ function standsInTheWay(item: ItemName, obstacle: Obstacle, context: ValidationC
         context.searches?.offered(rare.item);
         return `Getting ${what} means a long search: ${rare.item} only comes from ${rare.where}, and none is in sight. I am not good at long searches yet: it can take a long time and find nothing. Send no task. Tell the player so and ask whether to go looking anyway; only if they then say yes, send {"type":"search","item":"${rare.item}","count":...}.`;
     }
-    const { gives, block } = obstacle.crop;
+    const { block } = obstacle.crop;
+    const gives = grownAs(obstacle.crop);
     const what = item === gives ? gives : `${item} (it takes ${gives})`;
     // The other tasks of the turn (the pen of a farm, say) still stand: only the one that needs
     // the harvest goes, or the model drops everything but the field.
-    if (context.sown?.has(block)) return `The ${gives} sown in this turn needs time to grow: drop the task asking for ${what}, keep the other tasks, and tell the player to ask for it later.`;
+    // What already grows here comes first: a second field sown in the same turn would not bring it any sooner.
     if (obstacle.kind === 'not_ready') return `Nothing to do for now for ${what}: the ${gives} around here is sown and still growing. Send no task for it; tell the player it is not ripe yet and to ask again later.`;
+    if (context.sown?.has(block)) return `The ${gives} sown in this turn needs time to grow: drop the task asking for ${what}, keep the other tasks, and tell the player to ask for it later.`;
     const field = sowing(block, context);
     // Animals wait for their food (see foodGrows): the field goes before them, they stay.
     if (waits) return `No ${gives} is growing around here yet. Add a field before this task (${field}) and keep every task: they wait for the ${gives} to grow. Tell the player the animals come once it has grown.`;
@@ -350,9 +352,10 @@ function penning(context: ValidationContext): string {
 function sowing(block: BlockName, context: ValidationContext): string {
     for (const pattern of context.patterns?.values() ?? []) {
         const params = Object.entries(pattern.params ?? {});
-        const choice = params.find(([, param]) => isChoice(param) && param.choices.includes(block));
+        const choice = params.find(([, param]) => isChoice(param) && param.choices.some(name => name === block || cropNamed(name)?.block === block));
         if (!choice) continue;
-        const args = Object.fromEntries(params.map(([name]) => [name, name === choice[0] ? block : null]));
+        const named = isChoice(choice[1]) ? choice[1].choices.find(name => name === block || cropNamed(name)?.block === block) : undefined;
+        const args = Object.fromEntries(params.map(([name]) => [name, name === choice[0] ? (named ?? block) : null]));
         return JSON.stringify({ type: 'do', pattern: pattern.name, args, at: null, direction: null, site: null, terrain: null });
     }
     return `{"type":"build","shape":"floor","block":"${block}",...}`;

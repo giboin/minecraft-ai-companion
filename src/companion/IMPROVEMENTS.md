@@ -4,7 +4,6 @@ Notes from play sessions, not yet worked on.
 
 ## Gameplay coverage
 
-- Melon and pumpkin crops.
 - Test nether wart farming.
 - Going to the Nether.
 

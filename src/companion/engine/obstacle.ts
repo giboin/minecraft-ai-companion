@@ -2,7 +2,7 @@
 // What grows may be on its way; what is scarce lies far off, or out of reach altogether. The
 // engine reports it once the task is on, the turn check before anything is promised: both
 // ask here, so the player hears the same thing either way.
-import { type Crop, cropKind, CROPS, kindOf } from '../crops.ts';
+import { type Crop, cropSeenAs, CROPS, kindOf } from '../crops.ts';
 import { type Scarce, scarceKind } from '../scarce.ts';
 import type { WorldView } from '../types.ts';
 import { indexOf } from './knowledge.ts';
@@ -67,7 +67,7 @@ export function scarceBehind(names: readonly string[], know: Knowledge): Scarce 
 /** The crop behind a name: the one a kind names, the one that gives the item, or the one something is made of. */
 function cropBehind(names: readonly string[], know: Knowledge): Crop | undefined {
     for (const name of madeOf(names, know)) {
-        const crop = cropKind(name)?.crop ?? CROPS.find(candidate => candidate.gives === name);
+        const crop = cropSeenAs(name) ?? CROPS.find(candidate => candidate.gives === name);
         if (crop) return crop;
     }
     return undefined;

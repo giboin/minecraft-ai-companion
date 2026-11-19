@@ -14,8 +14,10 @@ export interface Crop {
     /**
      * When it is ready: at a given `age` of the block, or, for a plant that grows as a stack
      * (sugar cane), any block of it that stands on another: the foot is left to grow back.
+     * 'fruit' for a plant that is never reaped itself (see `bears`): it is growing for as long
+     * as it has no fruit beside it.
      */
-    readonly ripe: number | 'stacked';
+    readonly ripe: number | 'stacked' | 'fruit';
     /** What it is sown with. */
     readonly seed: ItemName;
     /** What a ripe one gives. */
@@ -31,9 +33,19 @@ export interface Crop {
      *   bed     a floor of the ground it needs, and nothing else (nether wart on soul sand)
      */
     readonly plot: Plot | null;
+    /**
+     * Set for a stem (melon, pumpkin): what it gives comes as a block of its own on the ground
+     * beside it, and that block is taken like any other while the stem stays. `fruit` is that
+     * block, `attached` what the stem turns into while a fruit hangs on it, `ground` what a
+     * fruit can come out on. A field of it leaves every other row bare for the fruit.
+     */
+    readonly bears?: { readonly fruit: BlockName; readonly attached: BlockName; readonly ground: readonly BlockName[] };
     /** True when it also grows by itself where anyone can come across it: then it is looked for by walking around. */
     readonly wild: boolean;
 }
+
+/** The ground a melon or a pumpkin comes out on, beside its stem. The first one is what is brought in over rock. */
+const FRUIT_GROUND: readonly BlockName[] = ['dirt', 'grass_block', 'coarse_dirt', 'podzol', 'rooted_dirt', 'moss_block', 'mud', 'mycelium', 'farmland'];
 
 export const CROPS: readonly Crop[] = [
     { block: 'wheat', ripe: 7, seed: 'wheat_seeds', gives: 'wheat', ground: ['farmland'], plot: 'tilled', wild: false },
@@ -41,6 +53,27 @@ export const CROPS: readonly Crop[] = [
     { block: 'potatoes', ripe: 7, seed: 'potato', gives: 'potato', ground: ['farmland'], plot: 'tilled', wild: false },
     { block: 'beetroots', ripe: 3, seed: 'beetroot_seeds', gives: 'beetroot', ground: ['farmland'], plot: 'tilled', wild: false },
     { block: 'nether_wart', ripe: 3, seed: 'nether_wart', gives: 'nether_wart', ground: ['soul_sand'], plot: 'bed', wild: false },
+    // Stems: the fruit grows beside them, on bare ground. Pumpkins lie about in the open; melons only in jungles.
+    {
+        block: 'melon_stem',
+        ripe: 'fruit',
+        seed: 'melon_seeds',
+        gives: 'melon_slice',
+        ground: ['farmland'],
+        plot: 'tilled',
+        bears: { fruit: 'melon', attached: 'attached_melon_stem', ground: FRUIT_GROUND },
+        wild: false,
+    },
+    {
+        block: 'pumpkin_stem',
+        ripe: 'fruit',
+        seed: 'pumpkin_seeds',
+        gives: 'pumpkin',
+        ground: ['farmland'],
+        plot: 'tilled',
+        bears: { fruit: 'pumpkin', attached: 'attached_pumpkin_stem', ground: FRUIT_GROUND },
+        wild: true,
+    },
     // On the side of a jungle tree: harvested, not sown back.
     { block: 'cocoa', ripe: 2, seed: 'cocoa_beans', gives: 'cocoa_beans', ground: [], plot: null, wild: false },
     // Along rivers and lakes, and wherever it is planted with water right beside its ground: cut
@@ -63,7 +96,7 @@ export const CROPS: readonly Crop[] = [
  * by itself: the cane standing on it does.
  */
 export const inAField = (cell: string | null, ground: string | null): boolean =>
-    ground === 'farmland' || (cell !== null && CROPS.some(crop => crop.block === cell));
+    ground === 'farmland' || (cell !== null && CROPS.some(crop => crop.block === cell || crop.bears?.attached === cell));
 
 export type Stage = 'ripe' | 'growing';
 
@@ -79,14 +112,29 @@ export function cropKind(kind: string): { readonly crop: Crop; readonly stage: S
 
 export const cropOfBlock = (block: string): Crop | undefined => CROPS.find(crop => crop.block === block);
 
-/** The crop a word designates, whether it names the plant, what it gives or what it is sown with: "carrot", "carrots", "wheat_seeds". */
+/** What is said to grow, to the player: the fruit of a stem ("melon"), else what the plant gives. */
+export const grownAs = (crop: Crop): string => crop.bears?.fruit ?? crop.gives;
+
+/** The stem a block is the fruit of: a melon is a plain block to break, and yet it grows where it was sown. */
+export const cropBearing = (block: string): Crop | undefined => CROPS.find(crop => crop.bears?.fruit === block);
+
+/** The crop a kind of thing to see comes down to: a plant at a stage ("wheat:ripe"), or the fruit of a stem ("melon"). */
+export const cropSeenAs = (kind: string): Crop | undefined => cropKind(kind)?.crop ?? cropBearing(kind);
+
+/**
+ * The crop a word designates, whether it names the plant, what it gives or what it is sown with: "carrot", "carrots", "wheat_seeds".
+ * A fruit that is a block of its own only names its crop in the plural: "pumpkins" are grown, a "pumpkin" is a block to build with.
+ */
 export function cropNamed(name: string): Crop | undefined {
     const word = name.trim().toLowerCase().replace(/[\s-]+/g, '_');
-    return CROPS.find(crop => [crop.block, crop.gives, crop.seed, `${crop.gives}s`, `${crop.gives}es`].includes(word));
+    return CROPS.find(crop =>
+        (crop.bears ? [crop.block, crop.seed, `${crop.bears.fruit}s`, crop.gives === crop.bears.fruit ? '' : crop.gives] : [crop.block, crop.gives, crop.seed, `${crop.gives}s`, `${crop.gives}es`]).includes(word),
+    );
 }
 
 /** Ripe or growing, from what the game says of the block: its age, and whether it stands on another of its kind. */
 export function stageOf(crop: Crop, plant: { readonly age: number | null; readonly onItsOwnKind: boolean }): Stage {
+    if (crop.ripe === 'fruit') return 'growing';
     if (crop.ripe === 'stacked') return plant.onItsOwnKind ? 'ripe' : 'growing';
     return (plant.age ?? 0) >= crop.ripe ? 'ripe' : 'growing';
 }

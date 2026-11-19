@@ -1,5 +1,6 @@
 // Reading the game into a state. Only what the conditions at hand can ask about is looked
 // up: the cells they name, and the kinds of blocks and animals their items can come from.
+import { cropSeenAs, kindOf } from '../crops.ts';
 import type { WorldView } from '../types.ts';
 import { indexOf, sturdyTools } from './knowledge.ts';
 import { AIR, type Atom, atoms, type Condition, herdKey, key, type Knowledge, neighbours, type Pos, type State } from './model.ts';
@@ -54,6 +55,9 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
         }
         for (const drop of index.drops.get(item) ?? []) {
             blocks.add(drop.block);
+            // What grows is also looked at while it is not ready: nobody goes looking elsewhere for what is growing right here.
+            const crop = cropSeenAs(drop.block);
+            if (crop) blocks.add(kindOf(crop, 'growing'));
             queue.push(...drop.tools);
         }
         for (const mob of index.hunted.get(item) ?? []) {
