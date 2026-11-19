@@ -32,6 +32,8 @@ export interface Crop {
     readonly becomes?: readonly BlockName[];
     /** Room it needs to grow: one plant every so many cells each way (a sapling every third). */
     readonly every?: number;
+    /** Set when it only holds out of the light (a mushroom): below that light level, unless it stands on one of those grounds. */
+    readonly dim?: { readonly below: number; readonly unless: readonly BlockName[] };
     /** True when nothing may stand right beside it (cactus): a field of it is a checkerboard. */
     readonly apart?: true;
     /** True when it only takes with water right beside its ground: it cannot be sown before that water is there. */
@@ -111,6 +113,11 @@ export const CROPS: readonly Crop[] = [
     // A bush picked by taking it and sowing it back, like the plants of a field.
     { block: 'sweet_berry_bush', ripe: 3, seed: 'sweet_berries', gives: 'sweet_berries', ground: EARTH, plot: 'bed', wild: true },
     ...TREES,
+    // On anything solid, out of the light. Taken as they are and not sown back: a colony spreads
+    // by itself while it has room, no more than a handful to a patch, hence the gaps.
+    ...['brown_mushroom', 'red_mushroom'].map(
+        (block): Crop => ({ block, ripe: 0, seed: block, gives: block, ground: [], plot: 'bed', dim: { below: 13, unless: ['mycelium', 'podzol'] }, every: 3, wild: true }),
+    ),
     // On the side of a jungle tree, or of a jungle log stood up for it.
     { block: 'cocoa', ripe: 2, seed: 'cocoa_beans', gives: 'cocoa_beans', ground: [], beside: ['jungle_log', 'jungle_wood', 'stripped_jungle_log', 'stripped_jungle_wood'], plot: 'post', wild: false },
     // Along rivers and lakes, and wherever it is planted with water right beside its ground: cut

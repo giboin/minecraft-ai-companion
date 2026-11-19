@@ -236,6 +236,8 @@ export type TaskBlockReason =
     | 'nothing_to_give'
     /** Lighting or filling was asked before any room was dug. */
     | 'no_room'
+    /** What was to be planted only holds out of the light, and it is too bright there. */
+    | 'too_bright'
     /** No enclosed space around to light or fill. */
     | 'no_space'
     /** The room would come out in the open: the ground slopes away, or there is too little of it above. */

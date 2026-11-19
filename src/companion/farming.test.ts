@@ -602,3 +602,30 @@ test('a sapling is looked for in the leaves of its tree', async () => {
     assert.deepEqual(await run(obtain('oak_sapling', 1)), ['done']);
     assert.ok(game.calls.includes('mine oak_sapling'), game.calls.join(', '));
 });
+
+// ---- mushrooms: out of the light, taken as they are -----------------------------------------
+
+test('mushrooms are planted with gaps, on the ground as it is; in daylight it is said to be too bright', async () => {
+    const cells = shapeCells({ kind: 'floor', width: 5, length: 5 }, { origin: { x: 0, y: 64, z: 0 }, facing: 'north' }, 'brown_mushroom', true);
+    assert.deepEqual([cells.length, cells.every(cell => cell.block === 'brown_mushroom')], [4, true]);
+    // The fake game is dark until told otherwise: a cave.
+    const cave = setup({ brown_mushroom: 4 });
+    cave.game.groundLevel = 64;
+    assert.deepEqual(await cave.run(plot('brown_mushroom', 5, 5)), ['done']);
+    assert.equal([...cave.game.placed.values()].filter(block => block === 'brown_mushroom').length, 4);
+    const day = setup({ brown_mushroom: 4 });
+    day.game.groundLevel = 64;
+    day.game.ambient = 15;
+    assert.deepEqual(await day.run(plot('brown_mushroom', 5, 5)), ['too_bright']);
+    assert.match(describeReport(day.reports[0]!, []), /too bright here: mushrooms only hold in the dark/);
+    assert.equal(day.game.placed.size, 0);
+});
+
+test('a mushroom in sight is picked; none around, they are looked for on foot', async () => {
+    const near = setup({}, ['red_mushroom:ripe']);
+    assert.deepEqual(await near.run(obtain('red_mushroom', 2)), ['done']);
+    const far = setup();
+    far.game.hidden.set('red_mushroom:ripe', 2);
+    assert.deepEqual(await far.run(obtain('red_mushroom', 1)), ['done']);
+    assert.ok(far.game.hops > 0);
+});

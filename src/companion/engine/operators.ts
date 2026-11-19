@@ -359,6 +359,8 @@ const place: Operator<Of<'place'>> = {
         // What grows needs its ground: wheat goes on farmland.
         const ground = know.growsOn[action.block];
         if (ground) requires.push({ kind: 'block', at: { ...action.at, y: action.at.y - 1 }, blocks: ground });
+        // What only holds out of the light is not put down in it.
+        if (know.dim[action.block]) requires.push({ kind: 'dim', at: action.at });
         // What hangs on a side needs its hold first: the neighbour that is one already, or is going to be.
         const hold = know.hangsOn[action.block];
         if (hold) {

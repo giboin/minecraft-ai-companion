@@ -29,6 +29,8 @@ export function whyStuck(stuck: Atom, state: State, subject: string | undefined,
         case 'off':
             // Walled in by its own work: the only cells left are the ones it stands in.
             return 'done';
+        case 'dim':
+            return blocked('too_bright', subject ?? 'that');
         case 'support':
             return blocked('step_failed', subject ?? 'build', 'Nothing to rest a block on.');
         case 'creatures':

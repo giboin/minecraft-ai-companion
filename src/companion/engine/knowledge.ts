@@ -140,10 +140,11 @@ function build(data: GameData): Knowledge {
     const placedWith = Object.fromEntries(grown.map(crop => [crop.block, crop.seed]));
     const growsOn = Object.fromEntries(grown.filter(crop => crop.ground.length > 0).map(crop => [crop.block, crop.ground]));
     const hangsOn = Object.fromEntries(grown.flatMap(crop => (crop.beside ? [[crop.block, crop.beside.filter(block => data.isBlock(block))] as const] : [])));
+    const dim = Object.fromEntries(grown.flatMap(crop => (crop.dim ? [[crop.block, crop.dim] as const] : [])));
     const wetBeside = grown.filter(crop => crop.wetBeside).map(crop => crop.block);
     const foods = Object.fromEntries(Object.entries(FOODS).filter(([item]) => data.hasItem(item)));
     const livestock = Object.fromEntries(LIVESTOCK.map(kept => [kept.mob, kept.food.filter(food => data.hasItem(food))] as const).filter(([, food]) => food.length > 0));
-    return { recipes, drops, mobs, weapons, smelting, uses, entityUses, placedWith, growsOn, hangsOn, wetBeside, foods, fuels, underground, passable, livestock };
+    return { recipes, drops, mobs, weapons, smelting, uses, entityUses, placedWith, growsOn, hangsOn, dim, wetBeside, foods, fuels, underground, passable, livestock };
 }
 
 // ---- lookups ---------------------------------------------------------------------

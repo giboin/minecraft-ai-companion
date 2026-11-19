@@ -39,6 +39,7 @@ const REASONS: Readonly<Record<TaskBlockReason, string>> = {
     player_not_found: '{subject} is not in sight',
     missing_blocks: 'I am {subject} blocks short',
     no_room: 'I have not dug a room yet',
+    too_bright: 'it is too bright here: mushrooms only hold in the dark (a cave, a room with no torch close by) or on podzol or mycelium',
     no_space: 'I am out in the open, I see no enclosed space to work on here',
     open_ground: 'the room would come out in the open there, the ground does not cover it',
     too_big: 'that is more blocks than I take on at once',

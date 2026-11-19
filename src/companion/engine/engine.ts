@@ -1159,6 +1159,8 @@ export class Engine {
                 await this.sleep(STEP_PAUSE_MS);
             } else {
                 if (failed + 1 >= patience) {
+                    // What only holds out of the light and will not take: the game finds the spot brighter than it looked from here.
+                    if (first.op === 'place' && this.know.dim[first.block]) return blocked('too_bright', subjectOf(first, options.subject, this.know), outcome.log);
                     return blocked(first.op === 'move' ? 'unreachable' : 'step_failed', subjectOf(first, options.subject, this.know), outcome.log);
                 }
                 failures.set(attempt, failed + 1);

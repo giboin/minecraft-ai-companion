@@ -41,6 +41,8 @@ export interface State {
     cells: Record<string, string>;
     /** What the goals ask of those cells, by "x,y,z": the blocks any of which will do. */
     wanted: Record<string, readonly string[]>;
+    /** The cells too bright for what is wanted there, by "x,y,z". */
+    bright?: Record<string, true>;
     /** Kinds of blocks and mobs in sight, with how far the nearest is (0 when unknown). Where exactly is the gesture's business. */
     visible: Record<string, number>;
     /** Crafting table and furnace close enough to be used. */
@@ -87,6 +89,8 @@ export type Atom =
     | { readonly kind: 'clear'; readonly within: number }
     /** The spot where the bot stands is lit enough, or it has no torch to do anything about it. */
     | { readonly kind: 'lit'; readonly min: number }
+    /** This cell is out of the light, for what only holds there. Nothing brings it about: it is a matter of where one builds. */
+    | { readonly kind: 'dim'; readonly at: Pos }
     /** Not hungry: the hunger bar is at least this full. */
     | { readonly kind: 'fed'; readonly min: number }
     /** Enough breath left. */
@@ -224,6 +228,8 @@ export interface Knowledge {
     readonly placedWith: Readonly<Record<string, string>>;
     /** Blocks that only hold on certain ground (wheat, on farmland). */
     readonly growsOn: Readonly<Record<string, readonly string[]>>;
+    /** Blocks that only hold out of the light (a mushroom): below that light level, unless they stand on one of those grounds. */
+    readonly dim: Readonly<Record<string, { readonly below: number; readonly unless: readonly string[] }>>;
     /** Blocks that hang on the side of another instead of standing on ground (cocoa, on a jungle log). */
     readonly hangsOn: Readonly<Record<string, readonly string[]>>;
     /** Of those, the ones that also need water right beside that ground (sugar cane). */
@@ -300,6 +306,8 @@ export function holds(c: Condition, s: State, know: Knowledge): boolean {
         }
         case 'clear':
             return threatsWithin(s, c.within).length === 0;
+        case 'dim':
+            return s.bright?.[key(c.at)] !== true;
         case 'lit':
             return s.light >= c.min || count(s, 'torch') === 0;
         case 'fed':

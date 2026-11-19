@@ -137,9 +137,13 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         look(at, ['torch']);
         look({ ...at, y: at.y - 1 });
     }
+    const bright: Record<string, true> = {};
     for (const atom of all) {
         if (atom.kind !== 'block') continue;
         look(atom.at, atom.blocks);
+        // What only holds out of the light: how bright its cell is, and what it would stand on.
+        const shade = atom.blocks.map(block => know.dim[block]).find(found => found !== undefined);
+        if (shade && (world.lightAt(atom.at) ?? 0) >= shade.below && !shade.unless.includes(world.blockAt({ ...atom.at, y: atom.at.y - 1 }) ?? '')) bright[key(atom.at)] = true;
         if (atom.blocks.includes(cells[key(atom.at)] ?? AIR)) continue;
         // What a block to place could rest against.
         if (!atom.blocks.includes(AIR)) {
@@ -200,6 +204,7 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         food: world.vitals().food,
         air: world.vitals().air,
         light: world.light(),
+        bright,
         inventory,
         cells,
         visible,
