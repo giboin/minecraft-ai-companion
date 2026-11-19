@@ -29,7 +29,7 @@ export function catalogue(patterns: ReadonlyMap<string, Pattern>): string[] {
 }
 
 /** For the patterns that give one: what a player would say, and the turn that answers it. */
-export function examples(patterns: ReadonlyMap<string, Pattern>, max = 3): string[] {
+export function examples(patterns: ReadonlyMap<string, Pattern>, max = 4): string[] {
     return [...patterns.values()]
         .filter(pattern => pattern.example !== undefined)
         .slice(0, max)

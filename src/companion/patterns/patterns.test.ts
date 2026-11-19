@@ -114,18 +114,18 @@ test('formulas: whole numbers, parameters, the four operations', () => {
 
 test('every pattern of the library passes the checker, and so do the fixtures', () => {
     assert.deepEqual(library.rejected, []);
-    assert.deepEqual([...library.patterns.keys()], ['field', 'nether_portal', 'pen']);
+    assert.deepEqual([...library.patterns.keys()], ['fell_and_replant', 'field', 'nether_portal', 'pen']);
     for (const fixture of FIXTURES) assert.deepEqual(messages(fixture), [], fixture.name);
-    assert.match(catalogue(library.patterns)[2] ?? '', /^pen \(width 3-15, default 5; length 3-15, default 5\): /);
+    assert.match(catalogue(library.patterns)[3] ?? '', /^pen \(width 3-15, default 5; length 3-15, default 5\): /);
     assert.equal(
-        examples(library.patterns)[2],
+        examples(library.patterns)[3],
         'Player: "build a pen 5 by 7"\n{"queue":"replace","tasks":[{"type":"do","pattern":"pen","args":{"width":null,"length":null},"at":null,"direction":null,"site":null,"terrain":null}],"stance":"keep","remember":[],"reply":"On it."}',
     );
 });
 
 test('a choice parameter: a name from a list, written "=param" where a block goes', () => {
     const field = known('field');
-    assert.match(catalogue(library.patterns)[0] ?? '', /^field \(crop one of wheat\|carrots\|potatoes\|beetroots\|melons\|pumpkins\|sugar_cane\|cocoa\|bamboo\|cactus\|sweet_berries\|sapling\|brown_mushroom\|red_mushroom\|glow_berries, default wheat; width 2-15, default 5; length 2-15, default 5; irrigate true\|false, default true\): /);
+    assert.match(catalogue(library.patterns)[1] ?? '', /^field \(crop one of wheat\|carrots\|potatoes\|beetroots\|melons\|pumpkins\|sugar_cane\|cocoa\|bamboo\|cactus\|sweet_berries\|sapling\|brown_mushroom\|red_mushroom\|glow_berries, default wheat; width 2-15, default 5; length 2-15, default 5; irrigate true\|false, default true\): /);
     const crops = (args: Record<string, number | string | boolean | null>) => {
         const expansion = call(field, args);
         if (!expansion.ok) return expansion.errors.map(error => error.message);
@@ -302,7 +302,7 @@ test('the turn schema knows each pattern: its name, its parameters, their range'
     assert.match(error({ ...coop, site: 'anywhere' }) ?? '', /^\/tasks\/0\/site: /);
     assert.equal(answer(coop).ok, true);
     assert.equal(answer({ ...coop, args: { width: null, length: null } }).ok, true);
-    assert.match(error({ ...coop, pattern: 'pigsty' }) ?? '', /^\/tasks\/0\/pattern: "pigsty" is not allowed here; it is one of: field, nether_portal, pen$/);
+    assert.match(error({ ...coop, pattern: 'pigsty' }) ?? '', /^\/tasks\/0\/pattern: "pigsty" is not allowed here; it is one of: fell_and_replant, field, nether_portal, pen$/);
     assert.match(error({ ...coop, args: { width: 20, length: 5 } }) ?? '', /^\/tasks\/0\/args\/width: /);
     assert.match(error({ ...coop, args: { width: 5, length: 5, size: 3 } }) ?? '', /^\/tasks\/0\/args\/size: Unexpected property/);
     assert.match(error({ ...coop, args: {} }) ?? '', /^\/tasks\/0\/args\/(width|length): /);
@@ -320,7 +320,7 @@ test('the model asks for a pattern by name in a turn', () => {
     const fine = validate(' Pen ', { width: 7, length: 5 });
     assert.deepEqual(fine.ok ? fine.tasks.map(task => task.type) : fine.errors, ['build', 'goto']);
     const unknown = validate('pigsty', {});
-    assert.deepEqual(unknown.ok ? [] : unknown.errors.slice(0, 1), ['I know no pattern called "pigsty". Patterns: field, nether_portal, pen.']);
+    assert.deepEqual(unknown.ok ? [] : unknown.errors.slice(0, 1), ['I know no pattern called "pigsty". Patterns: fell_and_replant, field, nether_portal, pen.']);
 });
 
 test('a refused "obtain" says what to ask for instead', () => {
