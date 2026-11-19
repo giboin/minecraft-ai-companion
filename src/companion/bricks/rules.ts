@@ -260,7 +260,7 @@ const ageOf = (block: Block): number | null => {
     return typeof age === 'number' ? age : typeof age === 'string' ? Number(age) : null;
 };
 const ripe = (bot: BrickBot, crop: Crop, block: Block): boolean =>
-    stageOf(crop, { age: ageOf(block), onItsOwnKind: nameAt(bot, block.position.offset(0, -1, 0)) === crop.block }) === 'ripe';
+    stageOf(crop, { age: ageOf(block), onItsOwnKind: nameAt(bot, block.position.offset(0, -1, 0)) === crop.block, berries: String(block.getProperties?.().berries) === 'true' }) === 'ripe';
 /** What a pumpkin or a melon grows from: the fruit is taken, the stem never. */
 const STEM = /^(attached_)?(pumpkin|melon)_stem$/;
 

@@ -1218,7 +1218,12 @@ export class Engine {
                         const facing = this.facings.get(key(next.at));
                         // What hangs on a side is put against its hold, not against the ground under it.
                         const hold = this.know.hangsOn[next.block];
-                        const against = hold ? neighbours(next.at).find(p => p.y === next.at.y && hold.includes(this.deps.world.blockAt(p) ?? '')) : undefined;
+                        const above = { ...next.at, y: next.at.y + 1 };
+                        const against = hold
+                            ? neighbours(next.at).find(p => p.y === next.at.y && hold.includes(this.deps.world.blockAt(p) ?? ''))
+                            : this.know.hangsUnder[next.block]?.includes(this.deps.world.blockAt(above) ?? '')
+                              ? above
+                              : undefined;
                         cells.push({ ...next.at, block: next.block, ...(item ? { with: item } : {}), ...(facing ? { facing } : {}), ...(against ? { against } : {}) });
                     }
                     else if (next.op === 'dig') cells.push({ ...next.at, block: AIR });

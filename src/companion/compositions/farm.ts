@@ -29,6 +29,21 @@ export async function harvest(bot: CompanionBot, crop: Crop, count: number): Pro
         // Walking only: nothing is broken or built on the way to a field, and its earth is walked round when it can be.
         await bricks.goTo(bot, { cell, within: 3 }, bricks.LIGHT_FOOTED);
         if (bot.interrupt_code) break;
+        // What is picked by hand is picked: the plant stays, and bears again.
+        if (crop.picked) {
+            const before = held(bot, crop.gives);
+            const picked = await bricks.activateBlock(bot, cell);
+            await bricks.wait(bot, 300);
+            for (let round = 0; round < 3 && !bot.interrupt_code; round++) if (!(await bricks.pickUp(bot, 6)).ok) break;
+            if (!picked.ok || held(bot, crop.gives) === before) {
+                skipped.add(position.toString());
+                failures++;
+            } else {
+                reaped++;
+                failures = 0;
+            }
+            continue;
+        }
         const broken = await bricks.breakBlock(bot, cell);
         if (!broken.ok) {
             skipped.add(position.toString());

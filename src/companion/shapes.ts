@@ -134,6 +134,21 @@ function fieldCells(crop: Crop, frame: Frame, width: number, length: number, irr
         }
         return cells;
     }
+    if (crop.plot === 'trellis') {
+        // It hangs under a beam: one every third column, two blocks up, held by a post at its near
+        // end, a vine under each block of it past the post, with room to walk along either side.
+        const beam = crop.under ?? [];
+        const of = { block: beam[0] ?? 'cobblestone', accept: beam };
+        for (let across = 0; across < Math.max(2, width); across++) {
+            if (across % 3 !== 1) continue;
+            for (let along = 0; along < Math.max(2, length); along++) {
+                cells.push({ ...toWorld(frame, left + across, 2, 1 + along), ...of });
+                if (along === 0) for (const up of [0, 1]) cells.push({ ...toWorld(frame, left + across, up, 1 + along), ...of });
+                else cells.push({ ...toWorld(frame, left + across, 1, 1 + along), block: crop.block, ...(crop.sprout ? { accept: [crop.block, crop.sprout] } : {}) });
+            }
+        }
+        return cells;
+    }
     // A bed: the ground it needs under every plant, and nothing else.
     for (let across = 0; across < width; across++) {
         for (let along = 0; along < length; along++) {

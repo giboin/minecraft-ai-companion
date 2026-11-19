@@ -629,3 +629,32 @@ test('a mushroom in sight is picked; none around, they are looked for on foot', 
     assert.deepEqual(await far.run(obtain('red_mushroom', 1)), ['done']);
     assert.ok(far.game.hops > 0);
 });
+
+// ---- glow berries: a vine under a beam, picked by hand ---------------------------------------
+
+test('a trellis of glow berries: a post, a beam two blocks up, a vine under each block of it', async () => {
+    const cells = shapeCells({ kind: 'floor', width: 3, length: 4 }, { origin: { x: 0, y: 64, z: 0 }, facing: 'north' }, 'cave_vines', true);
+    const at = (x: number, y: number, z: number) => cells.find(cell => cell.x === x && cell.y === y && cell.z === z);
+    // Three wide, centred: the beam runs down the middle column, z -1..-4, at y 66.
+    assert.deepEqual([at(0, 64, -1)?.block, at(0, 65, -1)?.block, at(0, 66, -1)?.block, at(0, 66, -4)?.block], ['cobblestone', 'cobblestone', 'cobblestone', 'cobblestone']);
+    assert.deepEqual([at(0, 65, -2)?.block, at(0, 65, -4)?.block], ['cave_vines', 'cave_vines']);
+    assert.deepEqual(at(0, 65, -2)?.accept, ['cave_vines', 'cave_vines_plant']);
+    assert.equal(cells.filter(cell => cell.block === 'cave_vines').length, 3);
+    assert.equal(cropNamed('glow berries')?.block, 'cave_vines');
+    const { game, run } = setup({ cobblestone: 6, glow_berries: 3 });
+    game.groundLevel = 64;
+    assert.deepEqual(await run(plot('cave_vines', 3, 4)), ['done']);
+    const placed = [...game.placed.values()];
+    assert.deepEqual([placed.filter(block => block === 'cobblestone').length, placed.filter(block => block === 'cave_vines').length], [6, 3]);
+    // The beam was up before anything was hung under it.
+    assert.ok(placed.lastIndexOf('cobblestone') < placed.lastIndexOf('cave_vines') && placed.indexOf('cobblestone') < placed.indexOf('cave_vines'), placed.join(', '));
+});
+
+test('a vine bearing berries is picked; one that bears none yet is waited for; none planted, they are far to seek', async () => {
+    const ripe = setup({}, ['cave_vines:ripe']);
+    assert.deepEqual(await ripe.run(obtain('glow_berries', 2)), ['done']);
+    const young = setup({}, ['cave_vines:growing']);
+    assert.deepEqual(await young.run(obtain('glow_berries', 2)), ['not_ready']);
+    const none = setup();
+    assert.deepEqual(await none.run(obtain('glow_berries', 2)), ['scarce']);
+});

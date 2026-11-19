@@ -7,17 +7,18 @@
 // "wheat:ripe" is something to harvest, "wheat:growing" something to leave alone.
 import type { BlockName, ItemName } from './types.ts';
 
-export type Plot = 'tilled' | 'bank' | 'bed' | 'post';
+export type Plot = 'tilled' | 'bank' | 'bed' | 'post' | 'trellis';
 
 export interface Crop {
     readonly block: BlockName;
     /**
      * When it is ready: at a given `age` of the block, or, for a plant that grows as a stack
      * (sugar cane), any block of it that stands on another: the foot is left to grow back.
+     * 'berries' for a vine that says itself when it bears some (glow berries).
      * 'other' for a plant that is never reaped itself: what is taken is another block, the fruit
      * beside a stem (see `bears`) or the tree a sapling turns into (see `becomes`).
      */
-    readonly ripe: number | 'stacked' | 'other';
+    readonly ripe: number | 'stacked' | 'other' | 'berries';
     /** What it is sown with. */
     readonly seed: ItemName;
     /** What a ripe one gives. */
@@ -26,7 +27,7 @@ export interface Crop {
     readonly ground: readonly BlockName[];
     /** Set for a plant that hangs on the side of a block instead of standing on ground (cocoa, on a jungle log): the blocks it takes on. The first one is what a post is made of. */
     readonly beside?: readonly BlockName[];
-    /** The block it is while freshly planted, when the game gives that one a name of its own (a bamboo shoot). */
+    /** Another name the game gives the plant: the block it is while freshly planted (a bamboo shoot), or the rest of a vine above its tip. */
     readonly sprout?: BlockName;
     /** What it turns into, when that is another block altogether (a sapling, into the logs of a tree): felled, it is sown back at its foot. */
     readonly becomes?: readonly BlockName[];
@@ -36,6 +37,10 @@ export interface Crop {
     readonly dim?: { readonly below: number; readonly unless: readonly BlockName[] };
     /** True when nothing may stand right beside it (cactus): a field of it is a checkerboard. */
     readonly apart?: true;
+    /** Set for a plant that hangs under a block and grows downwards (glow berries): what a beam for it is made of, the first one brought in when there is none. */
+    readonly under?: readonly BlockName[];
+    /** True when what it bears is picked by hand and the plant stays (glow berries): it is neither broken nor sown back. */
+    readonly picked?: true;
     /** True when it only takes with water right beside its ground: it cannot be sown before that water is there. */
     readonly wetBeside?: true;
     /**
@@ -44,6 +49,7 @@ export interface Crop {
      *   bank    rows on either side of a channel of water, on plain ground (sugar cane)
      *   bed     a floor of the ground it needs, and nothing else (nether wart on soul sand)
      *   post    posts of what it hangs on, two blocks tall, a plant on every side of each (cocoa)
+     *   trellis a beam held up at one end, the plants hanging under it (glow berries)
      */
     readonly plot: Plot | null;
     /**
@@ -118,6 +124,20 @@ export const CROPS: readonly Crop[] = [
     ...['brown_mushroom', 'red_mushroom'].map(
         (block): Crop => ({ block, ripe: 0, seed: block, gives: block, ground: [], plot: 'bed', dim: { below: 13, unless: ['mycelium', 'podzol'] }, every: 3, wild: true }),
     ),
+    // Under a ceiling, growing down: the berries are picked off the vine, which stays. The game calls
+    // the tip of the vine and the rest of it by two names.
+    {
+        block: 'cave_vines',
+        sprout: 'cave_vines_plant',
+        ripe: 'berries',
+        seed: 'glow_berries',
+        gives: 'glow_berries',
+        ground: [],
+        under: ['cobblestone', 'stone', 'deepslate', 'cobbled_deepslate', 'dirt', 'moss_block', 'andesite', 'diorite', 'granite', 'tuff'],
+        plot: 'trellis',
+        picked: true,
+        wild: false,
+    },
     // On the side of a jungle tree, or of a jungle log stood up for it.
     { block: 'cocoa', ripe: 2, seed: 'cocoa_beans', gives: 'cocoa_beans', ground: [], beside: ['jungle_log', 'jungle_wood', 'stripped_jungle_log', 'stripped_jungle_wood'], plot: 'post', wild: false },
     // Along rivers and lakes, and wherever it is planted with water right beside its ground: cut
@@ -189,7 +209,8 @@ export function cropNamed(name: string): Crop | undefined {
 }
 
 /** Ripe or growing, from what the game says of the block: its age, and whether it stands on another of its kind. */
-export function stageOf(crop: Crop, plant: { readonly age: number | null; readonly onItsOwnKind: boolean }): Stage {
+export function stageOf(crop: Crop, plant: { readonly age: number | null; readonly onItsOwnKind: boolean; readonly berries?: boolean }): Stage {
+    if (crop.ripe === 'berries') return plant.berries ? 'ripe' : 'growing';
     if (crop.ripe === 'other') return 'growing';
     if (crop.ripe === 'stacked') return plant.onItsOwnKind ? 'ripe' : 'growing';
     return (plant.age ?? 0) >= crop.ripe ? 'ripe' : 'growing';

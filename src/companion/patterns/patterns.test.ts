@@ -125,7 +125,7 @@ test('every pattern of the library passes the checker, and so do the fixtures', 
 
 test('a choice parameter: a name from a list, written "=param" where a block goes', () => {
     const field = known('field');
-    assert.match(catalogue(library.patterns)[0] ?? '', /^field \(crop one of wheat\|carrots\|potatoes\|beetroots\|melons\|pumpkins\|sugar_cane\|cocoa\|bamboo\|cactus\|sweet_berries\|sapling\|brown_mushroom\|red_mushroom, default wheat; width 2-15, default 5; length 2-15, default 5; irrigate true\|false, default true\): /);
+    assert.match(catalogue(library.patterns)[0] ?? '', /^field \(crop one of wheat\|carrots\|potatoes\|beetroots\|melons\|pumpkins\|sugar_cane\|cocoa\|bamboo\|cactus\|sweet_berries\|sapling\|brown_mushroom\|red_mushroom\|glow_berries, default wheat; width 2-15, default 5; length 2-15, default 5; irrigate true\|false, default true\): /);
     const crops = (args: Record<string, number | string | boolean | null>) => {
         const expansion = call(field, args);
         if (!expansion.ok) return expansion.errors.map(error => error.message);
@@ -135,7 +135,7 @@ test('a choice parameter: a name from a list, written "=param" where a block goe
     assert.deepEqual(crops({}), ['wheat {"kind":"floor","width":5,"length":5}']);
     // Said the way a player says it.
     assert.deepEqual(crops({ crop: 'Carrots', width: 3 }), ['carrots {"kind":"floor","width":3,"length":5}']);
-    assert.deepEqual(crops({ crop: 'kelp' }), ['"crop" of "field" is one of wheat, carrots, potatoes, beetroots, melons, pumpkins, sugar_cane, cocoa, bamboo, cactus, sweet_berries, sapling, brown_mushroom, red_mushroom, not "kelp".']);
+    assert.deepEqual(crops({ crop: 'kelp' }), ['"crop" of "field" is one of wheat, carrots, potatoes, beetroots, melons, pumpkins, sugar_cane, cocoa, bamboo, cactus, sweet_berries, sapling, brown_mushroom, red_mushroom, glow_berries, not "kelp".']);
     assert.deepEqual(crops({ width: 'wide' }), ['"width" of "field" is a number from 2 to 15, not "wide".']);
 
     // The checker: the default is a choice, a choice is something of the game, a choice is not a number.

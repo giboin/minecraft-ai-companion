@@ -37,7 +37,7 @@ export function cropsAt(bot: CompanionBot, crop: Crop, stage: Stage, range: numb
     if (ids.length === 0) return [];
     return bot
         .findBlocks({ matching: ids, maxDistance: range, count: FIELD_CANDIDATES })
-        .filter(position => stageOf(crop, { age: ageAt(bot, position), onItsOwnKind: bot.blockAt(position.offset(0, -1, 0))?.name === crop.block }) === stage);
+        .filter(position => stageOf(crop, { age: ageAt(bot, position), onItsOwnKind: bot.blockAt(position.offset(0, -1, 0))?.name === crop.block, berries: String(bot.blockAt(position)?.getProperties().berries) === 'true' }) === stage);
 }
 
 /** How long a block the bot could not get to stays out of its sight. */

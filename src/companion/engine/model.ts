@@ -232,6 +232,8 @@ export interface Knowledge {
     readonly dim: Readonly<Record<string, { readonly below: number; readonly unless: readonly string[] }>>;
     /** Blocks that hang on the side of another instead of standing on ground (cocoa, on a jungle log). */
     readonly hangsOn: Readonly<Record<string, readonly string[]>>;
+    /** Blocks that hang under another and grow downwards (glow berries, under stone). */
+    readonly hangsUnder: Readonly<Record<string, readonly string[]>>;
     /** Of those, the ones that also need water right beside that ground (sugar cane). */
     readonly wetBeside: readonly string[];
     /** Food -> how much of the hunger bar one item fills. */

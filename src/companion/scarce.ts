@@ -26,6 +26,7 @@ export const SCARCE: readonly Scarce[] = [
     { kind: 'beetroots:ripe', item: 'beetroot', where: 'the fields of a village' },
     { kind: 'melon', item: 'melon_slice', where: 'a jungle' },
     { kind: 'bamboo:ripe', item: 'bamboo', where: 'a jungle' },
+    { kind: 'cave_vines:ripe', item: 'glow_berries', where: 'a lush cave, deep underground' },
     { kind: 'cocoa:ripe', item: 'cocoa_beans', where: 'the trees of a jungle' },
     { kind: 'slime', item: 'slime_ball', mob: true, health: 16, where: 'a swamp at night, or caves deep underground' },
     { kind: 'nether_wart:ripe', item: 'nether_wart', where: 'a fortress in the Nether', beyond: 'I cannot find my way around the Nether yet' },

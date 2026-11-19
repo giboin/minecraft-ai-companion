@@ -368,6 +368,9 @@ const place: Operator<Of<'place'>> = {
             const side = sides.find(p => hold.includes(cellAt(s, p))) ?? sides.find(p => (s.wanted[key(p)] ?? []).some(block => hold.includes(block))) ?? sides[0];
             if (side) requires.push({ kind: 'block', at: side, blocks: hold });
         }
+        // What hangs under a block needs that block over it.
+        const ceiling = know.hangsUnder[action.block];
+        if (ceiling) requires.push({ kind: 'block', at: { ...action.at, y: action.at.y + 1 }, blocks: ceiling });
         // Some blocks are put down with an item of another name: wheat, with seeds.
         return { requires, consumes: { [know.placedWith[action.block] ?? action.block]: 1 } };
     },
