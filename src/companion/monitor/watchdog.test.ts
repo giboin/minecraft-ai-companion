@@ -27,6 +27,19 @@ describe('watchdog', () => {
         assert.deepEqual(codes(dog.sample(sample(215_000, 5))), ['stuck']);
     });
 
+    it('warns when the body travels with no walk under way and no gesture heard of, not during a long walk', () => {
+        const dog = new Watchdog();
+        dog.observe({ type: 'task_started', task }, 0);
+        dog.sample(sample(1_000));
+        assert.deepEqual(codes(dog.sample(sample(30_000, 20))), []);
+        assert.deepEqual(codes(dog.sample(sample(62_000, 40))), ['adrift']);
+        assert.deepEqual(codes(dog.sample(sample(70_000, 50))), []);
+        const walker = new Watchdog();
+        walker.observe({ type: 'task_started', task }, 0);
+        walker.sample(sample(1_000, 0, { walking: true }));
+        assert.deepEqual(codes(walker.sample(sample(62_000, 40, { walking: true }))), []);
+    });
+
     it('does not call a bot stuck while it puts blocks down, nor when it has no task', () => {
         const dog = new Watchdog();
         dog.observe({ type: 'task_started', task }, 0);
@@ -53,7 +66,7 @@ describe('watchdog', () => {
         const dog = new Watchdog();
         dog.observe({ type: 'task_started', task }, 0);
         let warned: string[] = [];
-        for (let t = 0; t <= 310_000; t += 10_000) warned = [...warned, ...codes(dog.sample(sample(t, t / 1000)))];
+        for (let t = 0; t <= 310_000; t += 10_000) warned = [...warned, ...codes(dog.sample(sample(t, t / 1000, { walking: true })))];
         assert.deepEqual(warned, ['no_progress']);
     });
 

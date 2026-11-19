@@ -1,7 +1,7 @@
 import type { Entity } from 'prismarine-entity';
 import { type Vec3, Vec3 as Vec3Class } from 'vec3';
 import * as skills from '../../agent/library/skills.js';
-import type { Crop } from '../crops.ts';
+import { type Crop, SIDES } from '../crops.ts';
 import * as bricks from '../bricks/index.ts';
 import type { FailureCode, ItemName, MobName, Position } from '../types.ts';
 import { type CompanionBot, SCAN_RANGE, cropsAt, held } from './shared.ts';
@@ -46,7 +46,10 @@ export async function harvest(bot: CompanionBot, crop: Crop, count: number): Pro
         // Sown again, unless the rule that does it right after the harvest already has.
         // On the ground it grows on only: the cut end of a sugar cane stands on its own foot, which grows back by itself.
         const ground = bricks.blockAt(bot, { ...cell, y: cell.y - 1 });
-        if (ground !== null && crop.ground.includes(ground) && bricks.blockAt(bot, cell) === 'air' && held(bot, crop.seed) > 0) await bricks.placeBlock(bot, crop.seed, cell);
+        // What hangs on a side goes back against its hold.
+        const hold = SIDES.map(([dx, dz]) => ({ x: cell.x + dx, y: cell.y, z: cell.z + dz })).find(side => crop.beside?.includes(bricks.blockAt(bot, side) ?? ''));
+        const takes = hold !== undefined || (ground !== null && crop.ground.includes(ground));
+        if (takes && bricks.blockAt(bot, cell) === 'air' && held(bot, crop.seed) > 0) await bricks.placeBlock(bot, crop.seed, cell, undefined, hold);
     }
     const left = cropsAt(bot, crop, 'growing', SCAN_RANGE).length;
     skills.log(bot, `Harvested ${reaped} ${crop.block}, got ${held(bot, crop.gives) - start} ${crop.gives}. ${left} still growing.`);

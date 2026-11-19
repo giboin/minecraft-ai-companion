@@ -109,12 +109,12 @@ export async function build(bot: CompanionBot, cells: readonly PlannedCell[]): P
             skills.log(bot, `Out of ${cell.with ?? cell.block}.`);
             break;
         }
-        if (cell.with !== undefined || cell.facing !== undefined) {
+        if (cell.with !== undefined || cell.facing !== undefined || cell.against !== undefined) {
             // Put down with an item of another name (seeds for wheat), or facing a given way (a gate):
             // the brick does it, once within reach.
             await bricks.goTo(bot, { cell, within: 3 });
             if (present && present.name !== 'air' && present.boundingBox === 'empty' && !isLiquid(present)) await bricks.breakBlock(bot, cell);
-            if ((await bricks.placeBlock(bot, cell.with ?? cell.block, cell, cell.facing)).ok) placed++;
+            if ((await bricks.placeBlock(bot, cell.with ?? cell.block, cell, cell.facing, cell.against)).ok) placed++;
             continue;
         }
         try {

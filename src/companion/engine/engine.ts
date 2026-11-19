@@ -29,7 +29,7 @@ import type {
     WorldView,
 } from '../types.ts';
 import { indexOf, knowledgeOf } from './knowledge.ts';
-import { type Action, AIR, all, type Atom, atoms, type Condition, count, has, held, holds, key, type Knowledge, type State, unmet } from './model.ts';
+import { type Action, AIR, all, type Atom, atoms, type Condition, count, has, held, holds, key, type Knowledge, neighbours, type State, unmet } from './model.ts';
 import { actionKey, describeAction, keepCourse, STAYS_PUT, searchFor as lookingFor, stepInfo, subjectOf, waterFirst, withoutChurn } from './actions.ts';
 import { perceive } from './perception.ts';
 import { plan } from './planner.ts';
@@ -1214,7 +1214,10 @@ export class Engine {
                     if (next.op === 'place') {
                         const item = this.know.placedWith[next.block];
                         const facing = this.facings.get(key(next.at));
-                        cells.push({ ...next.at, block: next.block, ...(item ? { with: item } : {}), ...(facing ? { facing } : {}) });
+                        // What hangs on a side is put against its hold, not against the ground under it.
+                        const hold = this.know.hangsOn[next.block];
+                        const against = hold ? neighbours(next.at).find(p => p.y === next.at.y && hold.includes(this.deps.world.blockAt(p) ?? '')) : undefined;
+                        cells.push({ ...next.at, block: next.block, ...(item ? { with: item } : {}), ...(facing ? { facing } : {}), ...(against ? { against } : {}) });
                     }
                     else if (next.op === 'dig') cells.push({ ...next.at, block: AIR });
                     else break;

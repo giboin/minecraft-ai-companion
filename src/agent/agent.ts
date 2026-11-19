@@ -374,9 +374,23 @@ export class Agent {
         monitor.startSampling(
             () => {
                 const here = at();
-                return here ? { now: Date.now(), at: here, health: bot.health, food: bot.food, air: bot.oxygenLevel ?? 20, busy: companion.currentTask() !== null } : null;
+                return here ? { now: Date.now(), at: here, health: bot.health, food: bot.food, air: bot.oxygenLevel ?? 20, busy: companion.currentTask() !== null, walking: Boolean(bot.pathfinder?.goal) } : null;
             },
-            () => ({ at: at(), health: bot.health ?? null, food: bot.food ?? null, air: bot.oxygenLevel ?? null, dimension: bot.game?.dimension ?? null, task: companion.currentTask() }),
+            () => {
+                const keys = Object.entries((bot.controlState ?? {}) as unknown as Record<string, unknown>).flatMap(([key, held]) => (held === true ? [key] : []));
+                const goal = bot.pathfinder?.goal as { constructor?: { name?: string }; x?: number; y?: number; z?: number } | null | undefined;
+                return {
+                    at: at(),
+                    health: bot.health ?? null,
+                    food: bot.food ?? null,
+                    air: bot.oxygenLevel ?? null,
+                    dimension: bot.game?.dimension ?? null,
+                    task: companion.currentTask(),
+                    ...(this.actions.executing ? { doing: String(this.actions.currentActionLabel) } : {}),
+                    ...(keys.length > 0 ? { keys } : {}),
+                    ...(goal ? { walking: `${goal.constructor?.name ?? 'goal'} ${[goal.x, goal.y, goal.z].filter(n => n !== undefined).join(',')}`.trim() } : {}),
+                };
+            },
         );
         const task = companion.currentTask();
         if (task) monitor.warn('resumed_mid_task', `the process restarted in the middle of ${JSON.stringify(task)}`);

@@ -12,6 +12,8 @@ export interface PlannedCell extends Position {
     readonly with?: string;
     /** Blocks the cell is just as good holding: ground that is fine as it is (grass or sand for sugar cane). */
     readonly accept?: readonly BlockName[];
+    /** The neighbour it is put against, for what hangs on a side (cocoa on its log): the hands click that one. */
+    readonly against?: Position;
     /** Which way it faces, for a block the game orients (a gate, stairs): the hands see to it when they put it down. */
     readonly facing?: Facing;
 }
@@ -77,7 +79,8 @@ const WATER_RUN = 8;
 function fieldCells(crop: Crop, frame: Frame, width: number, length: number, irrigated: boolean): PlannedCell[] {
     const left = leftOf(width);
     const cells: PlannedCell[] = [];
-    const plant = (across: number, along: number) => cells.push({ ...toWorld(frame, left + across, 0, 1 + along), block: crop.block });
+    // A plant the game names differently while it is a shoot is fine as either.
+    const plant = (across: number, along: number) => cells.push({ ...toWorld(frame, left + across, 0, 1 + along), block: crop.block, ...(crop.sprout ? { accept: [crop.block, crop.sprout] } : {}) });
     const under = (across: number, along: number) => toWorld(frame, left + across, -1, 1 + along);
     if (crop.plot === 'tilled') {
         // Tilled earth needs water within four blocks: one block of it every nine, in the middle when the field is small.
@@ -113,9 +116,29 @@ function fieldCells(crop: Crop, frame: Frame, width: number, length: number, irr
         }
         return cells;
     }
+    if (crop.plot === 'post') {
+        // It hangs on the side of a post: one every third block each way, two blocks tall, a plant
+        // on each side of each block of it, with room to walk round every post.
+        const post = (index: number) => index % 3 === 1;
+        const hold = crop.beside ?? [];
+        for (let across = 0; across < Math.max(2, width); across++) {
+            for (let along = 0; along < Math.max(2, length); along++) {
+                const besidePost = (post(across) && (post(along - 1) || post(along + 1))) || (post(along) && (post(across - 1) || post(across + 1)));
+                if (!(post(across) && post(along)) && !besidePost) continue;
+                for (const up of [0, 1]) {
+                    const cell = toWorld(frame, left + across, up, 1 + along);
+                    if (besidePost) cells.push({ ...cell, block: crop.block });
+                    else cells.push({ ...cell, block: hold[0] ?? 'jungle_log', accept: hold });
+                }
+            }
+        }
+        return cells;
+    }
     // A bed: the ground it needs under every plant, and nothing else.
     for (let across = 0; across < width; across++) {
         for (let along = 0; along < length; along++) {
+            // What breaks with a neighbour beside it is planted every other cell, in a checkerboard.
+            if (crop.apart && (across + along) % 2 === 1) continue;
             cells.push({ ...under(across, along), block: crop.ground[0] ?? 'dirt', accept: crop.ground });
             plant(across, along);
         }

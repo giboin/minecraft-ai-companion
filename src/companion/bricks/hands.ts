@@ -363,12 +363,12 @@ async function cutLoose(bot: BrickBot): Promise<void> {
 const DROP_DEPTH = 4;
 
 /**
- * True when the bot stands over a drop: on a block with nothing under it (a bridge of its own
- * blocks), on nothing at all, by lava, or on a block it put down itself with a drop right beside
+ * True when the bot stands over a drop: on a block of its own with nothing under it (a bridge),
+ * on nothing at all, by lava, or on a block it put down itself with a drop right beside
  * (the top of a pillar). Not at the edge of natural ground: crouched there it could not step down a ledge
  * the path-finder planned, and it would stand there.
  */
-function overDrop(bot: BrickBot, scaffold: ReadonlySet<string>): boolean {
+export function overDrop(bot: BrickBot, scaffold: ReadonlySet<string>): boolean {
     const feet = bot.entity.position.floored();
     const drop = (dx: number, dz: number, from: number) => {
         for (let depth = from; depth <= from + DROP_DEPTH - 1; depth++) {
@@ -376,7 +376,12 @@ function overDrop(bot: BrickBot, scaffold: ReadonlySet<string>): boolean {
         }
         return true;
     };
-    if (drop(0, 0, 2)) return true;
+    // On nothing at all (the body hanging over the lip of what it was crouched on), or on one of its
+    // own blocks with nothing under it. A natural overhang, the leaves of a tree it was set down on:
+    // that is ground, and the way off it is a step down that a crouched body would never take.
+    const under = feet.offset(0, -1, 0);
+    const standsOn = bot.blockAt(under)?.boundingBox === 'block';
+    if (drop(0, 0, 2) && (!standsOn || scaffold.has(under.toString()))) return true;
     // Lava right by, level with the feet or down a hole beside them (on a crust of obsidian over a
     // lake, by a block just mined out of it): crouched, nothing (a step, running water, a reflex)
     // takes the body over that edge.

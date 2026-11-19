@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Vec3 } from 'vec3';
-import { type Act, addRule, installHands, Refused, refusals } from './hands.ts';
+import { type Act, addRule, installHands, overDrop, Refused, refusals } from './hands.ts';
 import { type Trace, traceTo } from './trace.ts';
 import type { BrickBot } from './types.ts';
 
@@ -162,4 +162,21 @@ test('a block put down by the path-finder is told with what the cell held, not t
     const placed = traces.find(event => event.type === 'placed');
     assert.ok(placed?.type === 'placed');
     assert.deepEqual({ item: placed.item, at: placed.at, was: placed.was }, { item: 'dirt', at: '0,65,0', was: 'air' });
+});
+
+test('crouched over a drop on its own bridge, never on a natural overhang: the way off that one is a step down', () => {
+    // One block under the feet at 0,63,0, and nothing below it.
+    const solid = new Set(['0,63,0']);
+    const standing = (at: Vec3) =>
+        ({
+            entity: { position: at },
+            blockAt: (p: Vec3) => ({ name: solid.has(`${p.x},${p.y},${p.z}`) ? 'grass_block' : 'air', boundingBox: solid.has(`${p.x},${p.y},${p.z}`) ? 'block' : 'empty' }),
+        }) as unknown as BrickBot;
+    const bot = standing(new Vec3(0.5, 64, 0.5));
+    // A ledge of the land, the top of a tree: it walks off as the path-finder planned.
+    assert.equal(overDrop(bot, new Set()), false);
+    // The same block, put down by the bot: a bridge, crossed crouched.
+    assert.equal(overDrop(bot, new Set([new Vec3(0, 63, 0).toString()])), true);
+    // Hanging over the lip, nothing under the feet at all: still crouched, or it falls.
+    assert.equal(overDrop(standing(new Vec3(1.2, 64, 0.5)), new Set()), true);
 });

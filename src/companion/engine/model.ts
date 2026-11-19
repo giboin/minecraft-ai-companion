@@ -224,6 +224,8 @@ export interface Knowledge {
     readonly placedWith: Readonly<Record<string, string>>;
     /** Blocks that only hold on certain ground (wheat, on farmland). */
     readonly growsOn: Readonly<Record<string, readonly string[]>>;
+    /** Blocks that hang on the side of another instead of standing on ground (cocoa, on a jungle log). */
+    readonly hangsOn: Readonly<Record<string, readonly string[]>>;
     /** Of those, the ones that also need water right beside that ground (sugar cane). */
     readonly wetBeside: readonly string[];
     /** Food -> how much of the hunger bar one item fills. */

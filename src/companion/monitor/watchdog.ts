@@ -11,6 +11,8 @@ import type { Position, TaskBlockReason } from '../types.ts';
 export type WarningCode =
     /** A task is running and nothing has changed for a while: not a step, not a block, not a stride. */
     | 'stuck'
+    /** A task is running, the body travels with no walk under way, and no gesture is heard of: something carries it that nobody asked for. */
+    | 'adrift'
     /** The bot moves and acts, but what the task wants has not come any closer for a long time. */
     | 'no_progress'
     /** The same brick on the same target, or the same walk, failing again and again. */
@@ -48,6 +50,8 @@ export interface Sample {
     readonly air: number;
     /** A task is in the queue. */
     readonly busy: boolean;
+    /** True while the path-finder is after a goal: a long walk is silent until it ends, and is no drift. */
+    readonly walking?: boolean;
     /** How late this sample came, beyond its interval: time the process spent unable to do anything else. */
     readonly lag?: number;
 }
@@ -59,6 +63,9 @@ export const LIMITS = {
     /** Moving less than this from where it was is not moving. */
     stuckDistance: 2,
     noProgressMs: 5 * 60_000,
+    /** This long without a word from any gesture, and this far from where the last one was heard: adrift. */
+    adriftMs: 60_000,
+    adriftDistance: 24,
     loopCount: 3,
     loopWindowMs: 60_000,
     refusalCount: 3,
@@ -102,6 +109,9 @@ export class Watchdog {
     private lastProgress = 0;
     private stuckWarned = false;
     private noProgressWarned = false;
+    private lastHeard = 0;
+    private heardAt: Position | null = null;
+    private adriftWarned = false;
     private shelteredAt = -Infinity;
     private plansSinceGain = 0;
     private churnWarned = false;
@@ -121,6 +131,9 @@ export class Watchdog {
 
     observe(event: Watched, now: number): Warning[] {
         const warnings: Warning[] = [];
+        this.lastHeard = now;
+        this.heardAt = null;
+        this.adriftWarned = false;
         // A turn the validator did not refuse right after: accepted.
         if (this.awaitingVerdict && event.type !== 'rejected') {
             this.awaitingVerdict = false;
@@ -208,6 +221,13 @@ export class Watchdog {
             this.advanced(now);
         }
         if (this.busy) {
+            // Where it stood when the last gesture was heard: the first sample after it.
+            if (sample.walking) this.heardAt = sample.at;
+            this.heardAt ??= sample.at;
+            if (!this.adriftWarned && !sample.walking && now - this.lastHeard >= this.limits.adriftMs && far(this.heardAt, sample.at) >= this.limits.adriftDistance) {
+                this.adriftWarned = true;
+                warnings.push({ code: 'adrift', message: `${Math.round(far(this.heardAt, sample.at))} blocks travelled in ${Math.round((now - this.lastHeard) / 1000)} s with no gesture heard of, now at ${where(sample.at)}` });
+            }
             const sheltering = now - this.shelteredAt < this.limits.shelterGraceMs;
             if (!sheltering && !this.stuckWarned && now - this.lastAdvance >= this.limits.stuckMs) {
                 this.stuckWarned = true;

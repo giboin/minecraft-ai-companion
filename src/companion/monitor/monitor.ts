@@ -43,6 +43,12 @@ export interface Context {
     readonly air: number | null;
     readonly dimension: string | null;
     readonly task: Task | null;
+    /** The gesture under way ("companion:build"), when there is one: a task that goes silent is inside it. */
+    readonly doing?: string;
+    /** The keys held down (forward, jump, sneak...): a body that moves with no walk under way is carried by one of them. */
+    readonly keys?: readonly string[];
+    /** The goal the path-finder is after, when it has one. */
+    readonly walking?: string;
 }
 
 export type MonitorPayload =

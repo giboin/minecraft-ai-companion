@@ -125,7 +125,7 @@ test('every pattern of the library passes the checker, and so do the fixtures', 
 
 test('a choice parameter: a name from a list, written "=param" where a block goes', () => {
     const field = known('field');
-    assert.match(catalogue(library.patterns)[0] ?? '', /^field \(crop one of wheat\|carrots\|potatoes\|beetroots\|melons\|pumpkins\|sugar_cane, default wheat; width 2-15, default 5; length 2-15, default 5; irrigate true\|false, default true\): /);
+    assert.match(catalogue(library.patterns)[0] ?? '', /^field \(crop one of wheat\|carrots\|potatoes\|beetroots\|melons\|pumpkins\|sugar_cane\|cocoa\|bamboo\|cactus\|sweet_berries, default wheat; width 2-15, default 5; length 2-15, default 5; irrigate true\|false, default true\): /);
     const crops = (args: Record<string, number | string | boolean | null>) => {
         const expansion = call(field, args);
         if (!expansion.ok) return expansion.errors.map(error => error.message);
@@ -135,7 +135,7 @@ test('a choice parameter: a name from a list, written "=param" where a block goe
     assert.deepEqual(crops({}), ['wheat {"kind":"floor","width":5,"length":5}']);
     // Said the way a player says it.
     assert.deepEqual(crops({ crop: 'Carrots', width: 3 }), ['carrots {"kind":"floor","width":3,"length":5}']);
-    assert.deepEqual(crops({ crop: 'cactus' }), ['"crop" of "field" is one of wheat, carrots, potatoes, beetroots, melons, pumpkins, sugar_cane, not "cactus".']);
+    assert.deepEqual(crops({ crop: 'kelp' }), ['"crop" of "field" is one of wheat, carrots, potatoes, beetroots, melons, pumpkins, sugar_cane, cocoa, bamboo, cactus, sweet_berries, not "kelp".']);
     assert.deepEqual(crops({ width: 'wide' }), ['"width" of "field" is a number from 2 to 15, not "wide".']);
 
     // The checker: the default is a choice, a choice is something of the game, a choice is not a number.
@@ -150,7 +150,7 @@ test('a choice parameter: a name from a list, written "=param" where a block goe
     const schema = turnSchemaFor(library.patterns.values());
     const turn = (args: object) => parseAs(schema, JSON.stringify({ queue: 'replace', tasks: [{ type: 'do', pattern: 'field', args, at: null, direction: null, site: null, terrain: null }], stance: 'keep', remember: [], reply: '' }));
     assert.equal(turn({ crop: 'potatoes', width: null, length: 7, irrigate: null }).ok, true);
-    assert.equal(turn({ crop: 'cactus', width: null, length: null, irrigate: null }).ok, false);
+    assert.equal(turn({ crop: 'kelp', width: null, length: null, irrigate: null }).ok, false);
     assert.equal(turn({ crop: 5, width: null, length: null, irrigate: null }).ok, false);
 });
 

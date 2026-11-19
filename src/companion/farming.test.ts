@@ -491,3 +491,72 @@ test('the turn: a field of melons is accepted, and its harvest asked too early i
         'Nothing to do for now for pumpkin: the pumpkin around here is sown and still growing. Send no task for it; tell the player it is not ripe yet and to ask again later.',
     ]);
 });
+
+// ---- cocoa: it hangs on the side of a jungle log ------------------------------------------
+
+test('the plan of a cocoa plantation: a post of jungle log two blocks tall, a pod on each of its sides', () => {
+    const cells = shapeCells({ kind: 'floor', width: 3, length: 3 }, { origin: { x: 0, y: 64, z: 0 }, facing: 'north' }, 'cocoa', true);
+    const at = (x: number, y: number, z: number) => cells.find(cell => cell.x === x && cell.y === y && cell.z === z);
+    // Three wide, centred: x -1..1, z -1..-3. The post stands in the middle.
+    assert.deepEqual([at(0, 64, -2)?.block, at(0, 65, -2)?.block], ['jungle_log', 'jungle_log']);
+    assert.ok(at(0, 64, -2)?.accept?.includes('stripped_jungle_log'));
+    assert.deepEqual([at(-1, 64, -2), at(1, 65, -2), at(0, 64, -1), at(0, 65, -3)].map(cell => cell?.block), ['cocoa', 'cocoa', 'cocoa', 'cocoa']);
+    assert.equal(cells.filter(cell => cell.block === 'cocoa').length, 8);
+    // The corners stay free to walk round it.
+    assert.equal(at(-1, 64, -1), undefined);
+});
+
+test('a cocoa plantation: the post goes up first, then the beans against it', async () => {
+    const { game, run } = setup({ jungle_log: 2, cocoa_beans: 8 });
+    game.groundLevel = 64;
+    assert.deepEqual(await run(plot('cocoa', 3, 3)), ['done']);
+    const placed = [...game.placed.values()];
+    assert.deepEqual([placed.filter(block => block === 'jungle_log').length, placed.filter(block => block === 'cocoa').length], [2, 8]);
+    // No pod was asked for before the log it hangs on.
+    assert.ok(placed.indexOf('jungle_log') < placed.indexOf('cocoa'), placed.join(', '));
+    assert.equal(game.inv.cocoa_beans, undefined);
+});
+
+test('ripe cocoa is harvested; with beans in the bags and none growing, a plantation is what is missing', async () => {
+    const ripe = setup({}, ['cocoa:ripe']);
+    assert.deepEqual(await ripe.run(obtain('cocoa_beans', 2)), ['done']);
+    const young = setup({}, ['cocoa:growing']);
+    assert.deepEqual(await young.run(obtain('cocoa_beans', 2)), ['not_ready']);
+});
+
+// ---- bamboo, cactus, sweet berries: lines of the table --------------------------------------
+
+test('a cactus stands alone: a field of it is a checkerboard on sand', () => {
+    const cells = shapeCells({ kind: 'floor', width: 3, length: 3 }, { origin: { x: 0, y: 64, z: 0 }, facing: 'north' }, 'cactus', true);
+    const cacti = cells.filter(cell => cell.block === 'cactus');
+    assert.equal(cacti.length, 5);
+    // No two side by side.
+    assert.ok(cacti.every(a => !cacti.some(b => Math.abs(a.x - b.x) + Math.abs(a.z - b.z) === 1)));
+    assert.equal(cells.filter(cell => cell.block === 'sand').length, 5);
+});
+
+test('bamboo is planted as a shoot, and a shoot in the cell is as good as the plant', async () => {
+    const cells = shapeCells({ kind: 'floor', width: 2, length: 2 }, { origin: { x: 0, y: 64, z: 0 }, facing: 'north' }, 'bamboo', true);
+    assert.deepEqual(cells.find(cell => cell.block === 'bamboo')?.accept, ['bamboo', 'bamboo_sapling']);
+    const { game, run } = setup({ stone_pickaxe: 1, stick: 2, crafting_table: 1, dirt: 4, bamboo: 4 });
+    game.groundLevel = 64;
+    assert.deepEqual(await run(plot('bamboo', 2, 2)), ['done']);
+    assert.equal([...game.placed.values()].filter(block => block === 'bamboo').length, 4);
+});
+
+test('fields of cactus and of sweet berries are laid out and sown; what is ripe is taken, what is growing waited for', async () => {
+    const sand = setup({ stone_pickaxe: 1, stick: 2, crafting_table: 1, sand: 5, cactus: 5 });
+    sand.game.groundLevel = 64;
+    assert.deepEqual(await sand.run(plot('cactus', 3, 3)), ['done']);
+    const bushes = setup({ stone_pickaxe: 1, stick: 2, crafting_table: 1, dirt: 4, sweet_berries: 4 });
+    bushes.game.groundLevel = 64;
+    assert.deepEqual(await bushes.run(plot('sweet_berry_bush', 2, 2)), ['done']);
+    assert.equal(cropNamed('sweet berries')?.block, 'sweet_berry_bush');
+    for (const [kind, item] of [['cactus', 'cactus'], ['bamboo', 'bamboo'], ['sweet_berry_bush', 'sweet_berries']] as const) {
+        const ripe = setup({}, [`${kind}:ripe`]);
+        assert.deepEqual(await ripe.run(obtain(item, 2)), ['done'], kind);
+        const young = setup({}, [`${kind}:growing`]);
+        assert.deepEqual(await young.run(obtain(item, 2)), ['not_ready'], kind);
+        assert.equal(young.game.hops, 0, kind);
+    }
+});

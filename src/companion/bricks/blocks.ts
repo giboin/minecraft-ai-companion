@@ -146,12 +146,13 @@ export async function breakBlock(bot: BrickBot, cell: Cell): Promise<Done> {
  * furnace) is put down looking the way that makes it face there, and checked: one that came out
  * facing elsewhere is taken back up, and the brick says so.
  */
-export async function placeBlock(bot: BrickBot, item: string, cell: Cell, facing?: Facing): Promise<Done> {
+export async function placeBlock(bot: BrickBot, item: string, cell: Cell, facing?: Facing, hold?: Cell): Promise<Done> {
     const stack = carried(bot, item);
     if (!stack) return failed('no_item', item);
     if (!withinReach(bot, cell)) return failed('out_of_reach');
     const at = vec(cell);
-    const face = FACES.find(direction => bot.blockAt(at.plus(direction))?.boundingBox === 'block');
+    // Against the neighbour named, when one is (what hangs on a side takes on that one only); else the first solid one.
+    const face = hold ? vec(hold).minus(at) : FACES.find(direction => bot.blockAt(at.plus(direction))?.boundingBox === 'block');
     if (!face) return failed('refused', 'nothing to place it against');
     const against = bot.blockAt(at.plus(face));
     if (!against) return failed('no_target');

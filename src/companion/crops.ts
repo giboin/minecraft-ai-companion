@@ -7,7 +7,7 @@
 // "wheat:ripe" is something to harvest, "wheat:growing" something to leave alone.
 import type { BlockName, ItemName } from './types.ts';
 
-export type Plot = 'tilled' | 'bank' | 'bed';
+export type Plot = 'tilled' | 'bank' | 'bed' | 'post';
 
 export interface Crop {
     readonly block: BlockName;
@@ -24,6 +24,12 @@ export interface Crop {
     readonly gives: ItemName;
     /** The ground it is sown on; empty when the bot does not know how to sow it. */
     readonly ground: readonly BlockName[];
+    /** Set for a plant that hangs on the side of a block instead of standing on ground (cocoa, on a jungle log): the blocks it takes on. The first one is what a post is made of. */
+    readonly beside?: readonly BlockName[];
+    /** The block it is while freshly planted, when the game gives that one a name of its own (a bamboo shoot). */
+    readonly sprout?: BlockName;
+    /** True when nothing may stand right beside it (cactus): a field of it is a checkerboard. */
+    readonly apart?: true;
     /** True when it only takes with water right beside its ground: it cannot be sown before that water is there. */
     readonly wetBeside?: true;
     /**
@@ -31,6 +37,7 @@ export interface Crop {
      *   tilled  earth turned with a hoe, a block of water every nine (wheat)
      *   bank    rows on either side of a channel of water, on plain ground (sugar cane)
      *   bed     a floor of the ground it needs, and nothing else (nether wart on soul sand)
+     *   post    posts of what it hangs on, two blocks tall, a plant on every side of each (cocoa)
      */
     readonly plot: Plot | null;
     /**
@@ -46,6 +53,9 @@ export interface Crop {
 
 /** The ground a melon or a pumpkin comes out on, beside its stem. The first one is what is brought in over rock. */
 const FRUIT_GROUND: readonly BlockName[] = ['dirt', 'grass_block', 'coarse_dirt', 'podzol', 'rooted_dirt', 'moss_block', 'mud', 'mycelium', 'farmland'];
+
+/** Plain earth, for what grows on it without tilling. The first one is what is brought in over rock. */
+const EARTH: readonly BlockName[] = ['dirt', 'grass_block', 'coarse_dirt', 'podzol', 'rooted_dirt', 'moss_block', 'mud'];
 
 export const CROPS: readonly Crop[] = [
     { block: 'wheat', ripe: 7, seed: 'wheat_seeds', gives: 'wheat', ground: ['farmland'], plot: 'tilled', wild: false },
@@ -74,8 +84,13 @@ export const CROPS: readonly Crop[] = [
         bears: { fruit: 'pumpkin', attached: 'attached_pumpkin_stem', ground: FRUIT_GROUND },
         wild: true,
     },
-    // On the side of a jungle tree: harvested, not sown back.
-    { block: 'cocoa', ripe: 2, seed: 'cocoa_beans', gives: 'cocoa_beans', ground: [], plot: null, wild: false },
+    // Stacks, like sugar cane, cut above the foot. Bamboo starts as a shoot; a cactus breaks with anything beside it.
+    { block: 'bamboo', ripe: 'stacked', seed: 'bamboo', gives: 'bamboo', ground: EARTH, plot: 'bed', sprout: 'bamboo_sapling', wild: false },
+    { block: 'cactus', ripe: 'stacked', seed: 'cactus', gives: 'cactus', ground: ['sand', 'red_sand'], plot: 'bed', apart: true, wild: true },
+    // A bush picked by taking it and sowing it back, like the plants of a field.
+    { block: 'sweet_berry_bush', ripe: 3, seed: 'sweet_berries', gives: 'sweet_berries', ground: EARTH, plot: 'bed', wild: true },
+    // On the side of a jungle tree, or of a jungle log stood up for it.
+    { block: 'cocoa', ripe: 2, seed: 'cocoa_beans', gives: 'cocoa_beans', ground: [], beside: ['jungle_log', 'jungle_wood', 'stripped_jungle_log', 'stripped_jungle_wood'], plot: 'post', wild: false },
     // Along rivers and lakes, and wherever it is planted with water right beside its ground: cut
     // above the foot, which grows back by itself. The first ground listed is what is brought in over rock.
     {
@@ -96,7 +111,7 @@ export const CROPS: readonly Crop[] = [
  * by itself: the cane standing on it does.
  */
 export const inAField = (cell: string | null, ground: string | null): boolean =>
-    ground === 'farmland' || (cell !== null && CROPS.some(crop => crop.block === cell || crop.bears?.attached === cell));
+    ground === 'farmland' || (cell !== null && CROPS.some(crop => crop.block === cell || crop.bears?.attached === cell || crop.sprout === cell));
 
 export type Stage = 'ripe' | 'growing';
 
@@ -110,7 +125,7 @@ export function cropKind(kind: string): { readonly crop: Crop; readonly stage: S
     return crop ? { crop, stage } : null;
 }
 
-export const cropOfBlock = (block: string): Crop | undefined => CROPS.find(crop => crop.block === block);
+export const cropOfBlock = (block: string): Crop | undefined => CROPS.find(crop => crop.block === block || crop.sprout === block);
 
 /** What is said to grow, to the player: the fruit of a stem ("melon"), else what the plant gives. */
 export const grownAs = (crop: Crop): string => crop.bears?.fruit ?? crop.gives;
@@ -123,6 +138,9 @@ export const fieldWord = (block: string): string => {
     const fruit = cropOfBlock(block)?.bears?.fruit;
     return fruit ? `${fruit}s` : block;
 };
+
+/** The four cells level with a cell, where what hangs on a side finds its hold. */
+export const SIDES: readonly (readonly [dx: number, dz: number])[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 /** The stem a block is the fruit of: a melon is a plain block to break, and yet it grows where it was sown. */
 export const cropBearing = (block: string): Crop | undefined => CROPS.find(crop => crop.bears?.fruit === block);

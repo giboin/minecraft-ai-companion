@@ -237,12 +237,13 @@ test('hazard: fire, lava and explosives only when it was asked for', async () =>
 
 test('careful walk: short drops, no leap into water, no jump over a gap, nothing that burns underfoot', () => {
     const { bot } = world();
-    const movements = { maxDropDown: 4, infiniteLiquidDropdownDistance: true, allowParkour: true, blocksToAvoid: new Set<number>() };
+    const movements = { maxDropDown: 4, infiniteLiquidDropdownDistance: true, allowParkour: true, blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>() };
     // (No list of steps to keep off: the rule about tilled earth has nothing to add itself to, and says nothing.)
     bot.pathfinder.setMovements(movements as never);
-    assert.deepEqual({ ...movements, blocksToAvoid: [...movements.blocksToAvoid] }, { maxDropDown: 3, infiniteLiquidDropdownDistance: false, allowParkour: false, blocksToAvoid: [5, 6] });
+    // A cactus is also something that grows: the way never goes through one by breaking it.
+    assert.deepEqual({ ...movements, blocksToAvoid: [...movements.blocksToAvoid], blocksCantBreak: [...movements.blocksCantBreak] }, { maxDropDown: 3, infiniteLiquidDropdownDistance: false, allowParkour: false, blocksToAvoid: [5, 6], blocksCantBreak: [6] });
     // Stricter rules than these are left as they are.
-    const strict = { maxDropDown: 1, infiniteLiquidDropdownDistance: false, allowParkour: false, blocksToAvoid: new Set<number>() };
+    const strict = { maxDropDown: 1, infiniteLiquidDropdownDistance: false, allowParkour: false, blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>() };
     bot.pathfinder.setMovements(strict as never);
     assert.equal(strict.maxDropDown, 1);
 });

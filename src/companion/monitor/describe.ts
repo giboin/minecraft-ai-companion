@@ -82,5 +82,5 @@ function where(event: MonitorRecord): string {
     const context = event.context;
     if (!context) return '';
     const at = context.at ? `${context.at.x},${context.at.y},${context.at.z}` : '?';
-    return ` [at ${at}, health ${context.health ?? '?'}, food ${context.food ?? '?'}${context.task ? `, task ${JSON.stringify(context.task)}` : ''}]`;
+    return ` [at ${at}, health ${context.health ?? '?'}, food ${context.food ?? '?'}${context.doing ? `, doing ${context.doing}` : ''}${context.keys?.length ? `, keys ${context.keys.join('+')}` : ''}${context.walking ? `, walking to ${context.walking}` : ''}${context.task ? `, task ${JSON.stringify(context.task)}` : ''}]`;
 }

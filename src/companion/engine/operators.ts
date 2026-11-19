@@ -18,6 +18,7 @@ import {
     herdCount,
     herdKey,
     key,
+    neighbours,
     hungerTarget,
     type Knowledge,
     type Pos,
@@ -358,6 +359,13 @@ const place: Operator<Of<'place'>> = {
         // What grows needs its ground: wheat goes on farmland.
         const ground = know.growsOn[action.block];
         if (ground) requires.push({ kind: 'block', at: { ...action.at, y: action.at.y - 1 }, blocks: ground });
+        // What hangs on a side needs its hold first: the neighbour that is one already, or is going to be.
+        const hold = know.hangsOn[action.block];
+        if (hold) {
+            const sides = neighbours(action.at).filter(p => p.y === action.at.y);
+            const side = sides.find(p => hold.includes(cellAt(s, p))) ?? sides.find(p => (s.wanted[key(p)] ?? []).some(block => hold.includes(block))) ?? sides[0];
+            if (side) requires.push({ kind: 'block', at: side, blocks: hold });
+        }
         // Some blocks are put down with an item of another name: wheat, with seeds.
         return { requires, consumes: { [know.placedWith[action.block] ?? action.block]: 1 } };
     },

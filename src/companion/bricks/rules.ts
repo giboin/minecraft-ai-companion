@@ -355,13 +355,17 @@ export const replant: Rule = {
         const block = dig(act);
         const crop = block ? cropOfBlock(block.name) : undefined;
         if (!block || !crop || hasPermit(bot, CLEARING)) return;
+        if (nameAt(bot, block.position) !== 'air') return;
+        // Back on its ground, or, for what hangs on a side, against its hold.
         const ground = bot.blockAt(block.position.offset(0, -1, 0));
-        if (!ground || !crop.ground.includes(ground.name) || nameAt(bot, block.position) !== 'air') return;
+        const hold = SIDES.map(way => bot.blockAt(block.position.plus(way))).find(side => side && crop.beside?.includes(side.name));
+        const [against, face] = hold ? [hold, block.position.minus(hold.position)] : ground && crop.ground.includes(ground.name) ? [ground, UP] : [];
+        if (!against || !face) return;
         const seed = bot.inventory.items().find(item => item.name === crop.seed);
         if (!seed) return;
         const before = bot.heldItem;
         await bot.equip(seed, 'hand');
-        await bot.placeBlock(ground, UP);
+        await bot.placeBlock(against, face);
         if (before && before.name !== seed.name) await bot.equip(before, 'hand');
     },
 };
@@ -382,7 +386,7 @@ export const field: Rule = {
     // The way out of a field goes over it or round it, never through a plant: the path-finder
     // would ask for it to be broken, be refused by \`unripe\`, and ask again.
     movements(bot, movements) {
-        for (const name of [...CROPS.flatMap(crop => [crop.block, ...(crop.bears ? [crop.bears.attached] : [])]), 'farmland']) {
+        for (const name of [...CROPS.flatMap(crop => [crop.block, ...(crop.bears ? [crop.bears.attached] : []), ...(crop.sprout ? [crop.sprout] : [])]), 'farmland']) {
             const id = bot.registry.blocksByName[name]?.id;
             if (id !== undefined) movements.blocksCantBreak.add(id);
         }

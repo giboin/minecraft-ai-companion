@@ -95,7 +95,7 @@ function build(data: GameData): Knowledge {
     for (const drop of CHANCE_DROPS) if (data.isBlock(drop.block) && data.hasItem(drop.item)) drops.push({ ...drop, tools: [] });
     // What grows is only worth breaking once ripe: the plant itself is no source of anything, a ripe one is.
     const grown = CROPS.filter(crop => data.isBlock(crop.block) && data.hasItem(crop.gives));
-    for (let index = drops.length - 1; index >= 0; index--) if (grown.some(crop => crop.block === drops[index]!.block)) drops.splice(index, 1);
+    for (let index = drops.length - 1; index >= 0; index--) if (grown.some(crop => crop.block === drops[index]!.block || crop.sprout === drops[index]!.block)) drops.splice(index, 1);
     for (const crop of grown) {
         // A stem is no source at any age: its fruit is a block of its own, which the game data already knows.
         if (crop.bears) continue;
@@ -136,11 +136,12 @@ function build(data: GameData): Knowledge {
     ];
     const entityUses = everyEntityUse.filter(entry => entry.tools.some(tool => data.hasItem(tool)));
     const placedWith = Object.fromEntries(grown.map(crop => [crop.block, crop.seed]));
-    const growsOn = Object.fromEntries(grown.map(crop => [crop.block, crop.ground]));
+    const growsOn = Object.fromEntries(grown.filter(crop => crop.ground.length > 0).map(crop => [crop.block, crop.ground]));
+    const hangsOn = Object.fromEntries(grown.flatMap(crop => (crop.beside ? [[crop.block, crop.beside.filter(block => data.isBlock(block))] as const] : [])));
     const wetBeside = grown.filter(crop => crop.wetBeside).map(crop => crop.block);
     const foods = Object.fromEntries(Object.entries(FOODS).filter(([item]) => data.hasItem(item)));
     const livestock = Object.fromEntries(LIVESTOCK.map(kept => [kept.mob, kept.food.filter(food => data.hasItem(food))] as const).filter(([, food]) => food.length > 0));
-    return { recipes, drops, mobs, weapons, smelting, uses, entityUses, placedWith, growsOn, wetBeside, foods, fuels, underground, passable, livestock };
+    return { recipes, drops, mobs, weapons, smelting, uses, entityUses, placedWith, growsOn, hangsOn, wetBeside, foods, fuels, underground, passable, livestock };
 }
 
 // ---- lookups ---------------------------------------------------------------------

@@ -79,7 +79,7 @@ export function obstacleTo(stuck: Atom, world: WorldView, know: Knowledge): Obst
     const crop = cropBehind(names, know);
     if (crop && world.surroundings().nearbyBlocks.has(kindOf(crop, 'growing'))) return { kind: 'not_ready', crop };
     // With some of it in the bags there is no need to go and find any: it is sown.
-    const seeded = crop !== undefined && crop.ground.length > 0 && (world.inventory()[crop.seed] ?? 0) > 0;
+    const seeded = crop !== undefined && crop.plot !== null && (world.inventory()[crop.seed] ?? 0) > 0;
     const rare = scarceBehind(names, know);
     if (rare && !seeded) return { kind: rare.beyond === undefined ? 'scarce' : 'beyond', rare };
     return crop ? { kind: 'not_sown', crop } : null;

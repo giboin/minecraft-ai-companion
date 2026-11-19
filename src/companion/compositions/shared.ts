@@ -32,10 +32,11 @@ const FIELD_CANDIDATES = 512;
 
 /** The plants of a crop that are at a given stage, nearest first. */
 export function cropsAt(bot: CompanionBot, crop: Crop, stage: Stage, range: number): Vec3[] {
-    const id = bot.registry.blocksByName[crop.block]?.id;
-    if (id === undefined) return [];
+    // A shoot is the plant too, under the name the game gives it while it is one.
+    const ids = [crop.block, ...(crop.sprout ? [crop.sprout] : [])].flatMap(name => bot.registry.blocksByName[name]?.id ?? []);
+    if (ids.length === 0) return [];
     return bot
-        .findBlocks({ matching: id, maxDistance: range, count: FIELD_CANDIDATES })
+        .findBlocks({ matching: ids, maxDistance: range, count: FIELD_CANDIDATES })
         .filter(position => stageOf(crop, { age: ageAt(bot, position), onItsOwnKind: bot.blockAt(position.offset(0, -1, 0))?.name === crop.block }) === stage);
 }
 
