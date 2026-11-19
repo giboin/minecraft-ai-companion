@@ -4,7 +4,7 @@
     "doc": "A sown field: the ground, the water and the rows suit the crop: a bare row for the fruit of melons and pumpkins, channels for sugar cane, posts of jungle log for cocoa.",
     "example": "plant a field of carrots, 5 by 7",
     "params": {
-        "crop": { "default": "wheat", "choices": ["wheat", "carrots", "potatoes", "beetroots", "melons", "pumpkins", "sugar_cane", "cocoa", "bamboo", "cactus", "sweet_berries"], "doc": "What is sown." },
+        "crop": { "default": "wheat", "choices": ["wheat", "carrots", "potatoes", "beetroots", "melons", "pumpkins", "sugar_cane", "cocoa", "bamboo", "cactus", "sweet_berries", "sapling"], "doc": "What is sown." },
         "width": { "default": 5, "min": 2, "max": 15, "doc": "Side to side." },
         "length": { "default": 5, "min": 2, "max": 15, "doc": "Front to back." },
         "irrigate": { "default": true, "doc": "Water in the tilled earth, so that it grows faster." }

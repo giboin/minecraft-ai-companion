@@ -1,4 +1,5 @@
 // Test double for the game: no Minecraft server, just the state the companion observes.
+import { knowledgeOf } from './engine/knowledge.ts';
 import { cropKind } from './crops.ts';
 import { createGameData } from './game_data.ts';
 import type { PlannedCell } from './shapes.ts';
@@ -58,10 +59,12 @@ export class FakeGame implements Skills, WorldView {
         if (this.inv[item] === 0) delete this.inv[item];
     }
 
-    mine(blocks: readonly BlockName[], _item: ItemName, count: number) {
+    mine(blocks: readonly BlockName[], asked: ItemName, count: number) {
         const block = blocks.find(b => this.visible.has(b));
-        // A ripe crop gives what it gives; anything else is looked up in the game data.
-        const drop = cropKind(block ?? '')?.crop.gives ?? data.itemNames().find(item => data.blockSources(item).some(s => s.block === block));
+        // A ripe crop gives what it gives; what the engine knows the block to give, by luck too (a
+        // sapling from leaves), is given when asked for; anything else is looked up in the game data.
+        const known = knowledgeOf(data).drops.some(drop => drop.block === block && drop.item === asked);
+        const drop = cropKind(block ?? '')?.crop.gives ?? (known ? asked : data.itemNames().find(item => data.blockSources(item).some(s => s.block === block)));
         return this.attempt(`mine ${drop}`, () => {
             if (drop) this.add(drop, count);
         });

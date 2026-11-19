@@ -560,3 +560,45 @@ test('fields of cactus and of sweet berries are laid out and sown; what is ripe 
         assert.equal(young.game.hops, 0, kind);
     }
 });
+
+// ---- trees: a sapling is planted, the tree it becomes is felled like any other ---------------
+
+test('a plantation of saplings: one every third cell each way, on earth; "sapling" names any of them', async () => {
+    const cells = shapeCells({ kind: 'floor', width: 7, length: 4 }, { origin: { x: 0, y: 64, z: 0 }, facing: 'north' }, 'birch_sapling', true);
+    assert.equal(cells.filter(cell => cell.block === 'birch_sapling').length, 6);
+    assert.equal(cells.filter(cell => cell.block === 'dirt').length, 6);
+    const { game, run } = setup({ stone_pickaxe: 1, stick: 2, crafting_table: 1, dirt: 6, birch_sapling: 6 });
+    game.groundLevel = 64;
+    assert.deepEqual(await run(plot('birch_sapling', 7, 4)), ['done']);
+    assert.equal([...game.placed.values()].filter(block => block === 'birch_sapling').length, 6);
+    // A log is still a log: naming it plants nothing.
+    assert.equal(cropNamed('oak_log'), undefined);
+    assert.equal(cropNamed('oak sapling')?.block, 'oak_sapling');
+});
+
+test('a sapling is left to grow, and a log cut is just a log cut: the foot is sown back by whoever fells the whole tree', async () => {
+    const { dig, calls, items } = farm({ '0,63,0': { name: 'dirt' }, '0,64,0': { name: 'oak_log' }, '0,65,0': { name: 'oak_log' }, '6,63,0': { name: 'dirt' }, '6,64,0': { name: 'oak_sapling' } });
+    items.push({ name: 'oak_sapling', count: 2 });
+    assert.equal(await dig(6, 64, 0), 'unripe: that oak_sapling is still growing');
+    assert.equal(await dig(0, 64, 0), null);
+    assert.deepEqual(calls, ['dig oak_log']);
+});
+
+test('the tree a log belongs to: every log that touches it, corners included, of the same wood; a giant is nobody\'s to finish', async () => {
+    const { treeFrom } = await import('./compositions/mine.ts');
+    const blocks = new Map<string, string>();
+    // A trunk four high, a branch off its top corner, and a birch right beside it.
+    for (let y = 64; y <= 67; y++) blocks.set(`0,${y},0`, 'acacia_log');
+    blocks.set('1,68,1', 'acacia_log');
+    blocks.set('1,64,0', 'birch_log');
+    const nameAt = (x: number, y: number, z: number) => blocks.get(`${x},${y},${z}`) ?? null;
+    assert.equal(treeFrom(nameAt, { x: 0, y: 65, z: 0 })?.length, 5);
+    assert.equal(treeFrom(nameAt, { x: 1, y: 64, z: 0 })?.length, 1);
+    assert.equal(treeFrom(nameAt, { x: 0, y: 65, z: 0 }, 3), null);
+});
+
+test('a sapling is looked for in the leaves of its tree', async () => {
+    const { game, run } = setup({}, ['oak_leaves']);
+    assert.deepEqual(await run(obtain('oak_sapling', 1)), ['done']);
+    assert.ok(game.calls.includes('mine oak_sapling'), game.calls.join(', '));
+});

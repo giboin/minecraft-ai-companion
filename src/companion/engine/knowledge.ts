@@ -33,6 +33,8 @@ const DIG_LEVELS: Readonly<Record<string, number>> = { stone: 40, deepslate: -10
 const CHANCE_DROPS: readonly { readonly block: string; readonly item: string }[] = [
     { block: 'gravel', item: 'flint' },
     ...['short_grass', 'fern', 'tall_grass', 'large_fern'].map(block => ({ block, item: 'wheat_seeds' })),
+    // A sapling now and then, in the leaves of its tree.
+    ...CROPS.flatMap(crop => (crop.becomes ? [{ block: crop.seed.replace(/_sapling$/, '_leaves'), item: crop.seed }] : [])),
 ];
 
 
@@ -97,8 +99,8 @@ function build(data: GameData): Knowledge {
     const grown = CROPS.filter(crop => data.isBlock(crop.block) && data.hasItem(crop.gives));
     for (let index = drops.length - 1; index >= 0; index--) if (grown.some(crop => crop.block === drops[index]!.block || crop.sprout === drops[index]!.block)) drops.splice(index, 1);
     for (const crop of grown) {
-        // A stem is no source at any age: its fruit is a block of its own, which the game data already knows.
-        if (crop.bears) continue;
+        // A stem or a sapling is no source at any age: the fruit, the tree, are blocks of their own, which the game data already knows.
+        if (crop.ripe === 'other') continue;
         drops.push({ block: kindOf(crop, 'ripe'), item: crop.gives, tools: [] });
         // A ripe plant also gives back what it is sown with.
         if (crop.seed !== crop.gives && data.hasItem(crop.seed)) drops.push({ block: kindOf(crop, 'ripe'), item: crop.seed, tools: [] });
