@@ -5,7 +5,7 @@
 //
 // Everything that decides what a block or a group means is a table below: a new kind of landmark
 // or of site is one line, never a new branch in the code.
-import { CROPS } from './crops.ts';
+import { CROPS, fieldWord } from './crops.ts';
 import type { BlockName, Landmark, Position, Whereabouts } from './types.ts';
 
 // ---- tables -----------------------------------------------------------------------
@@ -163,7 +163,7 @@ function contents(site: Site): string {
     const counts = new Map<string, number>();
     for (const landmark of site.landmarks) {
         if (landmark.kind === 'mark') continue;
-        const label = landmark.detail ? `${landmark.detail} ${landmark.kind}` : landmark.kind.replaceAll('_', ' ');
+        const label = landmark.detail ? `${fieldWord(landmark.detail)} ${landmark.kind}` : landmark.kind.replaceAll('_', ' ');
         counts.set(label, (counts.get(label) ?? 0) + 1);
     }
     return [...counts.entries()].map(([label, count]) => (count > 1 ? `${count} ${label}` : label)).join(', ');
@@ -190,7 +190,7 @@ export function placesView(sites: readonly Site[], position: Position, where: Wh
     const current = siteAt(sites, position, where);
     const far = sites.filter(site => site !== current).map(site => describe(site, null, where));
     if (!current) return { far, here: null };
-    const spots = current.landmarks.map(landmark => (landmark.kind === 'mark' ? landmarkLabel(landmark) : `${landmarkLabel(landmark)} (${landmark.detail ?? landmark.kind.replaceAll('_', ' ')})`));
+    const spots = current.landmarks.map(landmark => (landmark.kind === 'mark' ? landmarkLabel(landmark) : `${landmarkLabel(landmark)} (${landmark.detail ? fieldWord(landmark.detail) : landmark.kind.replaceAll('_', ' ')})`));
     return { far, here: `${describe(current, null, where)}. Its spots: ${spots.join(', ')}` };
 }
 
@@ -231,7 +231,7 @@ export function findPlace(name: string, sites: readonly Site[], position: Positi
         if (kinds.has(site.kind) || named) candidates.push({ key: siteLabel(site), site, at: site.at, label: describe(site, position, where) });
         else {
             for (const landmark of site.landmarks.filter(member => kinds.has(member.kind))) {
-                candidates.push({ key: landmarkLabel(landmark), site, at: landmark.at, label: `${landmarkLabel(landmark)} (the ${landmark.detail ?? landmark.kind.replaceAll('_', ' ')} of ${describe(site, position, where)})` });
+                candidates.push({ key: landmarkLabel(landmark), site, at: landmark.at, label: `${landmarkLabel(landmark)} (the ${landmark.detail ? fieldWord(landmark.detail) : landmark.kind.replaceAll('_', ' ')} of ${describe(site, position, where)})` });
             }
         }
     }

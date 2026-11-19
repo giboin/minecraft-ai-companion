@@ -115,6 +115,15 @@ export const cropOfBlock = (block: string): Crop | undefined => CROPS.find(crop 
 /** What is said to grow, to the player: the fruit of a stem ("melon"), else what the plant gives. */
 export const grownAs = (crop: Crop): string => crop.bears?.fruit ?? crop.gives;
 
+/**
+ * The word a field goes by, from the block sown in it: the one `cropNamed` reads back. A field of
+ * stems is "pumpkins" to everyone, and what the model reads is what it writes next.
+ */
+export const fieldWord = (block: string): string => {
+    const fruit = cropOfBlock(block)?.bears?.fruit;
+    return fruit ? `${fruit}s` : block;
+};
+
 /** The stem a block is the fruit of: a melon is a plain block to break, and yet it grows where it was sown. */
 export const cropBearing = (block: string): Crop | undefined => CROPS.find(crop => crop.bears?.fruit === block);
 

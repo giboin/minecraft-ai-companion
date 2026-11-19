@@ -1,3 +1,4 @@
+import { fieldWord } from './crops.ts';
 import type { ExecutorEvent, Stance, Task, TaskBlockReason, TaskReport } from './types.ts';
 
 /** Chat lines said without the LLM. Each can be overridden in the profile under `progress_lines`. */
@@ -102,7 +103,7 @@ export function describeTask(task: Task): string {
                           ? `build a ${shape.width}x${shape.height} frame of ${task.block}`
                         : shape.kind === 'single'
                           ? `place one ${task.block}`
-                          : `build a ${task.block} ${shape.kind}`;
+                          : `build a ${task.block ? fieldWord(task.block) : task.block} ${shape.kind}`;
             const { where } = task;
             const spot =
                 where.kind === 'here'

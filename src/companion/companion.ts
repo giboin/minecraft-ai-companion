@@ -494,9 +494,14 @@ export class Companion {
         let queueMode = turn.queue;
         let stance = validation.stance;
         if (trigger.kind === 'report') {
-            // Nobody asked anything: the only initiative allowed is a way around a blocked task.
+            // Nobody asked anything: the only initiative allowed is a way around a blocked task, or
+            // handing over what was just obtained. A small model asked to "get me" something often
+            // sends the obtain alone, and only thinks of the give once it holds the thing: that is
+            // the end of what was asked for, not something new.
             const blocked = this.unreported.some(report => report.outcome === 'blocked');
-            if (!blocked || (tasks.length > 0 && ++this.unpromptedTaskTurns > MAX_UNPROMPTED_TASK_TURNS)) tasks = [];
+            const obtained = new Set(this.unreported.flatMap(report => (report.outcome === 'done' && report.task.type === 'obtain' ? report.task.items : [])));
+            const handsOver = tasks.length > 0 && tasks.every(task => task.type === 'give' && task.items !== 'all' && task.items.every(item => obtained.has(item)));
+            if (!handsOver && (!blocked || (tasks.length > 0 && ++this.unpromptedTaskTurns > MAX_UNPROMPTED_TASK_TURNS))) tasks = [];
             if (tasks.length === 0) queueMode = 'keep';
             stance = null;
         }

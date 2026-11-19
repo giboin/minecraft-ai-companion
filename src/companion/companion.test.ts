@@ -228,6 +228,21 @@ test('a finished task does not let the model start something nobody asked for', 
     assert.ok(!game.calls.includes('follow'));
 });
 
+test('handing over what was just obtained is the end of the request, not something nobody asked for', async () => {
+    const { game, model, said, companion } = setup();
+    game.visible.add('oak_log');
+    game.player!.distance = 3;
+    model.script = [
+        turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'oak_log', count: 2 }], reply: 'Getting wood.' }),
+        turn({ queue: 'replace', tasks: [{ type: 'give', item: 'oak_log', count: 2 }], reply: 'Here you go.' }),
+        turn({ reply: 'All yours.' }),
+    ];
+    await companion.onPlayerMessage('louis', 'get me two logs');
+    await until(() => said.includes('All yours.'), 'the second report');
+    assert.equal(game.given.oak_log, 2);
+    assert.ok(said.includes('Here you go.'));
+});
+
 test('after a death the bot goes back to where it died, and the player hears about it', async () => {
     const { game, model, history, said, companion } = setup();
     model.script = [turn({ reply: 'I died, going back for my things.' }), turn({ reply: 'Got them.' }), turn({ reply: 'Got them.' })];

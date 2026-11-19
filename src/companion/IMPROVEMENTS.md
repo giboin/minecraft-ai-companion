@@ -30,3 +30,6 @@ Notes from play sessions, not yet worked on.
 
 - Review where everything is fully deterministic and where AI could make things more natural or
   customisable, without bringing abnormal behaviours.
+- Decision models ("System One" models such as Jev) to choose tasks: the engine proposes what is
+  feasible, the model chooses, with a confidence signal. See
+  [DECISION_MODELS.md](../../DECISION_MODELS.md).
