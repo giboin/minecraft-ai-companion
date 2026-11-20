@@ -1,0 +1,85 @@
+# Decision models ("System One" models) and the companion
+
+Research notes from 2026-11-19. Nothing here is implemented or measured on our bot.
+
+## The question
+
+Would a decision model such as Jev pick tasks better than our current brain, a small local
+conversational LLM whose output is constrained by a JSON schema?
+
+## What these models are
+
+A decision model does not generate text. It reads a state (text) and one or more closed questions,
+each with an explicit list of options, and returns the chosen option and a probability for each
+option, in a single forward pass. The models share one HTTP protocol, called SystemOne.
+
+- **Jev** (iajev.com, TypeSafe): hosted and paid, 2 to 8 choices, 8,000 characters of context.
+  Not usable for us as is: the brain is local by design.
+- **Open weights, runnable locally** (mostly Apache 2.0): Perplexity Decider 27B, Decision 3.0
+  (0.6B to 27B), Jebadiah 4B, Kev (0.8B to 9B), Mapika Decider (2B, 4B and larger).
+- **Small encoders** (140M to 420M parameters, BERT family): Laya, Julia-1, GLiNER-Decide. They are
+  meant to be fine-tuned on one's own task.
+- **Same idea in research**: SayCan scores a closed list of skills by LLM likelihood times a
+  feasibility score. XENON, on Minecraft, removes actions that keep failing from the candidates
+  the LLM may choose from.
+
+## What the measurements say
+
+Only one comparison was found: a blogger's synthetic benchmark (168 cases, 3 to 4 options, written
+with AI help, no independent human annotation). Treat it as a snapshot.
+
+| Model | Accuracy |
+|---|---|
+| Perplexity Decider 27B, Decision 3.0 27B | 99.4 % |
+| Jev (hosted) | 97.6 % |
+| Jebadiah 4B | 90.5 % |
+| Kev 9B | 88.1 % |
+| Mapika Decider 4B | 87.5 % |
+| Stock Qwen 4B, read through its answer-token probabilities | 74.4 % |
+
+- **Dedicated training matters.** At 4B, a decision model is 13 to 16 points above a stock LLM of
+  the same size read through its token probabilities.
+- **Nobody compared against schema-constrained JSON output**, which is what we do. The gain for us
+  is unknown.
+- **Calibration is fragile.** The best model answered 0.73 for an event with a 1-in-4 chance, and
+  Mapika's own model card reports poor calibration on its sample.
+
+## What it means for the companion
+
+- **Our decision is not one choice in a short list.** The brain emits a list of tasks with
+  parameters (which item, how many, which shape, where). Schema-constrained decoding is already a
+  chain of closed choices, token by token.
+- **One pass only.** Mapika's card says it: multi-step tasks are not solved by reading harder. The
+  benchmarks test 3 or 4 options, not a choice among hundreds of items.
+- **The bot still has to talk.** The reply to the player needs a generative model, so a decision
+  model would come beside the current one, not instead of it.
+- **Integration cost.** These models run behind their own Python server. Loading them in LM Studio
+  is not confirmed (Mapika mentions GGUF builds, without instructions).
+
+## Ideas worth trying
+
+1. **The engine proposes, the model chooses.** Today the LLM generates and `validate.ts` refuses.
+   The reverse: narrow the schema at each turn to the tasks the dry run accepts in the current
+   world, so the model can only pick something feasible. This needs no new model.
+2. **A confidence signal.** Read the token probabilities (`logprobs`) of the local model on the task
+   choice, and ask the player when it is low, instead of trying a doubtful task.
+3. **A local 4B decision model for the kind of request** (order, question, chat, unclear), the
+   current model keeping the parameters and the reply.
+
+## Before any of it
+
+- Check in `bots/<name>/events.jsonl` (`node scripts/events.ts --summary`) that wrong task choices
+  and REJECTED turns are a large share of the failures.
+- Build a small set of our own cases (player messages and the tasks expected) and compare each
+  candidate against the current brain on it.
+
+## Sources
+
+- [Jev](https://iajev.com/fr/)
+- [Which Jev-like AI Decision/Classifier Model Is Best? (akitaonrails)](https://akitaonrails.com/en/2026/10/10/which-jev-like-ai-decision-classifier-model-is-best/)
+- [Mapika decider-2b model card](https://huggingface.co/Mapika/decider-2b)
+- [SayCan](https://arxiv.org/pdf/2204.01691.pdf)
+- [SayCanPay](https://arxiv.org/html/2308.12682v2)
+- [XENON: Experience-based Knowledge Correction for Robust Planning in Minecraft](https://arxiv.org/pdf/2505.24157)
+- [DEPS: Describe, Explain, Plan and Select](https://arxiv.org/html/2302.01560v3)
+- [LM Studio structured output](https://lmstudio.ai/docs/developer/core/structured-output)
