@@ -42,6 +42,26 @@ false andy`, a few hundred blocks from the last spot.
   the MindServer socket (port 8080). The agent restarts and resumes its persisted queue; the journal
   shows `restart`, `exit`, a new `session`, and `resumed_mid_task` when a task was running.
 
+## Looking at the world from outside the bot
+
+`node scripts/scout.ts` joins as a second player, a spectator, answers one question and leaves
+(two or three seconds). Everything else here goes through the bot; this reads what the game
+holds, from chunks just received, and still works when the bot is stuck or deaf to `!stop`.
+
+```sh
+node scripts/scout.ts bot                          # where it is, what it stands in and holds, whether it moves
+node scripts/scout.ts at 120 64 -30                # the block, its six neighbours, properties, light and sky light
+node scripts/scout.ts find "iron_ore|log$" --radius 12   # around the bot, nearest first
+node scripts/scout.ts layers --radius 3 --height 2 # the blocks around the bot, one grid per level
+node scripts/scout.ts entities cow --radius 24     # mobs, players, items on the ground
+node scripts/scout.ts run "/time set day" "/tp andy 0 80 0"   # server commands, without the bot
+```
+
+`find`, `layers` and `entities` are centred on the bot, or on `--around <x> <y> <z>` (with
+`--in the_nether`) or `--around <player>`. `--json` on all of them. The light of a solid block is
+0: read the light of the air cell next to it. Compare with what the bot believes (`!state`, the
+reason of a refusal) when the two may differ: light after digging, water, what a build left.
+
 ## Monitoring
 
 Everything goes through the monitor (`src/companion/monitor/`): written to
@@ -87,8 +107,8 @@ Fix at the layer where the fault is (see CLAUDE.md), then try again from a clean
 
 - A periodic vitals record in the journal (position, health, food, held item, task), not only in
   the context of warnings.
-- Checking a build from outside: read the real blocks where the pattern was laid out and compare
-  them to the expected shape, instead of trusting the bot's own report.
+- Checking a build from outside: `scripts/scout.ts` reads the real blocks; comparing them to the
+  expected shape of the pattern is still done by eye.
 - Replayable scenarios: a setup of `/tp` and `/give` commands plus a message, rerun with `ask.ts`
   as live regression tests beside `fake_game.ts`.
 - A live panel in the MindServer UI fed by `companion-event`; `render_bot_view: true` in
