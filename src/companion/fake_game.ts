@@ -61,10 +61,13 @@ export class FakeGame implements Skills, WorldView {
 
     /** Where the tree a log is taken from stands, for whoever asks to be told of trees felled. */
     stump: Position = { x: 3, y: 64, z: 3 };
+    logsPerTree = 5;
 
     mine(blocks: readonly BlockName[], asked: ItemName, count: number, felled?: (stump: Stump) => void) {
         const sapling = asked.replace(/_log$/, '_sapling');
         if (felled && sapling !== asked) felled({ feet: [this.stump], sapling });
+        // A whole tree comes down, whatever was asked for.
+        if (felled && sapling !== asked) count = Math.max(count, this.logsPerTree);
         const block = blocks.find(b => this.visible.has(b));
         // A ripe crop gives what it gives; what the engine knows the block to give, by luck too (a
         // sapling from leaves), is given when asked for; anything else is looked up in the game data.

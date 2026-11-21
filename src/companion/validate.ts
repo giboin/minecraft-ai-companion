@@ -513,7 +513,7 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
                 const lacking = result.stuck.kind === 'has' ? (result.stuck.items[0] ?? first) : first;
                 return unobtainable(first, lacking, context);
             }
-            return { type: 'obtain', items: resolved.items, count, ...(request.replant === true ? { replant: true as const } : {}) };
+            return { type: 'obtain', items: resolved.items, count, ...(typeof request.trees === 'number' ? { trees: request.trees } : {}) };
         }
         case 'give':
         case 'store': {

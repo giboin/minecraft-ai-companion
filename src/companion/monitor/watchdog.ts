@@ -52,6 +52,8 @@ export interface Sample {
     readonly air: number;
     /** A task is in the queue. */
     readonly busy: boolean;
+    /** How many items are in the bags: more of them is something gained, however long the gesture that brings them in. */
+    readonly carried?: number;
     /** True while the path-finder is after a goal: a long walk is silent until it ends, and is no drift. */
     readonly walking?: boolean;
     /** How late this sample came, beyond its interval: time the process spent unable to do anything else. */
@@ -111,6 +113,7 @@ export class Watchdog {
     private anchor: Position | null = null;
     private lastAdvance = 0;
     private lastProgress = 0;
+    private carried: number | null = null;
     private stuckWarned = false;
     private noProgressWarned = false;
     private lastHeard = 0;
@@ -228,6 +231,11 @@ export class Watchdog {
         if (!this.anchor || far(this.anchor, sample.at) >= this.limits.stuckDistance) {
             this.anchor = sample.at;
             this.advanced(now);
+        }
+        // A long gesture (a big tree felled log by log) reports nothing until it ends: what comes into the bags says it is getting somewhere.
+        if (sample.carried !== undefined) {
+            if (this.carried !== null && sample.carried > this.carried) this.gained(now);
+            this.carried = sample.carried;
         }
         if (this.busy) {
             // Where it stood when the last gesture was heard: the first sample after it.

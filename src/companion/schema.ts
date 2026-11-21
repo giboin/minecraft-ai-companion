@@ -28,8 +28,8 @@ export const TASK_REQUESTS = [
             type: Type.Literal('obtain'),
             item: Type.String(),
             count: Count,
-            // Left out by the model: trees felled and sown back are asked for through the "fell_and_replant" pattern.
-            replant: Type.Optional(Type.Boolean()),
+            // Left out by the model: that many whole trees felled and sown back, asked for through the "fell_and_replant" pattern.
+            trees: Type.Optional(Type.Integer({ minimum: 1, maximum: 64 })),
         },
         strict,
     ),

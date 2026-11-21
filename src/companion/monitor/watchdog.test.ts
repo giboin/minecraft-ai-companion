@@ -74,6 +74,14 @@ describe('watchdog', () => {
         assert.deepEqual(warned, [...Array<string>(5).fill('long_walk'), 'no_progress']);
     });
 
+    it('does not call it no progress while the bags fill up, however long the gesture', () => {
+        const dog = new Watchdog();
+        dog.observe({ type: 'task_started', task }, 0);
+        let warned: string[] = [];
+        for (let t = 0; t <= 400_000; t += 10_000) warned = [...warned, ...codes(dog.sample(sample(t, (t / 10_000) % 3, { carried: t / 10_000 })))];
+        assert.deepEqual(warned.filter(code => code === 'no_progress'), []);
+    });
+
     it('warns on the same brick failing on the same target, not on different targets', () => {
         const dog = new Watchdog();
         const fail = (target: string, t: number) => codes(dog.observe({ type: 'brick', brick: 'break', target, ok: false, why: 'out_of_reach', detail: '', took: 5 }, t));

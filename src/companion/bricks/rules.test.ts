@@ -70,7 +70,14 @@ function world(blocks: Record<string, string> = {}) {
     /** Dig a block and say which rule refused, or null when it went through. */
     const dig = async (x: number, y: number, z: number): Promise<string | null> => {
         try {
-            await typed.dig(at(x, y, z) as never);
+            // From an arm's length away when it is further than that: the walk up to a block is not what these are about.
+            const stood = typed.entity.position;
+            if (Math.hypot(x + 0.5 - stood.x, z + 0.5 - stood.z) > 4) typed.entity.position = new Vec3(x - 1.5, stood.y, z + 0.5);
+            try {
+                await typed.dig(at(x, y, z) as never);
+            } finally {
+                typed.entity.position = stood;
+            }
             return null;
         } catch (err) {
             assert.ok(err instanceof Refused, String(err));
@@ -247,6 +254,33 @@ test('careful walk: short drops, no leap into water, no jump over a gap, nothing
     const strict = { maxDropDown: 1, infiniteLiquidDropdownDistance: false, allowParkour: false, blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>() };
     bot.pathfinder.setMovements(strict as never);
     assert.equal(strict.maxDropDown, 1);
+});
+
+test('footing: on top of a pillar the bot digs from under its feet, there being no stepping aside', async () => {
+    // Standing at 64 on a block of dirt, itself on stone.
+    const pillar = world({ '0,63,0': 'dirt', '0,62,0': 'stone' });
+    // Nothing beside it on any side: there is nowhere to step aside to, it comes down it.
+    assert.equal(await pillar.dig(0, 63, 0), null);
+    // Ground beside it, and it is a block like any other: not from under the feet.
+    const ground = world({ '0,63,0': 'dirt', '1,63,0': 'dirt', '0,62,0': 'stone' });
+    assert.equal(await ground.dig(0, 63, 0), 'footing: I am standing on that dirt');
+    // Unless the bot put it there itself.
+    ground.map.set('0,63,0', 'air');
+    ground.items.push({ name: 'dirt', count: 1 });
+    assert.equal(await ground.place('dirt', [0, 62, 0], [0, 1, 0]), null);
+    assert.equal(await ground.dig(0, 63, 0), null);
+    // Over a void, never: the fall is not one block.
+    const ledge = world({ '0,63,0': 'dirt' });
+    assert.equal(await ledge.dig(0, 63, 0), 'footing: I am standing on that dirt');
+});
+
+test('reach: nothing is broken from further than an arm reaches, the game would refuse it without a word', async () => {
+    const tall = world({ '0,70,0': 'stone', '0,69,0': 'stone', '2,64,0': 'stone' });
+    tall.hold('iron_pickaxe');
+    // Eyes at 65.6: the underside of a block at 69 is 3.4 away, that of one at 72 is 6.4.
+    tall.map.set('0,72,0', 'stone');
+    assert.equal(await tall.dig(0, 69, 0), null);
+    assert.match((await tall.dig(0, 72, 0)) ?? '', /^reach: that stone is out of reach, 6\.4 blocks away$/);
 });
 
 test('light is worked out from the torches around: the game does not send it again after a chunk is loaded', () => {

@@ -43,11 +43,16 @@ export function spotsAside(at: CellView, feet: Position, toDig: ReadonlySet<stri
 async function stepOff(bot: CompanionBot, toDig: ReadonlySet<string>): Promise<boolean> {
     const { x, y, z } = bot.entity.position;
     const feet = { x: Math.floor(x), y: Math.floor(y + 0.01), z: Math.floor(z) };
-    for (const spot of spotsAside(cell => bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z)), feet, toDig)) {
-        await bricks.goTo(bot, { cell: spot, within: 0 }, bricks.LIGHT_FOOTED);
-        const now = bot.entity.position;
-        if (Math.floor(now.x) !== feet.x || Math.floor(now.z) !== feet.z) return true;
-        if (bot.interrupt_code) return false;
+    const spots = spotsAside(cell => bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z)), feet, toDig);
+    // Without breaking anything first; then through what is in the way: off a pillar under a tree,
+    // the step down passes through its leaves.
+    for (const gait of [bricks.LIGHT_FOOTED, bricks.DETERMINED]) {
+        for (const spot of spots) {
+            await bricks.goTo(bot, { cell: spot, within: 0 }, gait);
+            const now = bot.entity.position;
+            if (Math.floor(now.x) !== feet.x || Math.floor(now.z) !== feet.z) return true;
+            if (bot.interrupt_code) return false;
+        }
     }
     return false;
 }

@@ -165,6 +165,19 @@ const SOWN = /seeds$|^carrot$|^potato$|^sugar_cane$|^nether_wart$|^cocoa_beans$/
  * Wrap the hands of a bot. Safe to call again: it is done once. From then on every dig,
  * placement, click and blow of this bot passes the rules in force, whoever asks for it.
  */
+/** How long a dig waits for the feet to touch down. */
+const LANDING_MS = 900;
+
+/**
+ * Feet on the ground before a block is broken: in the air the game breaks it five times slower,
+ * and a dig begun in the middle of a jump (pillaring up a trunk) is paid at that price to the
+ * end. In water or on a ladder there is no landing to wait for.
+ */
+async function landed(bot: BrickBot): Promise<void> {
+    const body = ((bot as { entity?: unknown }).entity ?? {}) as { onGround?: boolean; isInWater?: boolean };
+    for (const started = Date.now(); body.onGround === false && !body.isInWater && Date.now() - started < LANDING_MS; ) await new Promise(resolve => setTimeout(resolve, 50));
+}
+
 export function installHands(bot: BrickBot): void {
     if (installed.has(bot)) return;
     installed.add(bot);
@@ -185,7 +198,7 @@ export function installHands(bot: BrickBot): void {
             if (refused) return settles ? Promise.reject(refused) : undefined;
             // A block is broken with what it calls for, whoever asks: see tools.ts.
             if (act?.kind === 'dig' && settles) {
-                return holding(act.block).then(() => {
+                return holding(act.block).then(() => landed(bot)).then(() => {
                     trace(bot, { type: 'dug', block: act.block.name, at: cellOf(act.block) ?? '?', holding: bot.heldItem?.name ?? 'nothing' });
                     return go(act, args);
                 });

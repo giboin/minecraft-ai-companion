@@ -11,7 +11,7 @@ import * as senses from './senses.ts';
 import { traced } from './trace.ts';
 
 export { addRule, hasPermit, installHands, permitted, Refused, refusals, rulesInForce, type Act, type Rule } from './hands.ts';
-export { BURROW, enforceCaution, CAUTION, CLEARING, HAZARD, keepOwnBlocks, penned, spared, type OwnStore } from './rules.ts';
+export { BURROW, enforceCaution, CAUTION, CLEARING, HAZARD, keepOwnBlocks, ownBlocksOf, penned, spared, type OwnStore } from './rules.ts';
 export { traceTo, type Trace } from './trace.ts';
 export { halt, DETERMINED, DROWNING, LIGHT_FOOTED, type Destination, type Gait } from './move.ts';
 export { TOP } from './blocks.ts';

@@ -376,7 +376,7 @@ export class Agent {
         monitor.startSampling(
             () => {
                 const here = at();
-                return here ? { now: Date.now(), at: here, health: bot.health, food: bot.food, air: bot.oxygenLevel ?? 20, busy: companion.currentTask() !== null, walking: Boolean(bot.pathfinder?.goal) } : null;
+                return here ? { now: Date.now(), at: here, health: bot.health, food: bot.food, air: bot.oxygenLevel ?? 20, busy: companion.currentTask() !== null, carried: bot.inventory.items().reduce((sum, stack) => sum + stack.count, 0), walking: Boolean(bot.pathfinder?.goal) } : null;
             },
             () => {
                 const keys = Object.entries((bot.controlState ?? {}) as unknown as Record<string, unknown>).flatMap(([key, held]) => (held === true ? [key] : []));

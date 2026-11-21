@@ -338,9 +338,9 @@ test('a pattern goes beside the shelter built earlier in the same turn', () => {
 test('trees felled to be sown back: the pattern says so on its "obtain", which the model does not write', () => {
     const expansion = call(known('fell_and_replant'), { trees: 2 });
     const [fell] = expansion.ok ? expansion.tasks : [];
-    assert.deepEqual(fell?.type === 'obtain' ? [fell.count, fell.replant, fell.items.includes('oak_log')] : expansion, [8, true, true]);
+    assert.deepEqual(fell?.type === 'obtain' ? [fell.trees, fell.items.includes('oak_log')] : expansion, [2, true]);
     const plain = resolveTask({ type: 'obtain', item: 'wood', count: 8 }, { data, world: new FakeGame(), player: 'louis', knownPlaces: [], hasRoom: false });
-    assert.equal(typeof plain !== 'string' && 'replant' in plain, false);
+    assert.equal(typeof plain !== 'string' && 'trees' in plain, false);
 });
 
 test('a refused "obtain" says what to ask for instead', () => {

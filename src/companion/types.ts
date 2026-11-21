@@ -83,7 +83,7 @@ export interface Position {
     readonly z: number;
 }
 
-/** Where a tree stood, and the sapling that goes back there: one cell, or the square of a tree that only grows from four. */
+/** Where a tree stood, and the sapling that goes back there: one cell, or the square of a tree that only grows from four; no cell for a tree that cannot be sown back. */
 export interface Stump {
     readonly feet: readonly Position[];
     readonly sapling: BlockName;
@@ -92,10 +92,11 @@ export interface Stump {
 /** A task as the executor runs it: names resolved, quantities and player filled in. */
 export type Task =
     /**
-     * `replant`: every tree felled for it is sown back, one tree at a time. `stumps` are the trees
-     * begun and not sown back yet, kept with the task so that a restart still owes them.
+     * `trees`: that many whole trees are felled, whatever logs they give, and each is sown back
+     * before the next. `felled` counts those begun, `stumps` are the ones not sown back yet: both
+     * are kept with the task, so that a restart neither forgets a tree nor fells one too many.
      */
-    | { readonly type: 'obtain'; readonly items: readonly ItemName[]; readonly count: number; readonly replant?: true; readonly stumps?: readonly Stump[] }
+    | { readonly type: 'obtain'; readonly items: readonly ItemName[]; readonly count: number; readonly trees?: number; readonly felled?: number; readonly stumps?: readonly Stump[] }
     | { readonly type: 'give'; readonly items: readonly ItemName[] | 'all'; readonly count: number | null; readonly player: string }
     | { readonly type: 'store'; readonly items: readonly ItemName[] | 'all'; readonly count: number | null }
     | { readonly type: 'come'; readonly player: string }

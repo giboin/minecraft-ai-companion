@@ -565,25 +565,26 @@ export class Engine {
         return `e${++this.entries}`;
     }
 
-    /** A tree begun: its saplings are owed from now on, and written down at once, whatever becomes of the gesture. */
+    /** A tree begun: it counts from now on and its saplings are owed, written down at once, whatever becomes of the gesture. */
     private owe(stump: Stump): void {
         const task = this.queue[0];
         if (task?.type !== 'obtain') return;
-        this.queue[0] = { ...task, stumps: [...(task.stumps ?? []), stump] };
+        this.queue[0] = { ...task, felled: (task.felled ?? 0) + 1, ...(stump.feet.length > 0 ? { stumps: [...(task.stumps ?? []), stump] } : {}) };
         this.deps.persist(this.state());
     }
 
     /**
-     * Trees felled to be sown back, the way a player does it: one tree, then its saplings, found
-     * in the leaves nearest to where it stood (its own) and further off when those give none, put
-     * back at its foot; then the next tree. What is owed is sown first, so that a restart or a
-     * reflex in the middle leaves no tree behind.
+     * Whole trees felled and sown back, the way a player does it: one tree, then its saplings
+     * (looked for in its own leaves by the gesture, further off here when those gave none) put
+     * back at its foot; then the next tree. Trees are counted, not logs. What is owed is sown
+     * first, so that a restart or a reflex in the middle leaves no tree behind.
      */
     private async fell(task: Extract<Task, { type: 'obtain' }>, run: Run): Promise<Verdict> {
         for (;;) {
             const current = this.queue[0];
-            const [stump, ...rest] = current?.type === 'obtain' ? (current.stumps ?? []) : [];
-            if (current?.type === 'obtain' && stump) {
+            if (current?.type !== 'obtain') return 'cancelled';
+            const [stump, ...rest] = current.stumps ?? [];
+            if (stump) {
                 const sown = await this.pursue(all(stump.feet.map(foot => cell(foot, [stump.sapling]))), run, { subject: stump.sapling });
                 if (sown === 'cancelled') return sown;
                 const { stumps: _sown, ...settled } = current;
@@ -592,11 +593,18 @@ export class Engine {
                 if (sown !== 'done') return sown;
                 continue;
             }
-            const carried = task.items.reduce((sum, item) => sum + (this.deps.world.inventory()[item] ?? 0), 0);
-            if (carried >= task.count) return 'done';
+            const felled = current.felled ?? 0;
+            if (felled >= (task.trees ?? 1)) return 'done';
             // One more log is one more tree: the gesture sees through the tree it begins.
+            const carried = task.items.reduce((sum, item) => sum + (this.deps.world.inventory()[item] ?? 0), 0);
             const verdict = await this.pursue(has(task.items, carried + 1), run, { sowBack: true });
             if (verdict !== 'done') return verdict;
+            // Logs that came from no tree the gesture could tell (a giant, taken log by log) count as one all the same: the task ends.
+            const after = this.queue[0];
+            if (after?.type === 'obtain' && (after.felled ?? 0) === felled) {
+                this.queue[0] = { ...after, felled: felled + 1 };
+                this.deps.persist(this.state());
+            }
         }
     }
 
@@ -604,7 +612,7 @@ export class Engine {
         const { world, places } = this.deps;
         switch (task.type) {
             case 'obtain':
-                return task.replant ? this.fell(task, run) : this.pursue(has(task.items, task.count), run);
+                return task.trees ? this.fell(task, run) : this.pursue(has(task.items, task.count), run);
             case 'give': {
                 if (world.distanceToPlayer(task.player) === null) return Promise.resolve(blocked('player_not_found', task.player));
                 return this.hand(task.items, task.count, { player: task.player }, run);

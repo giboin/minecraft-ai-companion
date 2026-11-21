@@ -34,6 +34,30 @@ export const BURROW = 'burrow';
 /** The rules of movement already told not to dig underfoot: the same ones may be handed over again. */
 const keptOnFooting = new WeakSet<object>();
 
+/** How far from the eyes the game lets a block be broken: its reach, and the bit more it forgives. */
+const BREAK_REACH = 5.4;
+const EYES = 1.62;
+
+/**
+ * Nothing is broken from further than an arm reaches. The game refuses it without a word: the
+ * client takes the block for gone, the block stays, and whoever asked goes on as if it were done
+ * (the top logs of a tall tree, "felled" from the ground and left hanging). Refused here, the
+ * walk has to come closer first.
+ */
+export const reach: Rule = {
+    name: 'reach',
+    before(bot, act) {
+        const block = dig(act);
+        if (!block) return null;
+        const eyes = bot.entity.position.offset(0, EYES, 0);
+        // To the nearest point of the block, as the game measures it.
+        const nearest = (eye: number, low: number) => Math.max(low, Math.min(eye, low + 1));
+        const { x, y, z } = block.position;
+        const away = Math.hypot(eyes.x - nearest(eyes.x, x), eyes.y - nearest(eyes.y, y), eyes.z - nearest(eyes.z, z));
+        return away > BREAK_REACH ? `that ${block.name} is out of reach, ${away.toFixed(1)} blocks away` : null;
+    },
+};
+
 /** Never dig the block one stands on: what is under it is not known, and it may be a cave or lava. */
 export const footing: Rule = {
     name: 'footing',
@@ -41,6 +65,12 @@ export const footing: Rule = {
         const block = dig(act);
         // Digging in to hide is the one case where going straight down is the right thing.
         if (!block || !bot.entity.onGround || hasPermit(bot, BURROW)) return null;
+        // On top of a pillar there is no stepping aside, and no unknown under it either: one comes
+        // down it block by block. A pillar is a block the bot put down itself, or one with nothing
+        // beside it on any side; and what is under it has to be solid, so that the fall is one block.
+        const below = bot.blockAt(block.position.offset(0, -1, 0));
+        const alone = SIDES.every(way => bot.blockAt(block.position.plus(way))?.boundingBox !== 'block');
+        if (below?.boundingBox === 'block' && same(block.position, groundOf(bot)) && (alone || ownOf(bot).has(keyOf(block.position)))) return null;
         return same(block.position, groundOf(bot)) ? `I am standing on that ${block.name}` : null;
     },
     // Told to the path-finder too: going straight down by digging out the block underfoot is
@@ -127,6 +157,9 @@ export function keepOwnBlocks(bot: BrickBot, store: OwnStore): void {
     for (const key of store.load()) own.add(key);
     ownStores.set(bot, store);
 }
+
+/** The cells of the blocks the bot put down itself, as "x,y,z". */
+export const ownBlocksOf = (bot: BrickBot): ReadonlySet<string> => ownOf(bot);
 
 const saveOwn = (bot: BrickBot): void => ownStores.get(bot)?.save([...ownOf(bot)]);
 const keyOf = (at: Vec3) => `${at.x},${at.y},${at.z}`;
@@ -570,7 +603,7 @@ export const torch: Rule = {
 };
 
 /** The rules of caution, in the order they are asked. */
-export const CAUTION: readonly Rule[] = [footing, flood, caveIn, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, breeders, hazard, carefulWalk, trample, wary, torch, replant];
+export const CAUTION: readonly Rule[] = [reach, footing, flood, caveIn, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, breeders, hazard, carefulWalk, trample, wary, torch, replant];
 
 let enforced = false;
 

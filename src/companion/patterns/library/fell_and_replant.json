@@ -7,6 +7,6 @@
         "trees": { "default": 3, "min": 1, "max": 10, "doc": "How many trees." }
     },
     "steps": [
-        { "type": "obtain", "item": "wood", "count": "=trees * 4", "replant": true }
+        { "type": "obtain", "item": "wood", "count": "=trees", "trees": "=trees" }
     ]
 }

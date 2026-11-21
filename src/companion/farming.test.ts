@@ -10,7 +10,7 @@ import type { BrickBot } from './bricks/types.ts';
 import { cropKind, cropNamed } from './crops.ts';
 import { Engine } from './engine/engine.ts';
 import { data, FakeGame } from './fake_game.ts';
-import { describeReport } from './progress.ts';
+import { describeReport, describeTask } from './progress.ts';
 import { shapeCells } from './shapes.ts';
 import type { Turn } from './schema.ts';
 import type { ExecutorEvent, Task, TaskReport } from './types.ts';
@@ -328,7 +328,14 @@ function farm(blocks: Record<string, { name: string; age?: number }>) {
     installHands(typed);
     const dig = async (x: number, y: number, z: number): Promise<string | null> => {
         try {
-            await typed.dig(blockAt(new Vec3(x, y, z)) as never);
+            // From an arm's length away when it is further than that: the walk up to a block is not what these are about.
+            const stood = typed.entity.position;
+            if (Math.hypot(x + 0.5 - stood.x, z + 0.5 - stood.z) > 4) typed.entity.position = new Vec3(x - 1.5, stood.y, z + 0.5);
+            try {
+                await typed.dig(blockAt(new Vec3(x, y, z)) as never);
+            } finally {
+                typed.entity.position = stood;
+            }
             return null;
         } catch (err) {
             assert.ok(err instanceof Refused, String(err));
@@ -620,18 +627,20 @@ test('a dark oak only grows from four saplings: a plantation of whole squares, a
     assert.deepEqual(feetOf(logs, dark, nameAt), []);
 });
 
-test('trees felled to be sown back: one tree, its sapling from the leaves, put back at its foot, then the next', async () => {
+test('trees felled to be sown back: trees are counted, each one sown back from the leaves before the next', async () => {
     const plain = setup({}, ['oak_log']);
     assert.deepEqual(await plain.run(obtain('oak_log', 2)), ['done']);
     assert.equal(plain.game.placed.size, 0);
     const sown = setup({}, ['oak_log', 'oak_leaves']);
     sown.game.groundLevel = 64;
     sown.game.placed.set('3,63,3', 'dirt');
-    assert.deepEqual(await sown.run({ type: 'obtain', items: ['oak_log'], count: 2, replant: true }), ['done']);
+    assert.deepEqual(await sown.run({ type: 'obtain', items: ['oak_log'], count: 2, trees: 2 }), ['done']);
     // The tree, then its sapling out of the leaves and back at its foot, and only then the next tree.
     assert.deepEqual(sown.game.calls, ['mine oak_log', 'mine oak_sapling', 'build', 'mine oak_log']);
     assert.equal(sown.game.blockAt(sown.game.stump), 'oak_sapling');
-    assert.deepEqual(sown.reports.map(report => 'stumps' in report.task), [false]);
+    // Two trees, whatever logs they gave: five each here, where a count of logs would have stopped at one tree.
+    assert.equal(sown.game.inv.oak_log, 10);
+    assert.deepEqual(sown.reports.map(report => [describeTask(report.task), 'stumps' in report.task]), [['fell 2 trees and sow them back', false]]);
     const { inCrown } = await import('./compositions/mine.ts');
     const trunk = [0, 1, 2, 3].map(up => ({ x: 0, y: 64 + up, z: 0 }));
     assert.deepEqual([inCrown({ x: 2, y: 69, z: -3 }, trunk), inCrown({ x: 4, y: 66, z: 0 }, trunk)], [true, false]);

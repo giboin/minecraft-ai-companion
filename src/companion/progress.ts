@@ -68,6 +68,7 @@ function itemsLabel(items: readonly string[] | 'all'): string {
 export function describeTask(task: Task): string {
     switch (task.type) {
         case 'obtain':
+            if (task.trees) return `fell ${task.trees} tree${task.trees > 1 ? 's' : ''} and sow ${task.trees > 1 ? 'them' : 'it'} back`;
             return `obtain ${task.count} ${itemsLabel(task.items)}`;
         case 'give':
             return `give ${task.count ?? 'all'} ${itemsLabel(task.items)} to ${task.player}`;
