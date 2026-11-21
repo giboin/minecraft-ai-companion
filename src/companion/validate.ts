@@ -1,6 +1,6 @@
 import { type Family, familyNamed, resolveItem } from './items.ts';
 import { dryRun } from './engine/dry_run.ts';
-import { cropNamed, CROPS, grownAs } from './crops.ts';
+import { cropNamed, cropOfBlock, CROPS, grownAs } from './crops.ts';
 import { LIVESTOCK, type Livestock, livestockNamed, PEN_REACH } from './livestock.ts';
 import { knowledgeOf } from './engine/knowledge.ts';
 import { type Obstacle, obstacleTo, scarceBehind } from './engine/obstacle.ts';
@@ -9,7 +9,7 @@ import { expand, type PlainRequest } from './patterns/expand.ts';
 import { isChoice, isScript, type Pattern } from './patterns/schema.ts';
 import { chooseSite, CLEAR_LIMIT, terrainCells } from './site.ts';
 import { coversOf, liquidBeside, openGroundProblem, roomProblem, underGround } from './room.ts';
-import { type Box, BUILD_LIMITS, type Shape, shapeCells, shapeProblem } from './shapes.ts';
+import { type Box, BUILD_LIMITS, type Shape, shapeCells, shapeProblem, toWorld } from './shapes.ts';
 import { type PlaceFound, placeKey } from './places.ts';
 import type { TaskRequest, Turn } from './schema.ts';
 import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type DigLocation, type GameData, type ItemName, type Position, type Stance, type Task, type Whereabouts, type WorldView } from './types.ts';
@@ -422,6 +422,32 @@ function knownSpot(where: BuildLocation, context: ValidationContext): Position |
 }
 
 /**
+ * Building right on a spot removes what stands there, and what stands there may be what was
+ * just planted: a field, a square of saplings. Nobody means that by "a bit further": it is
+ * refused, and the nearest clear spot offered instead.
+ */
+function plantedProblem(tasks: readonly Task[], request: Extract<TaskRequest, { type: 'do' }>, context: ValidationContext): string | null {
+    const { world } = context;
+    const first = tasks.find(task => task.type === 'build' && task.site?.exact === true && task.site.footprint !== undefined);
+    if (first?.type !== 'build' || !first.site?.footprint) return null;
+    const spot = knownSpot(first.where, context);
+    if (!spot) return null;
+    const frame = { origin: { x: Math.floor(spot.x), y: Math.floor(spot.y), z: Math.floor(spot.z) }, facing: request.direction ?? world.facing() };
+    const { min, max } = first.site.footprint;
+    const planted = new Set<string>();
+    for (let right = min[0]; right <= max[0]; right++) {
+        for (let forward = min[2]; forward <= max[2]; forward++) {
+            for (let up = 0; up <= Math.max(max[1], 1); up++) {
+                const crop = cropOfBlock(world.blockAt(toWorld(frame, right, up, forward)) ?? '');
+                if (crop) planted.add(crop.block);
+            }
+        }
+    }
+    if (planted.size === 0) return null;
+    return `Building "${request.pattern}" right there ("site":"exact") would tear out what is planted there (${[...planted].join(', ')}). Leave "site" null: it then goes on the nearest clear spot beside it. Keep "exact" only if the player asked for what is planted there to be replaced.`;
+}
+
+/**
  * What the place itself refuses, seen before anything is promised rather than once the task is
  * on: no ground to build on (water every way), or daylight where what is planted only holds in
  * the dark. Only for a spot known now, and laid out as the engine will lay it out.
@@ -461,7 +487,7 @@ function resolvePattern(request: Extract<TaskRequest, { type: 'do' }>, context: 
         ...(request.terrain ? { terrain: request.terrain } : {}),
     });
     if (expansion.ok) {
-        const problem = clearingProblem(expansion.tasks, request, context) ?? placeProblem(expansion.tasks, request, context);
+        const problem = clearingProblem(expansion.tasks, request, context) ?? plantedProblem(expansion.tasks, request, context) ?? placeProblem(expansion.tasks, request, context);
         return problem ?? expansion.tasks;
     }
     // Wrong arguments are the caller's doing; anything else is the pattern's.

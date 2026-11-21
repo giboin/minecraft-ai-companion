@@ -385,6 +385,23 @@ test('what the place refuses is said before the pattern is promised: daylight fo
     assert.equal(ask(cave).ok, true);
 });
 
+test('right on a spot where something is planted: refused, the clear spot beside it offered', () => {
+    const game = new FakeGame();
+    game.groundLevel = 64;
+    game.inv = { jungle_sapling: 4 };
+    const ask = (site: 'exact' | null) =>
+        validateTurn(
+            { queue: 'replace', tasks: [{ type: 'do', pattern: 'giant_tree', args: { sapling: 'jungle_sapling' }, at: null, direction: 'north', site, terrain: null }], stance: 'keep', remember: [], reply: '' },
+            { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, patterns: library.patterns },
+        );
+    assert.equal(ask('exact').ok, true);
+    // A spruce sapling stands where the square would go.
+    game.placed.set('0,64,-1', 'spruce_sapling');
+    const refused = ask('exact');
+    assert.match(refused.ok ? '' : (refused.errors[0] ?? ''), /^Building "giant_tree" right there \("site":"exact"\) would tear out what is planted there \(spruce_sapling\)\. Leave "site" null/);
+    assert.equal(ask(null).ok, true);
+});
+
 test('a giant tree: four saplings of the wood asked for in a square, on demand only', async () => {
     const { game, executor, outcomes } = setup();
     game.groundLevel = 64;

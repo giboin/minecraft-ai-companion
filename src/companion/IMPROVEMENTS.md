@@ -19,8 +19,8 @@ What is left to do, from play sessions.
 - `fell_and_replant` asks for four logs a tree, so three oaks may come down as two. When the
   leaves of a tree give no sapling, the search goes on through the leaves of the trees around,
   and cuts into their trunks on the way.
-- Asked for a giant tree "a bit further", the model put it right on the saplings just planted
-  (`"site":"exact"` at the place they had become), and sent the same task again on the report.
+- On the report of a pattern done, the model often sends the same `do` again. It is dropped (a
+  report turn starts nothing), but it says the prompt's "say it is done and wait" does not hold.
 - Taking logs from the houses of a village: seen in a play session, nothing forbids it. A rule of
   caution, or expected?
 
@@ -36,8 +36,6 @@ What is left to do, from play sessions.
 - The light the chunk came with is no longer read for the sky, which is worked out from the
   blocks; `penning` in `rules.ts` (is this fence in the open?) and `compositions/tunnel.ts`
   still read it.
-- A debug command sent right after a restart was once handled twice, by the command and by the
-  model: `!do giant_tree` gave two builds.
 
 ## World knowledge
 

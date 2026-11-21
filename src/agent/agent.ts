@@ -212,8 +212,10 @@ export class Agent {
         if (message === '' || username === this.name) return;
         if (settings.only_chat_with.length > 0 && !settings.only_chat_with.includes(username)) return;
         if (IGNORED_MESSAGES.some(prefix => message.startsWith(prefix))) return;
-        // Feedback of a command run by a player, echoed as "[player: Set … to …]".
-        if (message.endsWith(']') && !message.includes('[')) return;
+        // Feedback of a command run by a player, echoed as "[player: Set … to …]": what is left of it
+        // ends on a bracket that nothing opened. It may hold brackets of its own ("Gave 1 [Stick] to
+        // andy]"), which a player's "look at this [thing]" closes as many times as it opens.
+        if (message.endsWith(']') && message.split(']').length > message.split('[').length) return;
         try {
             this.shut_up = false;
             console.log(this.name, 'received message from', username, ':', message);
