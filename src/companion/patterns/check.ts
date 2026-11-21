@@ -9,7 +9,7 @@ import type { GameData } from '../types.ts';
 import { resolveTask } from '../validate.ts';
 import { BLANK_WORLD } from './blank_world.ts';
 import type { Env } from './expr.ts';
-import { expand } from './expand.ts';
+import { bind, expand } from './expand.ts';
 import { AIR, type Diagnostic, isChoice, isFlag, KEEP, type Pattern, PatternSchema, ScriptStep } from './schema.ts';
 import { layOut } from './structure.ts';
 
@@ -115,6 +115,10 @@ export function checkPattern(raw: unknown, context: CheckContext): Diagnostic[] 
         if (param.min > param.max) report(path, `min (${param.min}) is above max (${param.max})`);
         else if (param.default < param.min || param.default > param.max) report(path, `default (${param.default}) is outside ${param.min}..${param.max}`);
         if (param.min < 0 || param.max > MAX_PARAM) report(path, `a parameter stays between 0 and ${MAX_PARAM}`);
+    }
+    if (pattern.exampleArgs) {
+        if (pattern.example === undefined) report('/exampleArgs', 'there is no "example" for these to be the arguments of');
+        for (const message of bind(pattern, pattern.exampleArgs).errors) report('/exampleArgs', message);
     }
     const loop = callsItself(pattern, library);
     if (loop) report('/steps', `the pattern ends up calling itself: ${loop.join(' > ')}`);

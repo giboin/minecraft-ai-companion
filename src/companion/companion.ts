@@ -1,4 +1,5 @@
 import { AbortedError, Brain, type ChatModel, type ChatTurn } from './brain.ts';
+import { CROPS, grownAs } from './crops.ts';
 import { describeAction } from './engine/actions.ts';
 import { dryRun } from './engine/dry_run.ts';
 import { Engine } from './engine/engine.ts';
@@ -67,6 +68,9 @@ const NOTABLE_BLOCKS: readonly (readonly [label: string, blocks: readonly string
     ['furnace', ['furnace']],
     ['chest', ['chest']],
 ];
+
+/** What is sown and reaped. Not saplings: what they become is a tree, said as such. */
+const FIELD_CROPS = CROPS.filter(crop => crop.becomes === undefined);
 
 /**
  * Between two player messages, a report-triggered turn may start new tasks only this many times.
@@ -423,9 +427,15 @@ export class Companion {
         const { queue, stance } = this.executor.state();
         const [current, ...queued] = queue;
         const surroundings = world.surroundings();
-        const inSight = NOTABLE_BLOCKS.filter(([, blocks]) => blocks.some(block => surroundings.nearbyBlocks.has(block)))
-            .map(([label]) => label)
-            .join(', ');
+        const near = surroundings.nearbyBlocks;
+        // One look for all of them: asked one by one, each name is a pass over the world, and a crop
+        // asked at a given stage is a pass of its own. The process held up for seconds, the game drops the bot.
+        near.scan?.([...NOTABLE_BLOCKS.flatMap(([, blocks]) => blocks), ...FIELD_CROPS.flatMap(crop => [crop.block, ...(crop.bears ? [crop.bears.fruit] : [])])]);
+        // What grows here is said: a model that does not know of a field standing right there
+        // (memory lost, or the player's own) sows a second one before reaping. Whether it is ripe
+        // is what the check of a harvest says.
+        const growing = FIELD_CROPS.flatMap(crop => (crop.bears && near.has(crop.bears.fruit) ? [`${grownAs(crop)} (ripe)`] : near.has(crop.block) ? [`${grownAs(crop)} growing`] : []));
+        const inSight = [...NOTABLE_BLOCKS.filter(([, blocks]) => blocks.some(block => near.has(block))).map(([label]) => label), ...growing].join(', ');
         const position = world.position();
         // An outcome still in the conversation window is already there as a SYSTEM line: saying it
         // twice costs tokens and reads as two events. The state line carries those the window has lost.

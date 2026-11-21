@@ -304,3 +304,12 @@ test('after a death far from a build, the build is laid out again from where the
     const [near] = relocated([build as never], { x: 1950, y: 70, z: 0 });
     assert.deepEqual(near, build);
 });
+
+test('what grows around is said, the fruit beside a stem as the ripe crop, saplings left to the trees', async () => {
+    const { game, model, companion } = setup();
+    game.visible.add('wheat').add('pumpkin_stem').add('pumpkin').add('oak_sapling');
+    model.script = [turn({ reply: 'Not yet.' })];
+    await companion.onPlayerMessage('louis', 'is there anything to eat?');
+    const state = model.calls[0]!.turns.at(-1)!.content;
+    assert.match(state, /In sight: wheat growing, pumpkin \(ripe\)\./);
+});

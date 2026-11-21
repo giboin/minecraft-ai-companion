@@ -4,12 +4,12 @@ import { cropNamed, CROPS, grownAs } from './crops.ts';
 import { LIVESTOCK, type Livestock, livestockNamed, PEN_REACH } from './livestock.ts';
 import { knowledgeOf } from './engine/knowledge.ts';
 import { type Obstacle, obstacleTo, scarceBehind } from './engine/obstacle.ts';
-import { has } from './engine/model.ts';
+import { all, has } from './engine/model.ts';
 import { expand, type PlainRequest } from './patterns/expand.ts';
 import { isChoice, isScript, type Pattern } from './patterns/schema.ts';
-import { CLEAR_LIMIT, terrainCells } from './site.ts';
+import { chooseSite, CLEAR_LIMIT, terrainCells } from './site.ts';
 import { coversOf, liquidBeside, openGroundProblem, roomProblem, underGround } from './room.ts';
-import { type Box, BUILD_LIMITS, type Shape, shapeProblem } from './shapes.ts';
+import { type Box, BUILD_LIMITS, type Shape, shapeCells, shapeProblem } from './shapes.ts';
 import { type PlaceFound, placeKey } from './places.ts';
 import type { TaskRequest, Turn } from './schema.ts';
 import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type DigLocation, type GameData, type ItemName, type Position, type Stance, type Task, type Whereabouts, type WorldView } from './types.ts';
@@ -401,8 +401,7 @@ function clearingProblem(tasks: readonly Task[], request: Extract<TaskRequest, {
     const first = tasks.find(task => task.type === 'build' && task.terrain !== undefined);
     if (first?.type !== 'build' || !first.terrain || !first.site?.exact || !first.site.footprint) return null;
     const { where } = first;
-    const spot =
-        where.kind === 'here' ? world.position() : where.kind === 'player' ? world.playerPosition(where.player) : where.kind === 'place' ? context.placeAt?.(where.place) : where.kind === 'block' ? world.nearestBlock(where.blocks) : null;
+    const spot = knownSpot(where, context);
     if (!spot) return null;
     const taken = new Set<string>();
     for (const task of tasks) {
@@ -414,6 +413,35 @@ function clearingProblem(tasks: readonly Task[], request: Extract<TaskRequest, {
     const cells = terrainCells({ blockAt: position => world.blockAt(position), isWalkThrough: block => data.isWalkThrough(block) }, frame, first.site.footprint, taken, first.terrain);
     if (cells === null || cells.length <= CLEAR_LIMIT) return null;
     return `Building "${request.pattern}" right there means changing ${cells.length} blocks of what is already there, and I stop at ${CLEAR_LIMIT}. Tell the player, and offer another spot or "site": null to use the nearest clear one.`;
+}
+
+/** Where a build was asked for, when that is known before going there. */
+function knownSpot(where: BuildLocation, context: ValidationContext): Position | null | undefined {
+    const { world } = context;
+    return where.kind === 'here' ? world.position() : where.kind === 'player' ? world.playerPosition(where.player) : where.kind === 'place' ? context.placeAt?.(where.place) : where.kind === 'block' ? world.nearestBlock(where.blocks) : null;
+}
+
+/**
+ * What the place itself refuses, seen before anything is promised rather than once the task is
+ * on: no ground to build on (water every way), or daylight where what is planted only holds in
+ * the dark. Only for a spot known now, and laid out as the engine will lay it out.
+ */
+function placeProblem(tasks: readonly Task[], request: Extract<TaskRequest, { type: 'do' }>, context: ValidationContext): string | null {
+    const { world, data } = context;
+    const first = tasks.find(task => task.type === 'build' && task.site?.footprint !== undefined);
+    if (first?.type !== 'build' || !first.site?.footprint || first.site.exact) return null;
+    const spot = knownSpot(first.where, context);
+    if (!spot) return null;
+    const facing = request.direction ?? world.facing();
+    const start = { x: Math.floor(spot.x), y: Math.floor(spot.y), z: Math.floor(spot.z) };
+    const origin = chooseSite({ blockAt: position => world.blockAt(position), isWalkThrough: block => data.isWalkThrough(block) }, start, facing, first.site.footprint);
+    if (origin === null) return `There is no ground to put "${request.pattern}" on around there: it is water every way. Send no task for it; tell the player it has to be asked for from dry land.`;
+    if (first.block && first.shape.kind !== 'space' && knowledgeOf(data).dim[first.block]) {
+        const cells = shapeCells(first.shape, { origin, facing }, first.block, data.isWalkThrough(first.block));
+        const { result } = dryRun(all(cells.map(planned => ({ kind: 'block' as const, at: { x: planned.x, y: planned.y, z: planned.z }, blocks: planned.accept ?? [planned.block] }))), world, data);
+        if (!result.ok && result.stuck.kind === 'dim') return `It is too bright there for ${first.block}: it only holds in the dark (a cave, a room with no torch close by) or on podzol or mycelium. Send no task for it; tell the player.`;
+    }
+    return null;
 }
 
 /** A pattern asked for by name: the tasks it stands for. */
@@ -433,7 +461,7 @@ function resolvePattern(request: Extract<TaskRequest, { type: 'do' }>, context: 
         ...(request.terrain ? { terrain: request.terrain } : {}),
     });
     if (expansion.ok) {
-        const problem = clearingProblem(expansion.tasks, request, context);
+        const problem = clearingProblem(expansion.tasks, request, context) ?? placeProblem(expansion.tasks, request, context);
         return problem ?? expansion.tasks;
     }
     // Wrong arguments are the caller's doing; anything else is the pattern's.
@@ -459,7 +487,7 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
                 const lacking = result.stuck.kind === 'has' ? (result.stuck.items[0] ?? first) : first;
                 return unobtainable(first, lacking, context);
             }
-            return { type: 'obtain', items: resolved.items, count };
+            return { type: 'obtain', items: resolved.items, count, ...(request.replant === true ? { replant: true as const } : {}) };
         }
         case 'give':
         case 'store': {

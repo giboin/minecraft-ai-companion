@@ -83,6 +83,19 @@ test('between two blocks in sight, the nearer one is mined', () => {
     assert.deepEqual(near, ['mine cobblestone x2', 'place crafting_table', 'craft stone_sword x1']);
 });
 
+test('between two trees in sight, the one whose saplings are carried is felled: it will be sown back', () => {
+    const forest = { visible: { oak_log: 4, birch_log: 12 } };
+    const wood = has(['oak_log', 'birch_log'], 4);
+    assert.deepEqual(steps(wood, state(forest)), ['mine oak_log x4']);
+    assert.deepEqual(steps(wood, state({ ...forest, inventory: { birch_sapling: 1 } })), ['mine birch_log x4']);
+    // Not at any price: a tree far off is left for the one at hand.
+    assert.deepEqual(steps(wood, state({ visible: { oak_log: 4, birch_log: 40 }, inventory: { birch_sapling: 1 } })), ['mine oak_log x4']);
+    // A dark oak takes four: three of its saplings sow nothing back.
+    const dark = has(['oak_log', 'dark_oak_log'], 4);
+    assert.deepEqual(steps(dark, state({ visible: { oak_log: 4, dark_oak_log: 12 }, inventory: { dark_oak_sapling: 3 } })), ['mine oak_log x4']);
+    assert.deepEqual(steps(dark, state({ visible: { oak_log: 4, dark_oak_log: 12 }, inventory: { dark_oak_sapling: 4 } })), ['mine dark_oak_log x4']);
+});
+
 test('the tool made to harvest a block is the easiest to get, not the first of the list', () => {
     // In 26.1 the weakest pickaxe able to mine iron is the copper one, which itself needs a pickaxe.
     const recent = knowledgeOf(createGameData('26.1.2'));

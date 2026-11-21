@@ -23,7 +23,8 @@ export interface Ground {
 export const SITE_RADIUS = 16;
 /** Clear blocks kept around the footprint, so that two builds do not touch. */
 const MARGIN = 1;
-const LIQUIDS = new Set(['water', 'lava']);
+/** What a column is under: water and lava, and what grows in water, which fills its block with it. */
+const LIQUIDS = new Set(['water', 'lava', 'seagrass', 'tall_seagrass', 'kelp', 'kelp_plant', 'bubble_column']);
 /** Solid, but not ground: a canopy is no place to build, and nothing down there reaches it. */
 const NOT_GROUND = /_leaves$/;
 /** Most blocks the bot removes to make room at a spot it was told to build on. */
@@ -73,13 +74,15 @@ const GROWS = /_(log|wood|stem|hyphae)$/;
  * is: from a tree top the build goes down to the forest floor, not onto the canopy. The
  * starting point itself when it will do; otherwise the nearest spot that does; when none is
  * clear, the one with the least in the way. With `soil`, ground of another kind counts as in the way.
+ * Null when no column around has any ground and water is why: a lake, the sea.
  */
-export function chooseSite(ground: Ground, start: Position, facing: Facing, footprint: Footprint, radius = SITE_RADIUS, soil?: ReadonlySet<BlockName>): Position {
+export function chooseSite(ground: Ground, start: Position, facing: Facing, footprint: Footprint, radius = SITE_RADIUS, soil?: ReadonlySet<BlockName>): Position | null {
     const height = Math.max(footprint.max[1] + 1, 2);
     const free = (block: BlockName | null) => isFree(ground, block);
     // The level a column is walked on (the block above its ground), null when it has none: water,
     // a hole too deep, an area not loaded. One look per column, kept: candidates overlap a lot.
     const levels = new Map<string, number | null>();
+    let wet = false;
     const levelOf = (x: number, z: number): number | null => {
         const key = `${x},${z}`;
         if (levels.has(key)) return levels.get(key)!;
@@ -88,14 +91,20 @@ export function chooseSite(ground: Ground, start: Position, facing: Facing, foot
         let open = false;
         for (let y = start.y + CLIMB; y >= start.y - DROP; y--) {
             const block = ground.blockAt({ x, y, z });
+            if (block !== null && LIQUIDS.has(block)) wet = true;
             if (block === null || LIQUIDS.has(block)) break;
             // A canopy and what holds it up are looked through, down to the ground under them.
             if (free(block) || NOT_GROUND.test(block) || GROWS.test(block)) {
                 open = true;
                 continue;
             }
-            if (open) level = y + 1;
-            break;
+            if (open) {
+                // The surface nearest to the level the bot is on: a ceiling over its head, or the roof
+                // above that, is no ground while there is a floor under it.
+                if (level === null || Math.abs(y + 1 - start.y) < Math.abs(level - start.y)) level = y + 1;
+                if (y + 1 <= start.y) break;
+            }
+            open = false;
         }
         levels.set(key, level);
         return level;
@@ -135,6 +144,8 @@ export function chooseSite(ground: Ground, start: Position, facing: Facing, foot
     const far = (spot: Position) => Math.hypot(spot.x - start.x, spot.z - start.z) + Math.abs(spot.y - start.y) * 0.5;
     candidates.sort((one, other) => far(one) - far(other));
 
+    // No ground anywhere and water in the way: a lake. (Rock every way is another matter: the build goes where the bot stands.)
+    if (candidates.length === 0 && wet) return null;
     let best = start;
     let least = Infinity;
     for (const candidate of candidates) {

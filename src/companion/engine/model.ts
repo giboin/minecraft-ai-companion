@@ -234,6 +234,8 @@ export interface Knowledge {
     readonly hangsOn: Readonly<Record<string, readonly string[]>>;
     /** Blocks that hang under another and grow downwards (glow berries, under stone). */
     readonly hangsUnder: Readonly<Record<string, readonly string[]>>;
+    /** Blocks that are sown back once taken (the logs of a tree): with what, and how many of it one takes. */
+    readonly sownBack: Readonly<Record<string, { readonly seed: string; readonly count: number }>>;
     /** Of those, the ones that also need water right beside that ground (sugar cane). */
     readonly wetBeside: readonly string[];
     /** Food -> how much of the hunger bar one item fills. */

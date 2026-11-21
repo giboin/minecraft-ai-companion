@@ -597,6 +597,46 @@ test('the tree a log belongs to: every log that touches it, corners included, of
     assert.equal(treeFrom(nameAt, { x: 0, y: 65, z: 0 }, 3), null);
 });
 
+test('a dark oak only grows from four saplings: a plantation of whole squares, and a foot of four sown back or not at all', async () => {
+    const frame = { origin: { x: 0, y: 64, z: 0 }, facing: 'north' } as const;
+    const saplings = (width: number, length: number) => shapeCells({ kind: 'floor', width, length }, frame, 'dark_oak_sapling', true).filter(cell => cell.block === 'dark_oak_sapling');
+    // Two squares side by side with three cells between them; the eighth column would start a third one and cannot finish it.
+    assert.equal(saplings(8, 2).length, 8);
+    assert.equal(saplings(7, 3).length, 8);
+    assert.equal(saplings(1, 5).length, 0);
+    const { feetOf } = await import('./compositions/mine.ts');
+    const blocks = new Map<string, string>();
+    for (const [x, z] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
+        blocks.set(`${x},63,${z}`, 'dirt');
+        for (let y = 64; y <= 66; y++) blocks.set(`${x},${y},${z}`, 'dark_oak_log');
+    }
+    const nameAt = (x: number, y: number, z: number) => blocks.get(`${x},${y},${z}`) ?? null;
+    const logs = [...blocks].filter(([, name]) => name === 'dark_oak_log').map(([key]) => { const [x, y, z] = key.split(',').map(Number); return { x: x!, y: y!, z: z! }; });
+    const [dark, oak] = [cropNamed('dark_oak_sapling')!, cropNamed('oak_sapling')!];
+    assert.deepEqual(feetOf(logs, dark, nameAt).map(foot => foot.y), [64, 64, 64, 64]);
+    // The same trunk as a plain tree takes one sapling; with a corner over rock, the square is not whole.
+    assert.equal(feetOf(logs, oak, nameAt).length, 1);
+    blocks.set('1,63,1', 'stone');
+    assert.deepEqual(feetOf(logs, dark, nameAt), []);
+});
+
+test('trees felled to be sown back: one tree, its sapling from the leaves, put back at its foot, then the next', async () => {
+    const plain = setup({}, ['oak_log']);
+    assert.deepEqual(await plain.run(obtain('oak_log', 2)), ['done']);
+    assert.equal(plain.game.placed.size, 0);
+    const sown = setup({}, ['oak_log', 'oak_leaves']);
+    sown.game.groundLevel = 64;
+    sown.game.placed.set('3,63,3', 'dirt');
+    assert.deepEqual(await sown.run({ type: 'obtain', items: ['oak_log'], count: 2, replant: true }), ['done']);
+    // The tree, then its sapling out of the leaves and back at its foot, and only then the next tree.
+    assert.deepEqual(sown.game.calls, ['mine oak_log', 'mine oak_sapling', 'build', 'mine oak_log']);
+    assert.equal(sown.game.blockAt(sown.game.stump), 'oak_sapling');
+    assert.deepEqual(sown.reports.map(report => 'stumps' in report.task), [false]);
+    const { inCrown } = await import('./compositions/mine.ts');
+    const trunk = [0, 1, 2, 3].map(up => ({ x: 0, y: 64 + up, z: 0 }));
+    assert.deepEqual([inCrown({ x: 2, y: 69, z: -3 }, trunk), inCrown({ x: 4, y: 66, z: 0 }, trunk)], [true, false]);
+});
+
 test('a sapling is looked for in the leaves of its tree', async () => {
     const { game, run } = setup({}, ['oak_leaves']);
     assert.deepEqual(await run(obtain('oak_sapling', 1)), ['done']);

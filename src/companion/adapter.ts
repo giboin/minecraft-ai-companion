@@ -92,11 +92,11 @@ export function createSkills(agent: AgentHandle): Skills {
     const playerMissing = (player: string): boolean => !bot.players[player]?.entity;
 
     return {
-        mine: (blocks, item, count) =>
+        mine: (blocks, item, count, felled) =>
             act('mine', MINUTES.long, () => {
                 // What grows is harvested, not mined.
                 const ripe = blocks.map(cropKind).find(kind => kind?.stage === 'ripe');
-                return ripe ? gestures.harvest(bot, ripe.crop, count) : gestures.mine(bot, blocks, item, count);
+                return ripe ? gestures.harvest(bot, ripe.crop, count) : gestures.mine(bot, blocks, item, count, felled);
             }),
         craft: (item, times) => act('craft', MINUTES.short, () => skills.craftRecipe(bot, item, times)),
         smelt: (input, count, fuel) => act('smelt', MINUTES.long, () => skills.smeltItem(bot, input, count, fuel)),

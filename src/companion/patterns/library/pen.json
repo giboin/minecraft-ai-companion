@@ -3,6 +3,7 @@
     "name": "pen",
     "doc": "A fenced enclosure with a gate in the middle of the near side.",
     "example": "build a pen 5 by 7",
+    "exampleArgs": { "width": 5, "length": 7 },
     "params": {
         "width": { "default": 5, "min": 3, "max": 15, "doc": "Side to side, fences included." },
         "length": { "default": 5, "min": 3, "max": 15, "doc": "Front to back, fences included." }

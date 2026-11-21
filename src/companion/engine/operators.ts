@@ -72,6 +72,8 @@ export const STATIONS: ReadonlySet<string> = new Set(['crafting_table', 'furnace
 const PROVISIONS = 3;
 const SPARE_STICKS = 2;
 const LOGS_PER_TRIP = 4;
+/** What sowing a tree back is worth, in the cost of taking it: a walk of some twelve blocks. */
+const SOWN_BACK = 0.75;
 const isLog = (block: string): boolean => /^(?!stripped_).*_(log|stem)$/.test(block);
 
 /**
@@ -185,7 +187,13 @@ const mine: Operator<Of<'mine'>> = {
         return { requires: [...toolKit(s, tools, know), { kind: 'sees', what: [action.block] }], consumes: {} };
     },
     // Among blocks in sight, the nearer one wins: stone next door rather than deepslate fifty levels down.
-    cost: (action, s) => 1 + Math.min((s.visible[action.block] ?? 0) / 16, 4.5) + action.count * 0.02,
+    // And a tree that will be sown back, its saplings being carried, is worth a few steps more than
+    // one that leaves a gap: in a mixed forest the wood taken is the one of the saplings found.
+    cost(action, s, know) {
+        const back = know.sownBack[action.block];
+        const sown = back !== undefined && count(s, back.seed) >= back.count;
+        return 1 + Math.min((s.visible[action.block] ?? 0) / 16, 4.5) + action.count * 0.02 - (sown ? SOWN_BACK : 0);
+    },
     apply(action, s) {
         add(s, action.item, action.count);
     },

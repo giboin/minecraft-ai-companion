@@ -3,8 +3,8 @@ import { type Vec3, Vec3 as Vec3Class } from 'vec3';
 import * as bricks from '../bricks/index.ts';
 import * as skills from '../../agent/library/skills.js';
 import { mustCollectManually } from '../../utils/mcdata.js';
-import { type Crop, CROPS } from '../crops.ts';
-import type { BlockName, ItemName } from '../types.ts';
+import { type Crop, CROPS, leavesOf } from '../crops.ts';
+import type { BlockName, ItemName, Stump } from '../types.ts';
 import { type CompanionBot, SCAN_RANGE, held, inSight, isExposed, isUnreachable, markUnreachable, movementsForMining, safeToMine } from './shared.ts';
 
 // ---- mine ------------------------------------------------------------------------
@@ -21,8 +21,8 @@ const HEIGHT_PENALTY = 3;
 /** A block in the column under the bot is the last resort: breaking it means falling. */
 const UNDER_FEET_PENALTY = 60;
 
-/** A tree with more logs than this is a giant: it is not seen through to the end. */
-const TREE_LOGS = 48;
+/** A tree with more logs than this is a giant: it is not seen through to the end. A dark oak, two by two and nine high with its branches, stays under it. */
+const TREE_LOGS = 64;
 
 /**
  * The logs of the tree a log belongs to: those that touch it, corners included (the branches of an
@@ -55,24 +55,117 @@ interface Felling {
     readonly wood: BlockName;
     readonly sapling: Crop;
     left: Vec3[];
-    readonly foot: Vec3 | null;
+    /** Set once the logs that could not be had were tried again. */
+    retried?: boolean;
+    /** Every log it had when it was begun: its leaves are those around them. */
+    readonly logs: readonly Vec3[];
+    /** Where its saplings go back: one cell, or the whole square of a tree that only grows from one. Empty when it cannot be sown back. */
+    readonly feet: readonly Vec3[];
+}
+
+/**
+ * Where a tree is sown back, from its logs: its lowest log that stands on earth, and for a tree
+ * that grows from a square of saplings, every log of that bottom layer. Nothing when the square
+ * is not whole (a trunk on a ledge): fewer saplings than it takes would never grow.
+ */
+export function feetOf<P extends { x: number; y: number; z: number }>(logs: readonly P[], sapling: Crop, nameAt: (x: number, y: number, z: number) => string | null): P[] {
+    const grounded = logs.filter(log => sapling.ground.includes(nameAt(log.x, log.y - 1, log.z) ?? '')).sort((a, b) => a.y - b.y);
+    const lowest = grounded[0];
+    if (!lowest) return [];
+    if (!sapling.square) return [lowest];
+    const layer = grounded.filter(log => log.y === lowest.y);
+    return layer.length === sapling.square ** 2 ? layer : [];
 }
 
 /** How far up a trunk is looked at before a sapling is put at its foot. */
 const CANOPY = 16;
 
 /**
- * A sapling at the foot of a tree that is gone, when one of its kind is carried. Only once nothing
- * of the trunk stands over the spot: under what is left of it a sapling does not see the sky.
+ * A sapling at the foot of a tree that is gone, when one of its kind is carried: all four of
+ * them, for a tree that grows from a square, or none. Only once nothing of the trunk stands over
+ * the spot: under what is left of it a sapling does not see the sky.
  */
 async function replant(bot: CompanionBot, felled: Felling): Promise<void> {
-    const { foot, sapling, wood } = felled;
-    if (!foot || held(bot, sapling.seed) === 0 || bot.interrupt_code) return;
-    for (let up = 0; up <= CANOPY; up++) if (bot.blockAt(foot.offset(0, up, 0))?.name === wood) return;
-    const cell = { x: foot.x, y: foot.y, z: foot.z };
-    await bricks.goTo(bot, { cell, within: 3 });
-    const sown = await bricks.placeBlock(bot, sapling.seed, cell);
-    if (sown.ok) skills.log(bot, `Planted a ${sapling.seed} where the tree stood.`);
+    const { feet, sapling, wood } = felled;
+    if (feet.length === 0 || held(bot, sapling.seed) < feet.length || bot.interrupt_code) return;
+    for (const foot of feet) for (let up = 0; up <= CANOPY; up++) if (bot.blockAt(foot.offset(0, up, 0))?.name === wood) return;
+    let sown = 0;
+    for (const foot of feet) {
+        if (bot.interrupt_code) break;
+        const cell = { x: foot.x, y: foot.y, z: foot.z };
+        await bricks.goTo(bot, { cell, within: 3 });
+        if ((await bricks.placeBlock(bot, sapling.seed, cell)).ok) sown++;
+    }
+    if (sown > 0) skills.log(bot, `Planted ${sown} ${sapling.seed} where the tree stood.`);
+}
+
+/** How long what a broken block dropped is gone after, before it is left where it fell. */
+const DROP_MS = 8_000;
+
+/**
+ * Break a block and pick up what it drops. What fell out of reach (into the hole of a buried log,
+ * under the rest of the trunk) is left there: the collect plugin would walk at it for ever.
+ * `stop` ends it early. True when it was seen through, false when ended or the drop was left.
+ */
+async function collect(bot: CompanionBot, target: Block, stop: () => boolean = () => false): Promise<boolean> {
+    let gone: number | null = null;
+    let ended = false;
+    const watch = setInterval(() => {
+        if (bot.blockAt(target.position)?.name !== target.name) gone ??= Date.now();
+        if (stop() || (gone !== null && Date.now() - gone > DROP_MS)) {
+            ended = true;
+            void bot.collectBlock.cancelTask();
+        }
+    }, 250);
+    try {
+        await bot.collectBlock.collect(target);
+    } catch (err) {
+        if (!ended) throw err;
+    } finally {
+        clearInterval(watch);
+    }
+    return !ended;
+}
+
+/** Leaves this far from a log of a tree, each way, are taken for its own. */
+const CROWN = 3;
+/** Leaves broken for one sapling before the tree is left: one in twenty gives one. */
+const LEAVES_PER_SAPLING = 48;
+
+/** Is this leaf one of the tree whose logs these were? */
+export const inCrown = (leaf: { x: number; y: number; z: number }, logs: readonly { x: number; y: number; z: number }[]): boolean =>
+    logs.some(log => Math.max(Math.abs(log.x - leaf.x), Math.abs(log.y - leaf.y), Math.abs(log.z - leaf.z)) <= CROWN);
+
+/**
+ * The saplings a felled tree is sown back with, when they are not carried: what a player does,
+ * its own leaves are broken until they give enough. Only its own: going through the forest for
+ * leaves cuts into trees nobody asked for. A tree that gives none is left to whoever was told
+ * of it, who knows how to look further.
+ */
+async function shakeDown(bot: CompanionBot, felled: Felling): Promise<void> {
+    const { sapling, feet, logs } = felled;
+    const leaves = bot.registry.blocksByName[leavesOf(sapling)]?.id;
+    const short = () => held(bot, sapling.seed) < feet.length;
+    if (leaves === undefined || feet.length === 0) return;
+    const skipped = new Set<string>();
+    let failures = 0;
+    for (let broken = 0; broken < LEAVES_PER_SAPLING * feet.length && failures < MAX_MINE_FAILURES && short() && !bot.interrupt_code; broken++) {
+        const here = bot.entity.position;
+        const cost = (leaf: Vec3) => leaf.distanceTo(here) + Math.abs(leaf.y - here.y) * HEIGHT_PENALTY;
+        const next = bot
+            .findBlocks({ matching: leaves, maxDistance: SCAN_RANGE, count: MINE_CANDIDATES * 2 })
+            .filter(leaf => !skipped.has(leaf.toString()) && !isUnreachable(bot, leaf) && inCrown(leaf, logs))
+            .sort((a, b) => cost(a) - cost(b))[0];
+        const block = next ? bot.blockAt(next) : null;
+        if (!block) return;
+        try {
+            await collect(bot, block, () => !short());
+        } catch {
+            // Too high or behind something: the next one.
+            skipped.add(block.position.toString());
+            failures++;
+        }
+    }
 }
 
 /**
@@ -80,8 +173,10 @@ async function replant(bot: CompanionBot, felled: Felling): Promise<void> {
  * number of blocks: whatever is picked up on the way (digging down to stone) counts.
  * A tree that is begun is finished, even past the count, before another is touched: half a
  * trunk left hanging is of no use to anyone, and its foot is only sown back once it is gone.
+ * `felled` is told of each tree as it is begun, by whoever means to sow it back whatever happens
+ * to this gesture; the saplings are then looked for in the leaves of the tree before it is left.
  */
-export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item: ItemName, count: number): Promise<void> {
+export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item: ItemName, count: number, felled?: (stump: Stump) => void): Promise<void> {
     const first = blocks[0];
     if (first !== undefined && mustCollectManually(first)) {
         // Crops, torches and the like need the hand-picking of the original skill. What they give
@@ -113,7 +208,17 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
             tree.left = tree.left.filter(position => !skipped.has(position.toString()) && bot.blockAt(position)?.name === tree.wood);
             const next = [...tree.left].sort((a, b) => a.y - b.y || a.distanceTo(here) - b.distanceTo(here))[0];
             const block = next ? bot.blockAt(next) : null;
+            // A log that could not be had while the rest stood (out of reach, or under the feet) gets
+            // one more try once the rest is down: left hanging, it keeps the foot from being sown back.
+            const standing = tree.logs.filter(position => skipped.has(position.toString()) && bot.blockAt(position)?.name === tree.wood);
+            if (!block && standing.length > 0 && !tree.retried) {
+                tree.retried = true;
+                for (const position of standing) skipped.delete(position.toString());
+                tree.left = standing;
+                continue;
+            }
             if (!block) {
+                if (felled) await shakeDown(bot, tree);
                 await replant(bot, tree);
                 felling = null;
                 continue;
@@ -154,11 +259,15 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
         // The first log of a tree: the whole of it is what is being taken from now on.
         const sapling = CROPS.find(crop => crop.becomes?.includes(best.block.name));
         if (!felling && sapling) {
-            const logs = treeFrom((x, y, z) => bot.blockAt(new Vec3Class(x, y, z))?.name ?? null, best.block.position);
+            const nameAt = (x: number, y: number, z: number) => bot.blockAt(new Vec3Class(x, y, z))?.name ?? null;
+            const logs = treeFrom(nameAt, best.block.position);
             if (logs) {
                 const cells = logs.map(log => new Vec3Class(log.x, log.y, log.z));
-                const foot = [...cells].sort((a, b) => a.y - b.y).find(log => sapling.ground.includes(bot.blockAt(log.offset(0, -1, 0))?.name ?? '')) ?? null;
-                felling = { wood: best.block.name, sapling, left: cells, foot };
+                const feet = feetOf(cells, sapling, nameAt);
+                felling = { wood: best.block.name, sapling, left: cells, logs: cells, feet };
+                if (feet.length > 0) felled?.({ feet: feet.map(foot => ({ x: foot.x, y: foot.y, z: foot.z })), sapling: sapling.block });
+                // From the bottom up, whichever log was come across first: the one in sight may be the top.
+                continue;
             }
         }
         console.log(`[mine] ${best.block.name} at ${best.block.position} from ${here.floored()}, score ${best.score.toFixed(1)}, have ${held(bot, item) - start}/${count}`);
@@ -173,15 +282,13 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
         const target = best.block;
         const harvestable = () => target.canHarvest(null) || bot.inventory.items().some(stack => target.canHarvest(stack.type));
         let toolGone = false;
-        const enough = setInterval(() => {
-            if (held(bot, item) - start >= count && !felling) void bot.collectBlock.cancelTask();
-            else if (!harvestable()) {
-                toolGone = true;
-                void bot.collectBlock.cancelTask();
-            }
-        }, 250);
+        const stop = (): boolean => {
+            if (held(bot, item) - start >= count && !felling) return true;
+            if (!harvestable()) toolGone = true;
+            return toolGone;
+        };
         try {
-            await bot.collectBlock.collect(best.block);
+            await collect(bot, target, stop);
             if (toolGone) {
                 skills.log(bot, `Don't have right tools to harvest ${target.name}.`);
                 break;
@@ -197,8 +304,6 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
             markUnreachable(bot, best.block.position);
             skills.log(bot, `Failed to collect ${best.block.name}: ${err instanceof Error ? err.message : String(err)}.`);
             if (++failures >= MAX_MINE_FAILURES) break;
-        } finally {
-            clearInterval(enough);
         }
     }
     skills.log(bot, `Collected ${held(bot, item) - start} ${item}.`);

@@ -114,18 +114,18 @@ test('formulas: whole numbers, parameters, the four operations', () => {
 
 test('every pattern of the library passes the checker, and so do the fixtures', () => {
     assert.deepEqual(library.rejected, []);
-    assert.deepEqual([...library.patterns.keys()], ['fell_and_replant', 'field', 'nether_portal', 'pen']);
+    assert.deepEqual([...library.patterns.keys()], ['fell_and_replant', 'field', 'giant_tree', 'nether_portal', 'pen']);
     for (const fixture of FIXTURES) assert.deepEqual(messages(fixture), [], fixture.name);
-    assert.match(catalogue(library.patterns)[3] ?? '', /^pen \(width 3-15, default 5; length 3-15, default 5\): /);
+    assert.match(catalogue(library.patterns)[4] ?? '', /^pen \(width 3-15, default 5; length 3-15, default 5\): /);
     assert.equal(
         examples(library.patterns)[3],
-        'Player: "build a pen 5 by 7"\n{"queue":"replace","tasks":[{"type":"do","pattern":"pen","args":{"width":null,"length":null},"at":null,"direction":null,"site":null,"terrain":null}],"stance":"keep","remember":[],"reply":"On it."}',
+        'Player: "build a pen 5 by 7"\n{"queue":"replace","tasks":[{"type":"do","pattern":"pen","args":{"width":5,"length":7},"at":null,"direction":null,"site":null,"terrain":null}],"stance":"keep","remember":[],"reply":"On it."}',
     );
 });
 
 test('a choice parameter: a name from a list, written "=param" where a block goes', () => {
     const field = known('field');
-    assert.match(catalogue(library.patterns)[1] ?? '', /^field \(crop one of wheat\|carrots\|potatoes\|beetroots\|melons\|pumpkins\|sugar_cane\|cocoa\|bamboo\|cactus\|sweet_berries\|sapling\|brown_mushroom\|red_mushroom\|glow_berries, default wheat; width 2-15, default 5; length 2-15, default 5; irrigate true\|false, default true\): /);
+    assert.match(catalogue(library.patterns)[1] ?? '', /^field \(crop one of wheat\|carrots\|potatoes\|beetroots\|melons\|pumpkins\|sugar_cane\|cocoa\|bamboo\|cactus\|sweet_berries\|sapling\|brown_mushroom\|red_mushroom\|glow_berries\|nether_wart, default wheat; width 2-15, default 5; length 2-15, default 5; irrigate true\|false, default true\): /);
     const crops = (args: Record<string, number | string | boolean | null>) => {
         const expansion = call(field, args);
         if (!expansion.ok) return expansion.errors.map(error => error.message);
@@ -135,13 +135,15 @@ test('a choice parameter: a name from a list, written "=param" where a block goe
     assert.deepEqual(crops({}), ['wheat {"kind":"floor","width":5,"length":5}']);
     // Said the way a player says it.
     assert.deepEqual(crops({ crop: 'Carrots', width: 3 }), ['carrots {"kind":"floor","width":3,"length":5}']);
-    assert.deepEqual(crops({ crop: 'kelp' }), ['"crop" of "field" is one of wheat, carrots, potatoes, beetroots, melons, pumpkins, sugar_cane, cocoa, bamboo, cactus, sweet_berries, sapling, brown_mushroom, red_mushroom, glow_berries, not "kelp".']);
+    assert.deepEqual(crops({ crop: 'kelp' }), ['"crop" of "field" is one of wheat, carrots, potatoes, beetroots, melons, pumpkins, sugar_cane, cocoa, bamboo, cactus, sweet_berries, sapling, brown_mushroom, red_mushroom, glow_berries, nether_wart, not "kelp".']);
     assert.deepEqual(crops({ width: 'wide' }), ['"width" of "field" is a number from 2 to 15, not "wide".']);
 
     // The checker: the default is a choice, a choice is something of the game, a choice is not a number.
     const crop = { default: 'wheat', choices: ['wheat', 'carrots'] };
-    const withCrop = (params: object, block = '=crop') => messages({ ...field, params, structures: { field: { boxes: [{ block, from: [0, 0, 0], to: [2, 0, 2] }] } }, steps: [{ type: 'structure', name: 'field' }] });
+    const withCrop = (params: object, block = '=crop') => messages({ ...field, exampleArgs: undefined, params, structures: { field: { boxes: [{ block, from: [0, 0, 0], to: [2, 0, 2] }] } }, steps: [{ type: 'structure', name: 'field' }] });
     assert.deepEqual(withCrop({ crop: { ...crop, default: 'melon' } }), ['/params/crop/default: "melon" is not one of the choices (wheat, carrots)']);
+    // What the example is shown with is checked like the arguments of a call.
+    assert.deepEqual(messages({ ...field, exampleArgs: { crop: 'kelp', width: 5 } }), ['/exampleArgs: "crop" of "field" is one of wheat, carrots, potatoes, beetroots, melons, pumpkins, sugar_cane, cocoa, bamboo, cactus, sweet_berries, sapling, brown_mushroom, red_mushroom, glow_berries, nether_wart, not "kelp".']);
     assert.match(withCrop({ crop: { ...crop, choices: ['wheat', 'carots'] } })[0] ?? '', /^\/params\/crop\/choices\/1: "carots" is neither a block nor an item\. Closest names: carrot/);
     assert.equal(withCrop({ crop }, '=kind')[0], '/structures/field/boxes/0/block: "=kind" names no choice parameter: a block is written as its name, or "=param" for a parameter with "choices"');
     assert.match(messages({ ...field, steps: [{ type: 'obtain', item: 'torch', count: '=crop + 1' }] })[0] ?? '', /"crop" is a choice \(here "wheat"\), not a number/);
@@ -302,7 +304,7 @@ test('the turn schema knows each pattern: its name, its parameters, their range'
     assert.match(error({ ...coop, site: 'anywhere' }) ?? '', /^\/tasks\/0\/site: /);
     assert.equal(answer(coop).ok, true);
     assert.equal(answer({ ...coop, args: { width: null, length: null } }).ok, true);
-    assert.match(error({ ...coop, pattern: 'pigsty' }) ?? '', /^\/tasks\/0\/pattern: "pigsty" is not allowed here; it is one of: fell_and_replant, field, nether_portal, pen$/);
+    assert.match(error({ ...coop, pattern: 'pigsty' }) ?? '', /^\/tasks\/0\/pattern: "pigsty" is not allowed here; it is one of: fell_and_replant, field, giant_tree, nether_portal, pen$/);
     assert.match(error({ ...coop, args: { width: 20, length: 5 } }) ?? '', /^\/tasks\/0\/args\/width: /);
     assert.match(error({ ...coop, args: { width: 5, length: 5, size: 3 } }) ?? '', /^\/tasks\/0\/args\/size: Unexpected property/);
     assert.match(error({ ...coop, args: {} }) ?? '', /^\/tasks\/0\/args\/(width|length): /);
@@ -320,7 +322,25 @@ test('the model asks for a pattern by name in a turn', () => {
     const fine = validate(' Pen ', { width: 7, length: 5 });
     assert.deepEqual(fine.ok ? fine.tasks.map(task => task.type) : fine.errors, ['build', 'goto']);
     const unknown = validate('pigsty', {});
-    assert.deepEqual(unknown.ok ? [] : unknown.errors.slice(0, 1), ['I know no pattern called "pigsty". Patterns: fell_and_replant, field, nether_portal, pen.']);
+    assert.deepEqual(unknown.ok ? [] : unknown.errors.slice(0, 1), ['I know no pattern called "pigsty". Patterns: fell_and_replant, field, giant_tree, nether_portal, pen.']);
+});
+
+test('a pattern goes beside the shelter built earlier in the same turn', () => {
+    const build = (shape: string, block: string, at: string | null) => ({ type: 'build', shape, block, width: shape === 'single' ? null : 5, length: shape === 'single' ? null : 5, height: shape === 'single' ? null : 4, at, direction: null, boxes: [] });
+    const field = { type: 'do', pattern: 'field', args: { crop: 'wheat', width: 3, length: 3, irrigate: null }, at: 'outside', direction: null, site: null, terrain: null };
+    const validation = validateTurn(
+        { queue: 'replace', tasks: [build('hollow_box', 'cobblestone', null), build('single', 'chest', 'inside'), field], stance: 'keep', remember: [], reply: '' } as never,
+        { data, world: new FakeGame(), player: 'louis', knownPlaces: [], hasRoom: false, patterns: library.patterns },
+    );
+    assert.deepEqual(validation.ok ? validation.tasks.map(task => task.type) : validation.errors, ['build', 'build', 'build']);
+});
+
+test('trees felled to be sown back: the pattern says so on its "obtain", which the model does not write', () => {
+    const expansion = call(known('fell_and_replant'), { trees: 2 });
+    const [fell] = expansion.ok ? expansion.tasks : [];
+    assert.deepEqual(fell?.type === 'obtain' ? [fell.count, fell.replant, fell.items.includes('oak_log')] : expansion, [8, true, true]);
+    const plain = resolveTask({ type: 'obtain', item: 'wood', count: 8 }, { data, world: new FakeGame(), player: 'louis', knownPlaces: [], hasRoom: false });
+    assert.equal(typeof plain !== 'string' && 'replant' in plain, false);
 });
 
 test('a refused "obtain" says what to ask for instead', () => {
@@ -345,6 +365,41 @@ test('a refused "obtain" says what to ask for instead', () => {
     // Something that simply cannot be had.
     assert.match(refusal('bedrock') ?? '', /^I have no way to obtain "bedrock": .* tell the player it cannot be done\.$/);
     assert.equal(refusal('iron_pickaxe'), null);
+});
+
+test('what the place refuses is said before the pattern is promised: daylight for mushrooms', () => {
+    const ask = (game: FakeGame) =>
+        validateTurn(
+            { queue: 'replace', tasks: [{ type: 'do', pattern: 'field', args: { crop: 'brown_mushroom', width: 3, length: 3, irrigate: null }, at: null, direction: 'north', site: null, terrain: null }], stance: 'keep', remember: [], reply: '' },
+            { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, patterns: library.patterns },
+        );
+    const day = new FakeGame();
+    day.groundLevel = 64;
+    day.inv = { brown_mushroom: 4 };
+    day.ambient = 15;
+    const refused = ask(day);
+    assert.match(refused.ok ? '' : (refused.errors[0] ?? ''), /^It is too bright there for brown_mushroom: /);
+    const cave = new FakeGame();
+    cave.groundLevel = 64;
+    cave.inv = { brown_mushroom: 4 };
+    assert.equal(ask(cave).ok, true);
+});
+
+test('a giant tree: four saplings of the wood asked for in a square, on demand only', async () => {
+    const { game, executor, outcomes } = setup();
+    game.groundLevel = 64;
+    // The bare ground of this world is no earth: what the saplings stand on is brought in, as for a plantation.
+    game.inv = { spruce_sapling: 4, dirt: 4, stone_pickaxe: 1, stick: 2, crafting_table: 1 };
+    const validation = validateTurn(
+        { queue: 'replace', tasks: [{ type: 'do', pattern: 'giant_tree', args: { sapling: 'spruce_sapling' }, at: null, direction: 'north', site: null, terrain: null }], stance: 'keep', remember: [], reply: '' },
+        { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, patterns: library.patterns },
+    );
+    assert.deepEqual(validation.ok ? [] : validation.errors, []);
+    if (!validation.ok) return;
+    await executor.submit('replace', validation.tasks);
+    await executor.settled();
+    assert.deepEqual(outcomes, ['done']);
+    assert.equal([...game.placed.values()].filter(block => block === 'spruce_sapling').length, 4);
 });
 
 test('a family in a pattern: the variant at hand, and the same wood all through', async () => {

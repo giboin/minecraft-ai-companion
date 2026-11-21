@@ -277,6 +277,22 @@ export function installHands(bot: BrickBot): void {
     // Every walk, whoever asks for it: a path-finder that gives up again and again is the
     // first sign of a bot going round in circles.
     keepOffEdges(bot);
+    // A stop is obeyed, whoever asks for it (a stalled walk, a reflex, the player's "stop"). The
+    // path-finder waits for a safe point between two steps, which a bot stuck mid-step never
+    // reaches: then the goal itself is taken away. Left waiting, the walk never came back and
+    // the process was killed for not stopping.
+    const stop = finder?.stop;
+    if (finder && typeof stop === 'function') {
+        finder.stop = () => {
+            stop.call(finder);
+            const goal = finder.goal;
+            if (!goal) return;
+            setTimeout(() => {
+                // Only this walk's goal: another walk may have begun meanwhile.
+                if (finder.goal === goal) finder.setGoal(null);
+            }, FORCE_STOP_MS);
+        };
+    }
     const goto = finder?.goto;
     if (finder && typeof goto === 'function') {
         finder.goto = async (goal: Parameters<typeof goto>[0]) => {
@@ -306,12 +322,6 @@ export function installHands(bot: BrickBot): void {
                       } else if (Date.now() - markedAt > STILL_MS && !stalled) {
                           stalled = true;
                           finder.stop();
-                          // A stop waits for a safe point between two steps, which a bot stuck mid-step
-                          // never reaches: then the goal itself is taken away.
-                          setTimeout(() => {
-                              // Only this walk's goal: another walk may have begun meanwhile.
-                              if (finder.goal === goal) finder.setGoal(null);
-                          }, FORCE_STOP_MS);
                       }
                   }, 500);
             try {

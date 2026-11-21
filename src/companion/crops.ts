@@ -33,6 +33,8 @@ export interface Crop {
     readonly becomes?: readonly BlockName[];
     /** Room it needs to grow: one plant every so many cells each way (a sapling every third). */
     readonly every?: number;
+    /** Set when one alone never grows: it takes that many each way, side by side (a dark oak, two by two). `every` then counts from one such square to the next. */
+    readonly square?: number;
     /** Set when it only holds out of the light (a mushroom): below that light level, unless it stands on one of those grounds. */
     readonly dim?: { readonly below: number; readonly unless: readonly BlockName[] };
     /** True when nothing may stand right beside it (cactus): a field of it is a checkerboard. */
@@ -70,11 +72,10 @@ const FRUIT_GROUND: readonly BlockName[] = ['dirt', 'grass_block', 'coarse_dirt'
 const EARTH: readonly BlockName[] = ['dirt', 'grass_block', 'coarse_dirt', 'podzol', 'rooted_dirt', 'moss_block', 'mud'];
 
 /**
- * Trees that grow from one sapling. Nothing is reaped from a sapling: the tree it becomes is
- * felled like any other, and it is found again in the leaves. (Dark and pale oak take four
- * saplings in a square, and are not planted yet.)
+ * Trees. Nothing is reaped from a sapling: the tree it becomes is felled like any other, and it
+ * is found again in the leaves.
  */
-const TREES: readonly Crop[] = ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'cherry'].map(wood => ({
+const tree = (wood: string, room: Pick<Crop, 'every' | 'square'>): Crop => ({
     block: `${wood}_sapling`,
     ripe: 'other',
     seed: `${wood}_sapling`,
@@ -82,9 +83,15 @@ const TREES: readonly Crop[] = ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'c
     ground: EARTH,
     plot: 'bed',
     becomes: [`${wood}_log`],
-    every: 3,
+    ...room,
     wild: false,
-}));
+});
+
+const TREES: readonly Crop[] = [
+    ...['oak', 'birch', 'spruce', 'jungle', 'acacia', 'cherry'].map(wood => tree(wood, { every: 3 })),
+    // The big ones only grow from four saplings in a square, and spread wider: three cells between two squares.
+    ...['dark_oak', 'pale_oak'].map(wood => tree(wood, { every: 5, square: 2 })),
+];
 
 export const CROPS: readonly Crop[] = [
     { block: 'wheat', ripe: 7, seed: 'wheat_seeds', gives: 'wheat', ground: ['farmland'], plot: 'tilled', wild: false },
@@ -173,6 +180,9 @@ export function cropKind(kind: string): { readonly crop: Crop; readonly stage: S
     const crop = CROPS.find(candidate => candidate.block === block);
     return crop ? { crop, stage } : null;
 }
+
+/** The leaves a sapling is found in: those of the tree it becomes. */
+export const leavesOf = (sapling: Crop): BlockName => sapling.seed.replace(/_sapling$/, '_leaves');
 
 export const cropOfBlock = (block: string): Crop | undefined => CROPS.find(crop => crop.block === block || crop.sprout === block);
 

@@ -23,7 +23,16 @@ const Terrain = Type.Union([Type.Literal('none'), Type.Literal('clear'), Type.Li
 
 /** One schema per kind of task. A pattern step is checked against the same ones. */
 export const TASK_REQUESTS = [
-    Type.Object({ type: Type.Literal('obtain'), item: Type.String(), count: Count }, strict),
+    Type.Object(
+        {
+            type: Type.Literal('obtain'),
+            item: Type.String(),
+            count: Count,
+            // Left out by the model: trees felled and sown back are asked for through the "fell_and_replant" pattern.
+            replant: Type.Optional(Type.Boolean()),
+        },
+        strict,
+    ),
     Type.Object({ type: Type.Literal('give'), item: Type.String(), count: Count }, strict),
     Type.Object({ type: Type.Literal('store'), item: Type.String(), count: Count }, strict),
     Type.Object({ type: Type.Literal('come') }, strict),
@@ -196,7 +205,8 @@ export function explainVariant(variants: readonly TObject[], value: unknown, pat
     if (!meant || Value.Check(meant, value)) return null;
     const first = Value.Errors(meant, value).First();
     if (!first) return null;
-    const expected = Object.keys(meant.properties).join(', ');
+    // The fields the model writes: an optional one (water in a field, trees sown back) is for patterns, and naming it here would teach it to the model.
+    const expected = Object.keys(meant.properties).filter(key => (meant.required ?? []).includes(key)).join(', ');
     return { path: `${path}${first.path}`, message: `${first.message} (a "${String(fields.type)}" has exactly these fields: ${expected})` };
 }
 

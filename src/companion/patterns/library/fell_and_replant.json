@@ -1,13 +1,12 @@
 {
     "format": 1,
     "name": "fell_and_replant",
-    "doc": "Cut trees down and plant a sapling back where each one stood: the saplings are found in the leaves first, then whole trees are felled.",
+    "doc": "Cut whole trees down and plant each one back where it stood: its sapling is looked for in its own leaves, then in the trees around.",
     "example": "cut down a few trees and replant them",
     "params": {
         "trees": { "default": 3, "min": 1, "max": 10, "doc": "How many trees." }
     },
     "steps": [
-        { "type": "obtain", "item": "sapling", "count": "=trees" },
-        { "type": "obtain", "item": "wood", "count": "=trees * 4" }
+        { "type": "obtain", "item": "wood", "count": "=trees * 4", "replant": true }
     ]
 }

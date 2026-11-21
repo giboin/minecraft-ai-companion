@@ -180,3 +180,36 @@ test('crouched over a drop on its own bridge, never on a natural overhang: the w
     // Hanging over the lip, nothing under the feet at all: still crouched, or it falls.
     assert.equal(overDrop(standing(new Vec3(1.2, 64, 0.5)), new Set()), true);
 });
+
+test('a stop the path-finder does not obey takes the goal away, and leaves a later walk alone', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { bot } = stub();
+    // A path-finder caught mid-step: asked to stop, it keeps its goal.
+    const finder = {
+        goal: null as object | null,
+        stops: 0,
+        stop() {
+            this.stops++;
+        },
+        setGoal(goal: object | null) {
+            this.goal = goal;
+        },
+    };
+    Object.assign(bot, { pathfinder: finder });
+    installHands(bot);
+    const stuck = {};
+    finder.goal = stuck;
+    finder.stop();
+    assert.equal(finder.stops, 1);
+    assert.equal(finder.goal, stuck, 'the path-finder is given time to stop by itself');
+    t.mock.timers.tick(2000);
+    assert.equal(finder.goal, null);
+
+    // Another walk began before the time was up: it is not the one that was stopped.
+    finder.goal = stuck;
+    finder.stop();
+    const next = {};
+    finder.goal = next;
+    t.mock.timers.tick(2000);
+    assert.equal(finder.goal, next);
+});

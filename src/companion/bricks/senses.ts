@@ -125,12 +125,58 @@ function fieldAround(bot: BrickBot, cell: Cell): LightField {
     return field;
 }
 
-/** How lit a cell is, 0 to 15: from the sky as the chunk came, or from the light sources around it, whichever is higher. */
+/** How far up a column is looked at for a roof: past that, it is the sky. */
+const SKY_SCAN = 64;
+
+/**
+ * The light of the sky in a cell, worked out like that of the torches and for the same reason:
+ * what the client holds is the light the chunk came with, and a roof built or a ceiling dug out
+ * since then never reaches it. Full under open sky, one level lost for each block walked away
+ * from the nearest cell that is, through open cells; nothing behind walls.
+ */
+function skyAround(bot: BrickBot, cell: Cell): number {
+    const open = (x: number, y: number, z: number) => bot.blockAt(new Vec3(x, y, z))?.boundingBox === 'empty';
+    // Nothing but open cells above: it falls straight down a column without a loss. Leaves let some
+    // through in the game; here they count as a roof, which errs towards the dark by a level or two.
+    const roofs = new Map<string, boolean>();
+    const underSky = (x: number, y: number, z: number): boolean => {
+        const key = keyOf(x, y, z);
+        const known = roofs.get(key);
+        if (known !== undefined) return known;
+        let clear = true;
+        for (let up = 1; up <= SKY_SCAN && clear; up++) clear = open(x, y + up, z);
+        roofs.set(key, clear);
+        return clear;
+    };
+    if (!open(cell.x, cell.y, cell.z)) return 0;
+    let ring = [[cell.x, cell.y, cell.z] as const];
+    const seen = new Set([keyOf(cell.x, cell.y, cell.z)]);
+    for (let away = 0; away < 15 && ring.length > 0; away++) {
+        const next: (readonly [number, number, number])[] = [];
+        for (const [x, y, z] of ring) {
+            if (underSky(x, y, z)) return 15 - away;
+            for (const [dx, dy, dz] of SIDES) {
+                const step = keyOf(x + dx, y + dy, z + dz);
+                if (seen.has(step) || !open(x + dx, y + dy, z + dz)) continue;
+                seen.add(step);
+                next.push([x + dx, y + dy, z + dz]);
+            }
+        }
+        ring = next;
+    }
+    return 0;
+}
+
+/**
+ * How lit a cell is, 0 to 15: by the sky or by the light sources around it, both worked out from
+ * the blocks as they are now, or by a light the chunk came with, whichever is higher. The sky
+ * light the chunk came with is not read: it is what goes stale under a roof just built.
+ */
 export function lightAround(bot: BrickBot, cell: Cell): number | null {
     const here = bot.blockAt(new Vec3(cell.x, cell.y, cell.z));
     if (!here) return null;
     const lit = fieldAround(bot, cell).levels.get(keyOf(cell.x, cell.y, cell.z)) ?? 0;
-    return Math.max(here.light, here.skyLight, lit);
+    return Math.max(here.light, skyAround(bot, cell), lit);
 }
 
 export function creatures(bot: BrickBot, kinds: readonly string[], range: number) {

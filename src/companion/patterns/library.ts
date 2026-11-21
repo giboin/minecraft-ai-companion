@@ -34,7 +34,8 @@ export function examples(patterns: ReadonlyMap<string, Pattern>, max = 4): strin
         .filter(pattern => pattern.example !== undefined)
         .slice(0, max)
         .map(pattern => {
-            const args = Object.fromEntries(Object.keys(pattern.params ?? {}).map(name => [name, null]));
+            // What the example states is written out; a null beside "5 by 7" would teach the model to drop what the player said.
+            const args = Object.fromEntries(Object.keys(pattern.params ?? {}).map(name => [name, pattern.exampleArgs?.[name] ?? null]));
             const turn = { queue: 'replace', tasks: [{ type: 'do', pattern: pattern.name, args, at: null, direction: null, site: null, terrain: null }], stance: 'keep', remember: [], reply: 'On it.' };
             return `Player: "${pattern.example}"\n${JSON.stringify(turn)}`;
         });

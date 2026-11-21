@@ -154,8 +154,11 @@ function fieldCells(crop: Crop, frame: Frame, width: number, length: number, irr
         for (let along = 0; along < length; along++) {
             // What breaks with a neighbour beside it is planted every other cell, in a checkerboard.
             if (crop.apart && (across + along) % 2 === 1) continue;
-            // What needs room to grow is planted every so many cells each way.
-            if (crop.every && (across % crop.every !== 0 || along % crop.every !== 0)) continue;
+            // What needs room to grow is planted every so many cells each way; what only grows as a
+            // square, as whole squares that far apart: half a square at the edge would never grow.
+            const side = crop.square ?? 1;
+            const out = (index: number, size: number) => crop.every !== undefined && (index % crop.every >= side || index - (index % crop.every) + side > size);
+            if (out(across, width) || out(along, length)) continue;
             // What stands on anything is put on the ground as it is.
             if (crop.ground.length > 0) cells.push({ ...under(across, along), block: crop.ground[0] ?? 'dirt', accept: crop.ground });
             plant(across, along);

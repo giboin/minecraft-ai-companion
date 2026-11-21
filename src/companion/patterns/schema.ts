@@ -99,6 +99,8 @@ export const PatternSchema = Type.Object(
         doc: Type.String({ minLength: 1, maxLength: 200 }),
         /** Something a player would say to ask for it; shown to the model as an example. */
         example: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
+        /** The parameters that example states ("5 by 7"), as a call would write them: the model is shown them filled in, the rest left to their usual value. */
+        exampleArgs: Type.Optional(Type.Record(Name, Type.Union([Type.Number(), Type.String(), Type.Boolean()]))),
         params: Type.Optional(Type.Record(Name, Param)),
         /** What it builds, by name. All the structures of a pattern are laid out in the same frame, so they line up. */
         structures: Type.Optional(Type.Record(Name, Structure)),

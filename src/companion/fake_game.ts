@@ -3,7 +3,7 @@ import { knowledgeOf } from './engine/knowledge.ts';
 import { cropKind } from './crops.ts';
 import { createGameData } from './game_data.ts';
 import type { PlannedCell } from './shapes.ts';
-import type { BlockName, ItemName, Position, SkillOutcome, Skills, WorldView } from './types.ts';
+import type { BlockName, ItemName, Position, SkillOutcome, Skills, Stump, WorldView } from './types.ts';
 
 export const data = createGameData('1.21.1');
 const ok: SkillOutcome = { interrupted: false, log: '' };
@@ -59,7 +59,12 @@ export class FakeGame implements Skills, WorldView {
         if (this.inv[item] === 0) delete this.inv[item];
     }
 
-    mine(blocks: readonly BlockName[], asked: ItemName, count: number) {
+    /** Where the tree a log is taken from stands, for whoever asks to be told of trees felled. */
+    stump: Position = { x: 3, y: 64, z: 3 };
+
+    mine(blocks: readonly BlockName[], asked: ItemName, count: number, felled?: (stump: Stump) => void) {
+        const sapling = asked.replace(/_log$/, '_sapling');
+        if (felled && sapling !== asked) felled({ feet: [this.stump], sapling });
         const block = blocks.find(b => this.visible.has(b));
         // A ripe crop gives what it gives; what the engine knows the block to give, by luck too (a
         // sapling from leaves), is given when asked for; anything else is looked up in the game data.

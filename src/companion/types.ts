@@ -83,9 +83,19 @@ export interface Position {
     readonly z: number;
 }
 
+/** Where a tree stood, and the sapling that goes back there: one cell, or the square of a tree that only grows from four. */
+export interface Stump {
+    readonly feet: readonly Position[];
+    readonly sapling: BlockName;
+}
+
 /** A task as the executor runs it: names resolved, quantities and player filled in. */
 export type Task =
-    | { readonly type: 'obtain'; readonly items: readonly ItemName[]; readonly count: number }
+    /**
+     * `replant`: every tree felled for it is sown back, one tree at a time. `stumps` are the trees
+     * begun and not sown back yet, kept with the task so that a restart still owes them.
+     */
+    | { readonly type: 'obtain'; readonly items: readonly ItemName[]; readonly count: number; readonly replant?: true; readonly stumps?: readonly Stump[] }
     | { readonly type: 'give'; readonly items: readonly ItemName[] | 'all'; readonly count: number | null; readonly player: string }
     | { readonly type: 'store'; readonly items: readonly ItemName[] | 'all'; readonly count: number | null }
     | { readonly type: 'come'; readonly player: string }
@@ -242,6 +252,8 @@ export type TaskBlockReason =
     | 'no_space'
     /** The room would come out in the open: the ground slopes away, or there is too little of it above. */
     | 'open_ground'
+    /** Nothing to build on around: open water every way. */
+    | 'no_ground'
     /** The build has more blocks than the bot takes on at once. */
     | 'too_big'
     | 'unknown_place';
@@ -293,8 +305,8 @@ export interface SkillOutcome {
 
 /** Gestures in the world. Each resolves when the gesture ends, successfully or not. */
 export interface Skills {
-    /** Break blocks among `blocks` until `count` more of `item` are held. */
-    mine(blocks: readonly BlockName[], item: ItemName, count: number): Promise<SkillOutcome>;
+    /** Break blocks among `blocks` until `count` more of `item` are held. `felled` is told of each tree as it is begun: where it stands and what it is sown back with. */
+    mine(blocks: readonly BlockName[], item: ItemName, count: number, felled?: (stump: Stump) => void): Promise<SkillOutcome>;
     craft(item: ItemName, times: number): Promise<SkillOutcome>;
     /** Smelt `count` of `input`, burning `fuel`. */
     smelt(input: ItemName, count: number, fuel: ItemName): Promise<SkillOutcome>;

@@ -70,7 +70,9 @@ Each layer only knows the one below it. A capability lives in the **lowest layer
 - **Do not add an opinionated pattern to the built-in library to make a request work.** A cow farm, for
   instance, is a user pattern: a pen, a field and `herd` / `breed` steps. If it cannot be expressed or does
   not work, a primitive or a lower layer is missing.
-- **Current state:** the library holds `pen`, `field` and `nether_portal`. A parameter is a number
+- **Current state:** the library holds `pen`, `field`, `nether_portal`, `fell_and_replant`
+  (fell trees and sow each one back: how many, nothing else) and `giant_tree` (four saplings in a
+  square, of a wood from a list). A parameter is a number
   in a range, or a name from a list (`choices`), written `"=param"` where a block goes. Ask before
   reshaping the library.
 

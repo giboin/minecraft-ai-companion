@@ -37,7 +37,10 @@ describe('watchdog', () => {
         const walker = new Watchdog();
         walker.observe({ type: 'task_started', task }, 0);
         walker.sample(sample(1_000, 0, { walking: true }));
-        assert.deepEqual(codes(walker.sample(sample(62_000, 40, { walking: true }))), []);
+        // No drift, and yet a minute of walk with nothing said: how far it has come is said, once a minute.
+        assert.deepEqual(walker.sample(sample(62_000, 40, { walking: true })).map(warning => warning.message), ['one walk for 62 s now, 40 blocks covered (0.6 a second), at 40,64,0']);
+        assert.deepEqual(codes(walker.sample(sample(90_000, 50, { walking: true }))), []);
+        assert.deepEqual(codes(walker.sample(sample(121_000, 70, { walking: true }))), ['long_walk']);
     });
 
     it('does not call a bot stuck while it puts blocks down, nor when it has no task', () => {
@@ -67,7 +70,8 @@ describe('watchdog', () => {
         dog.observe({ type: 'task_started', task }, 0);
         let warned: string[] = [];
         for (let t = 0; t <= 310_000; t += 10_000) warned = [...warned, ...codes(dog.sample(sample(t, t / 1000, { walking: true })))];
-        assert.deepEqual(warned, ['no_progress']);
+        // One walk all along: said to be long every minute, and to lead nowhere after five.
+        assert.deepEqual(warned, [...Array<string>(5).fill('long_walk'), 'no_progress']);
     });
 
     it('warns on the same brick failing on the same target, not on different targets', () => {

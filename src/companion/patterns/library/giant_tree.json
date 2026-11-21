@@ -1,0 +1,14 @@
+{
+    "format": 1,
+    "name": "giant_tree",
+    "doc": "A giant tree, its trunk two blocks wide: four saplings planted in a square. Only when a giant one is asked for; a plain tree is one sapling put down.",
+    "params": {
+        "sapling": { "default": "jungle_sapling", "choices": ["jungle_sapling", "spruce_sapling", "dark_oak_sapling"], "doc": "The tree. A dark oak only grows this way." }
+    },
+    "structures": {
+        "tree": {
+            "boxes": [{ "block": "=sapling", "from": [0, 0, 0], "to": [1, 0, 1] }]
+        }
+    },
+    "steps": [{ "type": "structure", "name": "tree" }]
+}

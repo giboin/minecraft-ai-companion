@@ -20,6 +20,7 @@ import type {
     ItemName,
     Places,
     Position,
+    Stump,
     Rooms,
     SkillOutcome,
     Skills,
@@ -152,6 +153,8 @@ export class Engine {
     private lastOutline = '';
     /** True while a long search that was agreed to is under way: what is scarce may be gone after. */
     private far = false;
+    /** Set while trees are felled to be sown back: each tree begun is then owed its saplings. */
+    private sowBack = false;
     private puts = 0;
     /** Which way the blocks of the build at hand face, by cell ("x,y,z"), for those the game orients. */
     private facings = new Map<string, Facing>();
@@ -232,7 +235,12 @@ export class Engine {
 
     private async halt(): Promise<void> {
         const loop = this.loop;
-        if (!loop || !this.run) return;
+        if (!loop || !this.run) {
+            // No task under way, but a gesture may be: a brick called by hand runs outside the queue,
+            // and "stop" has to reach it too.
+            await this.deps.skills.stop();
+            return;
+        }
         this.run.cancelled = true;
         // A gesture may start right after the stop request: ask again until the loop has ended.
         let ended = false;
@@ -557,11 +565,46 @@ export class Engine {
         return `e${++this.entries}`;
     }
 
+    /** A tree begun: its saplings are owed from now on, and written down at once, whatever becomes of the gesture. */
+    private owe(stump: Stump): void {
+        const task = this.queue[0];
+        if (task?.type !== 'obtain') return;
+        this.queue[0] = { ...task, stumps: [...(task.stumps ?? []), stump] };
+        this.deps.persist(this.state());
+    }
+
+    /**
+     * Trees felled to be sown back, the way a player does it: one tree, then its saplings, found
+     * in the leaves nearest to where it stood (its own) and further off when those give none, put
+     * back at its foot; then the next tree. What is owed is sown first, so that a restart or a
+     * reflex in the middle leaves no tree behind.
+     */
+    private async fell(task: Extract<Task, { type: 'obtain' }>, run: Run): Promise<Verdict> {
+        for (;;) {
+            const current = this.queue[0];
+            const [stump, ...rest] = current?.type === 'obtain' ? (current.stumps ?? []) : [];
+            if (current?.type === 'obtain' && stump) {
+                const sown = await this.pursue(all(stump.feet.map(foot => cell(foot, [stump.sapling]))), run, { subject: stump.sapling });
+                if (sown === 'cancelled') return sown;
+                const { stumps: _sown, ...settled } = current;
+                this.queue[0] = rest.length > 0 ? { ...settled, stumps: rest } : settled;
+                this.deps.persist(this.state());
+                if (sown !== 'done') return sown;
+                continue;
+            }
+            const carried = task.items.reduce((sum, item) => sum + (this.deps.world.inventory()[item] ?? 0), 0);
+            if (carried >= task.count) return 'done';
+            // One more log is one more tree: the gesture sees through the tree it begins.
+            const verdict = await this.pursue(has(task.items, carried + 1), run, { sowBack: true });
+            if (verdict !== 'done') return verdict;
+        }
+    }
+
     private runTask(task: Task, run: Run): Promise<Verdict> {
         const { world, places } = this.deps;
         switch (task.type) {
             case 'obtain':
-                return this.pursue(has(task.items, task.count), run);
+                return task.replant ? this.fell(task, run) : this.pursue(has(task.items, task.count), run);
             case 'give': {
                 if (world.distanceToPlayer(task.player) === null) return Promise.resolve(blocked('player_not_found', task.player));
                 return this.hand(task.items, task.count, { player: task.player }, run);
@@ -709,6 +752,8 @@ export class Engine {
             // Otherwise what a pattern builds goes where there is room for all of it, not on top of what is there.
             else if (task.site?.footprint) {
                 const origin = chooseSite({ blockAt: position => world.blockAt(position), isWalkThrough: block => data.isWalkThrough(block) }, frame.origin, frame.facing, task.site.footprint, undefined, this.soilFor(task));
+                // Water every way: saying so beats laying a field out on a lake and walking at its bed.
+                if (!origin) return blocked('no_ground', task.block && task.block !== 'air' ? task.block : 'that');
                 if (origin.x !== frame.origin.x || origin.z !== frame.origin.z) {
                     const moved = await this.pursue({ kind: 'near', to: { pos: origin }, within: 1 }, run, { subject: 'a clear spot' });
                     if (moved === 'cancelled') return moved;
@@ -996,14 +1041,16 @@ export class Engine {
     // ---- the loop that makes a condition true --------------------------------------
 
     /** Make a condition true, then take back the stations put down on the way. */
-    private async pursue(goal: Condition, run: Run, options: { work?: CellWork; subject?: string; patience?: number; far?: boolean } = {}): Promise<Verdict> {
+    private async pursue(goal: Condition, run: Run, options: { work?: CellWork; subject?: string; patience?: number; far?: boolean; sowBack?: boolean } = {}): Promise<Verdict> {
         this.clumsy = false;
         this.far = options.far === true;
+        this.sowBack = options.sowBack === true;
         let verdict: Verdict;
         try {
             verdict = await this.work(goal, run, options);
         } finally {
             this.far = false;
+            this.sowBack = false;
         }
         if (verdict !== 'cancelled' && !(await this.packUp(run))) return 'cancelled';
         return verdict;
@@ -1196,7 +1243,7 @@ export class Engine {
                 const blocks = (index.drops.get(action.item) ?? [])
                     .filter(drop => state.visible[drop.block] !== undefined && (drop.tools.length === 0 || held(state, drop.tools) > 0))
                     .map(drop => drop.block);
-                return skills.mine(blocks.length > 0 ? blocks : [action.block], action.item, action.count);
+                return skills.mine(blocks.length > 0 ? blocks : [action.block], action.item, action.count, this.sowBack ? stump => this.owe(stump) : undefined);
             }
             case 'smelt':
                 return skills.smelt(action.input, action.count, action.fuel);

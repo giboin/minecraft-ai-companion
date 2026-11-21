@@ -20,7 +20,8 @@ function world(blocks: Record<string, string> = {}) {
     const keyOf = (p: Vec3) => `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`;
     const blockAt = (p: Vec3) => {
         // "water:7": a block with a level, the end of a stream.
-        const [name = 'air', level] = (map.get(keyOf(p)) ?? 'air').split(':');
+        // No sky light: rock overhead, well above anything a test puts down.
+        const [name = 'air', level] = (map.get(keyOf(p)) ?? (light.sky === 0 && p.y >= 70 ? 'stone' : 'air')).split(':');
         const properties = level === undefined ? {} : { level: Number(level) };
         return { name, position: p.floored(), boundingBox: EMPTY.has(name) ? 'empty' : 'block', light: light.block, skyLight: light.sky, getProperties: () => properties };
     };
@@ -261,9 +262,14 @@ test('light is worked out from the torches around: the game does not send it aga
     // One level lost a block along the tunnel; nothing gets past the wall.
     assert.deepEqual([1, 2, 5].map(level), [13, 12, 9]);
     assert.equal(level(7), 0);
-    // What the chunk said still counts when it is higher: the sky, or a light that was there already.
+    // A light that was there when the chunk came still counts when it is higher.
+    dark.light.block = 5;
+    assert.equal(level(7), 5);
+    dark.light.block = 0;
+    // The sky is worked out too: a shaft opened over the far end lights it, one level lost a block from there.
+    for (let y = 66; y <= 69; y++) dark.map.set(`8,${y},0`, 'air');
     dark.light.sky = 15;
-    assert.equal(level(7), 15);
+    assert.deepEqual([8, 7, 10].map(level), [15, 14, 13]);
 });
 
 test('torch: digging in the dark underground puts one down at the feet, and gives the tool back', async () => {

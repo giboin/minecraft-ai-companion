@@ -1,5 +1,5 @@
 // What the engine knows of the game, read once from the game data.
-import { CROPS, kindOf } from '../crops.ts';
+import { CROPS, kindOf, leavesOf } from '../crops.ts';
 import { LIVESTOCK } from '../livestock.ts';
 import { SCARCE } from '../scarce.ts';
 import type { GameData } from '../types.ts';
@@ -34,7 +34,7 @@ const CHANCE_DROPS: readonly { readonly block: string; readonly item: string }[]
     { block: 'gravel', item: 'flint' },
     ...['short_grass', 'fern', 'tall_grass', 'large_fern'].map(block => ({ block, item: 'wheat_seeds' })),
     // A sapling now and then, in the leaves of its tree.
-    ...CROPS.flatMap(crop => (crop.becomes ? [{ block: crop.seed.replace(/_sapling$/, '_leaves'), item: crop.seed }] : [])),
+    ...CROPS.flatMap(crop => (crop.becomes ? [{ block: leavesOf(crop), item: crop.seed }] : [])),
 ];
 
 
@@ -142,10 +142,11 @@ function build(data: GameData): Knowledge {
     const hangsOn = Object.fromEntries(grown.flatMap(crop => (crop.beside ? [[crop.block, crop.beside.filter(block => data.isBlock(block))] as const] : [])));
     const hangsUnder = Object.fromEntries(grown.flatMap(crop => (crop.under ? [[crop.block, crop.under.filter(block => data.isBlock(block))] as const] : [])));
     const dim = Object.fromEntries(grown.flatMap(crop => (crop.dim ? [[crop.block, crop.dim] as const] : [])));
+    const sownBack = Object.fromEntries(grown.flatMap(crop => (crop.becomes ?? []).filter(block => data.isBlock(block)).map(block => [block, { seed: crop.seed, count: (crop.square ?? 1) ** 2 }] as const)));
     const wetBeside = grown.filter(crop => crop.wetBeside).map(crop => crop.block);
     const foods = Object.fromEntries(Object.entries(FOODS).filter(([item]) => data.hasItem(item)));
     const livestock = Object.fromEntries(LIVESTOCK.map(kept => [kept.mob, kept.food.filter(food => data.hasItem(food))] as const).filter(([, food]) => food.length > 0));
-    return { recipes, drops, mobs, weapons, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, wetBeside, foods, fuels, underground, passable, livestock };
+    return { recipes, drops, mobs, weapons, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, sownBack, wetBeside, foods, fuels, underground, passable, livestock };
 }
 
 // ---- lookups ---------------------------------------------------------------------

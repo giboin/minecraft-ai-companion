@@ -13,6 +13,8 @@ export type WarningCode =
     | 'stuck'
     /** A task is running, the body travels with no walk under way, and no gesture is heard of: something carries it that nobody asked for. */
     | 'adrift'
+    /** One walk has been going on for long with nothing else heard: a swim across a lake, half a block a second. Nothing wrong, but worth a word. */
+    | 'long_walk'
     /** The bot moves and acts, but what the task wants has not come any closer for a long time. */
     | 'no_progress'
     /** The same brick on the same target, or the same walk, failing again and again. */
@@ -66,6 +68,8 @@ export const LIMITS = {
     /** This long without a word from any gesture, and this far from where the last one was heard: adrift. */
     adriftMs: 60_000,
     adriftDistance: 24,
+    /** A walk this long without a word is said, and again every time that much has passed. */
+    longWalkMs: 60_000,
     loopCount: 3,
     loopWindowMs: 60_000,
     refusalCount: 3,
@@ -112,6 +116,9 @@ export class Watchdog {
     private lastHeard = 0;
     private heardAt: Position | null = null;
     private adriftWarned = false;
+    /** Where the walk under way was first seen, and how many times it was already said to be long. */
+    private walkFrom: Position | null = null;
+    private walkSaid = 0;
     private shelteredAt = -Infinity;
     private plansSinceGain = 0;
     private churnWarned = false;
@@ -133,6 +140,8 @@ export class Watchdog {
         const warnings: Warning[] = [];
         this.lastHeard = now;
         this.heardAt = null;
+        this.walkFrom = null;
+        this.walkSaid = 0;
         this.adriftWarned = false;
         // A turn the validator did not refuse right after: accepted.
         if (this.awaitingVerdict && event.type !== 'rejected') {
@@ -224,6 +233,18 @@ export class Watchdog {
             // Where it stood when the last gesture was heard: the first sample after it.
             if (sample.walking) this.heardAt = sample.at;
             this.heardAt ??= sample.at;
+            // A walk says nothing until it ends: how far it has come, every minute it lasts.
+            if (!sample.walking) this.walkFrom = null;
+            else {
+                this.walkFrom ??= sample.at;
+                const minutes = Math.floor((now - this.lastHeard) / this.limits.longWalkMs);
+                if (minutes > this.walkSaid) {
+                    this.walkSaid = minutes;
+                    const covered = far(this.walkFrom, sample.at);
+                    const seconds = (now - this.lastHeard) / 1000;
+                    warnings.push({ code: 'long_walk', message: `one walk for ${Math.round(seconds)} s now, ${Math.round(covered)} blocks covered (${(covered / seconds).toFixed(1)} a second), at ${where(sample.at)}` });
+                }
+            }
             if (!this.adriftWarned && !sample.walking && now - this.lastHeard >= this.limits.adriftMs && far(this.heardAt, sample.at) >= this.limits.adriftDistance) {
                 this.adriftWarned = true;
                 warnings.push({ code: 'adrift', message: `${Math.round(far(this.heardAt, sample.at))} blocks travelled in ${Math.round((now - this.lastHeard) / 1000)} s with no gesture heard of, now at ${where(sample.at)}` });
