@@ -22,7 +22,7 @@ Each layer only knows the one below it. A capability lives in the **lowest layer
 | # | Layer | Where | What it is | What it must not do |
 |---|-------|-------|------------|---------------------|
 | 1 | Hands and rules | `bricks/hands.ts`, `bricks/rules.ts`, `bricks/tools.ts` | The one door every act on the world goes through (`bot.dig`, `bot.placeBlock`...), wrapped once. The rules of caution (do not break someone's chest, do not trample farmland, do not dig under sand...) are enforced here, for the bricks, the path-finder and the old Mindcraft skills alike. So is the choice of what to hold for a dig (`tools.ts`): a tool is required (stone) or optional (earth, wood), and one that does not help is never worn. | Plan or retry. A rule reads the world and refuses or follows up, nothing more. |
-| 2 | Bricks (17) | `bricks/*.ts` | One gesture each (go to, break, place, use on block, activate, attack, use on entity, hold, use item, craft, move items, toss, pick up, wait, look, say, write). Data is their only parameter. They report whether they did their one thing. | Walk to the target, choose a tool, retry, know what they are for. |
+| 2 | Bricks (17) | `bricks/*.ts` | One gesture each (go to, break, place, use on block, activate, attack, use on entity, hold, use item, craft, move items, toss, pick up, wait, look, say, write). Data is their only parameter. They report whether they did their one thing. `light.ts` is the one place where light is read (see the design rule below). | Walk to the target, choose a tool, retry, know what they are for. |
 | 3 | Compositions | `compositions/` (barrel `compositions.ts`) | Bricks strung into gestures the engine asks for: mine a vein, hunt, explore, build a list of cells, herd, breed. They walk, pick the tool, retry and know when to stop. | Decide *what* to achieve. |
 | 4 | Engine | `engine/` | `model.ts` (State, Condition, Action, Operator, Knowledge, all plain data), `knowledge.ts` (game facts as tables), `operators.ts` (one per kind of action), `planner.ts` (backward search), `perception.ts` (reads only what the goal can need), `engine.ts` (queue + loop: perceive, plan, do the first action, perceive again), `actions.ts`, `verdict.ts`, `spots.ts` (its pure helpers), `dry_run.ts` (a plan without acting, for `validate.ts`). | Contain any LLM call, or item/block/mob names in the planner. |
 | 5 | Tasks | `schema.ts`, `validate.ts`, `types.ts` | The vocabulary the LLM and patterns speak: `obtain`, `give`, `store`, `come`, `goto`, `mark`, `explore`, `breed`, `herd`, `search`, `dig`, `build` (shapes from `shapes.ts`), `do` (a pattern). `validate.ts` checks a turn against the game **before** anything is promised. | Grow new task types for one use case. |
@@ -55,6 +55,13 @@ Each layer only knows the one below it. A capability lives in the **lowest layer
   for the request under test. When the model picks the wrong tasks, the layer that refused them says
   what to do instead (a REJECTED message of `validate.ts`, worked out from the knowledge tables). Test
   for a prompt line: would it still help if the player had asked for something else?
+- **Light is worked out, never read.** The game sends light once, with the chunk, and leaves the rest
+  to the client: `block.light` and `block.skyLight` are stale as soon as a block changes, and nothing
+  may read them. `bricks/light.ts` is the bot's own light engine and the only reader: from the blocks
+  as they are now and the game data (`emitLight`, `filterLight`), it gives `lightOf` (sky and sources
+  apart), `lightAround` (the higher of the two) and `skyAround`, and it owns `DARK`, the one threshold
+  under which a place wants a torch. The layers above get it through the ports (`WorldView.light`,
+  `WorldView.lightAt`); a light source the data does not tell is one line in that file.
 - **Caution is a rule, not a plan.** Planners should not ask for what a rule refuses. When they do, the
   refusal comes back as a failure naming the rule, never as a silent retry.
 

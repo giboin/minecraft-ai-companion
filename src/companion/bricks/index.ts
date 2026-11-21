@@ -11,12 +11,13 @@ import * as senses from './senses.ts';
 import { traced } from './trace.ts';
 
 export { addRule, hasPermit, installHands, permitted, Refused, refusals, rulesInForce, type Act, type Rule } from './hands.ts';
-export { BURROW, enforceCaution, CAUTION, CLEARING, HAZARD, keepOwnBlocks, ownBlocksOf, penned, spared, type OwnStore } from './rules.ts';
+export { BURROW, enforceCaution, CAUTION, CLEARING, HAZARD, MAX_DROP, keepOwnBlocks, ownBlocksOf, penned, spared, type OwnStore } from './rules.ts';
 export { traceTo, type Trace } from './trace.ts';
 export { halt, DETERMINED, DROWNING, LIGHT_FOOTED, type Destination, type Gait } from './move.ts';
 export { TOP } from './blocks.ts';
 export { type Move, type Wear } from './items.ts';
-export { look, blockAt, creatures, isYoung, lightAround, say, type Glance } from './senses.ts';
+export { look, blockAt, creatures, isYoung, say, type Glance } from './senses.ts';
+export { DARK, forgetLight, lightAround, lightOf, skyAround, type Light } from './light.ts';
 export { type BrickBot, type Cell, type Done, type Failure, done, failed, REACH, sleep } from './types.ts';
 
 export const goTo = traced('go_to', move.goTo);

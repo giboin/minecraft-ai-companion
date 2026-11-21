@@ -8,10 +8,12 @@
 // how the bot walks. There is none in this file: this is only the door. The rules of
 // caution are in rules.ts. The door does one thing of its own: a block is broken with what
 // it calls for (tools.ts), since every digger used to choose its tool its own way.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type pathfinder from 'mineflayer-pathfinder';
 import type { Block } from 'prismarine-block';
 import type { Entity } from 'prismarine-entity';
 import type { Vec3 } from 'vec3';
+import { forgetLight } from './light.ts';
 import { holdFor, toolFor } from './tools.ts';
 import { cellOf, trace } from './trace.ts';
 import type { BrickBot } from './types.ts';
@@ -68,7 +70,21 @@ export const rulesInForce = (): readonly Rule[] => rules;
 
 // What the hands keep about each bot, beside it rather than on it.
 const installed = new WeakSet<BrickBot>();
-const inAfter = new WeakSet<BrickBot>();
+/** Set for whatever runs inside the follow-up of a rule: its acts are followed by no rule, and wait for none. */
+const followingUp = new AsyncLocalStorage<true>();
+/** What the rules are still doing after the acts before, by bot: the next act waits for it. */
+const settling = new WeakMap<BrickBot, Promise<void>>();
+/** A rule that never ends its follow-up does not hold the hands for ever. */
+const FOLLOW_UP_MS = 3000;
+
+/**
+ * The follow-up of the acts before, to wait for before a new act: none when there is nothing
+ * under way, or when the act is itself part of a follow-up (the torch a rule puts down).
+ */
+function settled(bot: BrickBot): Promise<void> | null {
+    const pending = followingUp.getStore() ? undefined : settling.get(bot);
+    return pending ? Promise.race([pending, new Promise<void>(resolve => setTimeout(resolve, FOLLOW_UP_MS))]) : null;
+}
 const refusalsOf = new WeakMap<BrickBot, Refusals>();
 const permitsOf = new WeakMap<BrickBot, Record<string, number>>();
 
@@ -139,10 +155,14 @@ export async function permitted<T>(bot: BrickBot, what: string, run: () => Promi
 export const hasPermit = (bot: BrickBot, what: string): boolean => (permitsOf.get(bot)?.[what] ?? 0) > 0;
 
 async function afterwards(bot: BrickBot, act: Act): Promise<void> {
+    // The world is no longer what light was worked out from: a torch just put down counts at once.
+    forgetLight(bot);
     // What a rule does after an act is not followed by rules in turn: a torch put down after a dig calls for no torch.
-    if (inAfter.has(bot)) return;
-    inAfter.add(bot);
-    try {
+    if (followingUp.getStore()) return;
+    const before = settling.get(bot);
+    const followUp = followingUp.run(true, async () => {
+        // One follow-up at a time: two of them would take the hand from each other.
+        await before;
         for (const rule of rules) {
             try {
                 await rule.after?.(bot, act);
@@ -151,8 +171,12 @@ async function afterwards(bot: BrickBot, act: Act): Promise<void> {
                 trace(bot, { type: 'rule_failed', rule: rule.name, act: act.kind, error: err instanceof Error ? (err.stack ?? err.message) : String(err) });
             }
         }
+    });
+    settling.set(bot, followUp);
+    try {
+        await followUp;
     } finally {
-        inAfter.delete(bot);
+        if (settling.get(bot) === followUp) settling.delete(bot);
     }
 }
 
@@ -197,13 +221,17 @@ export function installHands(bot: BrickBot): void {
             const refused = act ? refusal(bot, act) : null;
             if (refused) return settles ? Promise.reject(refused) : undefined;
             // A block is broken with what it calls for, whoever asks: see tools.ts.
+            // What a rule does after an act is done with the hands too (a torch put down after a dig).
+            // Whoever acts next, the path-finder first, does not wait for it by itself: its dig
+            // would take the pickaxe back in hand, and the rule would put down the pickaxe.
+            const first = act && settles ? settled(bot) : null;
             if (act?.kind === 'dig' && settles) {
-                return holding(act.block).then(() => landed(bot)).then(() => {
+                return (first ?? Promise.resolve()).then(() => holding(act.block)).then(() => landed(bot)).then(() => {
                     trace(bot, { type: 'dug', block: act.block.name, at: cellOf(act.block) ?? '?', holding: bot.heldItem?.name ?? 'nothing' });
                     return go(act, args);
                 });
             }
-            return go(act, args);
+            return first ? first.then(() => go(act, args)) : go(act, args);
         }) as Method;
 
         const go = (act: Act | null, args: unknown[]): unknown => {
@@ -251,6 +279,16 @@ export function installHands(bot: BrickBot): void {
 
     const block = (value: unknown): Block | null => (typeof value === 'object' && value !== null && 'position' in value ? (value as Block) : null);
     const entity = (value: unknown): Entity | null => (typeof value === 'object' && value !== null && 'position' in value ? (value as Entity) : null);
+
+    // Taking something in hand waits too: the path-finder takes its tool before it asks for a dig.
+    const equip = owner.equip;
+    if (typeof equip === 'function') {
+        owner.equip = ((...args: unknown[]) => {
+            const first = settled(bot);
+            const hold = () => (equip as (...all: unknown[]) => unknown).apply(bot, args);
+            return first ? first.then(hold) : hold();
+        }) as Method;
+    }
 
     gate('dig', true, target => (block(target) ? { kind: 'dig', block: block(target)! } : null));
     const place = (against: unknown, face: unknown): Act | null => (block(against) ? { kind: 'place', against: block(against)!, face: face as Vec3 } : null);

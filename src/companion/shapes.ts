@@ -1,6 +1,7 @@
 // Everything the bot can build comes down to one thing: a list of cells, each with the block
 // it must hold ("air" = dug out). The functions here produce such lists; the executor only
 // knows how to carry a list out. Adding a shape means adding a function here.
+import { DARK } from './bricks/light.ts';
 import { type Crop, CROPS as ALL_CROPS, cropOfBlock } from './crops.ts';
 import type { Facing } from './room.ts';
 import type { BlockName, Position } from './types.ts';
@@ -316,9 +317,6 @@ export function shapeCells(shape: Exclude<Shape, { kind: 'space' }>, frame: Fram
     }
 }
 
-/** Torches lit a block at 14 and lose one per block: one every six blocks keeps monsters from spawning. */
-/** Below this, monsters spawn and the player cannot see: a floor this dark wants a torch. */
-export const DARK = 8;
 /** A torch gives 14 and one level is lost per block: it keeps this far from it out of the dark. */
 const TORCH_REACH = 14 - DARK;
 

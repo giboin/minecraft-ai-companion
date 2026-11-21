@@ -11,7 +11,8 @@ import { BREEDERS_KEPT, LIVESTOCK, PEN_BLOCK, PEN_REACH } from '../livestock.ts'
 import { Vec3 } from 'vec3';
 import { FIRE_REACH } from '../fire.ts';
 import { type Act, addRule, hasPermit, type Movements, type Rule } from './hands.ts';
-import { lightAround, isYoung, runningWater } from './senses.ts';
+import { DARK, lightAround, skyAround } from './light.ts';
+import { isYoung, runningWater } from './senses.ts';
 import type { BrickBot } from './types.ts';
 
 const UP = new Vec3(0, 1, 0);
@@ -319,15 +320,15 @@ export const enclosure: Rule = {
     name: 'enclosure',
     before(bot, act) {
         const block = dig(act);
-        if (!block || !penning(block) || hasPermit(bot, CLEARING)) return null;
+        if (!block || !penning(bot, block) || hasPermit(bot, CLEARING)) return null;
         return `that ${block.name} keeps animals in`;
     },
     // Told to the path-finder too, so that it goes round by the gate instead of planning to dig through.
-    movements(_bot, movements) {
+    movements(bot, movements) {
         const costs = movements.exclusionAreasBreak as unknown as StepCost[];
         if (!Array.isArray(costs) || keptPens.has(movements)) return;
         keptPens.add(movements);
-        costs.push(block => (block && penning(block as unknown as Block) ? NEVER : 0));
+        costs.push(block => (block && penning(bot, block as unknown as Block) ? NEVER : 0));
     },
 };
 
@@ -335,13 +336,12 @@ export const enclosure: Rule = {
 const keptPens = new WeakSet<object>();
 
 /**
- * A fence or a wall under the open sky: one that may keep animals in. The posts of an old
+ * A fence or a wall the sky's light reaches: one that may keep animals in. The posts of an old
  * mineshaft, deep in the rock, pen nothing in, and the bot caught between them has to get out.
+ * Where the world is not loaded, it is taken for a pen.
  */
-function penning(block: Block): boolean {
-    if (!PEN_BLOCK.test(block.name)) return false;
-    const sky = (block as Block & { skyLight?: number }).skyLight;
-    return sky === undefined || sky > 0;
+function penning(bot: BrickBot, block: Block): boolean {
+    return PEN_BLOCK.test(block.name) && (skyAround(bot, block.position) ?? 15) > 0;
 }
 
 /**
@@ -501,8 +501,8 @@ export const trample: Rule = {
     },
 };
 
-/** How far the bot lets itself fall. Three blocks do no harm. */
-const MAX_DROP = 3;
+/** How far the bot lets itself fall, from the cell of its feet to the block it lands on. Three blocks do no harm. */
+export const MAX_DROP = 3;
 const AVOIDED = ['magma_block', 'cactus', 'sweet_berry_bush', 'campfire', 'soul_campfire', 'powder_snow', 'wither_rose'];
 
 /** Walk like someone who minds the fall: no long drop, no leap of faith into water, no jump over a gap, nothing that burns or stings underfoot. */
@@ -572,20 +572,20 @@ export const wary: Rule = {
     },
 };
 
-/** Below this light level monsters spawn. */
-const DARK = 8;
-
 /**
  * Digging in the dark with torches in the bags, one is put down: underground only (no sky
  * light), on the floor at the feet, when that spot is free and has something to stand on.
  * Not while a build lays out its cells: a torch left in the inside of a portal frame keeps the
- * portal from forming, and the build takes it for empty space.
+ * portal from forming, and the build takes it for empty space. Not for a torch taken up, nor for
+ * a dig overhead: whoever does either wants the cell of the feet (to pillar up from it), and a
+ * torch put back there is dug out and put back for ever.
  */
 export const torch: Rule = {
     name: 'torch',
     async after(bot, act) {
         if (act.kind !== 'dig' || !bot.entity.onGround || hasPermit(bot, CLEARING)) return;
         const feet = feetOf(bot);
+        if (act.block.name.includes('torch') || act.block.position.y > feet.y + 1) return;
         const here = bot.blockAt(feet);
         const floor = bot.blockAt(groundOf(bot));
         if (!here || !floor || floor.boundingBox !== 'block' || !/^(air|cave_air)$/.test(here.name)) return;

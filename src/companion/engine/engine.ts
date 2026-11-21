@@ -4,6 +4,7 @@
 // no special handling. No LLM in here.
 import { landmarkKindOf } from '../places.ts';
 import { coversOf, type Facing, fillColumns, openGroundProblem, roomCells, roomFrame, underGround } from '../room.ts';
+import { DARK } from '../bricks/light.ts';
 import { BUILD_LIMITS, darkFloors, type Frame, orderCells, type PlannedCell, shapeCells, spaceCells, torchCells, toWorld } from '../shapes.ts';
 import { PEN_REACH } from '../livestock.ts';
 import { CROPS } from '../crops.ts';
@@ -107,7 +108,7 @@ const STEADY_TICKS = 8;
 /** How often a fight in progress is looked at again. */
 const FIGHT_WATCH_MS = 400;
 /** A rule of the trade: digging in the dark with torches in the bags, the bot lights its way. */
-const LIT: Atom = { kind: 'lit', min: 8 };
+const LIT: Atom = { kind: 'lit', min: DARK };
 /** How many times a lit space is looked at again for corners still dark. */
 const LIGHT_ROUNDS = 2;
 /** How often a running gesture is checked against the standing goals. */
@@ -893,7 +894,7 @@ export class Engine {
 
     /**
      * Torches put down, the space is looked at again as it is now lit: a corner a wall kept in the
-     * dark gets a torch of its own. A few rounds at most, the game taking a moment to spread the light.
+     * dark gets a torch of its own. A few rounds at most, the game taking a moment to put the torches down.
      */
     private async checkLit(run: Run): Promise<Verdict> {
         const { world } = this.deps;

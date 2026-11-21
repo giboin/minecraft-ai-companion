@@ -5,6 +5,14 @@ What is left to do, from play sessions.
 ## Known faults
 - `giant_tree` (four saplings in a square: jungle, spruce, dark oak): the pale oak is not among
   its choices, older versions of the game not knowing it.
+- Felling a big jungle tree by hand: seen in a play session, four logs took ten minutes, one walk
+  to a log up the trunk lasting more than six (`long_walk`, then `no_progress`). Walks of five
+  seconds to each log up there were already in older sessions.
+- A gallery over a hollow: the floor is put down, dug out and put down again one block lower
+  before the bot steps on. It gets across, with a wasted gesture.
+- Light under slabs, stairs, tilled earth and paths: they count as rock, the game data calling them
+  clear while they stop light by their full faces only. Beside one of them the bot may find a cell
+  a little darker than it is.
 
 ## Gameplay coverage
 
@@ -15,20 +23,6 @@ What is left to do, from play sessions.
   bone meal (flowers, moss): the bot has no use of bone meal at all.
 - Taking logs from the houses of a village: seen in a play session, nothing forbids it. A rule of
   caution, or expected?
-
-## Handling light better
-
-The game sends the light of a block once, with its chunk. A roof built or a ceiling dug out after
-that never reaches the bot: the light it holds is the one from before.
-
-- The light of the sky and of the torches around is now worked out from the blocks as they are
-  (`lightAround`), which is what planting mushrooms reads. The light a block gave when its chunk
-  came is still trusted there: a light source taken away since then leaves a cell that looks lit.
-- Two places still read the stale light of the sky directly: `penning` in `rules.ts`, which tells
-  a fence in the open (a pen) from one deep in a mine, and `compositions/tunnel.ts`, which decides
-  whether it is dark where the bot digs.
-- Leaves count as a roof in the bot's reckoning, while the game lets some light through them: under
-  a tree the bot finds it a level or two darker than it is.
 
 ## Swimming better
 

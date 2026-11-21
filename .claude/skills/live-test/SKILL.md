@@ -36,6 +36,13 @@ false andy`, a few hundred blocks from the last spot.
   error recorded. `--trace` adds every brick, walk, block put down and plan.
 - Set the scene first with server commands run by the bot: `!say /tp`, `!say /give`, `!say /clear`,
   `!say /time set day`, `!say /weather clear`.
+- Give freely whatever the try is not about. Read the plan (`!plan item`) before starting: every
+  step ahead of the one under test is minutes of gathering that prove nothing, so `/give` what
+  those steps would fetch or craft (tools, stations, food, materials) until the plan starts where
+  the test does. Example: to watch a gallery being dug, give the iron pickaxe, the food and the
+  torches rather than let the bot fell trees and smelt iron first.
+- Give the tool for whatever the try breaks along the way, in iron or diamond, even when the plan
+  does not ask for one: an axe for wood, a shovel for earth, sand and gravel. By hand each block takes seconds, and the run is spent waiting on digs that are not under test.
 - Isolate a layer with the debug commands, which bypass the LLM: `!plan item` (planner only),
   `!obtain item n`, `!do pattern ...`, `!build ...`, `!brick <brick> ...` (one gesture), `!state`, `!stop`.
 - Reload code without a restart of the game connection: emit `restart-agent` with the bot name on

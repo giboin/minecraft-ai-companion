@@ -18,8 +18,6 @@ const DESCENT_STEPS = 8;
 /** Close enough to the wanted level to stop going down. */
 const LEVEL_SLACK = 8;
 const STAIR_HEADROOM = 3;
-/** Below this light level monsters spawn. */
-const DARK = 8;
 const MIN_TORCH_SPACING = 3;
 
 interface Gallery {
@@ -125,8 +123,11 @@ export async function tunnel(bot: CompanionBot, searchFor: readonly BlockName[],
         for (let dy = headroom; dy >= 0; dy--) cells.push({ ...target, y: target.y + dy, block: 'air' });
         // A step needs a floor: over a hollow (a cave, an old mineshaft) one is put down first,
         // with the rubble of the dig. Without a block to spare, another way. A short drop (out of a
-        // tree, onto a ledge) is no hollow: the bot just steps down it.
-        const solidBelow = (depth: number) => bot.blockAt(new Vec3(target.x, target.y - depth, target.z))?.boundingBox === 'block';
+        // tree, onto a ledge) is no hollow: the bot just steps down it. Short is what the rule of
+        // walking lets it fall, from where it stands: a deeper landing is a walk the path-finder
+        // only makes by digging under its own feet, which is refused, again and again.
+        const from = feet().y;
+        const solidBelow = (depth: number) => from - (target.y - depth) <= bricks.MAX_DROP && bot.blockAt(new Vec3(target.x, target.y - depth, target.z))?.boundingBox === 'block';
         const ground = [1, 2, 3, 4].find(solidBelow);
         const hollow = ground === undefined;
         // Where the feet end up: on the step, or at the bottom of the short drop under it.
@@ -178,8 +179,8 @@ export async function tunnel(bot: CompanionBot, searchFor: readonly BlockName[],
             bottoms.set(bot, { cell: landing, forward: gallery.forward });
         }
         // A torch whenever it gets dark, as long as there are some: a dark gallery fills with monsters.
-        const here = bot.blockAt(bot.entity.position.offset(0, 0.5, 0));
-        const dark = here !== null && Math.max(here.light, here.skyLight) < DARK;
+        const light = bricks.lightAround(bot, landing);
+        const dark = light !== null && light < bricks.DARK;
         if (++gallery.sinceTorch >= MIN_TORCH_SPACING && dark && held(bot, 'torch') > 0) {
             try {
                 if (await skills.placeBlock(bot, 'torch', landing.x, landing.y, landing.z, 'bottom')) gallery.sinceTorch = 0;

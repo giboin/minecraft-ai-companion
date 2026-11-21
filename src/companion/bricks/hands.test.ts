@@ -116,6 +116,31 @@ test('a rule acts once an act is done, and what it does calls for nothing more',
     assert.deepEqual(calls, ['dig stone', 'place on floor']);
 });
 
+test('what a rule does after an act is finished before the hands serve anyone else', async () => {
+    const { bot, calls, block } = stub();
+    const hand = bot as unknown as { equip: (item: string) => Promise<void> };
+    hand.equip = async item => void calls.push(`hold ${item}`);
+    installHands(bot);
+    await withRule(
+        {
+            name: 'torch',
+            async after(their, act) {
+                if (act.kind !== 'dig') return;
+                await (their as unknown as typeof hand).equip('torch');
+                await new Promise(resolve => setTimeout(resolve, 20));
+                await their.placeBlock(block('floor') as never, new Vec3(0, 1, 0));
+            },
+        },
+        async () => {
+            const dug = bot.dig(block('stone') as never);
+            // The path-finder, told the block is broken, takes its pickaxe for the next one at once.
+            await new Promise(resolve => setTimeout(resolve, 5));
+            await Promise.all([hand.equip('pickaxe').then(() => bot.dig(block('ore') as never)), dug]);
+        },
+    );
+    assert.deepEqual(calls, ['dig stone', 'hold torch', 'place on floor', 'hold pickaxe', 'dig ore', 'hold torch', 'place on floor']);
+});
+
 test('the rules of walking pass through too', () => {
     const { bot } = stub();
     installHands(bot);

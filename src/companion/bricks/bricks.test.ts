@@ -22,7 +22,7 @@ function stub(): Stub {
     const keyOf = (p: Vec3) => `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`;
     const blockAt = (p: Vec3) => {
         const name = blocks.get(keyOf(p)) ?? 'air';
-        return { name, position: p.floored(), boundingBox: name === 'air' || name === 'water' ? 'empty' : 'block', light: 7, skyLight: 0 };
+        return { name, position: p.floored(), boundingBox: name === 'air' || name === 'water' ? 'empty' : 'block' };
     };
     let looked: Vec3 | null = null;
     const bot = {
@@ -34,7 +34,7 @@ function stub(): Stub {
         oxygenLevel: 20,
         time: { timeOfDay: 1000 },
         heldItem: null as { name: string } | null,
-        registry: { itemsByName: { stick: { id: 1 }, cobblestone: { id: 2 } } },
+        registry: { itemsByName: { stick: { id: 1 }, cobblestone: { id: 2 } }, blocksByName: {} },
         inventory: { items: () => items, slots: [] as unknown[] },
         entities: {},
         blockAt,
@@ -130,7 +130,7 @@ test('items: hold, eat, press, toss and craft say what is missing', async () => 
 
 test('senses: a glance at oneself, a word in the chat, a wait that can be cut short', async () => {
     const { bot, calls } = stub();
-    assert.deepEqual(look(bot), { at: { x: 0, y: 64, z: 0 }, health: 20, food: 18, air: 20, light: 7, night: false, inHand: null });
+    assert.deepEqual(look(bot), { at: { x: 0, y: 64, z: 0 }, health: 20, food: 18, air: 20, light: 15, night: false, inHand: null });
     assert.deepEqual(say(bot, 'hello\nthere'), { ok: true });
     assert.deepEqual(calls, ['chat hello there']);
     assert.deepEqual(await wait(bot, 5), { ok: true });

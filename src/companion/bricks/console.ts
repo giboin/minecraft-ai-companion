@@ -3,6 +3,7 @@
 import { activateBlock, breakBlock, placeBlock, useOnBlock } from './blocks.ts';
 import { attack, useOnEntity } from './entities.ts';
 import { hold, moveItems, pickUp, toss, transform, useItem, type Wear } from './items.ts';
+import { lightOf } from './light.ts';
 import { goTo } from './move.ts';
 import { blockAt, creatures, look, say, wait, write } from './senses.ts';
 import type { BrickBot, Cell, Done } from './types.ts';
@@ -10,7 +11,7 @@ import type { BrickBot, Cell, Done } from './types.ts';
 export const BRICK_USAGE =
     'goto x y z [within] | away distance | break x y z | place item x y z | use item x y z | activate x y z | attack kind | ' +
     'useon item|hand kind | hold item [where] | eat | press [ms] | craft item [times] [x y z] | put item count x y z [slot] | ' +
-    'take item count x y z [slot] | toss item [count] | pickup | wait ms | look | block x y z | creatures kind [range] | say text | write x y z text';
+    'take item count x y z [slot] | toss item [count] | pickup | wait ms | look | light x y z | block x y z | creatures kind [range] | say text | write x y z text';
 
 const report = (result: Done): string => (result.ok ? 'ok' : `failed (${result.why})${result.detail ? `: ${result.detail}` : ''}`);
 
@@ -81,6 +82,10 @@ export async function runBrick(bot: BrickBot, words: readonly string[]): Promise
             return report(await wait(bot, number(0, 1000)));
         case 'look':
             return JSON.stringify(look(bot));
+        case 'light': {
+            const at = cell(0);
+            return at ? JSON.stringify(lightOf(bot, at)) : missing;
+        }
         case 'block': {
             const at = cell(0);
             return at ? String(blockAt(bot, at)) : missing;

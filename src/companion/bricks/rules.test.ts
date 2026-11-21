@@ -2,13 +2,16 @@
 // and that it holds whoever asks. What the game then really does is only seen in a live world.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import minecraftData from 'minecraft-data';
 import { Vec3 } from 'vec3';
 import { installHands, permitted, Refused, refusals } from './hands.ts';
 import { CLEARING, enforceCaution, HAZARD, keepOwnBlocks } from './rules.ts';
-import { lightAround } from './senses.ts';
 import type { BrickBot } from './types.ts';
 
 enforceCaution();
+
+/** What each block does to light, as the game data has it: the rules read light worked out from the blocks. */
+const OPTICS = Object.fromEntries(Object.values(minecraftData('1.21.6').blocksByName).map(({ name, emitLight, filterLight }) => [name, { emitLight, filterLight }]));
 
 const EMPTY = new Set(['air', 'cave_air', 'water', 'lava', 'torch', 'rail']);
 
@@ -16,7 +19,8 @@ const EMPTY = new Set(['air', 'cave_air', 'water', 'lava', 'torch', 'rail']);
 function world(blocks: Record<string, string> = {}) {
     const calls: string[] = [];
     const map = new Map(Object.entries({ '0,63,0': 'stone', ...blocks }));
-    const light = { block: 15, sky: 15 };
+    // The light the chunk came with: nothing may read it. Only `sky` shapes the world, as rock overhead.
+    const light = { block: 0, sky: 15 };
     const keyOf = (p: Vec3) => `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`;
     const blockAt = (p: Vec3) => {
         // "water:7": a block with a level, the end of a stream.
@@ -31,7 +35,7 @@ function world(blocks: Record<string, string> = {}) {
         output: '',
         entity: { position: new Vec3(0.5, 64, 0.5), onGround: true, isInWater: false },
         heldItem: null as { name: string } | null,
-        registry: { blocksByName: { stone: { id: 1, boundingBox: 'block' }, cobblestone: { id: 2, boundingBox: 'block' }, torch: { id: 3, boundingBox: 'empty' }, tnt: { id: 4, boundingBox: 'block' }, magma_block: { id: 5 }, cactus: { id: 6 } } },
+        registry: { blocksByName: { ...OPTICS, stone: { id: 1, boundingBox: 'block' }, cobblestone: { id: 2, boundingBox: 'block' }, torch: { id: 3, boundingBox: 'empty', emitLight: 14 }, tnt: { id: 4, boundingBox: 'block' }, magma_block: { id: 5 }, cactus: { id: 6 } } },
         inventory: { items: () => items },
         blockAt,
         /** The blocks of the map of these kinds near a point, as the game's search finds them. */
@@ -283,32 +287,8 @@ test('reach: nothing is broken from further than an arm reaches, the game would 
     assert.match((await tall.dig(0, 72, 0)) ?? '', /^reach: that stone is out of reach, 6\.4 blocks away$/);
 });
 
-test('light is worked out from the torches around: the game does not send it again after a chunk is loaded', () => {
-    // A tunnel two high along x, cut in solid rock, a torch at its start and a wall across it at x 6.
-    const blocks: Record<string, string> = {};
-    for (let x = -2; x <= 11; x++) for (let y = 62; y <= 67; y++) for (let z = -2; z <= 2; z++) blocks[`${x},${y},${z}`] = 'stone';
-    for (let x = 0; x <= 10; x++) for (const y of [64, 65]) blocks[`${x},${y},0`] = x === 6 ? 'stone' : 'air';
-    blocks['0,64,0'] = 'torch';
-    const dark = world(blocks);
-    dark.light.block = 0;
-    dark.light.sky = 0;
-    const level = (x: number) => lightAround(dark.bot, { x, y: 64, z: 0 });
-    // One level lost a block along the tunnel; nothing gets past the wall.
-    assert.deepEqual([1, 2, 5].map(level), [13, 12, 9]);
-    assert.equal(level(7), 0);
-    // A light that was there when the chunk came still counts when it is higher.
-    dark.light.block = 5;
-    assert.equal(level(7), 5);
-    dark.light.block = 0;
-    // The sky is worked out too: a shaft opened over the far end lights it, one level lost a block from there.
-    for (let y = 66; y <= 69; y++) dark.map.set(`8,${y},0`, 'air');
-    dark.light.sky = 15;
-    assert.deepEqual([8, 7, 10].map(level), [15, 14, 13]);
-});
-
 test('torch: digging in the dark underground puts one down at the feet, and gives the tool back', async () => {
     const dark = world({ '2,64,0': 'stone' });
-    dark.light.block = 3;
     dark.light.sky = 0;
     dark.items.push({ name: 'torch', count: 5 });
     dark.hold('iron_pickaxe');
@@ -319,18 +299,24 @@ test('torch: digging in the dark underground puts one down at the feet, and give
 
     // Under the sky at night, in the light, or with no torch: nothing.
     const night = world({ '2,64,0': 'stone' });
-    night.light.block = 0;
     night.items.push({ name: 'torch', count: 5 });
     await night.dig(2, 64, 0);
-    const lit = world({ '2,64,0': 'stone' });
+    const lit = world({ '2,64,0': 'stone', '0,64,2': 'torch' });
     lit.light.sky = 0;
     lit.items.push({ name: 'torch', count: 5 });
     await lit.dig(2, 64, 0);
     const none = world({ '2,64,0': 'stone' });
-    none.light.block = 3;
     none.light.sky = 0;
     await none.dig(2, 64, 0);
     assert.deepEqual([night.calls, lit.calls, none.calls], [['dig stone'], ['dig stone'], ['dig stone']]);
+
+    // A torch taken up, or rock dug overhead to climb: the cell of the feet is wanted, no torch goes back in it.
+    const climbing = world({ '0,64,0': 'torch', '0,66,0': 'stone' });
+    climbing.light.sky = 0;
+    climbing.items.push({ name: 'torch', count: 5 });
+    await climbing.dig(0, 64, 0);
+    await climbing.dig(0, 66, 0);
+    assert.deepEqual(climbing.calls, ['dig torch', 'dig stone']);
 });
 
 test('the same act refused three times in a row calls off the walk that keeps asking for it', async () => {
@@ -356,4 +342,8 @@ test("enclosure: a fence, a wall or a gate is not broken on the way, even the bo
         refused = await dig(3, 64, 0);
     });
     assert.equal(refused, null);
+    // The posts of an old mineshaft, where no light of the sky comes: they pen nothing in.
+    const mine = world({ '3,64,0': 'oak_fence' });
+    mine.light.sky = 0;
+    assert.equal(await mine.dig(3, 64, 0), null);
 });
