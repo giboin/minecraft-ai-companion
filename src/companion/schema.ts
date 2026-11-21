@@ -113,11 +113,11 @@ export const TASK_REQUESTS = [
 const TaskRequest = Type.Union([...TASK_REQUESTS]);
 
 // Decisions come before the reply so the model commits to what it does before describing it.
-const turnOf = <T extends TSchema>(task: T) =>
+const turnOf = <T extends TSchema>(task: T, most?: number) =>
     Type.Object(
         {
             queue: Type.Union([Type.Literal('keep'), Type.Literal('replace'), Type.Literal('append')]),
-            tasks: Type.Array(task),
+            tasks: Type.Array(task, most === undefined ? {} : { maxItems: most }),
             stance: Type.Union([
                 Type.Literal('keep'),
                 Type.Literal('free'),
@@ -132,6 +132,17 @@ const turnOf = <T extends TSchema>(task: T) =>
     );
 
 export const TurnSchema = turnOf(TaskRequest);
+
+/**
+ * The turn that tells the player what became of their tasks, when none of them was blocked:
+ * nobody asked for anything new, so there is nothing to start. The one task it may hold is the
+ * handing over of what was just obtained, when something was. Written into the schema, a small
+ * model cannot send again the task it has just seen done; told in the prompt only, it did.
+ */
+export function reportSchema(obtained: boolean): typeof TurnSchema {
+    const give = TASK_REQUESTS.find(variant => variant.properties.type.const === 'give')!;
+    return turnOf(give, obtained ? 2 : 0) as unknown as typeof TurnSchema;
+}
 
 /** What a turn needs to know of a pattern: its name, and the range of each parameter. */
 export interface PatternSignature {

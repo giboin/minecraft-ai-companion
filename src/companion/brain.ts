@@ -67,6 +67,8 @@ export class Brain {
         system: string,
         turns: readonly ChatTurn[],
         signal?: AbortSignal,
+        /** What the answer is read as when it does not fit `schema`: a model not held to it wrote the usual turn. */
+        wider?: S,
     ): Promise<Static<S>> {
         const { model, log } = this.options;
         let conversation: ChatTurn[] = turns.map(turn => ({ ...turn }));
@@ -90,6 +92,9 @@ export class Brain {
             log?.(system, conversation, answer);
             const parsed = parseAs(schema, answer);
             if (parsed.ok) return parsed.value;
+            // Left to whoever applies the turn, who holds the same line: asking again would only cost a call.
+            const loose = wider ? parseAs(wider, answer) : parsed;
+            if (loose.ok) return loose.value;
             lastError = parsed.error;
             conversation = [
                 ...conversation,
@@ -100,9 +105,11 @@ export class Brain {
         throw new Error(`The model did not produce a valid answer: ${lastError}`);
     }
 
-    think(input: ThinkInput, signal?: AbortSignal): Promise<Turn> {
+    /** `schema`: a narrower turn than the usual one, for a call that may do less (the report of tasks done). */
+    think(input: ThinkInput, signal?: AbortSignal, schema?: typeof TurnSchema): Promise<Turn> {
         const turns: ChatTurn[] = [...input.turns, { role: 'system', content: input.state }];
-        return this.ask(this.options.turnSchema ?? TurnSchema, this.system(input), turns, signal);
+        const usual = this.options.turnSchema ?? TurnSchema;
+        return this.ask(schema ?? usual, this.system(input), turns, signal, schema ? usual : undefined);
     }
 
     /** Merge a long list of facts about a player into a shorter one. */

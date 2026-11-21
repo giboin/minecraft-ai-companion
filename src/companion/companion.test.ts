@@ -32,8 +32,11 @@ class ScriptedModel implements ChatModel {
     sendRequest(): Promise<string> {
         throw new Error('the structured call should be used');
     }
-    async sendStructured(turns: ChatTurn[], system: string, _schema: object, signal?: AbortSignal): Promise<string> {
+    /** The schema each call was held to. */
+    schemas: object[] = [];
+    async sendStructured(turns: ChatTurn[], system: string, schema: object, signal?: AbortSignal): Promise<string> {
         this.calls.push({ system, turns });
+        this.schemas.push(schema);
         const next = this.script.shift();
         assert.ok(next !== undefined, 'the model was called more often than scripted');
         if (typeof next === 'function') {
@@ -226,6 +229,23 @@ test('a finished task does not let the model start something nobody asked for', 
     assert.equal(model.calls.length, 2);
     assert.equal(game.inv.raw_iron, undefined);
     assert.ok(!game.calls.includes('follow'));
+});
+
+test('the report of tasks done is held to a turn with nothing new in it: no task, or the handing over of what was obtained', async () => {
+    const tasksOf = (schema: object) => (schema as { properties: { tasks: { maxItems?: number; items: { properties?: { type: { const: string } } } } } }).properties.tasks;
+    const marked = setup();
+    marked.model.script = [turn({ queue: 'replace', tasks: [{ type: 'mark', place: 'home' }], reply: 'Noted.' }), turn({ reply: 'Home it is.' })];
+    await marked.companion.onPlayerMessage('louis', 'this is home');
+    await until(() => marked.said.includes('Home it is.'), 'the report');
+    assert.deepEqual([tasksOf(marked.model.schemas[0]!).maxItems, tasksOf(marked.model.schemas[1]!).maxItems], [undefined, 0]);
+    // Something was obtained: it may be handed over, and nothing else.
+    const fetched = setup();
+    fetched.game.visible.add('oak_log');
+    fetched.model.script = [turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'oak_log', count: 2 }], reply: 'Getting wood.' }), turn({ reply: 'Got it.' })];
+    await fetched.companion.onPlayerMessage('louis', 'get two logs');
+    await until(() => fetched.said.includes('Got it.'), 'the report');
+    const report = tasksOf(fetched.model.schemas[1]!);
+    assert.deepEqual([report.maxItems, report.items.properties?.type.const], [2, 'give']);
 });
 
 test('handing over what was just obtained is the end of the request, not something nobody asked for', async () => {

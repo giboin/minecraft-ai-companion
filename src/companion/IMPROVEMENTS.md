@@ -13,8 +13,6 @@ What is left to do, from play sessions.
 - Crops not grown yet: kelp (under water), the fungi and vines of the Nether, chorus (the End),
   torchflower and pitcher plant (their seeds come from a sniffer), and whatever only grows with
   bone meal (flowers, moss): the bot has no use of bone meal at all.
-- On the report of a pattern done, the model often sends the same `do` again. It is dropped (a
-  report turn starts nothing), but it says the prompt's "say it is done and wait" does not hold.
 - Taking logs from the houses of a village: seen in a play session, nothing forbids it. A rule of
   caution, or expected?
 

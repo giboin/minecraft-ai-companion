@@ -7,11 +7,11 @@ import { has } from './engine/model.ts';
 import { resolveItem } from './items.ts';
 import { CONSOLIDATED_FACTS, MAX_FACTS, type Memory } from './memory.ts';
 import { describeReport, describeStance, describeTask, Progress, type ProgressLines } from './progress.ts';
-import type { TaskRequest, Turn } from './schema.ts';
+import type { TaskRequest, Turn, TurnSchema } from './schema.ts';
 import type { ExecutorEvent, GameData, Position, Skills, Task, TaskReport, WorldView } from './types.ts';
 import { catalogue, examples } from './patterns/library.ts';
 import type { Pattern } from './patterns/schema.ts';
-import { turnSchemaFor } from './schema.ts';
+import { reportSchema, turnSchemaFor } from './schema.ts';
 import { validateTurn } from './validate.ts';
 
 /** The conversation window kept by Mindcraft's History class. */
@@ -345,7 +345,7 @@ export class Companion {
                 this.thinking = controller;
                 this.thinkingKind = trigger.kind;
                 try {
-                    const turn = await this.brain.think(this.thinkInput(), controller.signal);
+                    const turn = await this.brain.think(this.thinkInput(), controller.signal, this.reportTurn(trigger));
                     // A newer player message arrived while generating: this answer is stale.
                     if (controller.signal.aborted) continue;
                     await this.apply(turn, trigger);
@@ -363,6 +363,15 @@ export class Companion {
         }
         await this.consolidateFacts();
         this.checkSettled();
+    }
+
+    /**
+     * The schema of a report with nothing blocked in it: no task but the handing over of what was
+     * obtained (see `apply`, which holds the same line for a model that is not held to a schema).
+     */
+    private reportTurn(trigger: Trigger): typeof TurnSchema | undefined {
+        if (trigger.kind !== 'report' || this.unreported.length === 0 || this.unreported.some(report => report.outcome === 'blocked')) return undefined;
+        return reportSchema(this.unreported.some(report => report.outcome === 'done' && report.task.type === 'obtain'));
     }
 
     private checkSettled(): void {
