@@ -9,6 +9,7 @@ What is left to do, from play sessions.
 ## Gameplay coverage
 
 - Going to the Nether.
+- Going to the End, fight the endermen and the dragon
 - Crops not grown yet: kelp (under water), the fungi and vines of the Nether, chorus (the End),
   torchflower and pitcher plant (their seeds come from a sniffer), and whatever only grows with
   bone meal (flowers, moss): the bot has no use of bone meal at all.
@@ -34,6 +35,7 @@ that never reaches the bot: the light it holds is the one from before.
 ## Swimming better
 
 - A walk across water is slow, about 0.6 block a second: a lake 80 blocks wide takes two minutes.
+- The bot wants to put some dirt to walk on water when it can, so when it's searching for dirt near shallow water it loops a lot
 
 ## World knowledge
 
@@ -46,8 +48,8 @@ that never reaches the bot: the light it holds is the one from before.
 ## What the bot says and knows about its work
 
 - The bot could give more relevant information about what it is doing.
-- Give the bot more relevant information about its current task and its goal: the task is very
-  micro, the goal very macro.
+- Give the bot more relevant information about its current task and its goal: task more
+  micro, goal more macro.
 - Required fields in patterns, and a way for the bot to ask the player questions to fill them
   before starting.
 
