@@ -103,3 +103,4 @@ Each layer only knows the one below it. A capability lives in the **lowest layer
   at once, or the change is lost at the next `npm install`.
 - Style: comments in English prose that say *why*, in the voice of the existing code. Commit messages
   on one line, conventional commits.
+- **Branch:** the work is done and committed on `main` by default; a branch only when the user asks for one.

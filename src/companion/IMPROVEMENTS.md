@@ -13,6 +13,12 @@ What is left to do, from play sessions.
 - Light under slabs, stairs, tilled earth and paths: they count as rock, the game data calling them
   clear while they stop light by their full faces only. Beside one of them the bot may find a cell
   a little darker than it is.
+- A block nobody finds lying around (a skeleton skull, a shulker box) is looked for on foot: the
+  game data only says that breaking one gives it, so the plan is to explore until one is in sight.
+  `scarce.ts` covers what the Nether and the End alone hold, not what is only ever crafted or dropped.
+- Asked for a netherite ingot, the refusal is right (the Nether) and names the wrong thing: gold
+  nuggets, which this world has, where ancient debris is what is missing. The planner reports the
+  branch it got stuck on last.
 
 ## Gameplay coverage
 
