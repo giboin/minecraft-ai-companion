@@ -1,5 +1,6 @@
 import { AbortedError, Brain, type ChatModel, type ChatTurn } from './brain.ts';
 import { CROPS, grownAs } from './crops.ts';
+import type { Decider } from './decider.ts';
 import { describeAction } from './engine/actions.ts';
 import { dryRun } from './engine/dry_run.ts';
 import { Engine } from './engine/engine.ts';
@@ -11,7 +12,8 @@ import type { TaskRequest, Turn, TurnSchema } from './schema.ts';
 import type { ExecutorEvent, GameData, Position, Skills, Task, TaskReport, WorldView } from './types.ts';
 import { catalogue, examples } from './patterns/library.ts';
 import type { Pattern } from './patterns/schema.ts';
-import { reportSchema, turnSchemaFor } from './schema.ts';
+import { narrowTurn, reportSchema, turnSchemaFor } from './schema.ts';
+import { limitsOf, type MessageKind, type MessageRead, readingLine, readMessage } from './triage.ts';
 import { validateTurn } from './validate.ts';
 
 /** The conversation window kept by Mindcraft's History class. */
@@ -31,6 +33,11 @@ export interface CompanionOptions {
     readonly memory: Memory;
     readonly history: ConversationLog;
     readonly model: ChatModel;
+    /**
+     * Reads what kind of message a player sent before the model writes its turn (triage.ts).
+     * Left out, the turn is not narrowed: the model decides that too, as it writes.
+     */
+    readonly decider?: Decider | null;
     /** The `companion` prompt template and the persona text of the profile. */
     readonly template: string;
     readonly persona: string;
@@ -51,14 +58,19 @@ export type ObserverEvent =
     | ExecutorEvent
     | { readonly type: 'turn'; readonly trigger: 'player' | 'report'; readonly turn: Turn }
     | { readonly type: 'rejected'; readonly errors: readonly string[] }
+    /** What a player's message was read as before the turn was written; `unclear` when the turn was held to nothing. */
+    | { readonly type: 'decision'; readonly reading: string; readonly confidence: number; readonly probabilities: Readonly<Record<string, number>>; readonly took: number }
     | { readonly type: 'said'; readonly text: string }
     /** The LLM call threw (server down, timeout, answer that is not JSON). */
     | { readonly type: 'llm_failed'; readonly error: string }
     /** Nothing left to do or to say: no LLM call pending, queue empty, everything reported. */
     | { readonly type: 'settled' };
 
-/** `retries`: how many answers to this trigger were rejected already. */
-type Trigger = { readonly kind: 'player' | 'report'; readonly retries: number };
+/**
+ * `retries`: how many answers to this trigger were rejected already. `read`: what the player's
+ * message was read as, kept across those retries: the message has not changed.
+ */
+type Trigger = { readonly kind: 'player' | 'report'; readonly retries: number; readonly read?: MessageRead };
 
 /** Resources worth mentioning to the model when they are in sight. */
 const NOTABLE_BLOCKS: readonly (readonly [label: string, blocks: readonly string[]])[] = [
@@ -325,9 +337,9 @@ export class Companion {
 
     // ---- LLM access: one call at a time, the latest player message wins -----------------
 
-    private request(kind: Trigger['kind'], retries = 0): void {
+    private request(kind: Trigger['kind'], retries = 0, read?: MessageRead): void {
         // A player message outranks a pending report: both are in the history, one answer covers them.
-        if (!this.wanted || kind === 'player' || retries > 0) this.wanted = { kind, retries };
+        if (!this.wanted || kind === 'player' || retries > 0) this.wanted = { kind, retries, ...(read ? { read } : {}) };
         if (kind === 'player') this.thinking?.abort();
         if (kind === 'report' && !this.reportTimer) {
             this.reportTimer = setTimeout(() => this.onReportTimeout(), this.options.reportTimeoutMs ?? 15_000);
@@ -339,13 +351,21 @@ export class Companion {
         this.looping = true;
         try {
             while (this.wanted) {
-                const trigger = this.wanted;
+                let trigger = this.wanted;
                 this.wanted = null;
                 const controller = new AbortController();
                 this.thinking = controller;
                 this.thinkingKind = trigger.kind;
                 try {
-                    const turn = await this.brain.think(this.thinkInput(), controller.signal, this.reportTurn(trigger));
+                    const read = trigger.read ?? (await this.readMessage(trigger, controller.signal));
+                    if (controller.signal.aborted) continue;
+                    if (read) trigger = { ...trigger, read };
+                    const limits = read ? limitsOf(read.reading, this.executor.state().queue.length > 0) : null;
+                    // Held to what was read by the schema alone: a model that is not is asked again, never trusted to hold the line.
+                    const turn =
+                        read && limits && read.reading !== 'unclear'
+                            ? await this.brain.think(this.thinkInput(read.reading), controller.signal, narrowTurn(this.brain.turnSchema, limits), false)
+                            : await this.brain.think(this.thinkInput(), controller.signal, this.reportTurn(trigger));
                     // A newer player message arrived while generating: this answer is stale.
                     if (controller.signal.aborted) continue;
                     await this.apply(turn, trigger);
@@ -363,6 +383,26 @@ export class Companion {
         }
         await this.consolidateFacts();
         this.checkSettled();
+    }
+
+    /**
+     * What the player's message is, asked as a closed question before the turn is written. Null
+     * when there is no decider, when the turn answers no player, or when the question failed:
+     * the turn is then written whole by the model, and the failure is said.
+     */
+    private async readMessage(trigger: Trigger, signal: AbortSignal): Promise<MessageRead | null> {
+        const { decider } = this.options;
+        if (!decider || trigger.kind !== 'player') return null;
+        try {
+            const read = await readMessage(decider, this.stateText(), this.options.history.getHistory(), this.executor.state().queue.length > 0, signal);
+            if (read) this.options.observe?.({ type: 'decision', reading: read.reading, confidence: read.decision.confidence, probabilities: read.decision.probabilities, took: read.decision.took });
+            return read;
+        } catch (err) {
+            if (signal.aborted) return null;
+            console.error('Companion: the message could not be read, the turn is not narrowed:', err);
+            this.options.observe?.({ type: 'llm_failed', error: `decision: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}` });
+            return null;
+        }
     }
 
     /**
@@ -414,7 +454,7 @@ export class Companion {
 
     // ---- prompt ------------------------------------------------------------------
 
-    private thinkInput() {
+    private thinkInput(read?: MessageKind) {
         const { history, memory } = this.options;
         return {
             turns: history.getHistory(),
@@ -423,7 +463,8 @@ export class Companion {
             places: memory.view(this.options.world.position(), this.options.world.whereabouts()).far,
             patterns: catalogue(this.options.patterns ?? new Map()),
             patternExamples: examples(this.options.patterns ?? new Map()),
-            state: this.stateText(),
+            // Said with the state, not in the conversation: it holds for this answer only.
+            state: read ? `${this.stateText()}\n${readingLine(read)}` : this.stateText(),
         };
     }
 
@@ -504,7 +545,7 @@ export class Companion {
                     ? `REJECTED again, nothing was said or done: ${validation.errors.join(' ')}${keep} Answer one last time; if it still cannot be done, send no task and tell the player in "reply", in a few words of your own, what cannot be done and why.`
                     : `REJECTED, nothing was said or done: ${validation.errors.join(' ')}${keep} Answer again; if it cannot be done, say so in "reply" with no tasks.`,
             );
-            this.request(trigger.kind, trigger.retries + 1);
+            this.request(trigger.kind, trigger.retries + 1, trigger.read);
             return;
         }
 

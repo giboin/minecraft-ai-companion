@@ -144,6 +144,34 @@ export function reportSchema(obtained: boolean): typeof TurnSchema {
     return turnOf(give, obtained ? 2 : 0) as unknown as typeof TurnSchema;
 }
 
+/** What a turn may not do, whatever the model would write: see `narrowTurn`. */
+export interface TurnLimits {
+    /** What may be done with the queue; left out, anything. */
+    readonly queue?: readonly Turn['queue'][];
+    /** No task at all. */
+    readonly noTasks?: boolean;
+    /** The stance stays as it is. */
+    readonly keepStance?: boolean;
+}
+
+/**
+ * A turn schema held to limits, its tasks and its other fields as they were. As for the report
+ * of tasks done: what a turn may not do is taken out of what the model can write, not asked of it.
+ */
+export function narrowTurn(base: typeof TurnSchema, limits: TurnLimits): typeof TurnSchema {
+    const { queue, tasks, stance, remember, reply } = base.properties;
+    return Type.Object(
+        {
+            queue: limits.queue ? Type.Union(limits.queue.map(mode => Type.Literal(mode))) : queue,
+            tasks: limits.noTasks ? Type.Array(tasks.items, { maxItems: 0 }) : tasks,
+            stance: limits.keepStance ? Type.Literal('keep') : stance,
+            remember,
+            reply,
+        },
+        strict,
+    ) as unknown as typeof TurnSchema;
+}
+
 /** What a turn needs to know of a pattern: its name, and the range of each parameter. */
 export interface PatternSignature {
     readonly name: string;

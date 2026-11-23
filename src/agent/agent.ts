@@ -2,6 +2,7 @@ import type { EventEmitter } from 'node:events';
 import { createSkills, createWorldView, type AgentHandle } from '../companion/adapter.ts';
 import type { ChatModel } from '../companion/brain.ts';
 import { keepOwnBlocks, traceTo, type BrickBot } from '../companion/bricks/index.ts';
+import { Decider } from '../companion/decider.ts';
 import { Companion } from '../companion/companion.ts';
 import { createGameData } from '../companion/game_data.ts';
 import { DEFAULT_LIBRARY, loadLibrary } from '../companion/patterns/library.ts';
@@ -47,6 +48,8 @@ interface Profile {
     companion: string;
     persona: string;
     progress_lines?: ProgressLines;
+    /** False to let the model decide what kind of message it answers as it writes its turn (companion/triage.ts). */
+    decider?: boolean;
     speak_model?: string;
     skin?: { model: string; path: string };
 }
@@ -195,6 +198,8 @@ export class Agent {
             memory,
             history: this.history,
             model: this.prompter.chat_model as ChatModel,
+            // On unless the profile says no, and only with a model whose first token can be read.
+            decider: this.profile.decider === false ? null : Decider.for(this.prompter.chat_model as ChatModel),
             template: this.profile.companion,
             persona: this.profile.persona,
             ...(this.profile.progress_lines ? { progressLines: this.profile.progress_lines } : {}),

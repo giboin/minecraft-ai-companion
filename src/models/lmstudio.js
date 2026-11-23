@@ -1,6 +1,6 @@
 import OpenAIApi from 'openai';
 import { strictFormat } from '../utils/text.js';
-import { streamStructured } from './structured.js';
+import { firstTokenLogprobs, streamStructured } from './structured.js';
 
 export class LMStudio {
     static prefix = 'lmstudio';
@@ -51,6 +51,10 @@ export class LMStudio {
         const model = this.model_name || 'andy-4.1';
         console.log('Awaiting LM Studio structured response from model', model);
         return streamStructured(this.openai, model, turns, systemMessage, schema, this.params, signal);
+    }
+
+    async firstToken(systemMessage, userMessage, signal) {
+        return firstTokenLogprobs(this.openai, this.model_name || 'andy-4.1', systemMessage, userMessage, this.params, signal);
     }
 
     async sendVisionRequest(messages, systemMessage, imageBuffer) {

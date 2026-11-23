@@ -6,10 +6,21 @@ export interface ChatTurn {
     content: string;
 }
 
-/** A model wrapper from src/models. `sendStructured` is the schema-constrained, streaming, abortable call. */
+/** One token the answer may start with, and how likely the model finds it (natural logarithm). */
+export interface TokenLogprob {
+    readonly token: string;
+    readonly logprob: number;
+}
+
+/**
+ * A model wrapper from src/models. `sendStructured` is the schema-constrained, streaming, abortable
+ * call. `firstToken` gives the tokens the answer may start with, likeliest first: what a closed
+ * question is read from (decider.ts).
+ */
 export interface ChatModel {
     sendRequest(turns: ChatTurn[], system: string): Promise<string>;
     sendStructured?(turns: ChatTurn[], system: string, schema: object, signal?: AbortSignal): Promise<string>;
+    firstToken?(system: string, user: string, signal?: AbortSignal): Promise<readonly TokenLogprob[]>;
 }
 
 export interface BrainOptions {
@@ -105,11 +116,20 @@ export class Brain {
         throw new Error(`The model did not produce a valid answer: ${lastError}`);
     }
 
-    /** `schema`: a narrower turn than the usual one, for a call that may do less (the report of tasks done). */
-    think(input: ThinkInput, signal?: AbortSignal, schema?: typeof TurnSchema): Promise<Turn> {
+    /** The turn the model writes when nothing narrows it. */
+    get turnSchema(): typeof TurnSchema {
+        return this.options.turnSchema ?? TurnSchema;
+    }
+
+    /**
+     * `schema`: a narrower turn than the usual one, for a call that may do less (the report of
+     * tasks done, a message read as talk). `loose`: a model not held to it may answer with the
+     * usual turn, for whoever applies it to hold the same line; without it, it is asked again.
+     */
+    think(input: ThinkInput, signal?: AbortSignal, schema?: typeof TurnSchema, loose = true): Promise<Turn> {
         const turns: ChatTurn[] = [...input.turns, { role: 'system', content: input.state }];
-        const usual = this.options.turnSchema ?? TurnSchema;
-        return this.ask(schema ?? usual, this.system(input), turns, signal, schema ? usual : undefined);
+        const usual = this.turnSchema;
+        return this.ask(schema ?? usual, this.system(input), turns, signal, schema && loose ? usual : undefined);
     }
 
     /** Merge a long list of facts about a player into a shorter one. */

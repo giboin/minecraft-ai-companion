@@ -27,6 +27,29 @@ export async function streamStructured(openai, model, turns, systemMessage, sche
     return stripThinking(text);
 }
 
+/** The most the servers send back; a closed question has far fewer options. */
+const TOP_LOGPROBS = 20;
+
+/**
+ * The tokens the answer may start with, likeliest first, each with its log probability: how a
+ * closed question is read off a model, in one token and with how sure it is. Nothing is sampled.
+ * An OpenAI-compatible endpoint that returns `logprobs` (LM Studio, llama.cpp's server) is all it takes.
+ */
+export async function firstTokenLogprobs(openai, model, systemMessage, userMessage, params, signal) {
+    const completion = await openai.chat.completions.create({
+        model,
+        messages: [{ role: 'system', content: systemMessage }, { role: 'user', content: userMessage }],
+        max_tokens: 1,
+        temperature: 0,
+        logprobs: true,
+        top_logprobs: TOP_LOGPROBS,
+        ...(params || {}),
+    }, { signal });
+    const top = completion.choices[0]?.logprobs?.content?.[0]?.top_logprobs;
+    if (!top) throw new Error(`The server sent no log probabilities for ${model}: it cannot answer a closed question.`);
+    return top.map(({ token, logprob }) => ({ token, logprob }));
+}
+
 /** Remove the reasoning block some local models emit before their answer. */
 export function stripThinking(text) {
     if (text.includes('</think>')) {

@@ -1,6 +1,6 @@
 # Decision models ("System One" models) and the companion
 
-Research notes from 2026-11-19. Nothing here is implemented or measured on our bot.
+Research notes from 2026-11-19, and what was measured and built from them on 2026-11-23 (last section).
 
 ## The question
 
@@ -72,6 +72,32 @@ with AI help, no independent human annotation). Treat it as a snapshot.
   and REJECTED turns are a large share of the failures.
 - Build a small set of our own cases (player messages and the tasks expected) and compare each
   candidate against the current brain on it.
+
+## What was measured and built (2026-11-23)
+
+Measured on `scripts/bench-decide.ts`: 61 player messages, mostly French, that are plainly talk,
+an order, something to add or a stop, one pass per model.
+
+- **Asked as a closed question, a general model reads the message better than it does while
+  writing its turn.** `andy-4.2`: 84 % right in the turn it writes, 90 to 95 % on the closed
+  question read through its first token, depending on how the options are worded.
+- **The dedicated decision models bring nothing here.** Jebadiah 4B (92 %) and 9B (93 %) are
+  within two messages of `andy-4.2` on French, for a second model to ship and to hold in memory.
+  Their confidence was more usable (no wrong reading above 0.7), on five mistakes in all.
+- **The wording of the options moves the result as much as the model**, and fixing one mistake by
+  rewording makes another: short orders ("follow me") are read as talk at little more than half.
+- **A wrong reading costs more than none**: a turn held to "talk" cannot do what was asked. So
+  the reading holds the turn only when the model is sure, and is dropped otherwise.
+
+Built: `decider.ts` (a closed question read through the first token, on any OpenAI-compatible
+server that returns `logprobs`, the model of the bot itself), `triage.ts` (the kind of message,
+the kinds on offer coming from the state, the turn schema narrowed to the reading). Idea 3 of the
+list above, with the confidence of idea 2. Idea 1 is not done, see `src/companion/IMPROVEMENTS.md`.
+
+Not usable for a packaged product: the models that need their own Python server (Kev, Decision
+3.0, Mapika). llama.cpp's server runs any standard GGUF and speaks the same protocol as LM Studio.
+
+The models compared as the brain itself are in [MODELS.md](MODELS.md).
 
 ## Sources
 

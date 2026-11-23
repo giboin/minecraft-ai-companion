@@ -27,7 +27,7 @@ Each layer only knows the one below it. A capability lives in the **lowest layer
 | 4 | Engine | `engine/` | `model.ts` (State, Condition, Action, Operator, Knowledge, all plain data), `knowledge.ts` (game facts as tables), `operators.ts` (one per kind of action), `planner.ts` (backward search), `perception.ts` (reads only what the goal can need), `engine.ts` (queue + loop: perceive, plan, do the first action, perceive again), `actions.ts`, `verdict.ts`, `spots.ts` (its pure helpers), `dry_run.ts` (a plan without acting, for `validate.ts`). | Contain any LLM call, or item/block/mob names in the planner. |
 | 5 | Tasks | `schema.ts`, `validate.ts`, `types.ts` | The vocabulary the LLM and patterns speak: `obtain`, `give`, `store`, `come`, `goto`, `mark`, `explore`, `breed`, `herd`, `search`, `dig`, `build` (shapes from `shapes.ts`), `do` (a pattern). `validate.ts` checks a turn against the game **before** anything is promised. | Grow new task types for one use case. |
 | 6 | Patterns | `patterns/` | JSON data: params, structures (boxes or layers in a shared frame, with named marks), steps. A step is a task (exactly as the LLM writes one), a `structure`, a `script` (brick lines + what they ensure) or a `do` (another pattern). `expand.ts` turns a pattern into tasks; `check.ts` says precisely what is wrong. | Carry code. A pattern has no semantics beyond the tasks it expands to. |
-| 7 | Brain and companion loop | `brain.ts`, `companion.ts`, `profiles/defaults/_default.json` (`companion` prompt) | One schema-constrained LLM call per player message and per finished queue. Reports, deaths and debug commands (`!obtain`, `!do`, `!brick`...) come in here. | Tell the engine *how*. The LLM picks tasks, never gestures. |
+| 7 | Brain and companion loop | `brain.ts`, `decider.ts`, `triage.ts`, `companion.ts`, `profiles/defaults/_default.json` (`companion` prompt) | One schema-constrained LLM call per player message and per finished queue. Before a player's message is answered, its kind (talk, order, addition, stop) is asked as a closed question read through the model's first token, among the kinds the state allows; when the model is sure, the turn's schema is narrowed to it. Reports, deaths and debug commands (`!obtain`, `!do`, `!brick`...) come in here. | Tell the engine *how*. The LLM picks tasks, never gestures. |
 | 8 | Adapter | `adapter.ts` | The only place that touches Mindcraft's JavaScript: typed ports (`WorldView`, `Skills`) over the mineflayer bot. | Hold logic. |
 
 ## Design rules
@@ -90,6 +90,8 @@ Each layer only knows the one below it. A capability lives in the **lowest layer
   tests touched by a change; the full suite when asked for a complete validation.
 - **Live game:** only run the bot in game when the user says the game is open, and follow the
   `live-test` skill (clean slate before every try, `scripts/ask.ts`, debug commands, reload).
+- **Models:** the bot is tested with `andy-4.2`; `MODELS.md` compares the models a player may choose
+  and is refreshed with the `bench-models` skill.
 - **Monitor** (`monitor/`): every report, brick, walk, refusal, watchdog warning and error goes to
   `bots/<name>/events.jsonl` and live to the MindServer; `node scripts/events.ts --summary` reads it.
   A new failure mode worth spotting belongs in the watchdog, not in a `console.log`.

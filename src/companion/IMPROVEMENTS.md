@@ -49,6 +49,10 @@ What is left to do, from play sessions.
 
 - Review where everything is fully deterministic and where AI could make things more natural or
   customisable, without bringing abnormal behaviours.
-- Decision models ("System One" models such as Jev) to choose tasks: the engine proposes what is
-  feasible, the model chooses, with a confidence signal. See
+- The reading of a message (`triage.ts`) holds nothing when the model is not sure: set its
+  threshold again from the `decision` records of real sessions, and see whether a second closed
+  question (which kinds of task) would help the same way. See
   [DECISION_MODELS.md](../../DECISION_MODELS.md).
+- The engine proposes, the model chooses: narrow the turn to the tasks the dry run accepts in the
+  current world. Not done: a refusal tells the model what to say instead, and a task taken out of
+  the schema says nothing.

@@ -3,8 +3,9 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { ChatModel, ChatTurn } from './brain.ts';
-import { Companion, type ConversationLog, queueAfterDeath, relocated } from './companion.ts';
+import type { ChatModel, ChatTurn, TokenLogprob } from './brain.ts';
+import { Decider } from './decider.ts';
+import { Companion, type ConversationLog, type ObserverEvent, queueAfterDeath, relocated } from './companion.ts';
 import { data, FakeGame } from './fake_game.ts';
 import { Memory } from './memory.ts';
 import type { Turn } from './schema.ts';
@@ -49,10 +50,30 @@ class ScriptedModel implements ChatModel {
     }
 }
 
-/** `turns`: the conversation saved by a process that stopped, for the one that starts. */
-function setup(reportTimeoutMs = 10_000, turns: ChatTurn[] = []) {
+/** A model that also reads messages: each one as the kind and with the confidence `reads` gives. */
+class ReadingModel extends ScriptedModel {
+    asked: string[] = [];
+    private readonly reads: (message: string) => readonly [kind: string, confidence: number];
+    constructor(reads: (message: string) => readonly [kind: string, confidence: number]) {
+        super();
+        this.reads = reads;
+    }
+    async firstToken(_system: string, user: string): Promise<TokenLogprob[]> {
+        this.asked.push(user);
+        const [kind, confidence] = this.reads(user.match(/The player now says: "(.*)"/)![1]!);
+        const letters = [...user.matchAll(/^([A-Z])\. (\w+):/gm)].map(match => ({ letter: match[1]!, kind: match[2]! }));
+        return letters.map(({ letter, kind: name }) => ({ token: letter, logprob: Math.log(name === kind ? confidence : (1 - confidence) / (letters.length - 1)) }));
+    }
+}
+
+/**
+ * `turns`: the conversation saved by a process that stopped, for the one that starts.
+ * `reads`: how the model reads a player's message; left out, it cannot, and there is no decider.
+ */
+function setup(reportTimeoutMs = 10_000, turns: ChatTurn[] = [], reads?: (message: string) => readonly [kind: string, confidence: number]) {
     const game = new FakeGame();
-    const model = new ScriptedModel();
+    const model = reads ? new ReadingModel(reads) : new ScriptedModel();
+    const events: ObserverEvent[] = [];
     const history = new FakeHistory();
     history.turns = turns;
     const said: string[] = [];
@@ -66,6 +87,8 @@ function setup(reportTimeoutMs = 10_000, turns: ChatTurn[] = []) {
         memory,
         history,
         model,
+        decider: Decider.for(model),
+        observe: event => events.push(event),
         template: 'You are $NAME. $PERSONA Facts: $FACTS Places: $PLACES Summary: $SUMMARY',
         persona: 'Grumpy but loyal.',
         say: message => said.push(message),
@@ -73,7 +96,7 @@ function setup(reportTimeoutMs = 10_000, turns: ChatTurn[] = []) {
         sleep: () => new Promise(resolve => setImmediate(resolve)),
     });
     companion.start(false);
-    return { game, model, history, said, memory, companion, path };
+    return { game, model, history, said, memory, companion, path, events };
 }
 
 async function until(condition: () => boolean, label: string, debug?: () => string): Promise<void> {
@@ -332,4 +355,66 @@ test('what grows around is said, the fruit beside a stem as the ripe crop, sapli
     await companion.onPlayerMessage('louis', 'is there anything to eat?');
     const state = model.calls[0]!.turns.at(-1)!.content;
     assert.match(state, /In sight: wheat growing, pumpkin \(ripe\)\./);
+});
+
+test('a message read as talk cannot start a task nor change the stance; the reading is said with the state only', async () => {
+    const { model, said, companion, history, events } = setup(10_000, [], () => ['talk', 0.95]);
+    model.script = [turn({ reply: 'You are welcome.' })];
+    await companion.onPlayerMessage('louis', 'thanks, that is perfect');
+    await until(() => said.length > 0, 'a reply');
+    const schema = model.schemas[0] as { properties: { queue: { const?: string }; tasks: { maxItems?: number }; stance: { const?: string } } };
+    assert.equal(schema.properties.tasks.maxItems, 0);
+    assert.equal(schema.properties.queue.const, 'keep');
+    assert.equal(schema.properties.stance.const, 'keep');
+    assert.match(model.calls[0]!.turns.at(-1)!.content, /\[STATE\][\s\S]*read this way: they are only talking\.$/);
+    assert.ok(!history.turns.some(t => t.content.includes('read this way')));
+    const decision = events.find(event => event.type === 'decision');
+    assert.ok(decision?.type === 'decision' && decision.reading === 'talk' && Math.abs(decision.confidence - 0.95) < 1e-9);
+});
+
+test('an order is held to replacing or adding; a message the model is not sure of holds the turn to nothing', async () => {
+    const { game, model, said, companion, events } = setup(10_000, [], message => (message.includes('pickaxe') ? ['order', 0.9] : ['talk', 0.6]));
+    game.visible.add('oak_log').add('stone');
+    model.script = [turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'stone_pickaxe', count: 1 }], reply: 'On it.' }), turn({ reply: 'Done.' }), turn({ reply: 'Right behind you.' })];
+    await companion.onPlayerMessage('louis', 'make a stone pickaxe');
+    await until(() => said.includes('Done.'), 'the report');
+    const order = model.schemas[0] as { properties: { queue: { anyOf?: { const: string }[] }; tasks: { maxItems?: number } } };
+    assert.deepEqual(order.properties.queue.anyOf?.map(mode => mode.const), ['replace', 'append']);
+    assert.equal(order.properties.tasks.maxItems, undefined);
+
+    // Talk, at six in ten: not enough to forbid the model what the player may have asked for.
+    await companion.onPlayerMessage('louis', 'follow me');
+    await until(() => said.includes('Right behind you.'), 'the answer');
+    const unsure = model.schemas[2] as { properties: { queue: { const?: string }; stance: { const?: string } } };
+    assert.equal(unsure.properties.queue.const, undefined);
+    assert.equal(unsure.properties.stance.const, undefined);
+    assert.ok(!model.calls[2]!.turns.at(-1)!.content.includes('read this way'));
+    assert.deepEqual(events.flatMap(event => (event.type === 'decision' ? [event.reading] : [])), ['order', 'unclear']);
+    // The report of the task answers no player: nothing is read for it. Two messages, each asked in both orders.
+    assert.equal((model as unknown as { asked: string[] }).asked.length, 4);
+});
+
+test('a refused turn is written again under the same reading, without asking what the message was again', async () => {
+    const { game, model, said, companion } = setup(10_000, [], () => ['order', 0.9]);
+    game.visible.add('oak_log').add('stone');
+    model.script = [
+        turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'stone_pikaxe', count: 1 }], reply: 'Sure!' }),
+        turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'stone_pickaxe', count: 1 }], reply: 'Going.' }),
+        turn({ reply: 'Done.' }),
+    ];
+    await companion.onPlayerMessage('louis', 'stone pikaxe please');
+    await until(() => said.includes('Done.'), 'the report');
+    assert.equal((model as unknown as { asked: string[] }).asked.length, 2);
+    assert.match(model.calls[1]!.turns.at(-1)!.content, /read this way: they want something done now\.$/);
+});
+
+test('a message that could not be read is answered as before, and the failure is said', async () => {
+    const { model, said, companion, events } = setup(10_000, [], () => {
+        throw new Error('no log probabilities');
+    });
+    model.script = [turn({ reply: 'Hello.' })];
+    await companion.onPlayerMessage('louis', 'hello');
+    await until(() => said.length > 0, 'a reply');
+    assert.equal((model.schemas[0] as { properties: { tasks: { maxItems?: number } } }).properties.tasks.maxItems, undefined);
+    assert.ok(events.some(event => event.type === 'llm_failed' && event.error.startsWith('decision:')));
 });

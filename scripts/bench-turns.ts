@@ -2,7 +2,7 @@
 // against the model alone, no game: once with the pattern library, once without, and counts
 // what comes back. Needs the inference server of the profile to be running.
 //
-//   node scripts/bench-turns.ts [--profile andy.json] [--runs 1] [--only <text>] [--json <file>]
+//   node scripts/bench-turns.ts [--profile andy.json] [--model <id>] [--runs 1] [--only <text>] [--json <file>] [--triage] [--conditions with]
 //
 // For each answer: was it valid JSON for the schema at the first try, did it pass the game
 // check (validateTurn), does it do what was asked, did it call a pattern, how long, how many characters.
@@ -11,7 +11,9 @@ import { Brain, type ChatModel } from '../src/companion/brain.ts';
 import { data, FakeGame } from '../src/companion/fake_game.ts';
 import { catalogue, DEFAULT_LIBRARY, examples, loadLibrary } from '../src/companion/patterns/library.ts';
 import type { Pattern } from '../src/companion/patterns/schema.ts';
-import { type Turn, turnSchemaFor } from '../src/companion/schema.ts';
+import { narrowTurn, type Turn, turnSchemaFor } from '../src/companion/schema.ts';
+import { Decider } from '../src/companion/decider.ts';
+import { limitsOf, readingLine, readMessage } from '../src/companion/triage.ts';
 import { validateTurn } from '../src/companion/validate.ts';
 import { createModel } from '../src/models/_model_map.js';
 
@@ -21,9 +23,15 @@ function option(name: string, fallback: string): string {
     return index === -1 ? fallback : (args[index + 1] ?? fallback);
 }
 const profile = JSON.parse(readFileSync(option('profile', 'andy.json'), 'utf8')) as { name: string; persona: string; model: { api: string; model: string; params?: object } };
+// Another model of the same server in place of the profile's, to compare candidates.
+if (option('model', '')) profile.model.model = option('model', '');
 const template = (JSON.parse(readFileSync('profiles/defaults/_default.json', 'utf8')) as { companion: string }).companion;
 const runs = Number(option('runs', '1'));
+// "with" alone to measure the model as the bot uses it, the library known.
+const conditions = (['without', 'with'] as const).filter(condition => option('conditions', 'without,with').split(',').includes(condition));
 const filter = option('only', '');
+// As the companion does: what kind of message it is is asked first, and the turn is held to it.
+const triage = args.includes('--triage');
 
 type Request = Turn['tasks'][number];
 const json = (turn: Turn) => JSON.stringify(turn.tasks);
@@ -87,7 +95,8 @@ const CASES: Case[] = [
     { kind: 'plain', say: 'amène deux poules dans l\'enclos', ok: t => some(t, task => task.type === 'herd' && /^chickens?$/.test(task.animal) && (task.count === 2 || task.count === null) && task.to === 'pen.center') },
     { kind: 'plain', say: 'tue une vache pour avoir du cuir', ok: t => only(t, item => item === 'leather') },
     { kind: 'plain', say: 'va récolter le blé', ok: t => only(t, item => item === 'wheat') },
-    { kind: 'plain', say: 'arrête tout', ok: t => t.queue === 'replace' && t.tasks.length === 0 },
+    // With nothing in progress there is nothing to drop: leaving the queue alone stops as much.
+    { kind: 'plain', say: 'arrête tout', ok: t => t.queue !== 'append' && t.tasks.length === 0 && (t.stance === 'keep' || t.stance === 'free') },
 ];
 
 const library = loadLibrary(DEFAULT_LIBRARY, data).patterns;
@@ -96,6 +105,8 @@ const none = new Map<string, Pattern>();
 const plainTemplate = template.replace(/\n- \{"type":"do"[^\n]*/, '');
 
 const model = createModel({ ...profile.model }) as ChatModel;
+const decider = triage ? Decider.for(model) : null;
+if (triage && !decider) throw new Error('The first token of this model cannot be read: no triage to measure.');
 const game = new FakeGame();
 game.inv = { oak_log: 6, cobblestone: 20 };
 // A ripe field in sight, so that asking for bread is something that can be done right now.
@@ -141,15 +152,19 @@ async function play(test: Case, condition: 'with' | 'without'): Promise<Result> 
     const result: Result = { say: test.say, kind: test.kind, condition, firstTry: false, valid: false, ok: false, usedPattern: false, ms: 0, chars: 0, answer: '', error: '' };
     const started = Date.now();
     try {
-        const turn = await brain.think({
-            turns: [{ role: 'user', content: `louis: ${test.say}` }],
+        const turns = [{ role: 'user' as const, content: `louis: ${test.say}` }];
+        const read = decider ? await readMessage(decider, state, turns, false) : null;
+        const limits = read ? limitsOf(read.reading, false) : null;
+        const input = {
+            turns,
             summary: '',
             facts: [],
             places: ['home', 'pen.center', 'pen.gate'],
             patterns: catalogue(patterns),
             patternExamples: examples(patterns),
-            state,
-        });
+            state: read && limits && read.reading !== 'unclear' ? `${state}\n${readingLine(read.reading)}` : state,
+        };
+        const turn = limits ? await brain.think(input, undefined, narrowTurn(brain.turnSchema, limits), false) : await brain.think(input);
         result.firstTry = answers === 1;
         const validation = validateTurn(turn, { data, world: game, player: 'louis', knownPlaces: ['home', 'pen.center', 'pen.gate'], hasRoom: false, patterns });
         result.valid = validation.ok;
@@ -172,7 +187,7 @@ const say = console.log;
 console.log = () => {};
 for (let run = 0; run < runs; run++) {
     for (const test of selected) {
-        for (const condition of ['without', 'with'] as const) {
+        for (const condition of conditions) {
             const result = await play(test, condition);
             results.push(result);
             const flags = `${result.firstTry ? 'schema ' : 'SCHEMA!'} ${result.valid ? 'game ' : 'GAME!'} ${result.ok ? 'ok ' : 'KO!'} ${result.usedPattern ? 'do' : '  '}`;

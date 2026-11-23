@@ -17,6 +17,8 @@ export function describeRecord(event: MonitorRecord): string | null {
             return `rejected: ${event.errors.join(' ')}`;
         case 'said':
             return `says: ${event.text}`;
+        case 'decision':
+            return `message read as ${event.reading} (${event.confidence.toFixed(2)}; ${Object.entries(event.probabilities).map(([kind, probability]) => `${kind} ${probability.toFixed(2)}`).join(', ')}) in ${event.took} ms`;
         case 'task_started':
             return `task started: ${task(event.task)}`;
         case 'step_started':
