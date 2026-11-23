@@ -89,8 +89,27 @@ export interface Stump {
     readonly sapling: BlockName;
 }
 
+/**
+ * What a task is part of: the pattern it was expanded from and the words of the player it
+ * answers. Carried by the task, so it is saved with the queue and survives a restart. It is there
+ * for what is said, to the model and to the player: the engine never reads it.
+ */
+export interface Purpose {
+    /** The pattern that was called, and what this task is in it when that says more: a structure, a pattern called inside. */
+    readonly pattern?: string;
+    readonly part?: string;
+    /** What the player said, cut short, and who said it. */
+    readonly asked?: string;
+    readonly by?: string;
+    /** Which task of that request this one is, and of how many. */
+    readonly nth?: number;
+    readonly of?: number;
+}
+
 /** A task as the executor runs it: names resolved, quantities and player filled in. */
-export type Task =
+export type Task = Work & { readonly purpose?: Purpose };
+
+type Work =
     /**
      * `trees`: that many whole trees are felled, whatever logs they give, and each is sown back
      * before the next. `felled` counts those begun, `stumps` are the ones not sown back yet: both

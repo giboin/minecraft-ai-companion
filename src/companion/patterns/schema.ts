@@ -16,9 +16,13 @@ const Expr = Type.Union([Type.Integer(), Type.String({ pattern: '^=.+', maxLengt
 /** [right, up, forward] inside the structure. */
 const Coords = Type.Tuple([Expr, Expr, Expr]);
 
+/**
+ * A parameter without a "default" has no usual value: whoever calls the pattern has to give it.
+ * The player is asked for it when they did not say, before anything is started.
+ */
 const NumberParam = Type.Object(
     {
-        default: Type.Integer(),
+        default: Type.Optional(Type.Integer()),
         min: Type.Integer(),
         max: Type.Integer(),
         doc: Type.Optional(Type.String()),
@@ -29,7 +33,7 @@ const NumberParam = Type.Object(
 /** A name picked from a list: which crop, which wood. Written "=crop" where a block or an item goes. */
 const ChoiceParam = Type.Object(
     {
-        default: Type.String(),
+        default: Type.Optional(Type.String()),
         choices: Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 16 }),
         doc: Type.Optional(Type.String()),
     },
@@ -39,7 +43,7 @@ const ChoiceParam = Type.Object(
 /** Yes or no: whether to water a field. Written "=irrigate" where a task takes true or false. */
 const FlagParam = Type.Object(
     {
-        default: Type.Boolean(),
+        default: Type.Optional(Type.Boolean()),
         doc: Type.Optional(Type.String()),
     },
     strict,
@@ -125,7 +129,10 @@ export type ChoiceParam = Static<typeof ChoiceParam>;
 export type FlagParam = Static<typeof FlagParam>;
 export type NumberParam = Static<typeof NumberParam>;
 export const isChoice = (param: Param): param is ChoiceParam => 'choices' in param;
-export const isFlag = (param: Param): param is FlagParam => typeof param.default === 'boolean';
+/** A flag is what has neither a range nor a list: with no default, there is nothing else to tell it by. */
+export const isFlag = (param: Param): param is FlagParam => !('choices' in param) && !('min' in param);
+/** What a parameter takes, in words: for the catalogue of the model, and for what it is told to ask. */
+export const rangeOf = (param: Param): string => (isChoice(param) ? `one of ${param.choices.join('|')}` : isFlag(param) ? 'true|false' : `${param.min}-${param.max}`);
 
 /** What a call gives a parameter: a number, a name for a choice, true or false for a flag, or null for the default. */
 export type Arg = number | string | boolean | null;

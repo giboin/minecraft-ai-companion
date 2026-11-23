@@ -3,10 +3,14 @@ import type { ExecutorEvent, Stance, Task, TaskBlockReason, TaskReport } from '.
 
 /** Chat lines said without the LLM. Each can be overridden in the profile under `progress_lines`. */
 export const DEFAULT_LINES = {
-    mine: 'Getting {item}.',
-    hunt: 'Hunting for {item}.',
-    craft: 'Crafting {item}.',
-    smelt: 'Smelting {item}.',
+    mine: 'Getting {item}{for}.',
+    hunt: 'Hunting for {item}{for}.',
+    craft: 'Crafting {item}{for}.',
+    smelt: 'Smelting {item}{for}.',
+    /** What {for} stands for when the step is not the thing asked for itself; nothing otherwise. */
+    for: ' for {goal}',
+    /** A task of a request that came to several, as it starts; the first one is announced by the reply. */
+    next: 'Now: {task} ({nth} of {of}).',
     exploring: 'Nothing around here, I am looking further.',
     digging: 'Digging, {count} blocks to go.',
     building: 'Building, {count} blocks to go.',
@@ -101,7 +105,10 @@ export function describeTask(task: Task): string {
                     : shape.kind === 'hole'
                       ? `dig a ${shape.width}x${shape.length} hole ${shape.depth} deep`
                       : shape.kind === 'boxes'
-                        ? `build ${shape.boxes.length} box(es) of blocks`
+                        ? // What a pattern builds is said by its name: a count of boxes tells nobody what it is.
+                          task.purpose?.pattern
+                            ? `build the ${readable(task.purpose.part ?? task.purpose.pattern)}`
+                            : `build ${shape.boxes.length} box(es) of blocks`
                         : shape.kind === 'frame'
                           ? `build a ${shape.width}x${shape.height} frame of ${task.block}`
                         : shape.kind === 'single'
@@ -141,6 +148,99 @@ export function describeTask(task: Task): string {
     }
 }
 
+/**
+ * What a task is after, in a few words, for a step that works towards it ("getting iron ore for
+ * the iron sword"). Null when the task has no such thing to name.
+ */
+export function goalOf(task: Task): string | null {
+    if (task.purpose?.pattern && task.type !== 'obtain') return `the ${readable(task.purpose.part ?? task.purpose.pattern)}`;
+    if (task.type === 'obtain' && !task.trees) return `the ${readable(itemsLabel(task.items))}`;
+    if (task.type === 'build' && task.block && task.shape.kind !== 'space') return `the ${readable(task.shape.kind === 'single' ? task.block : task.shape.kind)}`;
+    return null;
+}
+
+/** The request a task belongs to, when it is known: the pattern called, the player's words, which task of how many. */
+export function describePurpose(task: Task): string {
+    const { purpose } = task;
+    if (!purpose) return '';
+    const parts = [
+        purpose.pattern ? `part of the pattern "${purpose.pattern}"` : '',
+        purpose.nth && purpose.of && purpose.of > 1 ? `task ${purpose.nth} of ${purpose.of}` : '',
+        purpose.asked ? `asked by ${purpose.by ?? 'the player'}: "${purpose.asked}"` : '',
+    ].filter(part => part);
+    return parts.join(', ');
+}
+
+/**
+ * What the engine is at inside the task it runs, read off its own events. Not saved: after a
+ * restart the next step of the engine says it again.
+ */
+export interface Activity {
+    /** The task it is about, as `describeTask` says it, and when it started. */
+    readonly task: string;
+    readonly since: number;
+    /** The gesture under way, in words. */
+    readonly doing?: string;
+    /** The first steps of the plan, and how many there are in all. */
+    readonly ahead?: string;
+    readonly steps?: number;
+    /** Set while something else holds the bot up (a monster, a shelter). */
+    readonly held?: string;
+}
+
+const STEP_WORDS: Readonly<Record<'mine' | 'hunt' | 'craft' | 'smelt', string>> = { mine: 'getting', hunt: 'hunting for', craft: 'crafting', smelt: 'smelting' };
+/** How much of a plan is said: the model needs what comes next, not forty blocks one by one. */
+const STEPS_SHOWN = 4;
+
+/** The activity after an event of the engine; null when no task runs. */
+export function activityAfter(activity: Activity | null, event: ExecutorEvent, now: number): Activity | null {
+    if (event.type === 'task_started') {
+        const task = describeTask(event.task);
+        // Said again each time the engine comes back to the same task: it did not start over.
+        return activity?.task === task ? activity : { task, since: now };
+    }
+    if (event.type === 'task_finished' || event.type === 'queue_empty') return null;
+    if (!activity) return null;
+    switch (event.type) {
+        case 'plan': {
+            // The same step many times over (a wall, block by block) is said once.
+            const steps = event.outline.split(' > ').filter((step, index, all) => step !== all[index - 1]);
+            return { ...activity, ahead: steps.slice(0, STEPS_SHOWN).join(' > '), steps: event.steps };
+        }
+        case 'step_started':
+            return { ...activity, doing: `${STEP_WORDS[event.step.kind]} ${event.step.count} ${readable(event.step.item)}` };
+        case 'progress':
+            return activity.doing?.includes(readable(event.item)) ? { ...activity, doing: `${activity.doing.replace(/ \(.*\)$/, '')} (${event.have} held now)` } : activity;
+        case 'exploring':
+            return { ...activity, doing: `looking further away for ${readable(event.searchFor[0] ?? 'it')}` };
+        case 'digging':
+        case 'building':
+        case 'lighting':
+        case 'filling':
+            return { ...activity, doing: `${event.type}, ${event.remaining} blocks to go` };
+        case 'sheltering':
+            return { ...activity, held: 'dug in until the monsters around are gone' };
+        case 'interrupted':
+            return { ...activity, held: 'dealing with something that came up' };
+        case 'resumed': {
+            const { held: _held, ...rest } = activity;
+            return rest;
+        }
+    }
+}
+
+/** The activity as the model reads it, after the task it is about. Empty when nothing is known yet. */
+export function describeActivity(activity: Activity | null, task: Task, now: number): string {
+    if (!activity || activity.task !== describeTask(task)) return '';
+    const minutes = Math.floor((now - activity.since) / 60_000);
+    return [
+        minutes >= 1 ? ` Started ${minutes} min ago.` : '',
+        activity.held ? ` On hold: ${activity.held}.` : '',
+        activity.doing ? ` Right now: ${activity.doing}.` : '',
+        activity.ahead ? ` Steps ahead: ${activity.ahead}${(activity.steps ?? 0) > STEPS_SHOWN ? ` (${activity.steps} in all)` : ''}.` : '',
+    ].join('');
+}
+
 export function describeStance(stance: Stance): string {
     return stance.kind === 'follow' || stance.kind === 'guard' ? `${stance.kind} ${stance.player}` : stance.kind;
 }
@@ -177,6 +277,8 @@ export class Progress {
     private readonly minIntervalMs: number;
     private readonly now: () => number;
     private lastSpokeAt = -Infinity;
+    /** The task under way: what a step is said to be for. */
+    private task: Task | null = null;
 
     constructor(options: {
         lines?: ProgressLines;
@@ -210,9 +312,25 @@ export class Progress {
     onEvent(event: ExecutorEvent): void {
         let message: string | null = null;
         switch (event.type) {
-            case 'step_started':
-                message = this.line(event.step.kind, { item: readable(event.step.item) });
+            case 'task_started': {
+                // The engine says it again each time it comes back to the same task: once is enough.
+                const same = this.task !== null && describeTask(this.task) === describeTask(event.task);
+                this.task = event.task;
+                const { nth, of } = event.task.purpose ?? {};
+                if (same || !nth || !of || nth === 1) return;
+                message = this.line('next', { task: describeTask(event.task), nth: String(nth), of: String(of) });
                 break;
+            }
+            case 'task_finished':
+                this.task = null;
+                return;
+            case 'step_started': {
+                // What the step is for, unless it is the very thing asked for.
+                const goal = this.task ? goalOf(this.task) : null;
+                const own = this.task?.type === 'obtain' && this.task.items.includes(event.step.item);
+                message = this.line(event.step.kind, { item: readable(event.step.item), for: goal && !own ? this.line('for', { goal }) : '' });
+                break;
+            }
             case 'exploring':
                 message = this.line('exploring');
                 break;

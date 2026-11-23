@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { GameData } from '../types.ts';
 import { checkPattern } from './check.ts';
-import { type Diagnostic, isChoice, isFlag, type Pattern } from './schema.ts';
+import { type Diagnostic, type Pattern, rangeOf } from './schema.ts';
 
 export const DEFAULT_LIBRARY = join(import.meta.dirname, 'library');
 
@@ -17,13 +17,8 @@ export interface Library {
 /** One line per pattern, for the model: name, parameters with their range, what it is. */
 export function catalogue(patterns: ReadonlyMap<string, Pattern>): string[] {
     return [...patterns.values()].map(pattern => {
-        const params = Object.entries(pattern.params ?? {}).map(([name, param]) =>
-            isChoice(param)
-                ? `${name} one of ${param.choices.join('|')}, default ${param.default}`
-                : isFlag(param)
-                  ? `${name} true|false, default ${param.default}`
-                  : `${name} ${param.min}-${param.max}, default ${param.default}`,
-        );
+        // A parameter with no usual value says so: null is not a way out of it.
+        const params = Object.entries(pattern.params ?? {}).map(([name, param]) => `${name} ${rangeOf(param)}, ${param.default === undefined ? 'no default: ask the player when they did not say' : `default ${param.default}`}`);
         return `${pattern.name}${params.length > 0 ? ` (${params.join('; ')})` : ''}: ${pattern.doc}`;
     });
 }

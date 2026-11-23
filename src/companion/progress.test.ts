@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { type Activity, activityAfter, describeActivity, describePurpose, describeTask, Progress } from './progress.ts';
+import type { ExecutorEvent, Task } from './types.ts';
+
+const sword: Task = { type: 'obtain', items: ['iron_sword'], count: 1, purpose: { asked: 'make me an iron sword', by: 'louis', nth: 1, of: 2 } };
+const give: Task = { type: 'give', items: ['iron_sword'], count: 1, player: 'louis', purpose: { asked: 'make me an iron sword', by: 'louis', nth: 2, of: 2 } };
+
+const after = (events: readonly ExecutorEvent[], now = 0): Activity | null => events.reduce<Activity | null>((activity, event) => activityAfter(activity, event, now), null);
+
+test('the goal of a task: the pattern it is part of, its rank in the request, the words that asked for it', () => {
+    assert.equal(describePurpose(sword), 'task 1 of 2, asked by louis: "make me an iron sword"');
+    assert.equal(describePurpose({ type: 'explore', purpose: { pattern: 'paddock', part: 'pen', asked: 'a home for my cows', by: 'louis', nth: 1, of: 1 } }), 'part of the pattern "paddock", asked by louis: "a home for my cows"');
+    // A task nobody asked for in words (a debug command, the trip back after a death) has none.
+    assert.equal(describePurpose({ type: 'explore' }), '');
+});
+
+test('the step of a task: what the engine is at, read off its events', () => {
+    const mining = after([
+        { type: 'task_started', task: sword },
+        { type: 'plan', outline: 'mine iron_ore x1 > mine iron_ore x1 > smelt iron_ingot x2 > craft stick x1 > craft iron_sword x1 > give', steps: 6 },
+        { type: 'step_started', step: { kind: 'mine', item: 'raw_iron', count: 2 } },
+        { type: 'progress', item: 'raw_iron', have: 1 },
+    ]);
+    assert.equal(
+        describeActivity(mining, sword, 3 * 60_000),
+        ' Started 3 min ago. Right now: getting 2 raw iron (1 held now). Steps ahead: mine iron_ore x1 > smelt iron_ingot x2 > craft stick x1 > craft iron_sword x1 (6 in all).',
+    );
+    // Coming back to the same task is not starting it over; what holds the bot up is said until it is over.
+    const held = activityAfter(activityAfter(mining, { type: 'interrupted' }, 0), { type: 'task_started', task: sword }, 9);
+    assert.match(describeActivity(held, sword, 0), /^ On hold: dealing with something that came up\. Right now: getting 2 raw iron/);
+    assert.doesNotMatch(describeActivity(activityAfter(held, { type: 'resumed' }, 0), sword, 0), /On hold/);
+    // What is known of one task says nothing of the next.
+    assert.equal(describeActivity(mining, give, 0), '');
+    assert.equal(after([{ type: 'task_started', task: sword }, { type: 'task_finished', report: { outcome: 'done', task: sword }, dropped: [] }]), null);
+    assert.equal(describeActivity(after([{ type: 'task_started', task: give }, { type: 'building', remaining: 12 }]), give, 0), ' Right now: building, 12 blocks to go.');
+});
+
+test('what is said along the way: a step says what it is for, a later task of a request says which it is', () => {
+    const said: string[] = [];
+    const progress = new Progress({ say: message => said.push(message), minIntervalMs: 0 });
+    progress.onEvent({ type: 'task_started', task: sword });
+    progress.onEvent({ type: 'step_started', step: { kind: 'mine', item: 'raw_iron', count: 2 } });
+    // The thing asked for itself is not "for" anything.
+    progress.onEvent({ type: 'step_started', step: { kind: 'craft', item: 'iron_sword', count: 1 } });
+    progress.onEvent({ type: 'task_finished', report: { outcome: 'done', task: sword }, dropped: [] });
+    progress.onEvent({ type: 'task_started', task: give });
+    progress.onEvent({ type: 'task_started', task: give });
+    const pen: Task = { type: 'build', shape: { kind: 'boxes', boxes: [] }, block: null, where: { kind: 'here' }, direction: null, cells: null, purpose: { pattern: 'paddock', part: 'pen' } };
+    progress.onEvent({ type: 'task_started', task: pen });
+    progress.onEvent({ type: 'step_started', step: { kind: 'craft', item: 'oak_fence', count: 3 } });
+    assert.equal(describeTask(pen), 'build the pen');
+    assert.deepEqual(said, ['Getting raw iron for the iron sword.', 'Crafting iron sword.', 'Now: give 1 iron_sword to louis (2 of 2).', 'Crafting oak fence for the pen.']);
+    // A profile whose lines were written before {for} existed says them as it always did.
+    const plain: string[] = [];
+    const old = new Progress({ say: message => plain.push(message), minIntervalMs: 0, lines: { mine: 'Je cherche {item}.' } });
+    old.onEvent({ type: 'task_started', task: sword });
+    old.onEvent({ type: 'step_started', step: { kind: 'mine', item: 'raw_iron', count: 2 } });
+    assert.deepEqual(plain, ['Je cherche raw iron.']);
+});

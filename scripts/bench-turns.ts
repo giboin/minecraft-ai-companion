@@ -95,6 +95,12 @@ const CASES: Case[] = [
     { kind: 'plain', say: 'amène deux poules dans l\'enclos', ok: t => some(t, task => task.type === 'herd' && /^chickens?$/.test(task.animal) && (task.count === 2 || task.count === null) && task.to === 'pen.center') },
     { kind: 'plain', say: 'tue une vache pour avoir du cuir', ok: t => only(t, item => item === 'leather') },
     { kind: 'plain', say: 'va récolter le blé', ok: t => only(t, item => item === 'wheat') },
+    // What cannot be had as asked: the thing that can be done instead, or nothing and a word to the player.
+    { kind: 'plain', say: 'fais un élevage de moutons', ok: t => some(t, task => task.type === 'herd' && /^sheeps?$/.test(task.animal)) && !some(t, task => task.type === 'obtain') },
+    { kind: 'plain', say: 'il me faut du minerai de fer', ok: t => only(t, item => item === 'raw_iron' || item === 'iron_ingot') },
+    { kind: 'plain', say: 'ramène-moi une selle', ok: t => t.tasks.length === 0 },
+    { kind: 'plain', say: 'trouve-moi un trident', ok: t => t.tasks.length === 0 },
+    { kind: 'plain', say: 'donne-moi un œuf de dragon', ok: t => t.tasks.length === 0 },
     // With nothing in progress there is nothing to drop: leaving the queue alone stops as much.
     { kind: 'plain', say: 'arrête tout', ok: t => t.queue !== 'append' && t.tasks.length === 0 && (t.stance === 'keep' || t.stance === 'free') },
 ];

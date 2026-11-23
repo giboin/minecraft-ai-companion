@@ -4,13 +4,14 @@
 import { Value } from '@sinclair/typebox/value';
 import { cropNamed } from '../crops.ts';
 import { familyNamed, suggestItems } from '../items.ts';
+import { livestockNamed } from '../livestock.ts';
 import { BUILD_LIMITS } from '../shapes.ts';
 import type { GameData } from '../types.ts';
 import { resolveTask } from '../validate.ts';
 import { BLANK_WORLD } from './blank_world.ts';
 import type { Env } from './expr.ts';
 import { bind, expand } from './expand.ts';
-import { AIR, type Diagnostic, isChoice, isFlag, KEEP, type Pattern, PatternSchema, ScriptStep } from './schema.ts';
+import { AIR, type Diagnostic, isChoice, isFlag, KEEP, type Param, type Pattern, PatternSchema, ScriptStep } from './schema.ts';
 import { layOut } from './structure.ts';
 
 /** First word of a script line: the elementary bricks, as the brick console names them. */
@@ -35,23 +36,25 @@ export interface CheckContext {
 export function sampleEnvs(pattern: Pattern): Env[] {
     const params = Object.entries(pattern.params ?? {});
     if (params.length === 0) return [{}];
-    const pick = (which: 'default' | 'min' | 'max'): Env => Object.fromEntries(params.map(([name, param]) => [name, isChoice(param) || isFlag(param) ? param.default : param[which]]));
+    // A parameter with no default is checked from the first value it can take.
+    const usual = (param: Param): number | string | boolean => param.default ?? (isChoice(param) ? param.choices[0]! : isFlag(param) ? false : param.min);
+    const pick = (which: 'default' | 'min' | 'max'): Env => Object.fromEntries(params.map(([name, param]) => [name, isChoice(param) || isFlag(param) || which === 'default' ? usual(param) : param[which]]));
     const defaults = pick('default');
     const choices = params.flatMap(([name, param]) =>
         isChoice(param)
-            ? param.choices.filter(choice => choice !== param.default).map(choice => ({ ...defaults, [name]: choice }))
+            ? param.choices.filter(choice => choice !== usual(param)).map(choice => ({ ...defaults, [name]: choice }))
             : isFlag(param)
-              ? [{ ...defaults, [name]: !param.default }]
+              ? [{ ...defaults, [name]: !usual(param) }]
               : [],
     );
     return [defaults, pick('min'), pick('max'), ...choices];
 }
 
-/** A choice must name something of the game: a block, an item, a family of them, or what is grown ("pumpkins"). */
+/** A choice must name something of the game: a block, an item, a family of them, what is grown ("pumpkins"), or an animal that is kept ("cow"). */
 function nameProblem(name: string, data: GameData): string | null {
-    if (data.isBlock(name) || data.hasItem(name) || familyNamed(name, data) || cropNamed(name)) return null;
+    if (data.isBlock(name) || data.hasItem(name) || familyNamed(name, data) || cropNamed(name) || livestockNamed(name)) return null;
     const close = suggestItems(name, data, 3);
-    return `"${name}" is neither a block nor an item.${close.length > 0 ? ` Closest names: ${close.join(', ')}.` : ''}`;
+    return `"${name}" is neither a block, an item nor an animal that is kept.${close.length > 0 ? ` Closest names: ${close.join(', ')}.` : ''}`;
 }
 
 function blockProblem(name: string, data: GameData): string | null {
@@ -104,7 +107,7 @@ export function checkPattern(raw: unknown, context: CheckContext): Diagnostic[] 
     for (const [name, param] of Object.entries(pattern.params ?? {})) {
         const path = `/params/${name}`;
         if (isChoice(param)) {
-            if (!param.choices.includes(param.default)) report(`${path}/default`, `"${param.default}" is not one of the choices (${param.choices.join(', ')})`);
+            if (param.default !== undefined && !param.choices.includes(param.default)) report(`${path}/default`, `"${param.default}" is not one of the choices (${param.choices.join(', ')})`);
             param.choices.forEach((choice, index) => {
                 const problem = nameProblem(choice, data);
                 if (problem) report(`${path}/choices/${index}`, problem);
@@ -113,7 +116,7 @@ export function checkPattern(raw: unknown, context: CheckContext): Diagnostic[] 
         }
         if (isFlag(param)) continue;
         if (param.min > param.max) report(path, `min (${param.min}) is above max (${param.max})`);
-        else if (param.default < param.min || param.default > param.max) report(path, `default (${param.default}) is outside ${param.min}..${param.max}`);
+        else if (param.default !== undefined && (param.default < param.min || param.default > param.max)) report(path, `default (${param.default}) is outside ${param.min}..${param.max}`);
         if (param.min < 0 || param.max > MAX_PARAM) report(path, `a parameter stays between 0 and ${MAX_PARAM}`);
     }
     if (pattern.exampleArgs) {

@@ -175,7 +175,7 @@ export function narrowTurn(base: typeof TurnSchema, limits: TurnLimits): typeof 
 /** What a turn needs to know of a pattern: its name, and the range of each parameter. */
 export interface PatternSignature {
     readonly name: string;
-    readonly params?: Readonly<Record<string, { readonly min: number; readonly max: number } | { readonly choices: readonly string[] } | { readonly default: boolean }>>;
+    readonly params?: Readonly<Record<string, { readonly min: number; readonly max: number } | { readonly choices: readonly string[] } | { readonly default?: boolean }>>;
 }
 
 /**

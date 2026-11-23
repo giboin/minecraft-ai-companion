@@ -13,6 +13,7 @@ import { expand } from './expand.ts';
 import { catalogue, DEFAULT_LIBRARY, examples, loadLibrary } from './library.ts';
 import type { Arg, Pattern } from './schema.ts';
 import { layOut, materialsOf } from './structure.ts';
+import { describeTask } from '../progress.ts';
 
 const library = loadLibrary(DEFAULT_LIBRARY, data);
 
@@ -144,7 +145,7 @@ test('a choice parameter: a name from a list, written "=param" where a block goe
     assert.deepEqual(withCrop({ crop: { ...crop, default: 'melon' } }), ['/params/crop/default: "melon" is not one of the choices (wheat, carrots)']);
     // What the example is shown with is checked like the arguments of a call.
     assert.deepEqual(messages({ ...field, exampleArgs: { crop: 'kelp', width: 5 } }), ['/exampleArgs: "crop" of "field" is one of wheat, carrots, potatoes, beetroots, melons, pumpkins, sugar_cane, cocoa, bamboo, cactus, sweet_berries, sapling, brown_mushroom, red_mushroom, glow_berries, nether_wart, not "kelp".']);
-    assert.match(withCrop({ crop: { ...crop, choices: ['wheat', 'carots'] } })[0] ?? '', /^\/params\/crop\/choices\/1: "carots" is neither a block nor an item\. Closest names: carrot/);
+    assert.match(withCrop({ crop: { ...crop, choices: ['wheat', 'carots'] } })[0] ?? '', /^\/params\/crop\/choices\/1: "carots" is neither a block, an item nor an animal that is kept\. Closest names: carrot/);
     assert.equal(withCrop({ crop }, '=kind')[0], '/structures/field/boxes/0/block: "=kind" names no choice parameter: a block is written as its name, or "=param" for a parameter with "choices"');
     assert.match(messages({ ...field, steps: [{ type: 'obtain', item: 'torch', count: '=crop + 1' }] })[0] ?? '', /"crop" is a choice \(here "wheat"\), not a number/);
 
@@ -709,4 +710,44 @@ test('a gate faces the way its pattern says, turned with the frame, down to the 
     // On a block the game does not turn, "facing" is a mistake, said where it is.
     const stone = { ...pen, structures: { s: { boxes: [{ block: 'stone', from: [0, 0, 0], to: [0, 0, 0], facing: 'forward' }] } } };
     assert.match(checkPattern(stone, { data }).map(problem => `${problem.path}: ${problem.message}`).join('\n'), /\/structures\/s\/boxes\/0\/facing: stone is not a block the game turns/);
+});
+
+test('a parameter with no default has to be given: the player is asked for it, and nothing is made up', () => {
+    // Test data: what the animals are is not something a pattern can pick for the player.
+    const paddock: Pattern = {
+        format: 1,
+        name: 'paddock',
+        doc: 'A pen for one kind of animal.',
+        params: { animal: { choices: ['cow', 'sheep'], doc: 'Which animal is kept there.' }, count: { min: 2, max: 8 }, size: { default: 5, min: 3, max: 9 } },
+        steps: [{ type: 'do', pattern: 'pen', args: { width: '=size', length: '=size' } }],
+    };
+    assert.deepEqual(messages(paddock), []);
+    assert.match(catalogue(new Map([['paddock', paddock]]))[0] ?? '', /^paddock \(animal one of cow\|sheep, no default: ask the player when they did not say; count 2-8, no default: ask the player when they did not say; size 3-9, default 5\): /);
+    // The model may still write null: that is how it says the player did not tell.
+    assert.equal(parseAs(turnSchemaFor([paddock]), JSON.stringify({ queue: 'replace', tasks: [{ type: 'do', pattern: 'paddock', args: { animal: null, count: 4, size: null }, at: null, direction: null, site: null, terrain: null }], stance: 'keep', remember: [], reply: '' })).ok, true);
+
+    const asked = (args: Record<string, Arg>) =>
+        validateTurn(
+            { queue: 'replace', tasks: [{ type: 'do', pattern: 'paddock', args, at: null, direction: null, site: null, terrain: null }], stance: 'keep', remember: [], reply: '' },
+            { data, world: new FakeGame(), player: 'louis', knownPlaces: [], hasRoom: false, patterns: new Map([...library.patterns, ['paddock', paddock]]) },
+        );
+    const refused = asked({ animal: null, count: 4, size: null });
+    assert.deepEqual(refused.ok ? [] : refused.errors, [
+        '"paddock" has no usual value for "animal" (Which animal is kept there: one of cow|sheep). If the player said it, write it in "args". If they did not, send no "paddock" task now: ask them for it in "reply", and send the task once they have answered.',
+    ]);
+    const both = asked({});
+    assert.match(both.ok ? '' : (both.errors[0] ?? ''), /for "animal" \(.*\) and "count" \(2-8\)\./);
+    const given = asked({ animal: 'cow', count: 4 });
+    assert.equal(given.ok, true);
+    // What it builds is said by its name, and each task knows which pattern it is part of.
+    assert.deepEqual(given.ok ? given.tasks.map(task => [describeTask(task), task.purpose]) : [], [['build the pen', { pattern: 'paddock', part: 'pen' }]]);
+
+    // A pattern that calls it has to give it too: said when that pattern is checked, not in the middle of a game.
+    const farm = { format: 1, name: 'farm', doc: 'A paddock.', steps: [{ type: 'do', pattern: 'paddock', args: { count: 2 } }] };
+    assert.deepEqual(
+        checkPattern(farm, { data, library: new Map([...library.patterns, ['paddock', paddock]]) }).map(problem => `${problem.path}: ${problem.message}`),
+        ['/steps/0: in "paddock", /args: "animal" of "paddock" has no usual value and was not given: it is one of cow|sheep.'],
+    );
+    // An example is a call like any other.
+    assert.deepEqual(messages({ ...paddock, example: 'a paddock for cows', exampleArgs: { animal: 'cow' } }), ['/exampleArgs: "count" of "paddock" has no usual value and was not given: it is 2-8.']);
 });

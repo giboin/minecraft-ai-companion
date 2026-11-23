@@ -37,14 +37,6 @@ What is left to do, from play sessions.
   swamp at full moon, or in a slime chunk if a seed reader is available; emeralds in mountains,
   or by trading; diamonds, redstone and lava from a given layer down; and so on.
 
-## What the bot says and knows about its work
-
-- The bot could give more relevant information about what it is doing.
-- Give the bot more relevant information about its current task and its goal: task more
-  micro, goal more macro.
-- Required fields in patterns, and a way for the bot to ask the player questions to fill them
-  before starting.
-
 ## Determinism and AI
 
 - Review where everything is fully deterministic and where AI could make things more natural or
@@ -53,6 +45,3 @@ What is left to do, from play sessions.
   threshold again from the `decision` records of real sessions, and see whether a second closed
   question (which kinds of task) would help the same way. See
   [DECISION_MODELS.md](../../DECISION_MODELS.md).
-- The engine proposes, the model chooses: narrow the turn to the tasks the dry run accepts in the
-  current world. Not done: a refusal tells the model what to say instead, and a task taken out of
-  the schema says nothing.

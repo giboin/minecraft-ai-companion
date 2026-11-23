@@ -7,7 +7,7 @@ import { Engine } from './engine/engine.ts';
 import { has } from './engine/model.ts';
 import { resolveItem } from './items.ts';
 import { CONSOLIDATED_FACTS, MAX_FACTS, type Memory } from './memory.ts';
-import { describeReport, describeStance, describeTask, Progress, type ProgressLines } from './progress.ts';
+import { type Activity, activityAfter, describeActivity, describePurpose, describeReport, describeStance, describeTask, Progress, type ProgressLines } from './progress.ts';
 import type { TaskRequest, Turn, TurnSchema } from './schema.ts';
 import type { ExecutorEvent, GameData, Position, Skills, Task, TaskReport, WorldView } from './types.ts';
 import { catalogue, examples } from './patterns/library.ts';
@@ -97,6 +97,24 @@ const MAX_RECOVERY_DISTANCE = 300;
  */
 const JOURNAL_SHOWN = 5;
 
+/** How much of what the player said is kept with the tasks it started. */
+const ASKED_LENGTH = 120;
+
+/** A task without what it is part of: two requests for the same thing are the same task. */
+const bare = ({ purpose: _purpose, ...work }: Task): string => JSON.stringify(work);
+
+/**
+ * True when the player's last message comes after an answer the validator refused: the bot was
+ * then told what to ask or to offer instead, and what the player says next is likely the answer
+ * ("cows", "the one by the river"). Read on its own it looks like talk, and a turn held to talk
+ * could not send the task it completes. Read from the conversation, so that a restart changes nothing.
+ */
+export function answersRefusal(turns: readonly ChatTurn[]): boolean {
+    const last = turns.findLastIndex(turn => turn.role === 'user');
+    const before = turns.slice(0, last).findLastIndex(turn => turn.role === 'user');
+    return last !== -1 && turns.slice(before + 1, last).some(turn => turn.role === 'system' && turn.content.startsWith('REJECTED'));
+}
+
 /**
  * A turn as it goes back into the conversation: only the fields that say something. A full turn
  * is mostly defaults ("keep", [], null) and was the heaviest part of the window for a small model.
@@ -171,6 +189,8 @@ export class Companion {
     private unpromptedTaskTurns = 0;
     private factsToConsolidate: string | null = null;
     private carriedBeforeDeath = 0;
+    /** What the engine is at inside its current task, for the state the model reads. */
+    private activity: Activity | null = null;
 
     constructor(options: CompanionOptions) {
         this.options = options;
@@ -301,6 +321,7 @@ export class Companion {
         const carried = Object.keys(this.options.world.inventory()).length;
         if (carried > 0 || event.type === 'task_started') this.carriedBeforeDeath = carried;
         this.options.observe?.(event);
+        this.activity = activityAfter(this.activity, event, Date.now());
         this.progress.onEvent(event);
         if (event.type === 'task_finished') {
             const text = describeReport(event.report, event.dropped);
@@ -393,6 +414,7 @@ export class Companion {
     private async readMessage(trigger: Trigger, signal: AbortSignal): Promise<MessageRead | null> {
         const { decider } = this.options;
         if (!decider || trigger.kind !== 'player') return null;
+        if (answersRefusal(this.options.history.getHistory())) return null;
         try {
             const read = await readMessage(decider, this.stateText(), this.options.history.getHistory(), this.executor.state().queue.length > 0, signal);
             if (read) this.options.observe?.({ type: 'decision', reading: read.reading, confidence: read.decision.confidence, probabilities: read.decision.probabilities, took: read.decision.took });
@@ -494,7 +516,8 @@ export class Companion {
         return [
             `[STATE] Health ${vitals.health}/20, food ${vitals.food}/20, ${vitals.night ? 'night' : 'day'}. Position ${position.x} ${position.y} ${position.z}.`,
             `Inventory: ${inventory || 'empty'}.`,
-            `Current task: ${current ? describeTask(current) : 'none'}${queued.length > 0 ? `, then: ${queued.map(describeTask).join('; ')}` : ''}.`,
+            // The task, then what it is part of (the goal), then where the engine is inside it (the step).
+            `Current task: ${current ? `${describeTask(current)}${describePurpose(current) ? ` (${describePurpose(current)})` : ''}` : 'none'}${queued.length > 0 ? `, then: ${queued.map(describeTask).join('; ')}` : ''}.${current ? describeActivity(this.activity, current, Date.now()) : ''}`,
             `Stance: ${describeStance(stance)}.`,
             `In sight: ${inSight || 'nothing notable'}.`,
             `You are at: ${this.options.memory.view(position, world.whereabouts()).here ?? 'no place you know'}.`,
@@ -584,14 +607,26 @@ export class Companion {
         if (stance) await this.executor.setStance(stance);
         if (queueMode !== 'replace') {
             // Small models tend to repeat the running tasks when asked how it is going.
-            const queued = new Set(this.executor.state().queue.map(task => JSON.stringify(task)));
-            tasks = tasks.filter(task => !queued.has(JSON.stringify(task)));
+            const queued = new Set(this.executor.state().queue.map(bare));
+            tasks = tasks.filter(task => !queued.has(bare(task)));
         }
+        // Each task keeps what it answers: the player's words and its rank among the tasks they came to.
+        const asked = trigger.kind === 'player' ? this.lastAsked() : null;
+        tasks = tasks.map((task, index) => ({ ...task, purpose: { ...task.purpose, ...asked, nth: index + 1, of: tasks.length } }));
         if (queueMode === 'replace' || tasks.length > 0) {
             this.debugOrigin = false;
             await this.executor.submit(queueMode === 'replace' ? 'replace' : 'append', tasks);
         }
         await history.save();
+    }
+
+    /** The last thing a player said, cut short, and who said it: read from the conversation, which a restart keeps. */
+    private lastAsked(): { asked: string; by: string } | null {
+        const last = this.options.history.getHistory().findLast(turn => turn.role === 'user');
+        if (!last) return null;
+        const colon = last.content.indexOf(':');
+        const said = last.content.slice(colon + 1).trim();
+        return { asked: said.length > ASKED_LENGTH ? `${said.slice(0, ASKED_LENGTH)}…` : said, by: colon === -1 ? (this.speaker ?? 'the player') : last.content.slice(0, colon).trim() };
     }
 
     private async consolidateFacts(): Promise<void> {

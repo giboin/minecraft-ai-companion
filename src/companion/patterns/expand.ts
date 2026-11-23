@@ -7,7 +7,7 @@ import { explainVariant, TASK_REQUESTS, type TaskRequest } from '../schema.ts';
 import { shapeExtent } from '../shapes.ts';
 import { INSIDE, OUTSIDE, type GameData, type Task } from '../types.ts';
 import { type Env, evaluate, nameOf } from './expr.ts';
-import { type Arg, type Diagnostic, type Expr, isChoice, isFlag, markPlace, type Pattern, ScriptStep, StructureStep } from './schema.ts';
+import { type Arg, type Diagnostic, type Expr, isChoice, isFlag, markPlace, type Pattern, rangeOf, ScriptStep, StructureStep } from './schema.ts';
 import type { Terrain } from '../site.ts';
 import { layOut } from './structure.ts';
 
@@ -51,7 +51,7 @@ const FLAG_WORDS: ReadonlyMap<string, boolean> = new Map([
 export function bind(pattern: Pattern, args: Readonly<Record<string, Arg>>): { env: Env; errors: string[] } {
     const errors: string[] = [];
     const params = pattern.params ?? {};
-    const env: Record<string, number | string | boolean> = Object.fromEntries(Object.entries(params).map(([name, param]) => [name, param.default]));
+    const env: Record<string, number | string | boolean> = Object.fromEntries(Object.entries(params).flatMap(([name, param]) => (param.default === undefined ? [] : [[name, param.default]])));
     const known = Object.keys(params);
     for (const [name, value] of Object.entries(args)) {
         if (value === null) continue;
@@ -72,7 +72,13 @@ export function bind(pattern: Pattern, args: Readonly<Record<string, Arg>>): { e
         else if (!Number.isInteger(value) || value < param.min || value > param.max) errors.push(`"${name}" of "${pattern.name}" goes from ${param.min} to ${param.max}, not ${value}.`);
         else env[name] = value;
     }
+    for (const name of missingParams(pattern, args)) errors.push(`"${name}" of "${pattern.name}" has no usual value and was not given: it is ${rangeOf(params[name]!)}.`);
     return { env, errors };
+}
+
+/** The parameters a call has to give and does not: those without a default, left out or null. */
+export function missingParams(pattern: Pattern, args: Readonly<Record<string, Arg>>): string[] {
+    return Object.entries(pattern.params ?? {}).flatMap(([name, param]) => (param.default === undefined && (args[name] ?? null) === null ? [name] : []));
 }
 
 /** Turn a pattern into tasks. Every error says which step it comes from. */
@@ -130,7 +136,7 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
             const cells = laid.structures[step.name];
             if (!cells) return fail(`"${step.name}" is not a structure of this pattern${Object.keys(laid.structures).length > 0 ? ` (structures: ${Object.keys(laid.structures).join(', ')})` : ''}`, `${path}/name`);
             if (!laidOut) for (const problem of laid.problems) errors.push(problem);
-            const task = resolve({
+            const built = resolve({
                 type: 'build',
                 shape: 'boxes',
                 block: null,
@@ -141,7 +147,9 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
                 direction: context.direction,
                 boxes: cells.map(cell => ({ block: cell.block, from: [...cell.at], to: [...cell.at], ...(cell.facing ? { facing: cell.facing } : {}) })),
             });
-            if (task?.type !== 'build') return;
+            if (built?.type !== 'build') return;
+            // Said by the name its writer gave it: its boxes tell nobody what it is.
+            const task = { ...built, purpose: { part: step.name } };
             // The first task laid out fixes the frame, and with it where every mark is.
             const shared = { key: site, frame: null, ...(footprint ? { footprint } : {}), ...(context.exact ? { exact: true } : {}) };
             const marks = laidOut ? {} : { marks: Object.entries(laid.marks).map(([mark, at]) => ({ place: place(mark), at })) };
@@ -253,5 +261,11 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
         // A shelter has an inside and an outside, for the steps after it.
         if (task.type === 'build' && task.shape.kind === 'box' && task.shape.hollow) places.push(INSIDE, OUTSIDE);
     });
-    return errors.length > 0 ? { ok: false, errors } : { ok: true, tasks, places };
+    if (errors.length > 0) return { ok: false, errors };
+    // Each task says which pattern it comes from: the one that was called, with the one called inside it as the part.
+    const named = tasks.map(task => {
+        const part = task.purpose?.pattern ?? task.purpose?.part;
+        return { ...task, purpose: { pattern: pattern.name, ...(part !== undefined && part !== pattern.name ? { part } : {}) } };
+    });
+    return { ok: true, tasks: named, places };
 }

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ChatModel, ChatTurn, TokenLogprob } from './brain.ts';
 import { Decider } from './decider.ts';
-import { Companion, type ConversationLog, type ObserverEvent, queueAfterDeath, relocated } from './companion.ts';
+import { answersRefusal, Companion, type ConversationLog, type ObserverEvent, queueAfterDeath, relocated } from './companion.ts';
 import { data, FakeGame } from './fake_game.ts';
 import { Memory } from './memory.ts';
 import type { Turn } from './schema.ts';
@@ -417,4 +417,57 @@ test('a message that could not be read is answered as before, and the failure is
     await until(() => said.length > 0, 'a reply');
     assert.equal((model.schemas[0] as { properties: { tasks: { maxItems?: number } } }).properties.tasks.maxItems, undefined);
     assert.ok(events.some(event => event.type === 'llm_failed' && event.error.startsWith('decision:')));
+});
+
+test('a task keeps what it answers, saved with the queue, and the model reads it with where the work is at', async () => {
+    const { game, model, said, companion, memory, events } = setup();
+    // No tree in sight, and the search held at its first step: the task is still exploring when the
+    // player asks, however fast the rest runs.
+    game.hidden.set('oak_log', 6);
+    game.player!.distance = 3;
+    const explore = game.explore.bind(game);
+    let searching = false;
+    let goOn = (): void => {};
+    const held = new Promise<void>(resolve => (goOn = resolve));
+    game.explore = async () => {
+        searching = true;
+        await held;
+        return explore();
+    };
+    model.script = [
+        turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'wood', count: 3 }, { type: 'give', item: 'wood', count: 3 }], reply: 'Looking for trees.' }),
+        turn({ reply: 'Still looking!' }),
+        turn({ reply: 'Here is the wood.' }),
+    ];
+    await companion.onPlayerMessage('louis', 'get me some wood');
+    await until(() => searching, 'the search under way');
+    // Saved with the queue: a process that starts again knows what its tasks are for.
+    assert.deepEqual(memory.executorState().queue.at(-1)?.purpose, { asked: 'get me some wood', by: 'louis', nth: 2, of: 2 });
+    await companion.onPlayerMessage('louis', 'how is it going?');
+    await until(() => said.includes('Still looking!'), 'the answer');
+    goOn();
+    await until(() => said.includes('Here is the wood.'), 'the report');
+    assert.deepEqual(events.flatMap(event => (event.type === 'task_finished' ? [event.report.task.purpose] : [])), [
+        { asked: 'get me some wood', by: 'louis', nth: 1, of: 2 },
+        { asked: 'get me some wood', by: 'louis', nth: 2, of: 2 },
+    ]);
+    assert.match(model.calls[1]!.turns.at(-1)!.content, /Current task: obtain 3 any log \(task 1 of 2, asked by louis: "get me some wood"\), then: give 3 any log to louis\. Right now: looking further away for oak log\./);
+});
+
+test('an answer to what a refusal made the bot ask is not read on its own', async () => {
+    assert.equal(answersRefusal([{ role: 'user', content: 'louis: build a paddock' }, { role: 'system', content: 'REJECTED, nothing was said or done: ...' }, { role: 'assistant', content: '{"reply":"Which animal?"}' }, { role: 'user', content: 'louis: cows' }]), true);
+    assert.equal(answersRefusal([{ role: 'user', content: 'louis: hello' }, { role: 'assistant', content: '{"reply":"Hi."}' }, { role: 'user', content: 'louis: cows' }]), false);
+    assert.equal(answersRefusal([{ role: 'system', content: 'REJECTED, ...' }, { role: 'user', content: 'louis: cows' }]), true);
+    assert.equal(answersRefusal([]), false);
+
+    // Read alone, "stone" is talk; held to talk, the turn could not send the task it completes.
+    const { game, model, said, companion } = setup(10_000, [], message => (message.includes('pickaxe') ? ['order', 0.9] : ['talk', 0.95]));
+    game.visible.add('oak_log').add('stone');
+    model.script = [turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'stone_pikaxe', count: 1 }], reply: 'Sure!' }), turn({ queue: 'replace', reply: 'Which pickaxe: wooden or stone?' })];
+    await companion.onPlayerMessage('louis', 'a pickaxe would be nice');
+    await until(() => said.includes('Which pickaxe: wooden or stone?'), 'the question');
+    model.script = [turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'stone_pickaxe', count: 1 }], reply: 'Stone it is.' }), turn({ reply: 'Done.' })];
+    await companion.onPlayerMessage('louis', 'stone');
+    await until(() => said.includes('Done.'), 'the report');
+    assert.equal(game.inv.stone_pickaxe, 1);
 });

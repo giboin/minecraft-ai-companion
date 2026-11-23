@@ -13,24 +13,34 @@ and how long it takes to answer.
 ## Measures
 
 <!-- bench:start -->
+Measured in November 2026 on Apple M5 Pro, 48 GB, one pass per model, when six models were
+compared to choose the three kept. The kind of message was not yet read first inside the answer:
+the two were measured apart.
+
+| Model | Memory for the model | Machine to run it | Requests done right (38) | Kind of message right, model alone (61) | Kind right, asked as a closed question (61) | Time to answer |
+|---|---|---|---|---|---|---|
+| `andy-4.2` | ~8 GB | 16 GB | 87 % | 84 % | 95 % | 1.6 to 2.4 s |
+| Qwen3.5-9B (its base) | ~6.5 GB | 16 GB | 82 % | 75 % | 93 % | 1.7 to 2.7 s |
+| Granite 4.2 8B | ~7 GB | 16 GB | 71 %, on the requests without a pattern | 67 % | 84 % | 3.6 s |
+| `gemma-4-12b-it-qat` | ~9 GB | 16 GB, with little to spare | 92 % | 85 % | 100 % | 3.8 to 4.7 s |
+| `qwen3.6-35b-a3b` | ~22 GB | 32 GB | 89 % | 89 % | 100 % | 1.1 to 1.6 s |
+| Qwen3.8-27B | ~20 GB | 32 GB | 92 % | 98 % | 100 % | 3.2 to 5.1 s |
 <!-- bench:end -->
 
 How to read the table:
 
 - **Memory for the model**: the weights once loaded, as LM Studio reports them, with a context
-  of 8,192 tokens. **Machine to run it** adds 6 GB for the game and the system and rounds up to
-  a common size. On a PC the model has to fit in the memory of the graphics card to keep these
-  times.
+  of 8,192 tokens, plus the working memory of its process: within 1 GB. **Machine to run it**
+  adds the game and the system and rounds up to a common size. On a PC the model has to fit in
+  the memory of the graphics card to keep these times.
 - **Requests done right**: 38 requests a player makes ("build a pen 7 by 5", "make me an iron
   pickaxe"...), mostly in French; the answer counts when the tasks it holds do what was asked and
   the game accepts them.
 - **Kind of message right**: 61 messages that are plainly talk, an order, something to do
   afterwards or a stop. *Model alone* is the model writing its answer with nothing to help;
-  *read first* is how the companion runs: the kind of message is asked first, as a closed
-  question, and the answer is held to it when the model is sure.
-- **Readings not sure enough**: how often that first question holds nothing, the model being left
-  to decide as it writes.
-- **Time to answer**: one whole answer to a request, the reading of the message included.
+  *asked as a closed question* is the kind asked on its own, read on the model's first token:
+  what the companion now asks first, holding the answer to it when the model is sure.
+- **Time to answer**: one whole answer to a request, from the quickest run to the slowest.
 
 What the table does not say:
 
@@ -52,7 +62,7 @@ In LM Studio, search for the name and take the file given here.
 
 ## Models tried and left out
 
-Measured once in November 2026, before the message was read first, so not comparable with the
-table above: Qwen3.5-9B (the base of `andy-4.2`, no better than it), Granite 4.2 8B (well under
-on every measure), Qwen3.8-27B (as right as the best, but 3 to 5 seconds an answer), and the
-Jebadiah decision models (see [DECISION_MODELS.md](DECISION_MODELS.md)).
+Four more were measured, the first three in the table above: Qwen3.5-9B (the base of `andy-4.2`,
+no better than it), Granite 4.2 8B (well under on every measure), Qwen3.8-27B (as right as the
+best, but 3 to 5 seconds an answer), and the Jebadiah decision models (see
+[DECISION_MODELS.md](DECISION_MODELS.md)).

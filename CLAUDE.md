@@ -80,8 +80,8 @@ Each layer only knows the one below it. A capability lives in the **lowest layer
 - **Current state:** the library holds `pen`, `field`, `nether_portal`, `fell_and_replant`
   (fell trees and sow each one back: how many, nothing else) and `giant_tree` (four saplings in a
   square, of a wood from a list). A parameter is a number
-  in a range, or a name from a list (`choices`), written `"=param"` where a block goes. Ask before
-  reshaping the library.
+  in a range, or a name from a list (`choices`), written `"=param"` where a block goes. One with no
+  `default` has to be given: `validate.ts` has the player asked for it. Ask before reshaping the library.
 
 ## Working on it
 

@@ -5,8 +5,8 @@ import { LIVESTOCK, type Livestock, livestockNamed, PEN_REACH } from './livestoc
 import { knowledgeOf } from './engine/knowledge.ts';
 import { type Obstacle, obstacleTo, scarceBehind } from './engine/obstacle.ts';
 import { all, has } from './engine/model.ts';
-import { expand, type PlainRequest } from './patterns/expand.ts';
-import { isChoice, isScript, type Pattern } from './patterns/schema.ts';
+import { expand, missingParams, type PlainRequest } from './patterns/expand.ts';
+import { isChoice, isScript, type Pattern, rangeOf } from './patterns/schema.ts';
 import { chooseSite, CLEAR_LIMIT, terrainCells } from './site.ts';
 import { coversOf, liquidBeside, openGroundProblem, roomProblem, underGround } from './room.ts';
 import { type Box, BUILD_LIMITS, type Shape, shapeCells, shapeProblem, toWorld } from './shapes.ts';
@@ -476,6 +476,15 @@ function resolvePattern(request: Extract<TaskRequest, { type: 'do' }>, context: 
     const name = request.pattern.trim().toLowerCase().replace(/[\s-]+/g, '_');
     const pattern = library.get(name);
     if (!pattern) return `I know no pattern called "${request.pattern}". Patterns: ${library.size > 0 ? [...library.keys()].join(', ') : 'none yet'}.`;
+    // What the pattern cannot do without and the call does not give: the player is asked, nothing is made up.
+    const missing = missingParams(pattern, request.args);
+    if (missing.length > 0) {
+        const wanted = missing.map(param => {
+            const { doc } = pattern.params![param]!;
+            return `"${param}" (${doc ? `${doc.replace(/\.$/, '')}: ` : ''}${rangeOf(pattern.params![param]!)})`;
+        });
+        return `"${name}" has no usual value for ${wanted.join(' and ')}. If the player said it, write it in "args". If they did not, send no "${name}" task now: ask them for it in "reply", and send the task once they have answered.`;
+    }
     const expansion = expand(pattern, request.args, {
         data: context.data,
         library,
@@ -584,7 +593,12 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             const first = resolved.items[0] ?? request.item;
             if (request.count !== null && request.count < 1) return `count for "${request.item}" must be at least 1.`;
             const rare = scarceBehind(resolved.items, knowledgeOf(data));
-            if (!rare) return `"search" is only for what is not found around here and takes a long search far away. For "${first}", use {"type":"obtain","item":"${first}",...}.`;
+            if (!rare) {
+                // Sent to "obtain" only when that can be done: a refusal that leads to another teaches nothing.
+                const { result } = dryRun(has(resolved.items, 1), world, data);
+                if (!result.ok && !obstacleTo(result.stuck, world, knowledgeOf(data))) return unobtainable(first, result.stuck.kind === 'has' ? (result.stuck.items[0] ?? first) : first, context);
+                return `"search" is only for what is not found around here and takes a long search far away. For "${first}", use {"type":"obtain","item":"${first}",...}.`;
+            }
             if (rare.beyond) return `There is no way to get ${first} for now: it only comes from ${rare.where}, and ${rare.beyond}. Send no task; tell the player it cannot be done yet.`;
             // Never on the bot's own initiative: the player has to have been told, and to have answered.
             if (context.searches && !context.searches.agreed(rare.item)) {

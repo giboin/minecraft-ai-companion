@@ -92,7 +92,24 @@ an order, something to add or a stop, one pass per model.
 Built: `decider.ts` (a closed question read through the first token, on any OpenAI-compatible
 server that returns `logprobs`, the model of the bot itself), `triage.ts` (the kind of message,
 the kinds on offer coming from the state, the turn schema narrowed to the reading). Idea 3 of the
-list above, with the confidence of idea 2. Idea 1 is not done, see `src/companion/IMPROVEMENTS.md`.
+list above, with the confidence of idea 2.
+
+Idea 1 was tried and dropped. The item of an "obtain" was held to the 760 names the dry run
+accepts, the animal of a "breed" or a "herd" to those that are kept, on `scripts/bench-turns.ts`
+(43 messages, two passes, `andy-4.2`):
+
+- **Little is gained.** Turns that do what was asked: 72 of 86, against 70 with free names. The
+  two are one message, a made-up name ("milk") the list turns into the right one.
+- **A name taken out is replaced without a word.** Asked for a saddle, which cannot be had, the
+  model sent a valid `obtain` of a skeleton skull and announced it. With free names it asks for
+  the saddle and the refusal has it tell the player.
+- **Most refusals are not about a name**: nothing to breed yet, no room to light, a field to sow
+  first. Only the refusal can say those.
+- About 300 ms more per turn (2.5 s to 2.8 s).
+
+What it showed was fixed in the refusals instead: a word of a longer name is suggested first
+("milk": `milk_bucket`), and a `search` for what cannot be had says so, where it sent the model
+to an `obtain` refused in turn.
 
 Not usable for a packaged product: the models that need their own Python server (Kev, Decision
 3.0, Mapika). llama.cpp's server runs any standard GGUF and speaks the same protocol as LM Studio.

@@ -159,6 +159,8 @@ export function suggestItems(raw: string, data: GameData, max = 3): readonly Ite
         .itemNames()
         .map(candidate => {
             const contains = candidate.includes(name) || name.includes(candidate);
+            // A whole word of the name comes first, however long the rest: "milk" is "milk_bucket", not "mud".
+            if (candidate.split('_').includes(name)) return { candidate, score: -1 };
             return { candidate, score: editDistance(name, candidate) - (contains ? 3 : 0) };
         })
         .filter(entry => entry.score <= Math.max(3, Math.floor(name.length / 3)))
