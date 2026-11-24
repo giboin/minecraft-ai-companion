@@ -20,9 +20,9 @@ const FULL_SPEED_WITHIN = 8;
 const SLOW_WITHIN = 4;
 const ARRIVED = 0.6;
 /** A point on the way is passed within this, turning for the next as the boat goes. */
-const PASSING = 0.9;
+const PASSING = 0.5;
 /** The server puts back a boat that went where it may not: so far behind what was sent, it did not follow. */
-const MAX_LAG = 3;
+const MAX_LAG = 1.5;
 const LAGGING_FOR_TICKS = 20;
 
 const degrees = (radians: number) => (radians * 180) / Math.PI;
@@ -38,9 +38,10 @@ export const boatOf = (bot: BrickBot) => (bot.vehicle && /(_boat|_raft)$/.test(b
 /**
  * Brick 18: row to a point (x, z) on the water, from the seat of a boat. It does not choose the
  * way: the water along the line is clear, or the server says it is not and it reports so. With
- * `last` false the boat does not slow down for the point and goes on at its pace to the next.
+ * `last` false the boat does not stop at the point and goes on to the next, `then`: it slows down
+ * for the last blocks only as much as the turn there asks, since a boat at full pace swings a few blocks wide.
  */
-export async function row(bot: BrickBot, to: { readonly x: number; readonly z: number }, last = true, maxMs = 60_000): Promise<Done> {
+export async function row(bot: BrickBot, to: { readonly x: number; readonly z: number }, last = true, maxMs = 60_000, then?: { readonly x: number; readonly z: number }): Promise<Done> {
     const boat = boatOf(bot);
     if (!boat) return failed('no_target', 'not sitting in a boat');
     let at = new Vec3(boat.position.x, boat.position.y, boat.position.z);
@@ -51,8 +52,14 @@ export async function row(bot: BrickBot, to: { readonly x: number; readonly z: n
     let lagging = 0;
     const started = Date.now();
     const client = bot._client;
+    // The rider is moved ahead of the boat each tick; a boat that stopped must not leave the rider's
+    // idea of where it is somewhere else, or reach, walks and getting out are all worked out from there.
+    const sitWhereTheBoatIs = () => bot.entity.position.set(boat.position.x, boat.position.y, boat.position.z);
     while (Date.now() - started < maxMs) {
-        if (bot.interrupt_code) return failed('interrupted');
+        if (bot.interrupt_code) {
+            sitWhereTheBoatIs();
+            return failed('interrupted');
+        }
         if (boatOf(bot) !== boat) return failed('refused', 'out of the boat');
         const dx = to.x - at.x;
         const dz = to.z - at.z;
@@ -65,7 +72,10 @@ export async function row(bot: BrickBot, to: { readonly x: number; readonly z: n
         const off = turnBetween(heading, wanted);
         heading += Math.max(-TURN, Math.min(TURN, off));
         const ahead = Math.abs(off) <= FULL_SPEED_WITHIN ? 1 : Math.max(0.25, 1 - (Math.abs(off) - FULL_SPEED_WITHIN) / 60);
-        const target = last ? Math.min(TOP_SPEED * ahead, TOP_SPEED * Math.max(0.3, remaining / SLOW_WITHIN)) : TOP_SPEED * ahead;
+        // The turn that waits at the end of this leg: none when it is the last (it stops) or no next point is known.
+        const turnAfter = !last && then ? Math.abs(turnBetween(degrees(Math.atan2(-dx, dz)), degrees(Math.atan2(-(then.x - to.x), then.z - to.z)))) : 0;
+        const bend = Math.max(0.3, 1 - turnAfter / 120);
+        const target = last ? Math.min(TOP_SPEED * ahead, TOP_SPEED * Math.max(0.3, remaining / SLOW_WITHIN)) : TOP_SPEED * ahead * (remaining < SLOW_WITHIN * 1.5 ? bend : 1);
         speed = speed < target ? Math.min(target, speed + SPEED_UP) : target;
         const run = Math.min(speed, remaining);
         const radians = (heading * Math.PI) / 180;
@@ -82,8 +92,12 @@ export async function row(bot: BrickBot, to: { readonly x: number; readonly z: n
         bot.entity.velocity.set(0, 0, 0);
         bot.entity.yaw = Math.PI - radians;
         lagging = Math.hypot(boat.position.x - at.x, boat.position.z - at.z) > MAX_LAG ? lagging + 1 : 0;
-        if (lagging > LAGGING_FOR_TICKS) return failed('refused', 'the boat does not follow: something is in the way');
+        if (lagging > LAGGING_FOR_TICKS) {
+            sitWhereTheBoatIs();
+            return failed('refused', 'the boat does not follow: something is in the way');
+        }
         await sleep(TICK_MS);
     }
+    sitWhereTheBoatIs();
     return failed('no_way', 'it took too long');
 }

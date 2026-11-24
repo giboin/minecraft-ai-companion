@@ -33,14 +33,10 @@ What is left to do, from play sessions.
 
 ## Swimming better
 
-- The boat (`compositions/sail.ts`, brick 18 `row`) is used by a `goto`, a `come`, an exploring
-  hop and the walks of mining, farming and using an item, once a stretch of deep water is 36
-  blocks or more (sprint-swimming is three blocks a second, a boat six). Only the `goto`, with a
-  boat in the pack and with planks and a table, was tried in the game. Not done:
-  - steering round a mob met on the way: the route is worked out over the water in view, and a
-    boat stopped by rock it clipped is set going again from where it is;
-  - the rider sitting still while it rows (no paddling, the boat does not tilt);
-  - rivers narrower than the boat's width plus a cell each side.
+- The boat (`compositions/sail.ts`, brick 18 `row`) is rowed by a `goto`, a `come`, an exploring
+  hop and the walks of mining, farming and using an item. Only the `goto` was tried in the game
+  (with a boat in the pack, with logs and a table, round creatures, down a river two blocks wide).
+  The other walks go through the same `walk`, but were not watched.
 
 ## World knowledge
 
