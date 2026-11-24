@@ -424,7 +424,7 @@ export interface Vitals {
     /** Both out of 20. */
     readonly health: number;
     readonly food: number;
-    /** Breath left, out of 20; below 20 the head is under water. */
+    /** Breath left, out of 20, once the way up to the air is paid for; below 20 the head is under water. */
     readonly air: number;
     readonly night: boolean;
 }

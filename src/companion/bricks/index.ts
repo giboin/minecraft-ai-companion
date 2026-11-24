@@ -19,6 +19,7 @@ export { TOP } from './blocks.ts';
 export { boatOf } from './row.ts';
 export { type Move, type Wear } from './items.ts';
 export { look, blockAt, creatures, isYoung, say, type Glance } from './senses.ts';
+export { airToSpare, bubblesToSurface, CAN_SPRINT_ABOVE, wayUp } from './breath.ts';
 export { DARK, forgetLight, lightAround, lightOf, skyAround, type Light } from './light.ts';
 export { type BrickBot, type Cell, type Done, type Failure, done, failed, REACH, sleep } from './types.ts';
 

@@ -5,7 +5,7 @@ import * as skills from '../agent/library/skills.js';
 import * as world from '../agent/library/world.js';
 import { isHostile } from '../utils/mcdata.js';
 import { runBrick } from './bricks/console.ts';
-import { CLEARING, enforceCaution, HAZARD, installHands, lightAround, permitted } from './bricks/index.ts';
+import { airToSpare, CLEARING, enforceCaution, HAZARD, installHands, lightAround, permitted } from './bricks/index.ts';
 import { cropKind } from './crops.ts';
 import * as gestures from './compositions.ts';
 import type { CompanionBot } from './compositions.ts';
@@ -301,7 +301,7 @@ export function createWorldView(agent: AgentHandle): WorldView {
         vitals: () => ({
             health: Math.round(bot.health),
             food: Math.round(bot.food),
-            air: Math.round(bot.oxygenLevel ?? 20),
+            air: airToSpare(bot),
             night: bot.time.timeOfDay >= 13000,
         }),
     };

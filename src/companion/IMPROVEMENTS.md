@@ -32,13 +32,20 @@ What is left to do, from play sessions.
 
 ## Swimming better
 
-- A swim is two blocks a second, the pace of a player who holds the jump key. Sprinting in the
-  water changes nothing (measured: 2.5 against 2.3 blocks a second), `prismarine-physics` has no
-  swimming pose. Fork it (or patch it) to give the bot the fast swim of the game: the body goes the
-  way it looks, up and down included. The path-finder then has to aim in height and start the
-  sprint in water, and the server has to accept the positions sent (to be tried first).
-- The bot dives and comes back up, but a way under water is not measured against its breath: a
-  long one is cut by the reflex that surfaces, then taken up again.
+- The fast swim of the game is there (`patches/prismarine-physics+1.11.1.patch`, and the water
+  branch of the path-finder): sprinting in water drags less (1.9 blocks a second by stroke, 3.6
+  sprinting, in the physics), and a body that swims, sprinting with the head under water, goes the
+  way it looks, so the path-finder aims its pitch at the next point. A hungry bot (food 6 or less)
+  strokes, as the server would not let it sprint. Only measured in the physics, **not tried in the
+  game**: whether the server accepts the pace, and whether sprint-swimming along the surface keeps
+  the eyes under water (the swimming pose has them at the water line). Not done: the swimming
+  hitbox (0.6 high, to pass a one-block gap), the physics keeps the standing one.
+- Breath is measured against the way up (`bricks/breath.ts`): the bar less the bubbles the climb to
+  the air costs (a ceiling counts as a dozen blocks), so a deep dive surfaces earlier and a shallow
+  one later (the reflex is at 6 of that, not 10 of the bar). The path-finder comes up for air by
+  itself at 12 and stays up till the bar is nearly full, and the reflex swims straight up sprinting.
+  Not done: a way under water is still not measured against its breath when it is planned; it is
+  cut by the reflex, then taken up again.
 - A walk told to keep out of the water (`swim: false`, exploring) counts each stroke twenty times
   dearer: in open water the path-finder then gives its way in short stretches.
 - A boat in the pack is rowed across a long stretch of water (six blocks a second against two;

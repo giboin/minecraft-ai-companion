@@ -99,7 +99,8 @@ Each layer only knows the one below it. A capability lives in the **lowest layer
   agent restart. `bots/<name>/companion.json` holds facts, places, the task journal (the last outcomes
   are shown to the LLM), the queue and the blocks the bot owns. Delete them, with the bot stopped, for a clean slate.
 - `node_modules/mineflayer` carries local fixes (window resync between crafts, the bot's own breath only),
-  kept in `patches/mineflayer+4.39.0.patch`. After changing a file there, run `npx patch-package mineflayer`
+  kept in `patches/mineflayer+4.39.0.patch`; `prismarine-physics` carries the fast swim (sprint in water, pitch-driven
+  dive and climb) in `patches/prismarine-physics+1.11.1.patch`. After changing a file there, run `npx patch-package mineflayer`
   at once, or the change is lost at the next `npm install`.
 - Style: comments in English prose that say *why*, in the voice of the existing code. Commit messages
   on one line, conventional commits.

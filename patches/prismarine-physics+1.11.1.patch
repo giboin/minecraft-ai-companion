@@ -1,0 +1,76 @@
+diff --git a/node_modules/prismarine-physics/index.js b/node_modules/prismarine-physics/index.js
+index d95ce7f..bc68c16 100644
+--- a/node_modules/prismarine-physics/index.js
++++ b/node_modules/prismarine-physics/index.js
+@@ -75,7 +75,9 @@ function Physics (mcData, world) {
+     ladderClimbSpeed: 0.2,
+     playerHalfWidth: 0.3,
+     playerHeight: 1.8,
++    eyeHeight: 1.62,
+     waterInertia: 0.8,
++    sprintWaterInertia: 0.9,
+     lavaInertia: 0.5,
+     liquidAcceleration: 0.02,
+     airborneInertia: 0.91,
+@@ -489,6 +491,19 @@ function Physics (mcData, world) {
+         if (entity.dolphinsGrace > 0) horizontalInertia = 0.96
+       }
+ 
++      // Sprinting in the water, as the game has it (LivingEntity.travel): less drag, so about
++      // twice the pace of a stroke. A body that swims (sprinting with the head under water) also
++      // goes the way it looks, up and down: the climb or dive pulls towards the pitch.
++      if (entity.isInWater && entity.control.sprint && horizontalInertia < physics.sprintWaterInertia) {
++        horizontalInertia = physics.sprintWaterInertia
++      }
++      if (entity.isInWater && entity.swimming) {
++        const lookY = getLookingVector(entity).lookDir.y
++        const pull = lookY < -0.2 ? 0.085 : 0.06
++        // Held level at the surface, so that the body does not climb out of the water.
++        if (lookY <= 0 || entity.control.jump || isEyeInWater(world, pos)) vel.y += (lookY - vel.y) * pull
++      }
++
+       applyHeading(entity, strafe, forward, acceleration)
+       moveEntity(entity, world, vel.x, vel.y, vel.z)
+       vel.y *= inertia
+@@ -684,6 +699,14 @@ function Physics (mcData, world) {
+     return waterBlocks
+   }
+ 
++  /** The eyes are under water: the condition to start swimming, and the game's own `isUnderWater`. */
++  function isEyeInWater (world, pos) {
++    const eye = new Vec3(Math.floor(pos.x), Math.floor(pos.y + physics.eyeHeight), Math.floor(pos.z))
++    const block = world.getBlock(eye)
++    if (!block || !(waterIds.includes(block.type) || waterLike.has(block.type) || block.isWaterlogged)) return false
++    return pos.y + physics.eyeHeight < eye.y + 1 - getLiquidHeightPcent(block)
++  }
++
+   function isInWaterApplyCurrent (world, bb, vel) {
+     const acceleration = new Vec3(0, 0, 0)
+     const waterBlocks = getWaterInBB(world, bb)
+@@ -712,6 +735,10 @@ function Physics (mcData, world) {
+     entity.isInWater = isInWaterApplyCurrent(world, waterBB, vel)
+     entity.isInLava = isMaterialInBB(world, lavaBB, lavaIds)
+ 
++    // Swimming (Entity.updateSwimming): started by sprinting with the head under water, kept while
++    // sprinting in water. The server decides the same from the sprint it was told of.
++    entity.swimming = Boolean(entity.control.sprint) && !entity.elytraFlying && (entity.swimming ? entity.isInWater : (entity.isInWater && isEyeInWater(world, pos)))
++
+     // Reset velocity component if it falls under the threshold
+     if (Math.abs(vel.x) < physics.negligeableVelocity) vel.x = 0
+     if (Math.abs(vel.y) < physics.negligeableVelocity) vel.y = 0
+@@ -811,6 +838,7 @@ class PlayerState {
+     this.onGround = bot.entity.onGround
+     this.isInWater = bot.entity.isInWater
+     this.isInLava = bot.entity.isInLava
++    this.swimming = bot.entity.swimming === true
+     this.isInWeb = bot.entity.isInWeb
+     this.isCollidedHorizontally = bot.entity.isCollidedHorizontally
+     this.isCollidedVertically = bot.entity.isCollidedVertically
+@@ -857,6 +885,7 @@ class PlayerState {
+     bot.entity.onGround = this.onGround
+     bot.entity.isInWater = this.isInWater
+     bot.entity.isInLava = this.isInLava
++    bot.entity.swimming = this.swimming
+     bot.entity.isInWeb = this.isInWeb
+     bot.entity.isCollidedHorizontally = this.isCollidedHorizontally
+     bot.entity.isCollidedVertically = this.isCollidedVertically

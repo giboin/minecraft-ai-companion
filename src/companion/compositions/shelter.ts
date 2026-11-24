@@ -18,12 +18,25 @@ const POCKET_MS = 8000;
 export async function surface(bot: CompanionBot): Promise<void> {
     const headUnderWater = () => bot.blockAt(bot.entity.position.offset(0, 1.6, 0))?.name === 'water';
     bot.pathfinder.stop();
+    // Sprinting straight up is the game's fast swim (about three times the pace of holding the jump key);
+    // a player too hungry to sprint can only stroke.
+    const sprint = bot.food > bricks.CAN_SPRINT_ABOVE;
     bot.setControlState('jump', true);
+    if (sprint) {
+        bot.setControlState('forward', true);
+        bot.setControlState('sprint', true);
+        await bot.look(bot.entity.yaw, Math.PI / 2, true);
+    }
     try {
         const started = Date.now();
         while (headUnderWater() && Date.now() - started < SWIM_UP_MS && !bot.interrupt_code) await wait(100);
     } finally {
         bot.setControlState('jump', false);
+        if (sprint) {
+            bot.setControlState('sprint', false);
+            bot.setControlState('forward', false);
+            await bot.look(bot.entity.yaw, 0, true);
+        }
     }
     if (!headUnderWater() || bot.interrupt_code) {
         skills.log(bot, 'Out of the water.');

@@ -83,7 +83,8 @@ const FILLERS = /^(cobblestone|dirt|stone|deepslate|cobbled_deepslate|granite|di
 
 // Standing goals: kept true whatever the bot is doing, the first one first.
 /** Running out of breath: nothing else matters until the head is out of the water. */
-const BREATH: Atom = { kind: 'breath', min: 10 };
+/** The bar is measured with the way up already taken off (`bricks/breath.ts`), so what is left is only a margin. */
+const BREATH: Atom = { kind: 'breath', min: 6 };
 /** Hungry: eat, and go and find food when the bags are empty. */
 const HUNGER: Atom = { kind: 'fed', min: 14 };
 /** What is watched besides monsters, which have a decision of their own (defense.ts). */
