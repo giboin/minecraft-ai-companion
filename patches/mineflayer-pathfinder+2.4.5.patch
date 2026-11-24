@@ -1,5 +1,5 @@
 diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflayer-pathfinder/index.js
-index b38bd30..ada1f78 100644
+index b38bd30..c92fcf5 100644
 --- a/node_modules/mineflayer-pathfinder/index.js
 +++ b/node_modules/mineflayer-pathfinder/index.js
 @@ -14,6 +14,7 @@ const interactableBlocks = require('./lib/interactable.json')
@@ -10,7 +10,7 @@ index b38bd30..ada1f78 100644
    const ladderId = bot.registry.blocksByName.ladder.id
    const vineId = bot.registry.blocksByName.vine.id
    let stateMovements = new Movements(bot)
-@@ -26,8 +27,16 @@ function inject (bot) {
+@@ -26,8 +27,28 @@ function inject (bot) {
    let digging = false
    let placing = false
    let placingBlock = null
@@ -20,14 +20,26 @@ index b38bd30..ada1f78 100644
    let lastNodeTime = performance.now()
 +  // Out of breath enough to come up: the head is kept out of the water until the bar is full again.
 +  let breathing = false
-+  const SURFACE_FOR_AIR = 12
++  const AIR_MARGIN = 4 // bubbles left on top of what the climb costs
++  // Water, or a plant that grows in it and leaves the cell as wet.
++  const isWatery = (block) => block && (block.type === waterType || /^(kelp|kelp_plant|seagrass|tall_seagrass|bubble_column)$/.test(block.name))
++  // Blocks of water between the head and the air above it; -1 when rock is met first (no way straight up).
++  const waterAbove = (at) => {
++    for (let up = 0; up < 40; up++) {
++      const above = bot.blockAt(new Vec3(Math.floor(at.x), Math.floor(at.y + 1.62) + up, Math.floor(at.z)))
++      if (!above) return up
++      if (isWatery(above)) continue
++      return above.boundingBox === 'empty' ? up : -1
++    }
++    return -1
++  }
 +  const AIR_RECOVERED = 19
    let returningPos = null
 +  let returningSince = 0
    let stopPathing = false
    const physics = new Physics(bot)
    const lockPlaceBlock = new Lock()
-@@ -61,6 +70,10 @@ function inject (bot) {
+@@ -61,6 +82,10 @@ function inject (bot) {
    }
  
    bot.pathfinder.getPathTo = (movements, goal, timeout) => {
@@ -38,7 +50,7 @@ index b38bd30..ada1f78 100644
      const generator = bot.pathfinder.getPathFromTo(movements, bot.entity.position, goal, { timeout })
      const { value: { result, astarContext: context } } = generator.next()
      astarContext = context
-@@ -121,6 +134,8 @@ function inject (bot) {
+@@ -121,6 +146,8 @@ function inject (bot) {
    }
  
    function resetPath (reason, clearStates = true) {
@@ -47,7 +59,7 @@ index b38bd30..ada1f78 100644
      if (!stopPathing && path.length > 0) bot.emit('path_reset', reason)
      path = []
      if (digging) {
-@@ -170,6 +185,16 @@ function inject (bot) {
+@@ -170,6 +197,16 @@ function inject (bot) {
        const curPoint = path[i]
        if (curPoint.toBreak.length > 0 || curPoint.toPlace.length > 0) break
        const b = bot.blockAt(new Vec3(curPoint.x, curPoint.y, curPoint.z))
@@ -64,7 +76,7 @@ index b38bd30..ada1f78 100644
        if (b && (b.type === waterType || ((b.type === ladderId || b.type === vineId) && i + 1 < path.length && path[i + 1].y < curPoint.y))) {
          curPoint.x = Math.floor(curPoint.x) + 0.5
          curPoint.y = Math.floor(curPoint.y)
-@@ -389,6 +414,7 @@ function inject (bot) {
+@@ -389,6 +426,7 @@ function inject (bot) {
  
    function stop () {
      stopPathing = false
@@ -72,7 +84,7 @@ index b38bd30..ada1f78 100644
      stateGoal = null
      path = []
      bot.emit('path_stop')
-@@ -397,6 +423,9 @@ function inject (bot) {
+@@ -397,6 +435,9 @@ function inject (bot) {
  
    bot.on('blockUpdate', (oldBlock, newBlock) => {
      if (!oldBlock || !newBlock) return
@@ -82,7 +94,7 @@ index b38bd30..ada1f78 100644
      if (isPositionNearPath(oldBlock.position, path) && oldBlock.type !== newBlock.type) {
        resetPath('block_updated', false)
      }
-@@ -449,8 +478,21 @@ function inject (bot) {
+@@ -449,8 +490,21 @@ function inject (bot) {
      }
  
      if (bot.pathfinder.LOSWhenPlacingBlocks && returningPos) {
@@ -106,7 +118,7 @@ index b38bd30..ada1f78 100644
      }
  
      if (path.length === 0) {
-@@ -524,6 +566,9 @@ function inject (bot) {
+@@ -524,6 +578,9 @@ function inject (bot) {
          bot.activateBlock(bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))).then(() => {
            lockUseBlock.release()
            placingBlock = nextPoint.toPlace.shift()
@@ -116,7 +128,7 @@ index b38bd30..ada1f78 100644
          }, err => {
            console.error(err)
            lockUseBlock.release()
-@@ -545,11 +590,15 @@ function inject (bot) {
+@@ -545,11 +602,15 @@ function inject (bot) {
        }
        if (canPlace) {
          if (!lockEquipItem.tryAcquire()) return
@@ -132,7 +144,7 @@ index b38bd30..ada1f78 100644
              if (interactableBlocks.includes(refBlock.name)) {
                bot.setControlState('sneak', true)
              }
-@@ -557,18 +606,28 @@ function inject (bot) {
+@@ -557,18 +618,28 @@ function inject (bot) {
                .then(function () {
                  // Dont release Sneak if the block placement was not successful
                  bot.setControlState('sneak', false)
@@ -163,7 +175,7 @@ index b38bd30..ada1f78 100644
        }
        return
      }
-@@ -576,7 +635,9 @@ function inject (bot) {
+@@ -576,7 +647,9 @@ function inject (bot) {
      let dx = nextPoint.x - p.x
      const dy = nextPoint.y - p.y
      let dz = nextPoint.z - p.z
@@ -174,7 +186,7 @@ index b38bd30..ada1f78 100644
        // arrived at next point
        lastNodeTime = performance.now()
        if (stopPathing) {
-@@ -590,6 +651,9 @@ function inject (bot) {
+@@ -590,6 +663,9 @@ function inject (bot) {
          if (!dynamicGoal && stateGoal && (stateGoal.isEnd(p.floored()) || stateGoal.isEnd(p.floored().offset(0, 1, 0)))) {
            bot.emit('goal_reached', stateGoal)
            stateGoal = null
@@ -184,25 +196,33 @@ index b38bd30..ada1f78 100644
          }
          fullStop()
          return
-@@ -609,6 +673,31 @@ function inject (bot) {
+@@ -609,6 +685,44 @@ function inject (bot) {
      bot.setControlState('jump', false)
  
      if (bot.entity.isInWater) {
 +      // Afloat, the key is held and the body bobs at the surface. Towards a point under the
 +      // surface (water over its head) it is let go while the body is above it, and the body sinks.
 +      const overPoint = bot.blockAt(new Vec3(nextPoint.x, nextPoint.y + 1, nextPoint.z))
-+      const diving = overPoint && overPoint.type === waterType && p.y > Math.floor(nextPoint.y) + 0.1
++      const diving = isWatery(overPoint) && p.y > Math.floor(nextPoint.y) + 0.1
 +      bot.setControlState('jump', !diving)
 +      // The fast swim of the game: sprinting through water towards water, and the body, once under
 +      // the surface, goes the way it looks (see the physics patch). The server only follows a sprint
 +      // it was told of, and a hungry player cannot sprint. Every so often the head comes up for air,
 +      // measured on the bar itself: a swimming body keeps its eyes at the water line.
 +      const bar = bot.oxygenLevel ?? 20
-+      if (bar < SURFACE_FOR_AIR) breathing = true
-+      else if (bar >= AIR_RECOVERED) breathing = false
++      // Breath is spent on the way up first: the bubbles the climb costs (sprinting straight up is about
++      // four blocks a second, a stroke one) and a margin, not a bar level that a deep goal would meet
++      // before ever getting there. Only where the column over the head is open water: under rock a
++      // key held down presses the head against it, and the way round is the path's to find.
++      const up = waterAbove(p)
++      const canSprint = stateMovements.allowSprinting && bot.food > 6
++      const reserve = up < 0 ? 0 : Math.ceil(up / (canSprint ? 0.19 : 0.065) / 15) + AIR_MARGIN
++      if (bar < reserve) breathing = true
++      else if (bar >= AIR_RECOVERED || up < 0) breathing = false
 +      const wet = bot.blockAt(new Vec3(nextPoint.x, nextPoint.y, nextPoint.z))
-+      const swimFast = stateMovements.allowSprinting && !breathing && bot.food > 6 && path.length > 1 &&
-+        wet && wet.type === waterType
++      // The last point of a stretch is no reason to brake unless it is the goal's.
++      const lastOfGoal = path.length <= 1 && (!stateGoal || stateGoal.isEnd(new Vec3(Math.floor(nextPoint.x), Math.floor(nextPoint.y), Math.floor(nextPoint.z))))
++      const swimFast = canSprint && !breathing && !lastOfGoal && isWatery(wet)
 +      bot.setControlState('sprint', swimFast)
 +      if (swimFast) {
 +        const climb = nextPoint.y - p.y
@@ -211,6 +231,11 @@ index b38bd30..ada1f78 100644
 +        bot.look(Math.atan2(-dx, -dz), Math.abs(climb) < 0.3 ? 0 : Math.max(-1.2, Math.min(1.2, Math.atan2(climb, Math.max(along, 0.5)))))
 +      } else if (breathing) {
 +        bot.setControlState('jump', true)
++        if (canSprint && up > 0) {
++          // Straight up, sprinting: the same fast swim.
++          bot.setControlState('sprint', true)
++          bot.look(Math.atan2(-dx, -dz), 1.2)
++        }
 +      }
 +    } else if (bot.entity.isInLava) {
        bot.setControlState('jump', true)
@@ -232,14 +257,14 @@ index 0b8b9de..7a71845 100644
      }
  
 diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/mineflayer-pathfinder/lib/movements.js
-index a7e3505..074854b 100644
+index a7e3505..6de3d04 100644
 --- a/node_modules/mineflayer-pathfinder/lib/movements.js
 +++ b/node_modules/mineflayer-pathfinder/lib/movements.js
 @@ -24,6 +24,7 @@ class Movements {
      this.digCost = 1
      this.placeCost = 1
      this.liquidCost = 1
-+    this.submergedCost = 2
++    this.submergedCost = 3
      this.entityCost = 1
  
      this.dontCreateFlow = true

@@ -42,8 +42,14 @@ What is left to do, from play sessions.
   hitbox (0.6 high, to pass a one-block gap), the physics keeps the standing one.
 - Breath is measured against the way up (`bricks/breath.ts`): the bar less the bubbles the climb to
   the air costs (a ceiling counts as a dozen blocks), so a deep dive surfaces earlier and a shallow
-  one later (the reflex is at 6 of that, not 10 of the bar). The path-finder comes up for air by
-  itself at 12 and stays up till the bar is nearly full, and the reflex swims straight up sprinting.
+  one later (the reflex is at 6 of that, not 10 of the bar). The path-finder works out the same
+  reserve itself (the climb plus four bubbles), comes up sprinting when it is spent and stays up
+  till the bar is nearly full, but only where the column overhead is open water: under rock it
+  keeps to the path. A fixed level (12) made a dive to 14 blocks come up as it reached the bottom,
+  again and again (137 s; 7 s once the reserve was the climb). Paths keep to the surface and dive
+  at the end (`submergedCost` 3; 6 left the bot at a dead end of a partial path). In the game: 50
+  blocks of surface in 15 s, a dive of 14 blocks and 8 across in 7 s, no drowning warning. Kelp
+  counts as water for the dive.
   Not done: a way under water is still not measured against its breath when it is planned; it is
   cut by the reflex, then taken up again.
 - A walk told to keep out of the water (`swim: false`, exploring) counts each stroke twenty times
