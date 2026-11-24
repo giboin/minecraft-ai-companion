@@ -15,10 +15,12 @@ const TOP_SPEED = 0.3;
 const SPEED_UP = 0.025;
 /** The most it turns in a tick, in degrees, and how far off course it still goes at full speed. */
 const TURN = 7;
-const FULL_SPEED_WITHIN = 25;
+const FULL_SPEED_WITHIN = 8;
 /** Slowing down for the last blocks, so that the rider is not thrown at the shore. */
 const SLOW_WITHIN = 4;
 const ARRIVED = 0.6;
+/** A point on the way is passed within this, turning for the next as the boat goes. */
+const PASSING = 0.9;
 /** The server puts back a boat that went where it may not: so far behind what was sent, it did not follow. */
 const MAX_LAG = 3;
 const LAGGING_FOR_TICKS = 20;
@@ -27,20 +29,25 @@ const degrees = (radians: number) => (radians * 180) / Math.PI;
 /** Smallest turn from one heading to another, in degrees, and signed. */
 const turnBetween = (from: number, to: number) => ((((to - from) % 360) + 540) % 360) - 180;
 
+/** How a boat is going between two calls: a leg that is not the last does not stop it. */
+const going = new WeakMap<object, { speed: number; heading: number }>();
+
 /** The boat the bot sits in, or null. */
 export const boatOf = (bot: BrickBot) => (bot.vehicle && /(_boat|_raft)$/.test(bot.vehicle.name ?? '') ? bot.vehicle : null);
 
 /**
  * Brick 18: row to a point (x, z) on the water, from the seat of a boat. It does not choose the
- * way: the water along the line is clear, or the server says it is not and it reports so.
+ * way: the water along the line is clear, or the server says it is not and it reports so. With
+ * `last` false the boat does not slow down for the point and goes on at its pace to the next.
  */
-export async function row(bot: BrickBot, to: { readonly x: number; readonly z: number }, maxMs = 60_000): Promise<Done> {
+export async function row(bot: BrickBot, to: { readonly x: number; readonly z: number }, last = true, maxMs = 60_000): Promise<Done> {
     const boat = boatOf(bot);
     if (!boat) return failed('no_target', 'not sitting in a boat');
     let at = new Vec3(boat.position.x, boat.position.y, boat.position.z);
     // The heading as the game counts it: degrees, 0 facing south (+z), turning towards the west.
-    let heading = degrees(Math.atan2(-(to.x - at.x), to.z - at.z));
-    let speed = 0;
+    const before = going.get(boat);
+    let heading = before?.heading ?? degrees(Math.atan2(-(to.x - at.x), to.z - at.z));
+    let speed = before?.speed ?? 0;
     let lagging = 0;
     const started = Date.now();
     const client = bot._client;
@@ -50,12 +57,15 @@ export async function row(bot: BrickBot, to: { readonly x: number; readonly z: n
         const dx = to.x - at.x;
         const dz = to.z - at.z;
         const remaining = Math.hypot(dx, dz);
-        if (remaining < ARRIVED) return done;
+        if (remaining < (last ? ARRIVED : PASSING)) {
+            going.set(boat, { speed: last ? 0 : speed, heading });
+            return done;
+        }
         const wanted = degrees(Math.atan2(-dx, dz));
         const off = turnBetween(heading, wanted);
         heading += Math.max(-TURN, Math.min(TURN, off));
-        const ahead = Math.abs(off) <= FULL_SPEED_WITHIN ? 1 : Math.max(0.25, 1 - (Math.abs(off) - FULL_SPEED_WITHIN) / 90);
-        const target = Math.min(TOP_SPEED * ahead, TOP_SPEED * Math.max(0.3, remaining / SLOW_WITHIN));
+        const ahead = Math.abs(off) <= FULL_SPEED_WITHIN ? 1 : Math.max(0.25, 1 - (Math.abs(off) - FULL_SPEED_WITHIN) / 60);
+        const target = last ? Math.min(TOP_SPEED * ahead, TOP_SPEED * Math.max(0.3, remaining / SLOW_WITHIN)) : TOP_SPEED * ahead;
         speed = speed < target ? Math.min(target, speed + SPEED_UP) : target;
         const run = Math.min(speed, remaining);
         const radians = (heading * Math.PI) / 180;

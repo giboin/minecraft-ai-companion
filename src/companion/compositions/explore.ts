@@ -8,6 +8,7 @@ import { type CompanionBot, NEIGHBOURS, SCAN_RANGE, blockInRange, entrances, goa
 /** How far off the top of the staircase dug down may be and still be the way back up. */
 const ENTRANCE_REACH = 256;
 import { HUNT_RANGE, nearestMob } from './hunt.ts';
+import { ferry } from './sail.ts';
 
 // ---- explore ---------------------------------------------------------------------
 
@@ -145,6 +146,10 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
         console.log(`[explore] x:${Math.round(target.x)} z:${Math.round(target.z)} is water, skipped`);
     }
     spiral.lastHopAt = Date.now();
+
+    // A lake in the way is rowed across when there is a boat: the hop goes on from the other shore.
+    await ferry(bot, target, 0);
+    if (bot.interrupt_code) return;
 
     let sighted: string | undefined;
     const started = Date.now();

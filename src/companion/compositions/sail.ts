@@ -1,6 +1,7 @@
 import type { Entity } from 'prismarine-entity';
 import { Vec3 } from 'vec3';
 import pathfinder from 'mineflayer-pathfinder';
+import * as skills from '../../agent/library/skills.js';
 import * as bricks from '../bricks/index.ts';
 import type { Position } from '../types.ts';
 import { type CompanionBot, goals, wait } from './shared.ts';
@@ -28,9 +29,19 @@ const LAUNCH_REACH = 3.5;
 /** The water searched for a way across: the most cells looked at, and how far off the straight line they may be. */
 const MAX_CELLS = 30_000;
 const DETOUR = 24;
-/** Blows it takes to break a boat by hand, and some to spare. */
-const BLOWS = 10;
+/**
+ * A boat holds its damage for a moment only: it wears off by one a tick. A blow is ten (a bare
+ * hand's one, times ten), so they must come faster than that: one every five ticks, the pace
+ * the arm can strike at full strength, and it takes a dozen of them by hand. A blade or an axe
+ * does it in one or two.
+ */
+const BLOW_MS = 250;
+const BLOWS = 20;
+/** Making a boat for the way is worth it from this far saved. */
+const BOAT_WORTH = 40;
 const THINKING_MS = 2000;
+/** Cells looked at, from where a given-up path ends, to see whether water lies ahead. */
+const AHEAD = 6;
 
 const { Movements } = pathfinder;
 const boatPattern = /(_boat|_raft)$/;
@@ -194,12 +205,14 @@ function boatsNear(bot: CompanionBot) {
  * is and the bot out of it, to swim or walk the rest.
  */
 export async function sail(bot: CompanionBot, goal: Position): Promise<boolean> {
-    const boat = boatIn(bot);
-    if (!boat) return false;
     const route = waterRoute(bot, goal);
     if (!route) return false;
     const gain = bot.entity.position.distanceTo(new Vec3(goal.x, bot.entity.position.y, goal.z)) - Math.hypot(route.landing.x + 0.5 - goal.x, route.landing.z + 0.5 - goal.z);
     if (gain < SAIL_FROM) return false;
+    // No boat in the pack: one is made when the way saved is long enough to pay for it, and what it takes is at hand.
+    if (!boatIn(bot) && (gain < BOAT_WORTH || !(await makeBoat(bot)))) return false;
+    const boat = boatIn(bot);
+    if (!boat) return false;
 
     const known = new Set(boatsNear(bot).map(entity => entity.id));
     const held = await bricks.hold(bot, boat.name);
@@ -219,8 +232,8 @@ export async function sail(bot: CompanionBot, goal: Position): Promise<boolean> 
     let rowed = true;
     let next: Route | null = route;
     for (let round = 0; round < ROUNDS && next && rowed; round++) {
-        for (const waypoint of next.waypoints) {
-            if (!(await bricks.row(bot, waypoint)).ok) {
+        for (const [index, waypoint] of next.waypoints.entries()) {
+            if (!(await bricks.row(bot, waypoint, index === next.waypoints.length - 1)).ok) {
                 rowed = false;
                 break;
             }
@@ -243,19 +256,20 @@ export async function sail(bot: CompanionBot, goal: Position): Promise<boolean> 
         for (let waited = 0; waited < 2000 && bricks.boatOf(bot); waited += 100) await wait(100);
         bot.setControlState('sneak', false);
     }
-    // The boat back in the pack: a few blows with the bare hand, then the item it drops.
+    // The boat back in the pack: blows till it breaks, then the item it drops.
     const left = bot.entities[afloat.id];
     if (left && !bot.interrupt_code) {
-        // A bare hand does the boat no harm: a blade, an axe or a pick breaks it.
+        // A blade, an axe or a pick breaks it sooner than a bare hand.
         const tool = ['_sword', '_axe', '_pickaxe', '_shovel'].flatMap(kind => bot.inventory.items().filter(stack => stack.name.endsWith(kind)))[0];
         if (tool) await bricks.hold(bot, tool.name);
-        for (let blow = 0; blow < BLOWS && bot.entities[afloat.id]; blow++) {
+        // A boat is broken by blows that follow each other closely: a bare hand too, a dozen times.
+        for (let blow = 0; blow < BLOWS && bot.entities[afloat.id] && !bot.interrupt_code; blow++) {
             if (!(await bricks.attack(bot, left)).ok) break;
-            await wait(600);
+            await wait(BLOW_MS);
         }
         // The drop takes a moment to show, and floats a little way off.
         await wait(500);
-        await bricks.pickUp(bot, 8);
+        if (!boatIn(bot)) await bricks.pickUp(bot, 8);
     }
     return rowed;
 }
@@ -265,10 +279,10 @@ export async function sail(bot: CompanionBot, goal: Position): Promise<boolean> 
  * the shore, row across, and let the walk go on from the other side. Does nothing without a boat,
  * and nothing wrong when it cannot: the walk then swims.
  */
-export async function ferry(bot: CompanionBot, to: Position, within: number): Promise<void> {
+export async function ferry(bot: CompanionBot, to: { readonly x: number; readonly y?: number; readonly z: number }, within: number): Promise<void> {
     for (let crossing = 0; crossing < MAX_CROSSINGS; crossing++) {
-        if (bot.interrupt_code || !boatIn(bot)) return;
-        if (bot.entity.position.distanceTo(new Vec3(to.x, to.y, to.z)) < JOURNEY) return;
+        if (bot.interrupt_code || !(boatIn(bot) || canMakeBoat(bot))) return;
+        if (Math.hypot(bot.entity.position.x - to.x, bot.entity.position.z - to.z) < JOURNEY) return;
         const stretch = longSwim(bot, to, within);
         if (!stretch) return;
         const shore = new Vec3(stretch.entry.x, stretch.entry.y, stretch.entry.z);
@@ -276,33 +290,91 @@ export async function ferry(bot: CompanionBot, to: Position, within: number): Pr
             const walked = await bricks.goTo(bot, { cell: stretch.entry, within: 1 });
             if (!walked.ok) return;
         }
-        if (!(await sail(bot, stretch.exit))) return;
+        const from = Math.hypot(bot.entity.position.x - to.x, bot.entity.position.z - to.z);
+        const rowed = await sail(bot, stretch.exit);
+        // A boat that was stopped halfway (a corner of rock it clipped) has still brought the bot nearer: from there, another go.
+        if (!rowed && from - Math.hypot(bot.entity.position.x - to.x, bot.entity.position.z - to.z) < WORTH_ROWING * 2) return;
     }
 }
 
+/** A walk, rowing across the water on the way when there is a boat to row (see `ferry`). */
+export async function walk(bot: CompanionBot, to: bricks.Destination, gait?: bricks.Gait): Promise<bricks.Done> {
+    const target = 'cell' in to ? to.cell : 'column' in to ? to.column : 'entity' in to ? to.entity.position : null;
+    if (target) await ferry(bot, target, 'within' in to ? to.within : 0);
+    if (bot.interrupt_code) return bricks.failed('interrupted');
+    return bricks.goTo(bot, to, gait);
+}
+
+/** The boat a pack holds the planks for, when a crafting table is carried or stands near. */
+function boatItemFor(bot: CompanionBot): string | undefined {
+    const tableCarried = bot.inventory.items().some(stack => stack.name === 'crafting_table');
+    const tableId = bot.registry.blocksByName.crafting_table?.id;
+    const tableNear = tableId !== undefined && bot.findBlock({ matching: tableId, maxDistance: 16 }) !== null;
+    if (!tableCarried && !tableNear) return undefined;
+    return Object.keys(bot.registry.itemsByName).find(name => boatPattern.test(name) && !name.includes('chest') && bot.recipesFor(bot.registry.itemsByName[name]!.id, null, 1, true).length > 0);
+}
+
+const canMakeBoat = (bot: CompanionBot) => boatItemFor(bot) !== undefined;
+
+/** Craft the boat the pack allows, at the table carried or near. True when there is one in the pack after. */
+async function makeBoat(bot: CompanionBot): Promise<boolean> {
+    const name = boatItemFor(bot);
+    if (!name) return false;
+    const crafted = await skills.craftRecipe(bot, name, 1);
+    return crafted && boatIn(bot) !== undefined;
+}
+
 /** Where the way to `to` first swims at least `SAIL_FROM` blocks in deep water: the last step before it and the first after. */
-function longSwim(bot: CompanionBot, to: Position, within: number): { entry: Position; exit: Position } | null {
+function longSwim(bot: CompanionBot, to: { readonly x: number; readonly y?: number; readonly z: number }, within: number): { entry: Position; exit: Position } | null {
     const movements = new Movements(bot);
     movements.canDig = false;
     movements.allow1by1towers = false;
     movements.scafoldingBlocks = [];
     bot.pathfinder.setMovements(movements);
-    const result = bot.pathfinder.getPathTo(movements, new goals.GoalNear(to.x, to.y, to.z, Math.max(within, 1)), THINKING_MS);
+    const result = bot.pathfinder.getPathTo(movements, to.y === undefined ? new goals.GoalXZ(to.x, to.z) : new goals.GoalNear(to.x, to.y, to.z, Math.max(within, 1)), THINKING_MS);
     const path = result.path;
     const deep = (node: Position) => bot.blockAt(new Vec3(node.x, node.y, node.z))?.name === 'water' && bot.blockAt(new Vec3(node.x, node.y - 1, node.z))?.name === 'water';
+    const goal = (before: Position): Position => ({ x: to.x, y: to.y ?? before.y, z: to.z });
+    let swum = 0;
+    let first = -1;
     for (let i = 0; i < path.length; i++) {
         if (!deep(path[i]!)) continue;
         let end = i;
         while (end + 1 < path.length && deep(path[end + 1]!)) end++;
+        if (first < 0) first = i;
+        swum += end - i + 1;
         // A path given up on halfway that ends in the water goes on swimming past its end: how far is for the route over the water to say.
         const goesOn = result.status !== 'success' && end === path.length - 1;
-        if (end - i + 1 >= (goesOn ? 3 : SAIL_FROM)) {
+        if (end - i + 1 >= (goesOn ? 1 : SAIL_FROM)) {
             const before = path[Math.max(0, i - 1)]!;
-            // The way may end in the water (a path given up on halfway): then the far side is the goal.
-            const after = path[end + 1] ?? to;
+            const after = path[end + 1] ?? goal(before);
             return { entry: { x: before.x, y: before.y, z: before.z }, exit: { x: after.x, y: after.y, z: after.z } };
         }
         i = end;
+    }
+    // A path given up on at the shore, with water lying ahead towards the goal: the water is the way.
+    const last = path[path.length - 1];
+    if (result.status !== 'success' && last && !deep(last)) {
+        const length = Math.hypot(to.x - last.x, to.z - last.z);
+        let wet = 0;
+        for (let step = 1; step <= AHEAD && length > 0; step++) {
+            const x = Math.floor(last.x + ((to.x - last.x) / length) * step);
+            const z = Math.floor(last.z + ((to.z - last.z) / length) * step);
+            for (let y = Math.floor(last.y); y >= Math.floor(last.y) - 3; y--) {
+                const here = bot.blockAt(new Vec3(x, y, z))?.name;
+                if (here === 'water') {
+                    wet++;
+                    break;
+                }
+                if (here !== 'air') break;
+            }
+        }
+        if (wet >= AHEAD) return { entry: { x: last.x, y: last.y, z: last.z }, exit: goal(last) };
+    }
+    // Islands close together: short swims one after the other, as long as one stretch. The boat goes round them, to the goal.
+    if (swum >= SAIL_FROM) {
+        const before = path[Math.max(0, first - 1)]!;
+        return { entry: { x: before.x, y: before.y, z: before.z }, exit: goal(before) };
     }
     return null;
 }

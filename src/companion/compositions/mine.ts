@@ -6,6 +6,7 @@ import { mustCollectManually } from '../../utils/mcdata.js';
 import { type Crop, CROPS, leavesOf } from '../crops.ts';
 import type { BlockName, ItemName, Stump } from '../types.ts';
 import { type CompanionBot, SCAN_RANGE, held, inSight, isExposed, isUnreachable, markUnreachable, movementsForMining, safeToMine } from './shared.ts';
+import { walk } from './sail.ts';
 
 // ---- mine ------------------------------------------------------------------------
 
@@ -102,7 +103,7 @@ async function clearFeet(bot: CompanionBot, felled: Felling): Promise<void> {
             if (!filled || filled.boundingBox !== 'block' || filled.name === felled.wood || !SCAFFOLD.includes(filled.name)) continue;
             // From beside it, never from on top.
             const here = bot.entity.position;
-            if (Math.floor(here.x) === foot.x && Math.floor(here.z) === foot.z) await bricks.goTo(bot, { awayFrom: foot, distance: 2 });
+            if (Math.floor(here.x) === foot.x && Math.floor(here.z) === foot.z) await walk(bot, { awayFrom: foot, distance: 2 });
             await bricks.breakBlock(bot, { x: foot.x, y: foot.y + up, z: foot.z });
         }
     }
@@ -121,7 +122,7 @@ async function replant(bot: CompanionBot, felled: Felling): Promise<void> {
     for (const foot of feet) {
         if (bot.interrupt_code) break;
         const cell = { x: foot.x, y: foot.y, z: foot.z };
-        await bricks.goTo(bot, { cell, within: 3 });
+        await walk(bot, { cell, within: 3 });
         if ((await bricks.placeBlock(bot, sapling.seed, cell)).ok) sown++;
     }
     if (sown > 0) skills.log(bot, `Planted ${sown} ${sapling.seed} where the tree stood.`);
@@ -195,7 +196,7 @@ async function takeDown(bot: CompanionBot, before: ReadonlySet<string>): Promise
     for (const [x, y, z] of put) {
         if (bot.interrupt_code) return;
         const cell = { x, y, z };
-        await bricks.goTo(bot, { cell, within: 3 }, bricks.LIGHT_FOOTED);
+        await walk(bot, { cell, within: 3 }, bricks.LIGHT_FOOTED);
         await bricks.breakBlock(bot, cell);
     }
 }
@@ -207,7 +208,7 @@ async function takeDown(bot: CompanionBot, before: ReadonlySet<string>): Promise
 async function comeDown(bot: CompanionBot, logs: readonly Vec3[]): Promise<void> {
     const lowest = [...logs].sort((a, b) => a.y - b.y)[0];
     if (!lowest || bot.entity.position.y - lowest.y < 2 || bot.interrupt_code) return;
-    await bricks.goTo(bot, { cell: { x: lowest.x, y: lowest.y, z: lowest.z }, within: 2 });
+    await walk(bot, { cell: { x: lowest.x, y: lowest.y, z: lowest.z }, within: 2 });
 }
 
 /** How far around the bot what fell to the ground is gone for. */
@@ -226,7 +227,7 @@ async function gatherDropped(bot: CompanionBot, item: ItemName): Promise<void> {
             .filter(entity => entity.name === 'item' && entity.position.distanceTo(here) <= DROP_RANGE && entity.getDroppedItem?.()?.name === item)
             .sort((a, b) => a.position.distanceTo(here) - b.position.distanceTo(here))[0];
         if (!lying) return;
-        const walked = await bricks.goTo(bot, { entity: lying as never, within: 0.5 }, bricks.LIGHT_FOOTED);
+        const walked = await walk(bot, { entity: lying as never, within: 0.5 }, bricks.LIGHT_FOOTED);
         if (!walked.ok) return;
         await new Promise(resolve => setTimeout(resolve, 300));
     }
@@ -374,7 +375,7 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
         // above it counts as found (the tunnel stops for it), so it has to be taken.
         if (!best && standingOn && steppedOff < MAX_STEPS_OFF) {
             steppedOff++;
-            await bricks.goTo(bot, { awayFrom: standingOn, distance: 2 }, bricks.LIGHT_FOOTED);
+            await walk(bot, { awayFrom: standingOn, distance: 2 }, bricks.LIGHT_FOOTED);
             continue;
         }
         if (!best) {

@@ -41,13 +41,18 @@ What is left to do, from play sessions.
   long one is cut by the reflex that surfaces, then taken up again.
 - A walk told to keep out of the water (`swim: false`, exploring) counts each stroke twenty times
   dearer: in open water the path-finder then gives its way in short stretches.
-- A boat in the pack is rowed across a long stretch of water (six blocks a second against two; 245
-  blocks of sea in 48 s, measured), on a `goto` or a `come` only (`compositions/sail.ts`, brick 18
-  `row`). Not done: making one (five planks; nothing asks for it when a crossing is long), using it
-  when exploring or on the other walks, steering round a mob or an island met on the way (the
-  route is worked out over the water in view), the rider sitting still while it rows (no paddling,
-  the boat does not tilt), a boat picked up only when a blade, axe, pick or shovel is carried (a bare
-  hand does it no harm) and left behind otherwise, rivers too narrow for the boat's width.
+- A boat in the pack is rowed across a long stretch of water (six blocks a second against two;
+  245 blocks of sea in 48 s, and 74 s through a field of islets and round a wall sixty blocks
+  long), on a `goto`, a `come`, an exploring hop and the walks of mining, farming and using an
+  item (`compositions/sail.ts`, brick 18 `row`). Without a boat, one is made when the way saved is
+  40 blocks or more and the pack holds the planks and a table is carried or near. Not done:
+  - the walks of Mindcraft's own skills (collecting a block, following a player) swim as before;
+  - steering round a mob met on the way: the route is worked out over the water in view, and a
+    boat stopped by rock it clipped is set going again from where it is;
+  - the rider sitting still while it rows (no paddling, the boat does not tilt);
+  - rivers narrower than the boat's width plus a cell each side;
+  - the exploring hop and the walks of mining and farming were not tried in the game, only the
+    `goto`, with a boat in the pack and with planks and a table.
 
 ## World knowledge
 

@@ -4,6 +4,7 @@ import * as bricks from '../bricks/index.ts';
 import type { BlockName, ItemName, MobName, Position } from '../types.ts';
 import type { PlannedCell } from '../shapes.ts';
 import { type CompanionBot, SCAN_RANGE, besideCell, workable, held, isLiquid, markUnreachable, nearestInSight } from './shared.ts';
+import { walk } from './sail.ts';
 import { HUNT_RANGE, nearestMob } from './hunt.ts';
 import { quench } from './quench.ts';
 
@@ -36,8 +37,8 @@ export async function useOnBlock(bot: CompanionBot, tool: ItemName, target: { re
     // caution keep the last wall standing if it holds the liquid back.
     const near = cell;
     const walked = beside
-        ? await bricks.goTo(bot, { cell: beside, within: 0 }, bricks.LIGHT_FOOTED).then(onFoot => (onFoot.ok || bot.interrupt_code || !('kinds' in target) ? onFoot : bricks.goTo(bot, { cell: beside, within: 0 })))
-        : await bricks.goTo(bot, { cell: near, within: 3 }, bricks.LIGHT_FOOTED).then(onFoot => (onFoot.ok || bot.interrupt_code ? onFoot : bricks.goTo(bot, { cell: near, within: 3 })));
+        ? await walk(bot, { cell: beside, within: 0 }, bricks.LIGHT_FOOTED).then(onFoot => (onFoot.ok || bot.interrupt_code || !('kinds' in target) ? onFoot : walk(bot, { cell: beside, within: 0 })))
+        : await walk(bot, { cell: near, within: 3 }, bricks.LIGHT_FOOTED).then(onFoot => (onFoot.ok || bot.interrupt_code ? onFoot : walk(bot, { cell: near, within: 3 })));
     if (!walked.ok && bot.interrupt_code) return;
     // What grows on a block is in the way of working it: grass on the earth to till.
     const above = bot.blockAt(at3(cell).offset(0, 1, 0));
@@ -47,7 +48,7 @@ export async function useOnBlock(bot: CompanionBot, tool: ItemName, target: { re
     if (!used.ok && used.why === 'hidden' && !bot.interrupt_code) {
         const other = besideCell(bot, { ...cell, y: cell.y + 1 }, beside);
         // Without digging: the path-finder would happily dig away the very block to empty it on.
-        const closer = other ? await bricks.goTo(bot, { cell: other, within: 0 }, bricks.LIGHT_FOOTED) : null;
+        const closer = other ? await walk(bot, { cell: other, within: 0 }, bricks.LIGHT_FOOTED) : null;
         if (closer?.ok) used = await bricks.useOnBlock(bot, tool, cell);
     }
     // A block picked among others that would not do (out of reach, running water that fills no
@@ -67,7 +68,7 @@ export async function useOnEntity(bot: CompanionBot, tool: ItemName, kind: MobNa
         const target = nearestMob(bot, [kind], HUNT_RANGE, tried);
         if (!target) break;
         tried.add(target.id);
-        const walked = await bricks.goTo(bot, { entity: target, within: 2 });
+        const walked = await walk(bot, { entity: target, within: 2 });
         if (!walked.ok) continue;
         const used = await bricks.useOnEntity(bot, tool, target);
         if (!used.ok) continue;

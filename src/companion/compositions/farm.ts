@@ -5,6 +5,7 @@ import { type Crop, SIDES } from '../crops.ts';
 import * as bricks from '../bricks/index.ts';
 import type { FailureCode, ItemName, MobName, Position } from '../types.ts';
 import { type CompanionBot, SCAN_RANGE, cropsAt, held } from './shared.ts';
+import { walk } from './sail.ts';
 import { HUNT_RANGE } from './hunt.ts';
 import { PEN_BLOCK } from '../livestock.ts';
 
@@ -27,7 +28,7 @@ export async function harvest(bot: CompanionBot, crop: Crop, count: number): Pro
         if (!position) break;
         const cell = { x: position.x, y: position.y, z: position.z };
         // Walking only: nothing is broken or built on the way to a field, and its earth is walked round when it can be.
-        await bricks.goTo(bot, { cell, within: 3 }, bricks.LIGHT_FOOTED);
+        await walk(bot, { cell, within: 3 }, bricks.LIGHT_FOOTED);
         if (bot.interrupt_code) break;
         // What is picked by hand is picked: the plant stays, and bears again.
         if (crop.picked) {
@@ -168,7 +169,7 @@ export async function breed(
     let fed = 0;
     const feed = async (animal: Entity): Promise<boolean> => {
         // Walking only: a pen is entered by its gate, never through its fence.
-        const walked = await bricks.goTo(bot, { entity: animal, within: 2 }, bricks.LIGHT_FOOTED);
+        const walked = await walk(bot, { entity: animal, within: 2 }, bricks.LIGHT_FOOTED);
         if (!walked.ok && animal.position.distanceTo(bot.entity.position) > 4) return false;
         const before = held(bot, food);
         await bricks.useOnEntity(bot, food, animal);
@@ -245,7 +246,7 @@ export async function herd(bot: CompanionBot, mob: MobName, foods: readonly Item
         if (!animal) break;
         tried.add(animal.id);
         await bricks.hold(bot, food);
-        await bricks.goTo(bot, { entity: animal, within: 3 }, bricks.LIGHT_FOOTED);
+        await walk(bot, { entity: animal, within: 3 }, bricks.LIGHT_FOOTED);
         // Into the far end of the ground from where the animal comes: it stops a block or two short
         // of whoever it follows, and stopping in the gateway would leave it outside.
         const [fx = to.x, fz = to.z] = [...ground]
@@ -262,7 +263,7 @@ export async function herd(bot: CompanionBot, mob: MobName, foods: readonly Item
                 if (behind()) bricks.halt(bot);
             }, 250);
             try {
-                await bricks.goTo(bot, { cell: deep, within: 0 }, bricks.LIGHT_FOOTED);
+                await walk(bot, { cell: deep, within: 0 }, bricks.LIGHT_FOOTED);
             } finally {
                 clearInterval(watch);
             }
@@ -285,12 +286,12 @@ export async function herd(bot: CompanionBot, mob: MobName, foods: readonly Item
         const outside = [[1, 0], [-1, 0], [0, 1], [0, -1]]
             .map(([dx, dz]) => ({ x: gate.x + dx!, y: gate.y, z: gate.z + dz! }))
             .find(side => !ground.has(`${side.x},${side.z}`) && bot.blockAt(new Vec3Class(side.x, side.y, side.z))?.boundingBox === 'empty');
-        await bricks.goTo(bot, { cell: outside ?? cell, within: outside ? 0 : 3 }, bricks.LIGHT_FOOTED);
+        await walk(bot, { cell: outside ?? cell, within: outside ? 0 : 3 }, bricks.LIGHT_FOOTED);
         await bricks.activateBlock(bot, cell);
     }
     // Back where it came from, if no gate was on the way.
     if (openGates(bot, to).length === 0 && ground.has(`${Math.floor(bot.entity.position.x)},${Math.floor(bot.entity.position.z)}`)) {
-        await bricks.goTo(bot, { cell: { x: from.x, y: from.y, z: from.z }, within: 1 }, bricks.LIGHT_FOOTED);
+        await walk(bot, { cell: { x: from.x, y: from.y, z: from.z }, within: 1 }, bricks.LIGHT_FOOTED);
     }
     skills.log(bot, `${there()} ${mob}(s) at x:${to.x} y:${to.y} z:${to.z}.`);
 }
