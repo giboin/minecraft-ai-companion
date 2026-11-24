@@ -31,13 +31,6 @@ What is left to do, from play sessions.
   caution, or expected?
 - [need tools?]Interactions with chests: put in chest, remember what was in last chests, put from chests, ender chest, ...
 
-## Swimming better
-
-- The boat (`compositions/sail.ts`, brick 18 `row`) is rowed by a `goto`, a `come`, an exploring
-  hop and the walks of mining, farming and using an item. Only the `goto` was tried in the game
-  (with a boat in the pack, with logs and a table, round creatures, down a river two blocks wide).
-  The other walks go through the same `walk`, but were not watched.
-
 ## World knowledge
 
 - [need tools]Option to make web requests, or to use a tool that finds structures or biomes from the seed.
