@@ -1,5 +1,5 @@
 diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflayer-pathfinder/index.js
-index b38bd30..c92fcf5 100644
+index b38bd30..de9cab0 100644
 --- a/node_modules/mineflayer-pathfinder/index.js
 +++ b/node_modules/mineflayer-pathfinder/index.js
 @@ -14,6 +14,7 @@ const interactableBlocks = require('./lib/interactable.json')
@@ -20,7 +20,7 @@ index b38bd30..c92fcf5 100644
    let lastNodeTime = performance.now()
 +  // Out of breath enough to come up: the head is kept out of the water until the bar is full again.
 +  let breathing = false
-+  const AIR_MARGIN = 4 // bubbles left on top of what the climb costs
++  const AIR_MARGIN = 7 // bubbles left on top of what the climb costs
 +  // Water, or a plant that grows in it and leaves the cell as wet.
 +  const isWatery = (block) => block && (block.type === waterType || /^(kelp|kelp_plant|seagrass|tall_seagrass|bubble_column)$/.test(block.name))
 +  // Blocks of water between the head and the air above it; -1 when rock is met first (no way straight up).
@@ -175,18 +175,19 @@ index b38bd30..c92fcf5 100644
        }
        return
      }
-@@ -576,7 +647,9 @@ function inject (bot) {
+@@ -576,7 +647,10 @@ function inject (bot) {
      let dx = nextPoint.x - p.x
      const dy = nextPoint.y - p.y
      let dz = nextPoint.z - p.z
 -    if (Math.abs(dx) <= 0.35 && Math.abs(dz) <= 0.35 && Math.abs(dy) < 1) {
 +    // Sprinting through water covers 0.18 of a block a tick and cannot stop on a point: a wider one is reached.
 +    const reach = bot.entity.isInWater && bot.getControlState('sprint') ? 0.45 : 0.175
-+    if (Math.abs(dx) <= reach && Math.abs(dz) <= reach && Math.abs(dy) < 1) {
++    const reachY = bot.entity.isInWater && bot.getControlState('sprint') ? 1.5 : 1
++    if (Math.abs(dx) <= reach && Math.abs(dz) <= reach && Math.abs(dy) < reachY) {
        // arrived at next point
        lastNodeTime = performance.now()
        if (stopPathing) {
-@@ -590,6 +663,9 @@ function inject (bot) {
+@@ -590,6 +664,9 @@ function inject (bot) {
          if (!dynamicGoal && stateGoal && (stateGoal.isEnd(p.floored()) || stateGoal.isEnd(p.floored().offset(0, 1, 0)))) {
            bot.emit('goal_reached', stateGoal)
            stateGoal = null
@@ -196,7 +197,7 @@ index b38bd30..c92fcf5 100644
          }
          fullStop()
          return
-@@ -609,6 +685,44 @@ function inject (bot) {
+@@ -609,6 +686,50 @@ function inject (bot) {
      bot.setControlState('jump', false)
  
      if (bot.entity.isInWater) {
@@ -204,7 +205,9 @@ index b38bd30..c92fcf5 100644
 +      // surface (water over its head) it is let go while the body is above it, and the body sinks.
 +      const overPoint = bot.blockAt(new Vec3(nextPoint.x, nextPoint.y + 1, nextPoint.z))
 +      const diving = isWatery(overPoint) && p.y > Math.floor(nextPoint.y) + 0.1
-+      bot.setControlState('jump', !diving)
++      // The key is set once: pressing it, even for an instant, queues a jump impulse (see mineflayer's
++      // setControlState), and the body then rises however it is let go of after.
++      let jumping = !diving
 +      // The fast swim of the game: sprinting through water towards water, and the body, once under
 +      // the surface, goes the way it looks (see the physics patch). The server only follows a sprint
 +      // it was told of, and a hungry player cannot sprint. Every so often the head comes up for air,
@@ -225,18 +228,22 @@ index b38bd30..c92fcf5 100644
 +      const swimFast = canSprint && !breathing && !lastOfGoal && isWatery(wet)
 +      bot.setControlState('sprint', swimFast)
 +      if (swimFast) {
-+        const climb = nextPoint.y - p.y
++        // At the surface the eyes are kept just under it: the game only puts a player in the swimming
++        // pose with the head in the water, and a body bobbing with the key held never does.
++        const overNext = bot.blockAt(new Vec3(nextPoint.x, nextPoint.y + 1, nextPoint.z))
++        const climb = nextPoint.y - (isWatery(overNext) ? 0 : 0.9) - p.y
 +        const along = Math.hypot(dx, dz)
-+        bot.setControlState('jump', climb > 0.3)
++        jumping = climb > 0.3
 +        bot.look(Math.atan2(-dx, -dz), Math.abs(climb) < 0.3 ? 0 : Math.max(-1.2, Math.min(1.2, Math.atan2(climb, Math.max(along, 0.5)))))
 +      } else if (breathing) {
-+        bot.setControlState('jump', true)
++        jumping = true
 +        if (canSprint && up > 0) {
 +          // Straight up, sprinting: the same fast swim.
 +          bot.setControlState('sprint', true)
 +          bot.look(Math.atan2(-dx, -dz), 1.2)
 +        }
 +      }
++      bot.setControlState('jump', jumping)
 +    } else if (bot.entity.isInLava) {
        bot.setControlState('jump', true)
        bot.setControlState('sprint', false)

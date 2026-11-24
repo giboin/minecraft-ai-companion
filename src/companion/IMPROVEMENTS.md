@@ -36,14 +36,20 @@ What is left to do, from play sessions.
   branch of the path-finder): sprinting in water drags less (1.9 blocks a second by stroke, 3.6
   sprinting, in the physics), and a body that swims, sprinting with the head under water, goes the
   way it looks, so the path-finder aims its pitch at the next point. A hungry bot (food 6 or less)
-  strokes, as the server would not let it sprint. Only measured in the physics, **not tried in the
-  game**: whether the server accepts the pace, and whether sprint-swimming along the surface keeps
-  the eyes under water (the swimming pose has them at the water line). Not done: the swimming
-  hitbox (0.6 high, to pass a one-block gap), the physics keeps the standing one.
+  strokes, as the server would not let it sprint. The server never heard of a sprint on 1.21.6:
+  mineflayer sent action 3, which that version renumbered to a horse jump (patched in
+  `patches/mineflayer+4.39.0.patch`, the names are sent). With it the game puts the bot in the
+  swimming pose (seen from a second client: flags 24, pose 3). The pose needs the head in the
+  water, so on the surface the path-finder keeps the eyes just under it (a body bobbing with the
+  jump key held never swims) and sets the jump key once per tick (pressing it, even for an
+  instant, queues an impulse). Not done: the swimming hitbox (0.6 high, to pass a one-block gap),
+  the physics keeps the standing one. The bot also flickers into the sneaking pose (flags 2, pose 5)
+  now and then, not looked into.
 - Breath is measured against the way up (`bricks/breath.ts`): the bar less the bubbles the climb to
   the air costs (a ceiling counts as a dozen blocks), so a deep dive surfaces earlier and a shallow
   one later (the reflex is at 6 of that, not 10 of the bar). The path-finder works out the same
-  reserve itself (the climb plus four bubbles), comes up sprinting when it is spent and stays up
+  reserve itself (the climb plus seven bubbles: swimming under the surface spends the breath, and the margin keeps
+  the bar above the engine's reflex and the watchdog's warning), comes up sprinting when it is spent and stays up
   till the bar is nearly full, but only where the column overhead is open water: under rock it
   keeps to the path. A fixed level (12) made a dive to 14 blocks come up as it reached the bottom,
   again and again (137 s; 7 s once the reserve was the climb). Paths keep to the surface and dive

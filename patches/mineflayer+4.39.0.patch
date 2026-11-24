@@ -42,6 +42,23 @@ index 9fcb6f9..db791b4 100644
          bot.oxygenLevel = Math.round(metas.air_supply / 15)
          bot.emit('breath')
        }
+diff --git a/node_modules/mineflayer/lib/plugins/physics.js b/node_modules/mineflayer/lib/plugins/physics.js
+index bd36f96..41cc63c 100644
+--- a/node_modules/mineflayer/lib/plugins/physics.js
++++ b/node_modules/mineflayer/lib/plugins/physics.js
+@@ -254,9 +254,9 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+     } else if (control === 'sprint') {
+       bot._client.write('entity_action', {
+         entityId: bot.entity.id,
+-        actionId: bot.supportFeature('entityActionUsesStringMapper')
+-          ? (state ? 'start_sprinting' : 'stop_sprinting')
+-          : (state ? 3 : 4),
++        // 1.21.6 renumbered the actions (3 is now a horse jump): the server never heard of the sprint.
++        // The name is the same in every version whose packet is a mapper.
++        actionId: state ? 'start_sprinting' : 'stop_sprinting',
+         jumpBoost: 0
+       })
+     } else if (control === 'sneak') {
 diff --git a/node_modules/mineflayer/lib/plugins/place_block.js b/node_modules/mineflayer/lib/plugins/place_block.js
 index dc86e1e..4582967 100644
 --- a/node_modules/mineflayer/lib/plugins/place_block.js
