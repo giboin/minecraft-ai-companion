@@ -54,7 +54,9 @@ export async function goTo(bot: BrickBot, to: Destination, gait: Gait = DETERMIN
         movements.allow1by1towers = false;
         movements.scafoldingBlocks = [];
     }
-    if (!gait.swim) movements.liquidCost = 20;
+    // Dearer than land, no more: sprinting through water is not far off the pace of a walk, and a price
+    // of twenty left the path-finder giving its way over open water in short stretches.
+    if (!gait.swim) movements.liquidCost = 4;
     if (gait.flow) {
         movements.dontCreateFlow = false;
         breakingOut.add(movements);

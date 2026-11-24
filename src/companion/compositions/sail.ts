@@ -8,12 +8,12 @@ import { type CompanionBot, goals, wait } from './shared.ts';
 
 // ---- sail ------------------------------------------------------------------------
 //
-// Swimming is two blocks a second, a boat six. A player with a boat in the pack sets it down
+// Sprint-swimming is three blocks a second, a boat six. A player with a boat in the pack sets it down
 // where a long stretch of water begins and rows across; the bot does the same, then walks on.
 // Nothing here makes the bot want a boat: it uses the one it carries.
 
 /** Fewer blocks of deep water than this are swum: setting the boat down and taking it back costs more. */
-export const SAIL_FROM = 16;
+export const SAIL_FROM = 36;
 /** A destination nearer than this is no journey. */
 const JOURNEY = 30;
 /** Lakes on the way, one after the other. */
@@ -38,7 +38,7 @@ const DETOUR = 24;
 const BLOW_MS = 250;
 const BLOWS = 20;
 /** Making a boat for the way is worth it from this far saved. */
-const BOAT_WORTH = 40;
+const BOAT_WORTH = 100;
 const THINKING_MS = 2000;
 /** Cells looked at, from where a given-up path ends, to see whether water lies ahead. */
 const AHEAD = 6;
