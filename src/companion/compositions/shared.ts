@@ -207,7 +207,17 @@ export function inSight(bot: CompanionBot, position: Vec3, here: Vec3): boolean 
     // for what is dug out of the water and left behind in it. Clay, sand and gravel of a shallow bed stay in sight.
     if (height > BURIED_REACH && underWater(bot, position, here)) return false;
     if (position.distanceTo(here) <= BURIED_SIGHT && height <= BURIED_REACH) return true;
-    return height <= SIGHT_HEIGHT && isExposed(bot, position);
+    return height <= SIGHT_HEIGHT && (isExposed(bot, position) || inShallows(bot, position));
+}
+
+/** Lies under no more than a few blocks of water with air above them: a bed that is waded to, not dived for. */
+function inShallows(bot: CompanionBot, position: Vec3): boolean {
+    for (let up = 1; up <= BURIED_REACH + 1; up++) {
+        const above = bot.blockAt(position.offset(0, up, 0));
+        if (above?.name === 'water') continue;
+        return up > 1 && above !== null && above.boundingBox === 'empty';
+    }
+    return false;
 }
 
 const miningMovements = new WeakMap<CompanionBot, InstanceType<typeof pathfinder.Movements>>();

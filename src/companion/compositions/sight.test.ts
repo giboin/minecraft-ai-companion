@@ -37,3 +37,13 @@ test('what lies under a lake is not seen, in its bed or in a cave below it, unle
     const pool = bot({ '2,63,0': 'water', '2,64,0': 'air' });
     assert.equal(inSight(pool, new Vec3(2, 62, 0), here), true);
 });
+
+test('a bed under a few blocks of water is seen from afar, one under a deep lake is not', () => {
+    const far = new Vec3(20, 98, 0);
+    const up = new Vec3(0, 100, 0);
+    // Clay a metre down in a pool: waded to, whatever the distance.
+    assert.equal(inSight(bot({ '20,99,0': 'water', '20,100,0': 'air' }), far, up), true);
+    // Eight blocks of water over it: a dive.
+    const deep = Object.fromEntries([99, 100, 101, 102, 103, 104, 105, 106].map(y => [`20,${y},0`, 'water']));
+    assert.equal(inSight(bot({ ...deep, '20,107,0': 'air' }), far, up), false);
+});
