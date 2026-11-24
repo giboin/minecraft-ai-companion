@@ -336,7 +336,8 @@ export class Engine {
         const outcome = await (urgent ? action() : this.watched(action()));
         if (run.cancelled) return null;
         if (outcome.interrupted) {
-            this.deps.emit({ type: 'interrupted' });
+            this.deps.emit({ type: 'interrupted', ...(this.alarmed ? { why: this.alarmed } : {}) });
+            this.alarmed = null;
             await this.sleep(INTERRUPTION_PAUSE_MS);
             if (!(await this.waitIdle(run))) return null;
             this.deps.emit({ type: 'resumed' });
@@ -369,18 +370,32 @@ export class Engine {
         };
     }
 
-    /** True when a standing goal is broken right now. Cheap: it is asked several times a second. */
-    private endangered(): boolean {
-        if (this.dugIn) return true;
-        if (Date.now() < this.calmUntil) return false;
+    /** What is broken right now (a standing goal, a monster), null when nothing is. Cheap: it is asked several times a second. */
+    private alarm(): string | null {
+        if (this.dugIn) return 'dug in';
+        if (Date.now() < this.calmUntil) return null;
         const state = this.perceive(VITALS);
-        return VITALS.some(goal => !holds(goal, state, this.know)) || respond(this.situation()).do !== 'nothing';
+        const broken = VITALS.find(goal => !holds(goal, state, this.know));
+        if (broken) return broken.kind === 'breath' ? `breath ${state.air}/20` : `${broken.kind} ${state.food}/20`;
+        const response = respond(this.situation());
+        return response.do === 'nothing' ? null : `${response.do}${'why' in response ? `: ${response.why}` : ''}`;
     }
+
+    private endangered(): boolean {
+        return this.alarm() !== null;
+    }
+
+    /** Why the engine last cut a gesture short, until the interruption is reported. */
+    private alarmed: string | null = null;
 
     /** Let a gesture run, cutting it short as soon as a standing goal breaks. */
     private async watched<T>(gesture: Promise<T>): Promise<T> {
         const watch = setInterval(() => {
-            if (this.endangered()) void this.deps.skills.stop();
+            const why = this.alarm();
+            if (why !== null) {
+                this.alarmed = why;
+                void this.deps.skills.stop();
+            }
         }, WATCH_MS);
         try {
             return await gesture;

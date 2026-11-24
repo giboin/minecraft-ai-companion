@@ -582,6 +582,22 @@ export const afloat: Rule = {
 /** The walks that may break what holds water back: out of the water to breathe (the `DROWNING` gait). */
 export const breakingOut = new WeakSet<object>();
 
+/**
+ * What putting a block down to step on is worth, against walking. A block takes the best part of a
+ * second (hold it, put it, come back to where it was put from) and one of the bags, where stepping down
+ * into a pit and out of it takes a moment: at the library's price of one, the bot filled in each hole it had just dug, and
+ * dug the block out again, to cross it.
+ */
+const PLACE_COST = 4;
+
+/** Scaffolding is for when nothing else leads there: the last resort of a walk, whoever asks for it. */
+export const thrift: Rule = {
+    name: 'thrift',
+    movements(_bot, movements) {
+        if (typeof movements.placeCost === 'number') movements.placeCost = Math.max(movements.placeCost, PLACE_COST);
+    },
+};
+
 /** The rules of movement already told to scaffold flat over a drop: the same ones may be handed over again. */
 const keptFlat = new WeakSet<object>();
 
@@ -639,7 +655,7 @@ export const torch: Rule = {
 };
 
 /** The rules of caution, in the order they are asked. */
-export const CAUTION: readonly Rule[] = [reach, footing, flood, caveIn, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, breeders, hazard, carefulWalk, afloat, trample, wary, torch, replant];
+export const CAUTION: readonly Rule[] = [reach, footing, flood, caveIn, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, breeders, hazard, carefulWalk, thrift, afloat, trample, wary, torch, replant];
 
 let enforced = false;
 

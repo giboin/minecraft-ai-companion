@@ -260,6 +260,17 @@ test('careful walk: short drops, no leap into water, no jump over a gap, nothing
     assert.equal(strict.maxDropDown, 1);
 });
 
+test('thrift: a block put down to step on costs more than a step, whoever hands over the rules', () => {
+    const { bot } = world();
+    const movements = { placeCost: 1, blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>() };
+    bot.pathfinder.setMovements(movements as never);
+    assert.equal(movements.placeCost, 4);
+    // A walk that already counts it dearer is left as it is.
+    const dearer = { placeCost: 9, blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>() };
+    bot.pathfinder.setMovements(dearer as never);
+    assert.equal(dearer.placeCost, 9);
+});
+
 test('afloat: a block put into the water or onto it costs a way more than wading there', () => {
     const { bot, at } = world({ '2,63,0': 'water', '2,62,0': 'dirt', '4,63,0': 'dirt' });
     const movements = { blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>(), exclusionAreasStep: [], exclusionAreasPlace: [] as ((block: unknown) => number)[] };

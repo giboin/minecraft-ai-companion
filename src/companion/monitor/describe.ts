@@ -72,6 +72,7 @@ export function describeRecord(event: MonitorRecord): string | null {
         case 'process_exit':
             return `MindServer: agent process ended (code ${event.code}, signal ${event.signal ?? 'none'}), ${event.message}`;
         case 'interrupted':
+            return event.why ? `interrupted: ${event.why}` : 'interrupted: stopped from outside the engine';
         case 'resumed':
         case 'queue_empty':
         case 'settled':

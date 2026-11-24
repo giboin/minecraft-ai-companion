@@ -303,7 +303,8 @@ export type ExecutorEvent =
     | { readonly type: 'filling'; readonly remaining: number }
     /** Monsters the bot cannot take on: it is digging in until they are gone. */
     | { readonly type: 'sheltering'; readonly why: string }
-    | { readonly type: 'interrupted' }
+    /** `why` is what the engine saw when it cut the gesture short; absent when the stop came from elsewhere (a reflex of Mindcraft, a new order). */
+    | { readonly type: 'interrupted'; readonly why?: string }
     | { readonly type: 'resumed' }
     /** `dropped` lists the queued tasks abandoned along with a blocked one. */
     | { readonly type: 'task_finished'; readonly report: TaskReport; readonly dropped: readonly Task[] }

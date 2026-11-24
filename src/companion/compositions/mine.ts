@@ -5,11 +5,18 @@ import * as skills from '../../agent/library/skills.js';
 import { mustCollectManually } from '../../utils/mcdata.js';
 import { type Crop, CROPS, leavesOf } from '../crops.ts';
 import type { BlockName, ItemName, Stump } from '../types.ts';
-import { type CompanionBot, SCAN_RANGE, held, inSight, isExposed, isUnreachable, markUnreachable, movementsForMining, nearestInSight, safeToMine } from './shared.ts';
+import { type CompanionBot, SCAN_RANGE, held, inSight, isExposed, isUnreachable, markUnreachable, movementsForMining, safeToMine } from './shared.ts';
 
 // ---- mine ------------------------------------------------------------------------
 
 const MINE_CANDIDATES = 128;
+/**
+ * How many blocks are looked over to find those candidates: the nearest ones of a kind as common as
+ * dirt are mostly buried under the ground (out of sight, see `inSight`), and the one lying open
+ * on the shore was beyond them: exploring (which looks with the same eyes) said it was there, mining said
+ * there was none, and the two sent the bot back and forth for nothing.
+ */
+const MINE_SCANNED = 4096;
 /** Steps aside off the ore stood on, before giving up on it. */
 const MAX_STEPS_OFF = 2;
 const MAX_PICKING_ROUNDS = 12;
@@ -339,10 +346,13 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
             }
             best = { block, score: 0 };
         }
-        for (const position of felling ? [] : bot.findBlocks({ matching: ids, maxDistance: SCAN_RANGE, count: MINE_CANDIDATES })) {
+        let considered = 0;
+        for (const position of felling ? [] : bot.findBlocks({ matching: ids, maxDistance: SCAN_RANGE, count: MINE_SCANNED })) {
             if (skipped.has(position.toString()) || isUnreachable(bot, position)) continue;
             // No boring a shaft towards something far below: what is out of sight is looked for properly.
-            if (!inSight(bot, position, here) || !safeToMine(bot, position)) continue;
+            if (!inSight(bot, position, here)) continue;
+            if (++considered > MINE_CANDIDATES) break;
+            if (!safeToMine(bot, position)) continue;
             const block = bot.blockAt(position);
             if (!block) continue;
             const underFeet =
@@ -366,17 +376,6 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
             steppedOff++;
             await bricks.goTo(bot, { awayFrom: standingOn, distance: 2 }, bricks.LIGHT_FOOTED);
             continue;
-        }
-        // The nearest ones may all be out of sight (the bed of a lake under its sand, seen from the
-        // water above) while one stands in plain view further off: what exploring calls found is
-        // looked for with the same eyes, or the two send the bot back and forth for nothing.
-        if (!best && !felling) {
-            const seen = blocks
-                .flatMap(kind => nearestInSight(bot, kind, SCAN_RANGE) ?? [])
-                .filter(position => !skipped.has(position.toString()) && position.toString() !== standingOn?.toString())
-                .sort((a, b) => a.distanceTo(here) - b.distanceTo(here))[0];
-            const block = seen ? bot.blockAt(seen) : null;
-            if (block) best = { block, score: 0 };
         }
         if (!best) {
             skills.log(bot, `No ${blocks.join('/')} nearby to collect.`);
