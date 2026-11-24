@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import minecraftData from 'minecraft-data';
 import { Vec3 } from 'vec3';
 import { installHands, permitted, Refused, refusals } from './hands.ts';
-import { CLEARING, enforceCaution, HAZARD, keepOwnBlocks } from './rules.ts';
+import { breakingOut, CLEARING, enforceCaution, HAZARD, keepOwnBlocks } from './rules.ts';
 import type { BrickBot } from './types.ts';
 
 enforceCaution();
@@ -258,6 +258,39 @@ test('careful walk: short drops, no leap into water, no jump over a gap, nothing
     const strict = { maxDropDown: 1, infiniteLiquidDropdownDistance: false, allowParkour: false, blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>() };
     bot.pathfinder.setMovements(strict as never);
     assert.equal(strict.maxDropDown, 1);
+});
+
+test('afloat: a block put into the water or onto it costs a way more than wading there', () => {
+    const { bot, at } = world({ '2,63,0': 'water', '2,62,0': 'dirt', '4,63,0': 'dirt' });
+    const movements = { blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>(), exclusionAreasStep: [], exclusionAreasPlace: [] as ((block: unknown) => number)[] };
+    bot.pathfinder.setMovements(movements as never);
+    const cost = (x: number, y: number, z: number) => movements.exclusionAreasPlace.reduce((sum, place) => sum + place(at(x, y, z)), 0);
+    // The cell of water filled in to hop onto, and the cell above it, walked over a block laid on the water.
+    assert.equal(cost(2, 63, 0), 40);
+    assert.equal(cost(2, 64, 0), 40);
+    // On dry ground a block is put down as before.
+    assert.equal(cost(4, 64, 0), 0);
+    // The same rules handed over again are not charged twice.
+    bot.pathfinder.setMovements(movements as never);
+    assert.equal(cost(2, 63, 0), 40);
+});
+
+test('afloat: the way is not dug where water would follow, except out of the water to breathe', () => {
+    const { bot } = world({ '2,63,0': 'water', '2,62,0': 'sand', '5,63,0': 'stone' });
+    const moves = [
+        { x: 2, y: 62, z: 0, toBreak: [new Vec3(2, 62, 0)], toPlace: [] },
+        { x: 5, y: 63, z: 0, toBreak: [new Vec3(5, 63, 0)], toPlace: [] },
+        { x: 1, y: 64, z: 0, toBreak: [], toPlace: [] },
+    ];
+    const walk = () => ({ blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>(), exclusionAreasStep: [], exclusionAreasPlace: [], getNeighbors: (_node: unknown) => moves });
+    const careful = walk();
+    bot.pathfinder.setMovements(careful as never);
+    // The sand under the water stays: boring through the bed of a lake is no way across it.
+    assert.deepEqual(careful.getNeighbors(null).map(move => move.x), [5, 1]);
+    const drowning = walk();
+    breakingOut.add(drowning);
+    bot.pathfinder.setMovements(drowning as never);
+    assert.deepEqual(drowning.getNeighbors(null).map(move => move.x), [2, 5, 1]);
 });
 
 test('footing: on top of a pillar the bot digs from under its feet, there being no stepping aside', async () => {

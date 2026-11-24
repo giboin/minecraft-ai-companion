@@ -430,6 +430,9 @@ const DROP_DEPTH = 4;
  * the path-finder planned, and it would stand there.
  */
 export function overDrop(bot: BrickBot, scaffold: ReadonlySet<string>): boolean {
+    // Afloat, nothing solid is under the feet and nothing is fallen into: crouched there, the body
+    // sinks and swims at a third of its pace (a lake 80 blocks wide took two minutes).
+    if ((bot.entity as { isInWater?: boolean }).isInWater === true) return false;
     const feet = bot.entity.position.floored();
     const drop = (dx: number, dz: number, from: number) => {
         for (let depth = from; depth <= from + DROP_DEPTH - 1; depth++) {

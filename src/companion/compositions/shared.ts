@@ -193,15 +193,17 @@ export function inSight(bot: CompanionBot, position: Vec3, here: Vec3): boolean 
 
 const miningMovements = new WeakMap<CompanionBot, InstanceType<typeof pathfinder.Movements>>();
 
-/** Movement rules for going after a block: no flood, and water is a last resort. */
+/**
+ * Movement rules for going after a block: no flood. Water is swum at its true price, half the pace
+ * of a walk: counted twenty times dearer, as it was when a swim was three times slower, working out
+ * a way over a lake took longer than the swim, and anything came cheaper than the water.
+ */
 export function movementsForMining(bot: CompanionBot): InstanceType<typeof pathfinder.Movements> {
     let movements = miningMovements.get(bot);
     if (!movements) {
         movements = new pathfinder.Movements(bot);
         movements.dontMineUnderFallingBlock = false;
         movements.dontCreateFlow = true;
-        // In the library, missing from its type declarations.
-        (movements as unknown as { liquidCost: number }).liquidCost = 20;
         miningMovements.set(bot, movements);
     }
     return movements;

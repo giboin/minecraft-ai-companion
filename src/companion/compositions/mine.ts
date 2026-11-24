@@ -5,7 +5,7 @@ import * as skills from '../../agent/library/skills.js';
 import { mustCollectManually } from '../../utils/mcdata.js';
 import { type Crop, CROPS, leavesOf } from '../crops.ts';
 import type { BlockName, ItemName, Stump } from '../types.ts';
-import { type CompanionBot, SCAN_RANGE, held, inSight, isExposed, isUnreachable, markUnreachable, movementsForMining, safeToMine } from './shared.ts';
+import { type CompanionBot, SCAN_RANGE, held, inSight, isExposed, isUnreachable, markUnreachable, movementsForMining, nearestInSight, safeToMine } from './shared.ts';
 
 // ---- mine ------------------------------------------------------------------------
 
@@ -20,6 +20,8 @@ const HEIGHT_PENALTY = 3;
 
 /** A block in the column under the bot is the last resort: breaking it means falling. */
 const UNDER_FEET_PENALTY = 60;
+/** What a block under water counts for, in blocks of distance: it is dived for, dug slowly and breath held, so one on dry land a little further is taken first. */
+const SUBMERGED_PENALTY = 24;
 
 /** A tree with more logs than this is a giant: it is not seen through to the end. A dark oak, two by two and nine high with its branches, stays under it. */
 const TREE_LOGS = 64;
@@ -354,6 +356,7 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
                 position.distanceTo(here) +
                 Math.abs(position.y - here.y) * HEIGHT_PENALTY +
                 (isExposed(bot, position) ? 0 : BURIED_PENALTY) +
+                (bot.blockAt(position.offset(0, 1, 0))?.name === 'water' ? SUBMERGED_PENALTY : 0) +
                 (underFeet ? UNDER_FEET_PENALTY : 0);
             if (!best || score < best.score) best = { block, score };
         }
@@ -363,6 +366,17 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
             steppedOff++;
             await bricks.goTo(bot, { awayFrom: standingOn, distance: 2 }, bricks.LIGHT_FOOTED);
             continue;
+        }
+        // The nearest ones may all be out of sight (the bed of a lake under its sand, seen from the
+        // water above) while one stands in plain view further off: what exploring calls found is
+        // looked for with the same eyes, or the two send the bot back and forth for nothing.
+        if (!best && !felling) {
+            const seen = blocks
+                .flatMap(kind => nearestInSight(bot, kind, SCAN_RANGE) ?? [])
+                .filter(position => !skipped.has(position.toString()) && position.toString() !== standingOn?.toString())
+                .sort((a, b) => a.distanceTo(here) - b.distanceTo(here))[0];
+            const block = seen ? bot.blockAt(seen) : null;
+            if (block) best = { block, score: 0 };
         }
         if (!best) {
             skills.log(bot, `No ${blocks.join('/')} nearby to collect.`);

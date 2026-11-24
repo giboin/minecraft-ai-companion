@@ -2,6 +2,7 @@
 // one brick, told where to end up and how careful to be on the way.
 import pathfinder from 'mineflayer-pathfinder';
 import type { Entity } from 'prismarine-entity';
+import { breakingOut } from './rules.ts';
 import { type BrickBot, type Cell, type Done, done, failed } from './types.ts';
 
 const { goals, Movements } = pathfinder;
@@ -54,7 +55,10 @@ export async function goTo(bot: BrickBot, to: Destination, gait: Gait = DETERMIN
         movements.scafoldingBlocks = [];
     }
     if (!gait.swim) movements.liquidCost = 20;
-    if (gait.flow) movements.dontCreateFlow = false;
+    if (gait.flow) {
+        movements.dontCreateFlow = false;
+        breakingOut.add(movements);
+    }
     bot.pathfinder.setMovements(movements);
     try {
         const goal = goalFor(to);

@@ -1,5 +1,5 @@
 diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflayer-pathfinder/index.js
-index b38bd30..d3d1df6 100644
+index b38bd30..19718f5 100644
 --- a/node_modules/mineflayer-pathfinder/index.js
 +++ b/node_modules/mineflayer-pathfinder/index.js
 @@ -14,6 +14,7 @@ const interactableBlocks = require('./lib/interactable.json')
@@ -178,16 +178,20 @@ index b38bd30..d3d1df6 100644
          }
          fullStop()
          return
-@@ -611,6 +669,9 @@ function inject (bot) {
+@@ -609,6 +667,13 @@ function inject (bot) {
+     bot.setControlState('jump', false)
+ 
      if (bot.entity.isInWater) {
++      // Afloat, the key is held and the body bobs at the surface. Towards a point under the
++      // surface (water over its head) it is let go while the body is above it, and the body sinks.
++      const overPoint = bot.blockAt(new Vec3(nextPoint.x, nextPoint.y + 1, nextPoint.z))
++      const diving = overPoint && overPoint.type === waterType && p.y > Math.floor(nextPoint.y) + 0.1
++      bot.setControlState('jump', !diving)
++      bot.setControlState('sprint', false)
++    } else if (bot.entity.isInLava) {
        bot.setControlState('jump', true)
        bot.setControlState('sprint', false)
-+    } else if (bot.entity.isInLava) {
-+      bot.setControlState('jump', true)
-+      bot.setControlState('sprint', false)
      } else if (stateMovements.allowSprinting && physics.canStraightLine(path, true)) {
-       bot.setControlState('jump', false)
-       bot.setControlState('sprint', true)
 diff --git a/node_modules/mineflayer-pathfinder/lib/goto.js b/node_modules/mineflayer-pathfinder/lib/goto.js
 index 0b8b9de..7a71845 100644
 --- a/node_modules/mineflayer-pathfinder/lib/goto.js
@@ -204,10 +208,18 @@ index 0b8b9de..7a71845 100644
      }
  
 diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/mineflayer-pathfinder/lib/movements.js
-index a7e3505..84a0841 100644
+index a7e3505..074854b 100644
 --- a/node_modules/mineflayer-pathfinder/lib/movements.js
 +++ b/node_modules/mineflayer-pathfinder/lib/movements.js
-@@ -50,7 +50,12 @@ class Movements {
+@@ -24,6 +24,7 @@ class Movements {
+     this.digCost = 1
+     this.placeCost = 1
+     this.liquidCost = 1
++    this.submergedCost = 2
+     this.entityCost = 1
+ 
+     this.dontCreateFlow = true
+@@ -50,7 +51,12 @@ class Movements {
      this.blocksToAvoid.add(registry.blocksByName.fire.id)
      if (registry.blocksByName.cobweb) this.blocksToAvoid.add(registry.blocksByName.cobweb.id)
      if (registry.blocksByName.web) this.blocksToAvoid.add(registry.blocksByName.web.id)
@@ -221,7 +233,7 @@ index a7e3505..84a0841 100644
  
      this.liquids = new Set()
      this.liquids.add(registry.blocksByName.water.id)
-@@ -62,7 +67,13 @@ class Movements {
+@@ -62,7 +68,13 @@ class Movements {
  
      this.climbables = new Set()
      this.climbables.add(registry.blocksByName.ladder.id)
@@ -236,7 +248,7 @@ index a7e3505..84a0841 100644
      this.emptyBlocks = new Set()
  
      this.replaceables = new Set()
-@@ -92,13 +103,15 @@ class Movements {
+@@ -92,13 +104,15 @@ class Movements {
        }
      })
      registry.blocksArray.forEach(block => {
@@ -254,7 +266,7 @@ index a7e3505..84a0841 100644
  
      this.exclusionAreasStep = []
      this.exclusionAreasBreak = []
-@@ -230,8 +243,13 @@ class Movements {
+@@ -230,8 +244,13 @@ class Movements {
        }
      }
      b.climbable = this.climbables.has(b.type)
@@ -270,7 +282,7 @@ index a7e3505..84a0841 100644
      b.replaceable = this.replaceables.has(b.type) && !b.physical
      b.liquid = this.liquids.has(b.type)
      b.height = pos.y + dy
-@@ -284,6 +302,18 @@ class Movements {
+@@ -284,6 +303,18 @@ class Movements {
      cost += this.exclusionStep(block) // Is excluded so can't move or break
      cost += this.getNumEntitiesAt(block.position, 0, 0, 0) * this.entityCost
      if (block.safe) return cost
@@ -289,7 +301,7 @@ index a7e3505..84a0841 100644
      if (!this.safeToBreak(block)) return 100 // Can't break, so can't move
      toBreak.push(block.position)
  
-@@ -387,8 +417,8 @@ class Movements {
+@@ -387,8 +418,8 @@ class Movements {
      cost += this.safeOrBreak(blockB, toBreak)
      if (cost > 100) return
  
@@ -300,10 +312,33 @@ index a7e3505..84a0841 100644
        toPlace.push({ x: node.x + dir.x, y: node.y, z: node.z + dir.z, dx: 0, dy: 0, dz: 0, useOne: true }) // Indicate that a block should be used on this block not placed
      } else {
        cost += this.safeOrBreak(blockC, toBreak)
-@@ -554,6 +584,54 @@ class Movements {
+@@ -554,6 +585,77 @@ class Movements {
      neighbors.push(new Move(node.x, node.y + 1, node.z, node.remainingBlocks - toPlace.length, cost, toBreak, toPlace))
    }
  
++  // Water has a depth: the body sinks when it lets go, and swims up. Without these two a cell
++  // under the surface was only reached by putting a block down and dropping off it, and a body
++  // under water had no way up but sideways.
++  getMoveSwimDown (node, neighbors) {
++    const here = this.getBlock(node, 0, 0, 0)
++    const below = this.getBlock(node, 0, -1, 0)
++    if (!here.liquid || !here.safe || !below.liquid || !below.safe) return
++    const cost = 1 + this.liquidCost + this.exclusionStep(below)
++    if (cost > 100) return
++    neighbors.push(new Move(node.x, node.y - 1, node.z, node.remainingBlocks, cost))
++  }
++
++  getMoveSwimUp (node, neighbors) {
++    const here = this.getBlock(node, 0, 0, 0)
++    const above = this.getBlock(node, 0, 1, 0)
++    if (!here.liquid || !here.safe || !above.liquid || !above.safe) return
++    // Room for the head once up there: water or air, nothing to break on the way.
++    if (!this.getBlock(node, 0, 2, 0).safe) return
++    const cost = 1 + this.liquidCost + this.exclusionStep(above)
++    if (cost > 100) return
++    neighbors.push(new Move(node.x, node.y + 1, node.z, node.remainingBlocks, cost))
++  }
++
 +  getMoveClimbUpThroughTrapdoor (node, neighbors) {
 +    const blockCurrent = this.getBlock(node, 0, 0, 0) // Current position (should be climbable)
 +    const blockAbove = this.getBlock(node, 0, 1, 0) // Block directly above
@@ -355,14 +390,25 @@ index a7e3505..84a0841 100644
    // Jump up, down or forward over a 1 block gap
    getMoveParkourForward (node, dir, neighbors) {
      const block0 = this.getBlock(node, 0, -1, 0)
-@@ -656,8 +734,27 @@ class Movements {
+@@ -655,9 +757,38 @@ class Movements {
+ 
      this.getMoveDown(node, neighbors)
      this.getMoveUp(node, neighbors)
- 
++    if (this.getBlock(node, 0, 0, 0).liquid) {
++      this.getMoveSwimDown(node, neighbors)
++      this.getMoveSwimUp(node, neighbors)
++      // Breath is short: a move that ends with the head under water costs more than one that
++      // ends at the surface, so that a body under water comes up and swims there, and only
++      // what lies under water is gone for under water.
++      for (const move of neighbors) {
++        if (this.getBlock(move, 0, 1, 0).liquid) move.cost += this.submergedCost
++      }
++    }
++
 +    // Enhanced climbing moves for ladders, vines, and trapdoors
 +    this.getMoveClimbUpThroughTrapdoor(node, neighbors)
 +    this.getMoveClimbTop(node, neighbors)
-+
+ 
      return neighbors
    }
 +

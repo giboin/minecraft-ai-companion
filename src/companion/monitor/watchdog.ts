@@ -13,7 +13,7 @@ export type WarningCode =
     | 'stuck'
     /** A task is running, the body travels with no walk under way, and no gesture is heard of: something carries it that nobody asked for. */
     | 'adrift'
-    /** One walk has been going on for long with nothing else heard: a swim across a lake, half a block a second. Nothing wrong, but worth a word. */
+    /** One walk has been going on for long with nothing else heard: a swim across a lake, two blocks a second. Nothing wrong, but worth a word. */
     | 'long_walk'
     /** The bot moves and acts, but what the task wants has not come any closer for a long time. */
     | 'no_progress'

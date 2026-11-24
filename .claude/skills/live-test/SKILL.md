@@ -99,7 +99,7 @@ A session listed with `NO EXIT RECORD` was killed hard (or is still running).
 |---|---|---|
 | `stuck` | task running, no stride and no working gesture for 90 s | the last `plan` and failing `brick`/`path` records; the composition running |
 | `adrift` | task running, the body travelled 24 blocks in a minute with no walk under way and no gesture traced | the context of the warning: `doing` (the gesture inside which it went silent), `keys` (a key left held down) |
-| `long_walk` | one walk going on for a minute with nothing else heard (a swim: half a block a second); said again every minute | nothing wrong by itself: the speed and the distance covered say whether the walk is worth it |
+| `long_walk` | one walk going on for a minute with nothing else heard (a swim: two blocks a second); said again every minute | nothing wrong by itself: the speed and the distance covered say whether the walk is worth it |
 | `no_progress` | moving and acting for 5 min, nothing gained | exploring targets, the knowledge table for that item |
 | `failing_loop` | same brick on the same target, or same walk, failing 3 times in 60 s | the composition that retries; reach and tool choice |
 | `refusal_loop` | a rule of caution refusing the same act again and again | whoever plans the act: planners should not ask what a rule refuses |

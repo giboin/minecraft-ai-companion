@@ -204,6 +204,10 @@ test('crouched over a drop on its own bridge, never on a natural overhang: the w
     assert.equal(overDrop(bot, new Set([new Vec3(0, 63, 0).toString()])), true);
     // Hanging over the lip, nothing under the feet at all: still crouched, or it falls.
     assert.equal(overDrop(standing(new Vec3(1.2, 64, 0.5)), new Set()), true);
+    // Afloat over deep water there is nothing under the feet either, and nothing to fall into.
+    const afloat = standing(new Vec3(1.2, 64, 0.5));
+    Object.assign(afloat.entity, { isInWater: true });
+    assert.equal(overDrop(afloat, new Set()), false);
 });
 
 test('a stop the path-finder does not obey takes the goal away, and leaves a later walk alone', t => {

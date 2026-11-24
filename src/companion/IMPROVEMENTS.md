@@ -32,8 +32,15 @@ What is left to do, from play sessions.
 
 ## Swimming better
 
-- A walk across water is slow, about 0.6 block a second: a lake 80 blocks wide takes two minutes.
-- The bot wants to put some dirt to walk on water when it can, so when it's searching for dirt near shallow water it loops a lot
+- A swim is two blocks a second, the pace of a player who holds the jump key. Sprinting in the
+  water changes nothing (measured: 2.5 against 2.3 blocks a second), `prismarine-physics` has no
+  swimming pose. Fork it (or patch it) to give the bot the fast swim of the game: the body goes the
+  way it looks, up and down included. The path-finder then has to aim in height and start the
+  sprint in water, and the server has to accept the positions sent (to be tried first).
+- The bot dives and comes back up, but a way under water is not measured against its breath: a
+  long one is cut by the reflex that surfaces, then taken up again.
+- A walk told to keep out of the water (`swim: false`, exploring) counts each stroke twenty times
+  dearer: in open water the path-finder then gives its way in short stretches.
 
 ## World knowledge
 

@@ -546,6 +546,42 @@ export const carefulWalk: Rule = {
     },
 };
 
+/** What a block put into water, or onto it, adds to a way: more than wading there, whatever the gait. */
+const WET_SCAFFOLD = 40;
+const keepingAfloat = new WeakSet<StepCost>();
+
+/**
+ * Water is waded and swum, not built in nor dug under. A walk told to keep out of the water counts each stroke
+ * dear, and a block dropped into the water ahead to hop onto then came cheaper than a step: after
+ * every block dug by a shore the bot filled the water in to fetch what fell there, and dug its
+ * block back. Scaffolding there is the last resort, behind the water itself.
+ */
+export const afloat: Rule = {
+    name: 'afloat',
+    movements(bot, movements) {
+        const places = movements.exclusionAreasPlace as unknown as StepCost[];
+        if (!Array.isArray(places) || places.some(place => keepingAfloat.has(place))) return;
+        // The path-finder hands over the cell it fills, or the one the feet end up in above it.
+        const wet: StepCost = block => (block?.position && (nameAt(bot, block.position) === 'water' || nameAt(bot, block.position.offset(0, -1, 0)) === 'water') ? WET_SCAFFOLD : 0);
+        keepingAfloat.add(wet);
+        places.push(wet);
+        if (typeof movements.getNeighbors !== 'function') return;
+        // Nor is the way dug where the water would follow: with each stroke counted dear, sinking to
+        // the bed of a lake and boring through its sand came cheaper than swimming over it, breath held
+        // all the way. What is mined there is another matter (the `flood` rule), and so is a body out
+        // of breath making for the air.
+        const getNeighbors = movements.getNeighbors.bind(movements);
+        const floods = (at: Vec3) => [UP, ...SIDES].some(way => nameAt(bot, at.plus(way)) === 'water');
+        movements.getNeighbors = node => {
+            const moves = getNeighbors(node);
+            return breakingOut.has(movements) ? moves : moves.filter(move => !(move.toBreak as unknown as readonly Vec3[]).some(floods));
+        };
+    },
+};
+
+/** The walks that may break what holds water back: out of the water to breathe (the `DROWNING` gait). */
+export const breakingOut = new WeakSet<object>();
+
 /** The rules of movement already told to scaffold flat over a drop: the same ones may be handed over again. */
 const keptFlat = new WeakSet<object>();
 
@@ -603,7 +639,7 @@ export const torch: Rule = {
 };
 
 /** The rules of caution, in the order they are asked. */
-export const CAUTION: readonly Rule[] = [reach, footing, flood, caveIn, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, breeders, hazard, carefulWalk, trample, wary, torch, replant];
+export const CAUTION: readonly Rule[] = [reach, footing, flood, caveIn, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, breeders, hazard, carefulWalk, afloat, trample, wary, torch, replant];
 
 let enforced = false;
 
