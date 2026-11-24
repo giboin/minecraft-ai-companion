@@ -208,6 +208,12 @@ test('crouched over a drop on its own bridge, never on a natural overhang: the w
     const afloat = standing(new Vec3(1.2, 64, 0.5));
     Object.assign(afloat.entity, { isInWater: true });
     assert.equal(overDrop(afloat, new Set()), false);
+    // At the top of its bob it is out of the water for an instant, with the lake right under it: not a drop either.
+    const bobbing = {
+        entity: { position: new Vec3(0.5, 64.3, 0.5), isInWater: false },
+        blockAt: (p: Vec3) => ({ name: p.y <= 63 ? 'water' : 'air', boundingBox: 'empty' }),
+    } as unknown as BrickBot;
+    assert.equal(overDrop(bobbing, new Set()), false);
 });
 
 test('a stop the path-finder does not obey takes the goal away, and leaves a later walk alone', t => {

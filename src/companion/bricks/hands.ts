@@ -434,12 +434,16 @@ export function overDrop(bot: BrickBot, scaffold: ReadonlySet<string>): boolean 
     // sinks and swims at a third of its pace (a lake 80 blocks wide took two minutes).
     if ((bot.entity as { isInWater?: boolean }).isInWater === true) return false;
     const feet = bot.entity.position.floored();
+    // Water under the feet is what a fall ends in, not a drop: at the top of the bob of a body afloat
+    // (out of the water for an instant, nothing under it but the lake) crouching would only sink it.
     const drop = (dx: number, dz: number, from: number) => {
         for (let depth = from; depth <= from + DROP_DEPTH - 1; depth++) {
-            if (bot.blockAt(feet.offset(dx, -depth, dz))?.boundingBox === 'block') return false;
+            const below = bot.blockAt(feet.offset(dx, -depth, dz));
+            if (below?.boundingBox === 'block' || below?.name === 'water') return false;
         }
         return true;
     };
+    if (bot.blockAt(feet.offset(0, -1, 0))?.name === 'water') return false;
     // On nothing at all (the body hanging over the lip of what it was crouched on), or on one of its
     // own blocks with nothing under it. A natural overhang, the leaves of a tree it was set down on:
     // that is ground, and the way off it is a step down that a crouched body would never take.
