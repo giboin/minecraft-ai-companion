@@ -264,7 +264,7 @@ index 0b8b9de..7a71845 100644
      }
  
 diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/mineflayer-pathfinder/lib/movements.js
-index a7e3505..6de3d04 100644
+index a7e3505..aa4df56 100644
 --- a/node_modules/mineflayer-pathfinder/lib/movements.js
 +++ b/node_modules/mineflayer-pathfinder/lib/movements.js
 @@ -24,6 +24,7 @@ class Movements {
@@ -357,7 +357,19 @@ index a7e3505..6de3d04 100644
      if (!this.safeToBreak(block)) return 100 // Can't break, so can't move
      toBreak.push(block.position)
  
-@@ -387,8 +418,8 @@ class Movements {
+@@ -346,7 +377,10 @@ class Movements {
+     }
+ 
+     const block0 = this.getBlock(node, 0, -1, 0)
+-    if (blockC.height - block0.height > 1.2) return // Too high to jump
++    // Afloat the body is held at the water line, not on what lies under it: a ledge level with the
++    // surface is one stroke up, however deep the water is.
++    const floor = this.getBlock(node, 0, 0, 0).liquid ? Math.max(block0.height, node.y) : block0.height
++    if (blockC.height - floor > 1.2) return // Too high to jump
+ 
+     cost += this.safeOrBreak(blockA, toBreak)
+     if (cost > 100) return
+@@ -387,8 +421,8 @@ class Movements {
      cost += this.safeOrBreak(blockB, toBreak)
      if (cost > 100) return
  
@@ -368,7 +380,7 @@ index a7e3505..6de3d04 100644
        toPlace.push({ x: node.x + dir.x, y: node.y, z: node.z + dir.z, dx: 0, dy: 0, dz: 0, useOne: true }) // Indicate that a block should be used on this block not placed
      } else {
        cost += this.safeOrBreak(blockC, toBreak)
-@@ -554,6 +585,77 @@ class Movements {
+@@ -554,6 +588,77 @@ class Movements {
      neighbors.push(new Move(node.x, node.y + 1, node.z, node.remainingBlocks - toPlace.length, cost, toBreak, toPlace))
    }
  
@@ -446,7 +458,7 @@ index a7e3505..6de3d04 100644
    // Jump up, down or forward over a 1 block gap
    getMoveParkourForward (node, dir, neighbors) {
      const block0 = this.getBlock(node, 0, -1, 0)
-@@ -655,9 +757,38 @@ class Movements {
+@@ -655,9 +760,38 @@ class Movements {
  
      this.getMoveDown(node, neighbors)
      this.getMoveUp(node, neighbors)
