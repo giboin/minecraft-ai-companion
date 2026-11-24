@@ -419,8 +419,10 @@ test('tilled earth is walked on, never jumped or dropped on, and its water is no
     movements.getMoveJumpUp(null, null, landed);
     assert.deepEqual(landed, [{ x: 3, y: 64, z: 2 }]);
     // The water of a field is never filled in.
-    assert.ok(movements.exclusionAreasPlace[0]!({ position: new Vec3(4, 63, 2) }) >= 100);
-    assert.equal(movements.exclusionAreasPlace[0]!({ position: new Vec3(3, 63, 2) }), 0);
+    // (Together with whatever else a block put there costs: the rules are not in a set order.)
+    const placing = (position: Vec3) => movements.exclusionAreasPlace.reduce((sum, place) => sum + place({ position }), 0);
+    assert.ok(placing(new Vec3(4, 63, 2)) >= 100);
+    assert.equal(placing(new Vec3(3, 63, 2)), 0);
 });
 
 test('sowing a field: the grass its seeds come from is looked at', async () => {

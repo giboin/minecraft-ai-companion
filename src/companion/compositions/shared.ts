@@ -19,6 +19,14 @@ const CONTAINERS: readonly BlockName[] = ['chest', 'barrel', 'trapped_chest'];
 
 /** A block buried in rock is only known of when it is this close: nobody sees ore through fifty blocks of stone. */
 const BURIED_SIGHT = 8;
+/**
+ * And only when it is no deeper (or higher) than this: further up or down it is a shaft, a dozen
+ * blocks of sandstone broken by hand, or the bed of a lake dived to with breath held, to get
+ * to one block of dirt. What is out of reach is looked for properly instead (explored, tunnelled).
+ */
+const BURIED_REACH = 3;
+/** How high above a block water is looked for to tell it lies under a lake. */
+const LAKE_DEPTH = 24;
 const SIGHT_CANDIDATES = 32;
 
 /** How old the crop in a cell is, as the game counts it; null when it has no age. */
@@ -186,9 +194,20 @@ export function nearestOfEach(bot: CompanionBot, kinds: readonly BlockName[], ra
 /** How many levels above or below the bot an exposed block still counts as seen: not the bottom of a cave sixty blocks down. */
 const SIGHT_HEIGHT = 10;
 
+/** Water in the column above a block, up to the height of the bot (and no further than a lake is deep). */
+function underWater(bot: CompanionBot, position: Vec3, here: Vec3): boolean {
+    const top = Math.min(Math.floor(here.y), position.y + LAKE_DEPTH);
+    for (let y = position.y + 1; y <= top; y++) if (bot.blockAt(position.offset(0, y - position.y, 0))?.name === 'water') return true;
+    return false;
+}
+
 export function inSight(bot: CompanionBot, position: Vec3, here: Vec3): boolean {
-    if (position.distanceTo(here) <= BURIED_SIGHT) return true;
-    return Math.abs(position.y - here.y) <= SIGHT_HEIGHT && isExposed(bot, position);
+    const height = Math.abs(position.y - here.y);
+    // Down under a lake, in its bed or in a cave below it that shows through: a dive, breath held,
+    // for what is dug out of the water and left behind in it. Clay, sand and gravel of a shallow bed stay in sight.
+    if (height > BURIED_REACH && underWater(bot, position, here)) return false;
+    if (position.distanceTo(here) <= BURIED_SIGHT && height <= BURIED_REACH) return true;
+    return height <= SIGHT_HEIGHT && isExposed(bot, position);
 }
 
 const miningMovements = new WeakMap<CompanionBot, InstanceType<typeof pathfinder.Movements>>();
