@@ -136,10 +136,17 @@ export function createSkills(agent: AgentHandle): Skills {
         goToPlayer: player =>
             act('come', MINUTES.short, async () => {
                 if (playerMissing(player)) return 'player_not_found';
+                const there = bot.players[player]?.entity?.position;
+                if (there) await gestures.ferry(bot, there, 3);
                 await skills.goToPlayer(bot, player, 3);
                 return undefined;
             }),
-        goTo: (position, within) => act('goto', MINUTES.long, () => skills.goToPosition(bot, position.x, position.y, position.z, within)),
+        goTo: (position, within) =>
+            act('goto', MINUTES.long, async () => {
+                // With a boat in the pack, a lake on the way is rowed across, not swum.
+                await gestures.ferry(bot, position, within);
+                return skills.goToPosition(bot, position.x, position.y, position.z, within);
+            }),
         follow: player =>
             act('follow', MINUTES.endless, async () => {
                 if (playerMissing(player)) return 'player_not_found';

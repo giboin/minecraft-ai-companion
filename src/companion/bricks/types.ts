@@ -1,4 +1,4 @@
-// The elementary behaviours of the bot: the seventeen gestures a player has at hand, each
+// The elementary behaviours of the bot: the eighteen gestures a player has at hand, each
 // doing one thing, with data (which block, which item, which creature) as its only
 // parameters and no idea of what it is for. Everything the bot does is a sequence of these.
 //
@@ -9,6 +9,7 @@
 //   items.ts     8  hold       9  use the held item      10  transform (craft)
 //                11 move items between slots             12  toss       13  pick up
 //   senses.ts    14 wait      15  look        16  say    17  write
+//   row.ts       18 row a boat to a point on the water
 //   light.ts     15 continued: how lit a cell is, worked out from the blocks (the one reader of light)
 //
 // A brick does not walk to its target, choose a tool for a purpose or try again: that is the

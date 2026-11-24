@@ -1,6 +1,7 @@
 // What the libraries do have at run time but leave out of their type declarations. Declared
 // here once, so that the code using them stays typed instead of casting at each use.
 import 'mineflayer-pathfinder';
+import 'mineflayer';
 import 'prismarine-entity';
 
 declare module 'mineflayer-pathfinder' {
@@ -14,5 +15,12 @@ declare module 'prismarine-entity' {
     interface Entity {
         /** Set by mineflayer's physics for the bot's own entity. */
         isInWater?: boolean;
+    }
+}
+
+declare module 'mineflayer' {
+    interface Bot {
+        /** What the bot sits in (a boat, a horse), or null. */
+        vehicle: import('prismarine-entity').Entity | null;
     }
 }

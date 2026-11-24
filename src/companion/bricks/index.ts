@@ -1,4 +1,4 @@
-// The seventeen bricks, in one place. See types.ts for what a brick is and is not.
+// The eighteen bricks, in one place. See types.ts for what a brick is and is not.
 //
 // Every brick that reports whether it did its one thing is handed out traced (trace.ts):
 // whoever strings bricks together goes through this file, so whatever watches the bot sees
@@ -7,6 +7,7 @@ import * as blocks from './blocks.ts';
 import * as entities from './entities.ts';
 import * as items from './items.ts';
 import * as move from './move.ts';
+import * as rowing from './row.ts';
 import * as senses from './senses.ts';
 import { traced } from './trace.ts';
 
@@ -15,6 +16,7 @@ export { BURROW, enforceCaution, CAUTION, CLEARING, HAZARD, MAX_DROP, keepOwnBlo
 export { traceTo, type Trace } from './trace.ts';
 export { halt, DETERMINED, DROWNING, LIGHT_FOOTED, type Destination, type Gait } from './move.ts';
 export { TOP } from './blocks.ts';
+export { boatOf } from './row.ts';
 export { type Move, type Wear } from './items.ts';
 export { look, blockAt, creatures, isYoung, say, type Glance } from './senses.ts';
 export { DARK, forgetLight, lightAround, lightOf, skyAround, type Light } from './light.ts';
@@ -35,3 +37,4 @@ export const toss = traced('toss', items.toss);
 export const pickUp = traced('pick_up', items.pickUp);
 export const wait = traced('wait', senses.wait);
 export const write = traced('write', senses.write);
+export const row = traced('row', rowing.row);

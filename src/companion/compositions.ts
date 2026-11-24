@@ -21,3 +21,4 @@ export * from './compositions/shelter.ts';
 export * from './compositions/tunnel.ts';
 export * from './compositions/guard_store.ts';
 export * from './compositions/farm.ts';
+export * from './compositions/sail.ts';
