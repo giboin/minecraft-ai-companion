@@ -38,7 +38,9 @@ mineshaft, dungeon, and walked to a village, a mineshaft, a slime chunk.
 
 **Not checked, in the order to do it:**
 
-1. The interface: that `seed_tools`, `world_seed` and `bot_takes_from_chests` show up and save (MindServer, port 8080). Never opened.
+1. The interface: its data path was checked with the same socket messages the form sends (`get-settings`, `set-agent-settings`: the three
+   settings come with their defaults, and a seed sent as text turns the tools on after the restart of the agent). Not checked: the form
+   as drawn in a browser. A seed written as a number in `settings.js` loses digits (JS): the agent refuses it and says so.
 2. The chests in game: storing, fetching, a chest the bot never saw (`take`), ender chests, a double chest, `reserve`,
    the switch. Only tried on `fake_game.ts`.
 3. The Nether and End kinds (fortress, bastion, end city: coordinates of their own dimension, told not walked to), against

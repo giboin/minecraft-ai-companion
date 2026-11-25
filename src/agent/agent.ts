@@ -227,6 +227,11 @@ export class Agent {
      */
     private createSeedTools(): Seed | null {
         if (!settings.seed_tools) return null;
+        // A number written without quotes in settings.js has lost its last digits before it gets here: a seed is up to 19 of them.
+        if (typeof settings.world_seed === 'number' && !Number.isSafeInteger(settings.world_seed)) {
+            console.warn('world_seed was written as a number and is too large for one: the seed tools stay off. Write it between quotes, as text.');
+            return null;
+        }
         const seed = parseSeed(String(settings.world_seed ?? ''));
         if (seed === null) {
             console.warn('seed_tools is on but world_seed is empty: the seed tools stay off.');

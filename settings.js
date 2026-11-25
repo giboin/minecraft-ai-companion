@@ -38,7 +38,7 @@ const settings = {
 
     "chat_ingame": true, // bot responses are shown in minecraft chat
     "seed_tools": false, // the companion may use the world seed to find slime chunks and structures; give the seed in "world_seed"
-    "world_seed": "", // the seed of the world, as the game shows it with /seed (a number, or the words typed when it was created)
+    "world_seed": "", // the seed of the world, as /seed shows it (a number, or the words typed when it was created), BETWEEN QUOTES: a seed written as a number loses its last digits
     "bot_takes_from_chests": true, // the companion may take items out of chests it has seen (false: only its own chests and those the player opened to it)
     "language": "en", // translate to/from this language. Supports these language names: https://cloud.google.com/translate/docs/languages
     "render_bot_view": false, // show bot's view in browser at localhost:3000, 3001...
