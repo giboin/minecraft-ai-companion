@@ -416,7 +416,7 @@ export async function ferry(bot: CompanionBot, to: { readonly x: number; readonl
 /** A walk, rowing across the water on the way when there is a boat to row (see `ferry`). */
 export async function walk(bot: CompanionBot, to: bricks.Destination, gait?: bricks.Gait): Promise<bricks.Done> {
     const target = 'cell' in to ? to.cell : 'column' in to ? to.column : 'entity' in to ? to.entity.position : null;
-    if (target) await ferry(bot, target, 'within' in to ? to.within : 0);
+    if (target) await ferry(bot, target, 'within' in to ? (to.within ?? 0) : 0);
     if (bot.interrupt_code) return bricks.failed('interrupted');
     return bricks.goTo(bot, to, gait);
 }

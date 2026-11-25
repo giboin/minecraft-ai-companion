@@ -75,6 +75,10 @@ const PICKUP_MS = 3000;
 /** How far from a shelter its "outside" spot is: room for a field or a pen. */
 const CLEARANCE = 12;
 const MAX_EXPLORE_HOPS = 12;
+/** A long walk to a column: how many legs at most, how little a leg may gain, and how many in a row may gain that little. */
+const MAX_LEGS = 40;
+const MIN_LEG_GAIN = 8;
+const MAX_STALLS = 3;
 /** How far around the bot the chest a player means is looked for, when no place is named. */
 const CHEST_SEARCH = 24;
 /** "All of it": more than any chest holds. */
@@ -727,23 +731,48 @@ export class Engine {
     }
 
     /**
-     * Ask the seed where the nearest of a kind is. The spot is remembered as a place of its own
-     * ("nearest_village"), never under the name a player may have given to a place: a later "goto"
-     * walks there. How high the ground is there, nobody knows from here: the place is at the
-     * height of the bot, and the walk finds the ground as the chunks load.
+     * Ask the seed where the nearest of a kind is. It gives where, never how high the ground is
+     * there, so nothing is promised of a height: asked to go, the bot walks to the column, leg
+     * after leg as the world loads in, and the spot becomes a place of its own ("nearest_village")
+     * only once the bot stands on it and its height is known. Never under a name a player gave.
      */
     private async locate(task: Extract<Task, { type: 'locate' }>, run: Run): Promise<Verdict> {
         const { seed, world, places } = this.deps;
         if (!seed) return blocked('unsupported', task.what);
-        const here = world.position();
-        const spot = seed.locate(task.what, here, LOCATE_RADIUS, world.whereabouts().dimension);
-        if (!spot) return blocked('none_by_seed', task.what.replaceAll('_', ' '));
-        const place = `nearest_${task.what}`;
-        places.set(place, { x: spot.x, y: here.y, z: spot.z }, { dimension: spot.dimension, biome: null }, 'pattern');
-        this.deps.emit({ type: 'located', spot, place });
-        // Asked to go there: the walk is a task of its own to the place just made, as a "goto" would be.
-        if (task.go && spot.dimension === world.whereabouts().dimension) return this.pursue({ kind: 'near', to: { pos: { x: spot.x, y: here.y, z: spot.z } }, within: ARRIVAL_DISTANCE }, run, { subject: task.what.replaceAll('_', ' ') });
+        const dimension = world.whereabouts().dimension;
+        const spot = seed.locate(task.what, world.position(), LOCATE_RADIUS, dimension);
+        const subject = task.what.replaceAll('_', ' ');
+        if (!spot) return blocked('none_by_seed', subject);
+        this.deps.emit({ type: 'located', spot });
+        // Another dimension is told of, not walked to: the way there is through a portal.
+        if (!task.go || spot.dimension !== dimension) return 'done';
+        const arrived = await this.walkToColumn(spot, subject, run);
+        if (arrived !== 'done') return arrived;
+        places.set(`nearest_${task.what}`, world.position(), world.whereabouts(), 'pattern');
         return 'done';
+    }
+
+    /**
+     * A long walk to a spot known by x and z: legs, each as far as the loaded world lets the
+     * path-finder see. Given up when three legs in a row gain next to nothing.
+     */
+    private async walkToColumn(spot: { readonly x: number; readonly z: number }, subject: string, run: Run): Promise<Verdict> {
+        const { world, skills } = this.deps;
+        let stalls = 0;
+        for (let leg = 0; leg < MAX_LEGS; leg++) {
+            const here = world.position();
+            const left = Math.hypot(spot.x - here.x, spot.z - here.z);
+            if (left <= ARRIVAL_DISTANCE + 2) return 'done';
+            const outcome = await this.gesture(run, () => skills.goToColumn(spot.x, spot.z, ARRIVAL_DISTANCE));
+            if (!outcome) return 'cancelled';
+            if (outcome.code) return blocked(outcome.code, subject, outcome.log);
+            const now = world.position();
+            const gained = left - Math.hypot(spot.x - now.x, spot.z - now.z);
+            // A leg cut short by a reflex is not a leg that failed.
+            stalls = gained < MIN_LEG_GAIN && !outcome.interrupted ? stalls + 1 : 0;
+            if (stalls >= MAX_STALLS) return blocked('unreachable', subject, outcome.log);
+        }
+        return blocked('unreachable', subject);
     }
 
     /**

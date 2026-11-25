@@ -19,7 +19,7 @@ function setup(seed: Seed | null) {
     return { game, events, places, executor, outcomes };
 }
 
-test('the nearest village is told, and remembered as a place of its own', async () => {
+test('the nearest village is told, and nothing is made up of its height', async () => {
     const { game, events, places, executor, outcomes } = setup(seedOf());
     game.here = { x: 100, y: 70, z: -100 };
     await executor.submit('replace', [{ type: 'locate', what: 'village', go: false }]);
@@ -29,16 +29,18 @@ test('the nearest village is told, and remembered as a place of its own', async 
     assert.ok(located && located.type === 'located');
     assert.equal(located.spot.kind, 'village');
     assert.equal(located.spot.dimension, 'overworld');
-    assert.equal(located.place, 'nearest_village');
-    assert.deepEqual(places.get('nearest_village'), { x: located.spot.x, y: 70, z: located.spot.z });
+    // No walk, and no place: where the ground is up there nobody knows, so nothing is remembered of it yet.
+    assert.ok(!game.calls.some(call => call.startsWith('goTo')));
+    assert.equal(places.size, 0);
 });
 
 test('a place the player named "village" is never overwritten', async () => {
     const { places, executor } = setup(seedOf());
     places.set('village', { x: 1, y: 64, z: 1 });
-    await executor.submit('replace', [{ type: 'locate', what: 'village', go: false }]);
+    await executor.submit('replace', [{ type: 'locate', what: 'village', go: true }]);
     await executor.settled();
     assert.deepEqual(places.get('village'), { x: 1, y: 64, z: 1 });
+    assert.ok(places.has('nearest_village'));
 });
 
 test('a fortress is told in the coordinates of the nether', async () => {
@@ -84,23 +86,48 @@ test('the model is told why it cannot, and what it can ask for', () => {
     assert.ok(!unknown.ok && unknown.errors.join(' ').includes('village'));
 });
 
-test('a place the seed is asked for may be gone to in the same turn', () => {
-    const game = new FakeGame();
-    const check = (tasks: object[]) => validateTurn({ queue: 'replace', tasks, stance: 'keep', remember: [], reply: '' } as unknown as Turn, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, seed: seedOf() });
-    const both = check([{ type: 'locate', what: 'village', go: false }, { type: 'goto', place: 'nearest_village' }]);
-    assert.ok(both.ok, 'locate then goto');
-    // Not before it, nor for what was not asked for.
-    assert.ok(!check([{ type: 'goto', place: 'nearest_village' }]).ok);
-    assert.ok(!check([{ type: 'locate', what: 'village', go: false }, { type: 'goto', place: 'nearest_igloo' }]).ok);
-});
+const village = () => seedOf().locate('village', { x: 100, z: -100 }, 6000)!;
+const horizontally = (game: FakeGame, spot: { x: number; z: number }) => Math.hypot(game.here.x - spot.x, game.here.z - spot.z);
 
-test('asked to go there, the bot walks to the spot as well', async () => {
-    const { game, executor, outcomes } = setup(seedOf());
+test('asked to go there, the bot walks to the column, whatever the height, and remembers the place on arrival', async () => {
+    const { game, places, executor, outcomes } = setup(seedOf());
     game.here = { x: 100, y: 70, z: -100 };
     await executor.submit('replace', [{ type: 'locate', what: 'village', go: true }]);
     await executor.settled();
     assert.deepEqual(outcomes(), ['done']);
-    assert.ok(game.calls.includes('goTo'));
-    const village = seedOf().locate('village', { x: 100, z: -100 }, 6000)!;
-    assert.ok(Math.hypot(game.here.x - village.x, game.here.z - village.z) <= 4, 'stands at the village');
+    // The walk is to a column: no height is ever given to it, so none can be the wrong one.
+    assert.ok(game.calls.includes('goToColumn'));
+    assert.ok(!game.calls.includes('goTo'));
+    assert.ok(horizontally(game, village()) <= 6, 'stands at the village');
+    assert.deepEqual(places.get('nearest_village'), game.here);
+});
+
+test('a long way is walked in legs, as far as the world is loaded each time', async () => {
+    const { game, executor, outcomes } = setup(seedOf());
+    game.here = { x: 100, y: 70, z: -100 };
+    game.columnLeg = 150;
+    await executor.submit('replace', [{ type: 'locate', what: 'village', go: true }]);
+    await executor.settled();
+    assert.deepEqual(outcomes(), ['done']);
+    assert.ok(game.calls.filter(call => call === 'goToColumn').length > 1, 'several legs');
+    assert.ok(horizontally(game, village()) <= 6);
+});
+
+test('legs that gain nothing end the walk as unreachable, and no place is made up', async () => {
+    const { game, places, executor, outcomes } = setup(seedOf());
+    game.here = { x: 100, y: 70, z: -100 };
+    game.columnLeg = 0;
+    await executor.submit('replace', [{ type: 'locate', what: 'village', go: true }]);
+    await executor.settled();
+    assert.deepEqual(outcomes(), ['blocked']);
+    assert.equal(game.calls.filter(call => call === 'goToColumn').length, 3, 'three legs, then given up');
+    assert.equal(places.size, 0);
+});
+
+test('a structure of another dimension is told of, not walked to', async () => {
+    const { game, executor, outcomes } = setup(seedOf());
+    await executor.submit('replace', [{ type: 'locate', what: 'nether_fortress', go: true }]);
+    await executor.settled();
+    assert.deepEqual(outcomes(), ['done']);
+    assert.ok(!game.calls.includes('goToColumn'));
 });

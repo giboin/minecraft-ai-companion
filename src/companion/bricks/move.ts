@@ -9,8 +9,8 @@ const { goals, Movements } = pathfinder;
 
 export type Destination =
     | { readonly cell: Cell; readonly within: number }
-    /** Anywhere in this column, whatever the height. */
-    | { readonly column: { readonly x: number; readonly z: number } }
+    /** Anywhere in this column, whatever the height; within `within` blocks of it when given: for a spot whose height nobody knows. */
+    | { readonly column: { readonly x: number; readonly z: number }; readonly within?: number }
     | { readonly entity: Entity; readonly within: number }
     /** At least this far from a point. */
     | { readonly awayFrom: Cell; readonly distance: number }
@@ -41,7 +41,7 @@ export const DROWNING: Gait = { dig: true, build: true, swim: true, flow: true }
 
 function goalFor(to: Destination): InstanceType<typeof goals.Goal> {
     if ('cell' in to) return new goals.GoalNear(to.cell.x, to.cell.y, to.cell.z, to.within);
-    if ('column' in to) return new goals.GoalXZ(to.column.x, to.column.z);
+    if ('column' in to) return to.within ? new goals.GoalNearXZ(to.column.x, to.column.z, to.within) : new goals.GoalXZ(to.column.x, to.column.z);
     if ('entity' in to) return new goals.GoalFollow(to.entity, to.within);
     if ('awayFrom' in to) return new goals.GoalInvert(new goals.GoalNear(to.awayFrom.x, to.awayFrom.y, to.awayFrom.z, to.distance));
     return new goals.GoalInvert(new goals.GoalFollow(to.awayFromEntity, to.distance));
@@ -72,7 +72,7 @@ export async function goTo(bot: BrickBot, to: Destination, gait: Gait = DETERMIN
             const target = 'cell' in to ? to.cell : { x: to.column.x, y: at.y, z: to.column.z };
             const off = Math.hypot(at.x - (target.x + 0.5), at.y - target.y, at.z - (target.z + 0.5));
             // A block and a half of slack: standing on a slab or at the edge of the cell is being there.
-            const within = 'cell' in to ? to.within : 0;
+            const within = 'cell' in to ? to.within : (to.within ?? 0);
             if (off > within + 1.5) return failed('no_way', `stopped ${off.toFixed(1)} blocks from the goal`);
         }
         return done;

@@ -5,6 +5,7 @@ import * as skills from '../agent/library/skills.js';
 import * as world from '../agent/library/world.js';
 import { isHostile } from '../utils/mcdata.js';
 import { runBrick } from './bricks/console.ts';
+import * as bricks from './bricks/index.ts';
 import { airToSpare, CLEARING, enforceCaution, HAZARD, installHands, lightAround, permitted } from './bricks/index.ts';
 import { cropKind } from './crops.ts';
 import * as gestures from './compositions.ts';
@@ -42,6 +43,9 @@ export interface AgentHandle {
 
 const NO_PICKUP_AFTER_GIVE_MS = 60_000;
 const MINUTES = { short: 3, long: 10, dig: 30, endless: -1 } as const;
+
+/** A leg of a walk that took the bot less far than this went nowhere: the way is then forced. */
+const LEG_PROGRESS = 8;
 
 export function createSkills(agent: AgentHandle, containers?: gestures.ContainerHooks): Skills {
     const { bot } = agent;
@@ -147,6 +151,14 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
                 // With a boat in the pack, a lake on the way is rowed across, not swum.
                 await gestures.ferry(bot, position, within);
                 return skills.goToPosition(bot, position.x, position.y, position.z, within);
+            }),
+        goToColumn: (x, z, within) =>
+            act('goto', MINUTES.long, async () => {
+                // As for any long walk: a lake on the way is rowed across when there is a boat. The ground is walked on lightly first, and broken through only when that goes nowhere.
+                await gestures.ferry(bot, { x, z }, within);
+                const from = bot.entity.position.clone();
+                await gestures.walk(bot, { column: { x, z }, within }, bricks.LIGHT_FOOTED);
+                if (!bot.interrupt_code && bot.entity.position.distanceTo(from) < LEG_PROGRESS) await gestures.walk(bot, { column: { x, z }, within }, bricks.DETERMINED);
             }),
         follow: player =>
             act('follow', MINUTES.endless, async () => {

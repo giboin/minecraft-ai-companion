@@ -258,6 +258,17 @@ export class FakeGame implements Skills, WorldView {
         });
     }
 
+    /** How far one leg of a walk to a column takes the bot: a world that is loaded no further than that. */
+    columnLeg = Infinity;
+    goToColumn(x: number, z: number, within: number) {
+        return this.attempt('goToColumn', () => {
+            const left = Math.hypot(x - this.here.x, z - this.here.z);
+            if (left <= within) return;
+            const step = Math.min(left - within, this.columnLeg);
+            this.here = { x: this.here.x + ((x - this.here.x) / left) * step, y: this.here.y, z: this.here.z + ((z - this.here.z) / left) * step };
+        });
+    }
+
     goToPlayer() {
         return this.attempt('goToPlayer', () => {
             if (this.player) this.player.distance = 2;

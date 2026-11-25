@@ -727,8 +727,6 @@ export function validateTurn(turn: Turn, context: ValidationContext): Validation
         // A field laid out in this turn: what it is sown with is not there to harvest yet.
         if (task.type === 'build' && task.shape.kind === 'floor' && task.block && CROPS.some(crop => crop.plot !== null && crop.block === task.block)) context.sown?.add(task.block);
         if (task.type === 'mark') knownPlaces.push(task.place);
-        // A spot the seed is asked for becomes a place, "nearest_<what>", for the tasks after it: "go to the village" is one turn.
-        if (task.type === 'locate') knownPlaces.push(`nearest_${task.what}`);
         // The marks of what it builds are places for the tasks after it.
         if (task.type === 'build') {
             knownPlaces.push(...(task.marks ?? []).map(mark => mark.place));

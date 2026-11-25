@@ -314,7 +314,7 @@ export type TaskReport =
 
 export type ExecutorEvent =
     /** The seed told where the nearest of a kind is: for the player to be told. */
-    | { readonly type: 'located'; readonly spot: SeedSpot; readonly place: string }
+    | { readonly type: 'located'; readonly spot: SeedSpot }
     /** A chest the player pointed at was opened: what it holds now, for the player to be told. */
     | { readonly type: 'chest_opened'; readonly block: string; readonly items: Readonly<Record<string, number>> }
     | { readonly type: 'task_started'; readonly task: Task }
@@ -402,6 +402,12 @@ export interface Skills {
     goToPlayer(player: string): Promise<SkillOutcome>;
     /** Walk to a position, stopping within this many blocks of it. */
     goTo(position: Position, within: number): Promise<SkillOutcome>;
+    /**
+     * Walk towards a spot known only by x and z (what the seed tells of a structure), to within
+     * this many blocks of it on the ground, whatever its height. One leg of a long way: the walk
+     * may end short of it, where the world stops being loaded, and is asked again from there.
+     */
+    goToColumn(x: number, z: number, within: number): Promise<SkillOutcome>;
     /** The three stances run until interrupted. */
     follow(player: string): Promise<SkillOutcome>;
     guard(player: string): Promise<SkillOutcome>;
