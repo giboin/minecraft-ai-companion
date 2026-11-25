@@ -133,7 +133,11 @@ type Work =
      */
     | { readonly type: 'take'; readonly items: readonly ItemName[] | null; readonly count: number | null; readonly place: string | null; readonly player: string | null }
     /** Find where the nearest structure or slime chunk of a kind is, from the world's seed (see seed.ts). */
-    | { readonly type: 'locate'; readonly what: string; readonly go: boolean }
+    /**
+     * `go`: walk there too. `y`: and once in the column, go to this height (what lies underground
+     * is entered that way; the seed gives no height, the player does). A height implies `go`.
+     */
+    | { readonly type: 'locate'; readonly what: string; readonly go: boolean; readonly y: number | null }
     | { readonly type: 'reserve'; readonly item: ItemName | null; readonly place: string | null; readonly allowed: boolean; readonly player: string | null }
     | { readonly type: 'explore' }
     /** Feed adults of a kind in pairs so that they breed. */

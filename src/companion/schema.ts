@@ -38,7 +38,7 @@ export const TASK_REQUESTS = [
     Type.Object({ type: Type.Literal('come') }, strict),
     Type.Object({ type: Type.Literal('goto'), place: Type.String() }, strict),
     Type.Object({ type: Type.Literal('mark'), place: Type.String() }, strict),
-    Type.Object({ type: Type.Literal('locate'), what: Type.String(), go: Type.Boolean() }, strict),
+    Type.Object({ type: Type.Literal('locate'), what: Type.String(), go: Type.Boolean(), y: Count }, strict),
     Type.Object({ type: Type.Literal('take'), item: Type.Union([Type.String(), Type.Null()]), count: Count, place: Type.Union([Type.String(), Type.Null()]) }, strict),
     Type.Object({ type: Type.Literal('reserve'), item: Type.Union([Type.String(), Type.Null()]), place: Type.Union([Type.String(), Type.Null()]), allowed: Type.Boolean() }, strict),
     Type.Object({ type: Type.Literal('explore') }, strict),

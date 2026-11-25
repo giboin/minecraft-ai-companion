@@ -559,7 +559,9 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             // "monument" is "ocean_monument": a word that ends or starts exactly one kind is that kind.
             const matches = kinds.includes(wanted) ? [wanted] : kinds.filter(kind => kind.endsWith(`_${wanted}`) || kind.startsWith(`${wanted}_`));
             if (matches.length !== 1) return `"${request.what}" is not something the seed can find${matches.length > 1 ? ` (it could be ${matches.join(' or ')})` : ''}. It finds: ${kinds.join(', ')}. Send one of those, or send no task and say so.`;
-            return { type: 'locate', what: matches[0] ?? wanted, go: request.go };
+            // The lowest and highest a block of the world can be.
+            if (request.y !== null && (request.y < -64 || request.y > 319)) return `"y": ${request.y} is not a height of the world: between -64 and 319, or null to stay on the ground.`;
+            return { type: 'locate', what: matches[0] ?? wanted, go: request.go || request.y !== null, y: request.y };
         }
         case 'take': {
             if (request.count !== null && request.count < 1) return 'count must be at least 1.';
