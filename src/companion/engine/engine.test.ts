@@ -129,7 +129,7 @@ test('give to an absent player, store without a chest, give nothing', async () =
     game.inv = { oak_log: 2 };
     await executor.submit('replace', [{ type: 'give', items: ['oak_log'], count: null, player: 'nobody' }]);
     await executor.settled();
-    await executor.submit('replace', [{ type: 'store', items: 'all', count: null }]);
+    await executor.submit('replace', [{ type: 'store', items: 'all', count: null, into: null, player: null }]);
     await executor.settled();
     await executor.submit('replace', [{ type: 'give', items: ['stick'], count: null, player: 'louis' }]);
     await executor.settled();
@@ -451,7 +451,7 @@ test('store puts items in the chest', async () => {
     const { game, executor } = setup();
     game.inv = { oak_log: 7, stick: 2 };
     game.chest = {};
-    await executor.submit('replace', [{ type: 'store', items: ['oak_log'], count: 4 }]);
+    await executor.submit('replace', [{ type: 'store', items: ['oak_log'], count: 4, into: null, player: null }]);
     await executor.settled();
     assert.deepEqual(game.chest, { oak_log: 4 });
     assert.deepEqual(game.inv, { oak_log: 3, stick: 2 });

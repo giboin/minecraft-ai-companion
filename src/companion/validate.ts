@@ -539,7 +539,25 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
                 if (!resolved.ok) return unknownItem(request.item, resolved.suggestions);
                 items = resolved.items;
             }
-            if (request.type === 'store') return { type: 'store', items, count: request.count };
+            if (request.type === 'store') {
+                const asked = request.into?.trim().toLowerCase().replaceAll(' ', '_') ?? '';
+                let into: string | null = null;
+                if (asked === 'ender' || asked === 'ender_chest') {
+                    // Only one the bot knows: placed by it, or opened: there is no way to find one by looking.
+                    const known = context.containers?.containers(world.whereabouts().dimension).some(record => record.block === 'ender_chest');
+                    if (known === false) return 'I know no ender chest to put things in: one has to be placed first (a "build" of "ender_chest" if you carry one) or pointed at with "take". Say so, or send "into": null for an ordinary chest.';
+                    into = 'ender';
+                } else if (asked === 'player') {
+                    if (!player) return 'store with "into":"player" needs a player at whose side the chest is, and nobody is talking to me.';
+                    if (world.playerPosition(player) === null) return `${player} is not in sight, so "the chest at their side" is nowhere: name a place you know, or send "into": null.`;
+                    into = 'player';
+                } else if (asked.length > 0) {
+                    const resolved = resolvePlace(request.into ?? '', context);
+                    if (!resolved.ok) return resolved.error;
+                    into = resolved.place;
+                }
+                return { type: 'store', items, count: request.count, into, player: player ?? null };
+            }
             if (!player) return 'give needs a player to give to, and nobody is talking to me.';
             return { type: 'give', items, count: request.count, player };
         }

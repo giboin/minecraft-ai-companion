@@ -218,7 +218,7 @@ test('facts and places survive a restart', async () => {
 test('a slow LLM does not hold back the report', async () => {
     const { game, model, said, companion } = setup(30);
     game.inv.oak_log = 2;
-    model.script = [turn({ queue: 'replace', tasks: [{ type: 'store', item: 'oak_log', count: null }], reply: 'Storing.' }), () => new Promise<string>(() => {})];
+    model.script = [turn({ queue: 'replace', tasks: [{ type: 'store', item: 'oak_log', count: null, into: null }], reply: 'Storing.' }), () => new Promise<string>(() => {})];
     await companion.onPlayerMessage('louis', 'store the logs');
     await until(() => said.length === 2, 'the canned report');
     assert.match(said[1]!, /there is no chest nearby/);

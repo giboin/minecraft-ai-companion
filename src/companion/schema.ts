@@ -34,7 +34,7 @@ export const TASK_REQUESTS = [
         strict,
     ),
     Type.Object({ type: Type.Literal('give'), item: Type.String(), count: Count }, strict),
-    Type.Object({ type: Type.Literal('store'), item: Type.String(), count: Count }, strict),
+    Type.Object({ type: Type.Literal('store'), item: Type.String(), count: Count, into: Type.Union([Type.String(), Type.Null()]) }, strict),
     Type.Object({ type: Type.Literal('come') }, strict),
     Type.Object({ type: Type.Literal('goto'), place: Type.String() }, strict),
     Type.Object({ type: Type.Literal('mark'), place: Type.String() }, strict),

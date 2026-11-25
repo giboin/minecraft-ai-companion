@@ -697,9 +697,11 @@ export class Companion {
         switch (command) {
             case 'obtain':
             case 'give':
-            case 'store':
             case 'search':
                 tasks.push({ type: command, item: first, count });
+                break;
+            case 'store':
+                tasks.push({ type: 'store', item: first, count, into: null });
                 break;
             case 'goto':
             case 'mark':

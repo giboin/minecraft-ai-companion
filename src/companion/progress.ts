@@ -83,7 +83,7 @@ export function describeTask(task: Task): string {
         case 'give':
             return `give ${task.count ?? 'all'} ${itemsLabel(task.items)} to ${task.player}`;
         case 'store':
-            return `store ${task.count ?? 'all'} ${itemsLabel(task.items)} in a chest`;
+            return `store ${task.count ?? 'all'} ${itemsLabel(task.items)} in ${task.into === null ? 'a chest' : task.into === 'ender' ? 'the ender chest' : task.into === 'player' ? 'the chest at your side' : `the chest at ${task.into}`}`;
         case 'come':
             return `come to ${task.player}`;
         case 'goto':

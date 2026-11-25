@@ -82,7 +82,7 @@ function contentsOf(container: { containerItems(): { name: string; count: number
  * With `at` the bot walks to that container first (one it remembers, or an ender chest); without,
  * it uses those around it. What each one holds afterwards is told to the hooks.
  */
-export async function store(bot: CompanionBot, item: ItemName, count: number, at: Position | null = null, hooks?: ContainerHooks): Promise<FailureCode | undefined> {
+export async function store(bot: CompanionBot, item: ItemName, count: number, at: Position | null = null, hooks?: ContainerHooks, only = false): Promise<FailureCode | undefined> {
     const dimension = dimensionOf(bot);
     if (at) {
         const block = bot.blockAt(vec(at));
@@ -90,7 +90,8 @@ export async function store(bot: CompanionBot, item: ItemName, count: number, at
         else await skills.goToPosition(bot, at.x, at.y, at.z, 2);
     }
     const around = containersInRange(bot).map(found => ({ x: found.x, y: found.y, z: found.z }));
-    const containers = at ? [at, ...around.filter(found => !sameCell(found, at))] : around;
+    // `only`: the chest was chosen, ender or any other: nothing goes into the ones beside it.
+    const containers = at ? (only ? [at] : [at, ...around.filter(found => !sameCell(found, at))]) : around;
     if (containers.length === 0) {
         skills.log(bot, 'Could not find a chest nearby.');
         return 'no_chest';

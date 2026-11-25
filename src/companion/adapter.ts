@@ -136,7 +136,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
                 bot.no_pickup_until = Date.now() + NO_PICKUP_AFTER_GIVE_MS;
                 return received || bot.interrupt_code ? undefined : 'not_received';
             }),
-        store: (item, count, at) => act('store', MINUTES.short, () => gestures.store(bot, item, count, at, containers)),
+        store: (item, count, at, only = false) => act('store', MINUTES.short, () => gestures.store(bot, item, count, at, containers, only)),
         take: (item, count, at, told = false) => act('take', MINUTES.short, () => gestures.take(bot, item, count, at, containers, told)),
         goToPlayer: player =>
             act('come', MINUTES.short, async () => {

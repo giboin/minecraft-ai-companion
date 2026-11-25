@@ -117,7 +117,11 @@ type Work =
      */
     | { readonly type: 'obtain'; readonly items: readonly ItemName[]; readonly count: number; readonly trees?: number; readonly felled?: number; readonly stumps?: readonly Stump[] }
     | { readonly type: 'give'; readonly items: readonly ItemName[] | 'all'; readonly count: number | null; readonly player: string }
-    | { readonly type: 'store'; readonly items: readonly ItemName[] | 'all'; readonly count: number | null }
+    /**
+     * `into`: null for the chests around or the nearest one remembered; "ender" for an ender chest the bot knows; "player"
+     * for the chest at the side of the player; or a place, for the chest nearest to it. With it, only that chest is used.
+     */
+    | { readonly type: 'store'; readonly items: readonly ItemName[] | 'all'; readonly count: number | null; readonly into: string | null; readonly player: string | null }
     | { readonly type: 'come'; readonly player: string }
     | { readonly type: 'goto'; readonly place: string }
     | { readonly type: 'mark'; readonly place: string }
@@ -396,8 +400,8 @@ export interface Skills {
     /** Get this far away from where the bot stands. */
     flee(distance: number): Promise<SkillOutcome>;
     give(player: string, item: ItemName, count: number): Promise<SkillOutcome>;
-    /** Put the item in the containers around, or in the one at `at` when given (the bot walks there first). */
-    store(item: ItemName, count: number, at: Position | null): Promise<SkillOutcome>;
+    /** Put the item in the containers around, or in the one at `at` when given (the bot walks there first), and in no other when `only`. */
+    store(item: ItemName, count: number, at: Position | null, only?: boolean): Promise<SkillOutcome>;
     /**
      * Walk to the container at `at` and take up to `count` of the item out of it; with no item,
      * only look inside. `told`: the player asked for this one in person, no rule is consulted.

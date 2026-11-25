@@ -14,11 +14,12 @@ function setup(open = true) {
     const containers = new FakeContainers(open);
     game.hooks = { seen: seen => containers.opened(seen), gone: (at, dimension) => containers.gone(at, dimension), may: (container, item) => containers.mayTake(container, item) };
     const events: ExecutorEvent[] = [];
+    const places = new Map<string, Position>();
     const executor = new Engine({
         data,
         world: game,
         skills: game,
-        places: new Map<string, Position>(),
+        places,
         rooms: { last: () => undefined, save: () => {} },
         containers,
         emit: event => events.push(event),
@@ -31,7 +32,7 @@ function setup(open = true) {
         game.vaults.set(`${at.x},${at.y},${at.z}`, { block, items: { ...real } });
         containers.opened({ block, at, dimension: 'overworld', items });
     };
-    return { game, containers, executor, outcomes, remember };
+    return { game, containers, executor, outcomes, remember, places };
 }
 
 const obtain = (item: ItemName, count = 1): Task => ({ type: 'obtain', items: [item], count });
@@ -101,7 +102,7 @@ test('stored in a chest remembered from before, when none is close', async () =>
     const { game, containers, executor, outcomes, remember } = setup();
     remember(farChest, {});
     game.inv = { oak_log: 4 };
-    await executor.submit('replace', [{ type: 'store', items: ['oak_log'], count: 4 }]);
+    await executor.submit('replace', [{ type: 'store', items: ['oak_log'], count: 4, into: null, player: null }]);
     await executor.settled();
     assert.equal(game.inv.oak_log, undefined);
     assert.deepEqual(game.vaults.get('40,64,0')?.items, { oak_log: 4 });
@@ -114,7 +115,7 @@ test('stored in an ender chest, which every other one then shows', async () => {
     remember(farChest, {}, 'ender_chest');
     remember({ x: 90, y: 64, z: 0 }, {}, 'ender_chest');
     game.inv = { diamond: 3 };
-    await executor.submit('replace', [{ type: 'store', items: ['diamond'], count: 3 }]);
+    await executor.submit('replace', [{ type: 'store', items: ['diamond'], count: 3, into: null, player: null }]);
     await executor.settled();
     assert.deepEqual(containers.ender, { diamond: 3 });
     assert.deepEqual(containers.containers('overworld').map(record => record.items), [{ diamond: 3 }, { diamond: 3 }]);
@@ -133,7 +134,7 @@ test('fetched from an ender chest, wherever it was filled', async () => {
 test('no chest known and none close: refused as before', async () => {
     const { game, executor, outcomes } = setup();
     game.inv = { oak_log: 4 };
-    await executor.submit('replace', [{ type: 'store', items: ['oak_log'], count: 4 }]);
+    await executor.submit('replace', [{ type: 'store', items: ['oak_log'], count: 4, into: null, player: null }]);
     await executor.settled();
     assert.deepEqual(outcomes(), ['blocked']);
 });
@@ -268,4 +269,61 @@ test('what only a chest can give is promised when the bot knows the chest, and r
     // And not when a rule keeps it out of reach.
     known.addRule({ item: 'saddle', area: null, allowed: false });
     assert.equal(ask(known).ok, false);
+});
+
+// ---- a chest chosen to store into -------------------------------------------------
+
+const storeInto = (into: string | null, item: ItemName, count: number): Task => ({ type: 'store', items: [item], count, into, player: 'louis' });
+
+test('stored into the ender chest asked for, not into the ordinary chest that is nearer', async () => {
+    const { game, containers, executor, outcomes, remember } = setup();
+    game.chest = {}; // an ordinary chest right by the bot
+    remember(farChest, {}, 'ender_chest');
+    game.inv = { diamond: 3 };
+    await executor.submit('replace', [storeInto('ender', 'diamond', 3)]);
+    await executor.settled();
+    assert.deepEqual(outcomes(), ['done']);
+    assert.deepEqual(game.chest, {}, 'the chest at hand is left alone');
+    assert.deepEqual(containers.ender, { diamond: 3 });
+    assert.equal(game.inv.diamond, undefined);
+});
+
+test('no ender chest known: refused, and the ordinary one is not used instead', async () => {
+    const { game, executor, outcomes } = setup();
+    game.chest = {};
+    game.inv = { diamond: 3 };
+    await executor.submit('replace', [storeInto('ender', 'diamond', 3)]);
+    await executor.settled();
+    assert.deepEqual(outcomes(), ['blocked']);
+    assert.deepEqual(game.chest, {});
+    assert.equal(game.inv.diamond, 3);
+});
+
+test('stored into the chest nearest to a place that was named', async () => {
+    const { game, executor, outcomes, places, remember } = setup();
+    places.set('home', { x: 200, y: 64, z: 200 });
+    remember({ x: 203, y: 64, z: 201 }, {});
+    remember({ x: 40, y: 64, z: 0 }, {});
+    game.inv = { oak_log: 5 };
+    await executor.submit('replace', [storeInto('home', 'oak_log', 5)]);
+    await executor.settled();
+    assert.deepEqual(outcomes(), ['done']);
+    assert.deepEqual(game.vaults.get('203,64,201')?.items, { oak_log: 5 });
+    assert.deepEqual(game.vaults.get('40,64,0')?.items, {});
+});
+
+test('the model is told when the chest it names is not one the bot knows', () => {
+    const game = new FakeGame();
+    const ask = (into: string | null, containers?: FakeContainers, known: string[] = []) =>
+        validateTurn({ queue: 'replace', tasks: [{ type: 'store', item: 'diamond', count: 2, into }], stance: 'keep', remember: [], reply: '' } as unknown as Turn, { data, world: game, player: 'louis', knownPlaces: known, hasRoom: false, ...(containers ? { containers } : {}) });
+    const none = new FakeContainers();
+    const refused = ask('ender', none);
+    assert.ok(!refused.ok && refused.errors.join(' ').includes('ender chest'));
+    const knows = new FakeContainers();
+    knows.opened({ block: 'ender_chest', at: { x: 1, y: 64, z: 1 }, dimension: 'overworld', items: {} });
+    const fine = ask('Ender Chest', knows);
+    assert.ok(fine.ok && fine.tasks[0]?.type === 'store' && fine.tasks[0].into === 'ender');
+    assert.ok(ask(null, none).ok, 'an ordinary chest needs nothing known');
+    assert.ok(!ask('nowhere_known', none).ok);
+    assert.ok(ask('home', none, ['home']).ok);
 });

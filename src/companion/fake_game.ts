@@ -224,7 +224,7 @@ export class FakeGame implements Skills, WorldView {
         });
     }
 
-    store(item: ItemName, count: number, at: Position | null = null) {
+    store(item: ItemName, count: number, at: Position | null = null, only = false) {
         return this.attempt(`store ${item}`, () => {
             const vault = at ? this.vaults.get(`${at.x},${at.y},${at.z}`) : undefined;
             if (at && vault) {
@@ -234,7 +234,7 @@ export class FakeGame implements Skills, WorldView {
                 this.hooks?.seen({ block: vault.block, at, dimension: 'overworld', items: { ...vault.items } });
                 return;
             }
-            if (!this.chest) return;
+            if (!this.chest || only) return;
             this.add(item, -count);
             this.chest[item] = (this.chest[item] ?? 0) + count;
         });

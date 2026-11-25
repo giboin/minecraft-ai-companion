@@ -36,7 +36,7 @@ import type {
     WorldView,
 } from '../types.ts';
 import { indexOf, knowledgeOf } from './knowledge.ts';
-import { type Action, AIR, all, type Atom, atoms, type Condition, count, has, held, holds, key, type Knowledge, neighbours, type State, unmet } from './model.ts';
+import { type Action, AIR, all, type Atom, atoms, type Condition, count, dist, has, held, holds, key, type Knowledge, neighbours, type State, unmet } from './model.ts';
 import { actionKey, describeAction, keepCourse, STAYS_PUT, searchFor as lookingFor, stepInfo, subjectOf, waterFirst, withoutChurn } from './actions.ts';
 import { perceive } from './perception.ts';
 import { plan } from './planner.ts';
@@ -652,6 +652,7 @@ export class Engine {
                 return this.hand(task.items, task.count, { player: task.player }, run);
             }
             case 'store':
+                if (task.into !== null) return this.storeInto(task, run);
                 // A chest close by, or one remembered from before: any will do, the ender ones too.
                 if (!world.chestNearby() && this.deps.containers.containers(world.whereabouts().dimension).length === 0) return Promise.resolve(blocked('no_chest', 'chest'));
                 return this.hand(task.items, task.count, 'chest', run);
@@ -846,6 +847,50 @@ export class Engine {
             area = { dimension, at, radius: task.place === 'player' ? PLAYER_RADIUS : PLACE_RADIUS };
         }
         containers.addRule({ item: task.item, area, allowed: task.allowed });
+        return 'done';
+    }
+
+    /**
+     * Store into a chosen chest, and no other: an ender chest the bot knows, the chest at the player's side, or the one nearest to a
+     * place. The walk there, the finding of the chest and the deposit are done here rather than planned: what the player named is
+     * the one chest that will do.
+     */
+    private async storeInto(task: Extract<Task, { type: 'store' }>, run: Run): Promise<Verdict> {
+        const { world, places, skills, containers } = this.deps;
+        let at: Position | null = null;
+        let subject = 'chest';
+        if (task.into === 'ender') {
+            const here = world.position();
+            const ender = containers.containers(world.whereabouts().dimension).filter(record => record.block === 'ender_chest').sort((a, b) => dist(a.at, here) - dist(b.at, here))[0];
+            if (!ender) return blocked('no_chest', 'ender chest');
+            at = ender.at;
+            subject = 'ender chest';
+        } else {
+            const near = task.into === 'player' ? (task.player ? world.playerPosition(task.player) : null) : (places.get(task.into ?? '') ?? null);
+            if (!near) return blocked(task.into === 'player' ? 'player_not_found' : 'unknown_place', task.into === 'player' ? (task.player ?? 'player') : (task.into ?? 'place'));
+            subject = task.into ?? 'chest';
+            const arrival = await this.pursue({ kind: 'near', to: { pos: near }, within: ARRIVAL_DISTANCE }, run, { subject });
+            if (arrival !== 'done') return arrival;
+            at = world.containersAround(near, task.into === 'player' ? PLAYER_RADIUS * 2 : PLACE_RADIUS)[0]?.at ?? null;
+            if (!at) return blocked('no_chest', subject);
+        }
+        const inventory = world.inventory();
+        const names = task.items === 'all' ? Object.keys(inventory) : task.items;
+        let remaining = task.count ?? Infinity;
+        let stored = 0;
+        for (const item of names) {
+            const kept = task.items === 'all' && CROPS.some(crop => crop.plot !== null && crop.seed === item) ? SEED_RESERVE : 0;
+            const amount = Math.min((inventory[item] ?? 0) - kept, remaining);
+            if (amount <= 0) continue;
+            const before = world.inventory()[item] ?? 0;
+            const outcome = await this.gesture(run, () => skills.store(item, amount, at, true));
+            if (!outcome) return 'cancelled';
+            if (outcome.code) return blocked(outcome.code, subject, outcome.log);
+            const put = before - (world.inventory()[item] ?? 0);
+            stored += put;
+            remaining -= put;
+        }
+        if (stored === 0) return blocked('nothing_to_give', task.items === 'all' ? 'inventory' : (task.items[0] ?? ''));
         return 'done';
     }
 
