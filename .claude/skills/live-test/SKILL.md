@@ -49,6 +49,12 @@ false andy`, a few hundred blocks from the last spot.
   the MindServer socket (port 8080). The agent restarts and resumes its persisted queue; the journal
   shows `restart`, `exit`, a new `session`, and `resumed_mid_task` when a task was running.
 
+- A player in sight (for `give`, "at my side", `store` into the player's chest): `ask.ts` only talks as a name, it puts nobody in
+  the world. Log a probe in (mineflayer, `auth: "offline"`, a name other than the real player's: that one is taken), `/tp` it
+  beside the bot and send with `--as <name>`.
+- A double chest by `/setblock`: for `facing=south` the `left` half is at x+1 of the `right` one (else the game opens two single
+  chests); the `Items` slots of each half run 0 to 26.
+
 ## Looking at the world from outside the bot
 
 `node scripts/scout.ts` joins as a second player, a spectator, answers one question and leaves

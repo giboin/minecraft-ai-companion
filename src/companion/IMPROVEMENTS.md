@@ -56,21 +56,14 @@ chest (`store` with `into`), looking into an ender chest by name.
 **Not checked, in the order to do it:**
 
 1. The interface as drawn in a browser: its data path was checked (`get-settings` / `set-agent-settings` with the messages the form sends).
-2. The chests, what the live runs did not cover: `reserve` on a chest at the player's side, `store` into a chest by a place or at
-   the player's side, fetching from an ender chest, a chest emptied by the player between two visits. Checked since: a double
-   chest (read whole, 54 slots, and part of an amount taken from it), a barrel, `reserve` on a place (the plan leaves the chests
-   there), the switch `bot_takes_from_chests` off (the plan no longer fetches, an explicit `take` still works). To set a double
-   chest up with `/setblock`: for `facing=south` the `left` half is at the east (x+1) of the `right` one, else the game opens two
-   single chests; slots of each half run 0 to 26. `ask.ts`'s player is not in the game: anything that needs the player in sight
-   (`give`, "at my side", "here") cannot be tried that way, only with a real player.
-3. Versions other than 26.1. Checked against the data of the game: the placement of every kind (salt, spacing, range) in the
+2. Versions other than 26.1. Checked against the data of the game: the placement of every kind (salt, spacing, range) in the
    jars of 26.1 and 26.3, 19 of 19 once the buried treasure is left out (`scripts/check-seed-config.mjs <jar> <version>`), and
    the order of features behind the dungeons, the same in 26.3. Not checked: 26.2 (no jar here), the mapping of 1.21.5 to
    1.21.11 to the fork's versions (a guess), anything older, the terrain and biomes in 26.3 (the dungeon figures are 26.1's).
    Slime chunks against chunkbase.com (needs a browser: a list was given to the user to compare).
-4. A seed typed as words rather than a number (hash tested against Java's, not in game); the biomes of the fork (only its structures
+3. A seed typed as words rather than a number (hash tested against Java's, not in game); the biomes of the fork (only its structures
    and placements were compared).
-5. A structure asked for in a version that lacks it can reach an `exit()` of the library: never triggered, not known
+4. A structure asked for in a version that lacks it can reach an `exit()` of the library: never triggered, not known
    whether it would end the module or the bot.
 
 The test world carries what the live runs left: a shaft 87 blocks deep at (1185, 14..101, 1649), a few galleries in the village at
