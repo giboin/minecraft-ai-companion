@@ -11,7 +11,7 @@ export function describeRecord(event: MonitorRecord): string | null {
             const { turn } = event;
             // Arguments of a pattern are an object: printed as JSON, not as "[object Object]".
             const tasks = turn.tasks.map(t => Object.values(t).filter(v => v !== null).map(v => (typeof v === 'object' ? JSON.stringify(v) : String(v))).join(' ')).join(', ');
-            return `LLM (${event.trigger}) queue=${turn.queue} stance=${turn.stance} tasks=[${tasks}]${turn.remember.length ? ` remember=${JSON.stringify(turn.remember)}` : ''}`;
+            return `LLM (${event.trigger}) queue=${turn.queue} stance=${turn.stance} tasks=[${tasks}]${turn.remember.length ? ` remember=${JSON.stringify(turn.remember)}` : ''} in ${event.took} ms`;
         }
         case 'rejected':
             return `rejected: ${event.errors.join(' ')}`;

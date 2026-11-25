@@ -56,7 +56,8 @@ export interface CompanionOptions {
 
 export type ObserverEvent =
     | ExecutorEvent
-    | { readonly type: 'turn'; readonly trigger: 'player' | 'report'; readonly turn: Turn }
+    /** `took`: milliseconds the model spent writing the turn, the reading of the message apart (see `decision`). */
+    | { readonly type: 'turn'; readonly trigger: 'player' | 'report'; readonly turn: Turn; readonly took: number }
     | { readonly type: 'rejected'; readonly errors: readonly string[] }
     /** What a player's message was read as before the turn was written; `unclear` when the turn was held to nothing. */
     | { readonly type: 'decision'; readonly reading: string; readonly confidence: number; readonly probabilities: Readonly<Record<string, number>>; readonly took: number }
@@ -383,13 +384,14 @@ export class Companion {
                     if (read) trigger = { ...trigger, read };
                     const limits = read ? limitsOf(read.reading, this.executor.state().queue.length > 0) : null;
                     // Held to what was read by the schema alone: a model that is not is asked again, never trusted to hold the line.
+                    const started = Date.now();
                     const turn =
                         read && limits && read.reading !== 'unclear'
                             ? await this.brain.think(this.thinkInput(read.reading), controller.signal, narrowTurn(this.brain.turnSchema, limits), false)
                             : await this.brain.think(this.thinkInput(), controller.signal, this.reportTurn(trigger));
                     // A newer player message arrived while generating: this answer is stale.
                     if (controller.signal.aborted) continue;
-                    await this.apply(turn, trigger);
+                    await this.apply(turn, trigger, Date.now() - started);
                 } catch (err) {
                     if (err instanceof AbortedError || controller.signal.aborted) continue;
                     console.error('Companion: the LLM call failed:', err);
@@ -527,7 +529,7 @@ export class Companion {
 
     // ---- applying a turn ---------------------------------------------------------
 
-    private async apply(turn: Turn, trigger: Trigger): Promise<void> {
+    private async apply(turn: Turn, trigger: Trigger, took: number): Promise<void> {
         const { history, memory, data, world, name } = this.options;
         const validation = validateTurn(turn, {
             data,
@@ -545,7 +547,7 @@ export class Companion {
             ...(this.options.patterns ? { patterns: this.options.patterns } : {}),
         });
 
-        this.options.observe?.({ type: 'turn', trigger: trigger.kind, turn });
+        this.options.observe?.({ type: 'turn', trigger: trigger.kind, turn, took });
         if (!validation.ok) {
             // Refused for the third time: no more tries. What it says goes to the player in its own
             // words rather than the refusal, which is written for the model, unless it still sent
