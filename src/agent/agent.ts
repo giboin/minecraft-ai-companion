@@ -8,6 +8,7 @@ import { createGameData } from '../companion/game_data.ts';
 import { DEFAULT_LIBRARY, loadLibrary } from '../companion/patterns/library.ts';
 import type { CompanionBot } from '../companion/compositions.ts';
 import { Memory } from '../companion/memory.ts';
+import { createRanker, type Ranker } from '../companion/embeddings.ts';
 import { createWiki } from '../companion/wiki.ts';
 import { createSeed, parseSeed } from '../companion/seed.ts';
 import { openWorld, type Structures } from '../companion/seed_wasm.ts';
@@ -210,7 +211,7 @@ export class Agent {
             memory,
             seed: this.createSeedTools(),
             // The pages are shared by the bots: what the wiki says does not depend on who asks.
-            wiki: settings.wiki === false ? null : createWiki({ dir: './bots/_wiki' }),
+            wiki: settings.wiki === false ? null : createWiki({ dir: './bots/_wiki', ...this.embeddingRanker() }),
             history: this.history,
             model: this.prompter.chat_model as ChatModel,
             // On unless the profile says no, and only with a model whose first token can be read.
@@ -223,6 +224,18 @@ export class Agent {
             // The monitor journals every event and sends it on to the MindServer (scripts/ask.ts).
             observe: event => this.monitor?.observe(event),
         });
+    }
+
+    /**
+     * Which sections of a wiki page answer a question is told by meaning when the chat model is served by
+     * LM Studio, which serves an embedding model too (`embedding_model` in the profile, the nomic one by default).
+     * Anywhere else the sections are chosen by the words they share: a little worse, and nothing to set up.
+     */
+    private embeddingRanker(): { rank?: Ranker } {
+        const chat = this.prompter.chat_model as unknown as { constructor: { prefix?: string }; openai?: { baseURL?: string } };
+        const baseURL = chat.openai?.baseURL;
+        if (chat.constructor.prefix !== 'lmstudio' || !baseURL) return {};
+        return { rank: createRanker({ baseURL, model: (this.profile as { embedding_model?: string }).embedding_model ?? 'text-embedding-nomic-embed-text-v1.5' }) };
     }
 
     /**

@@ -9,6 +9,7 @@
 // in memory, for a week: a lookup the second time costs nothing and works offline.
 import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { Ranker } from './embeddings.ts';
 
 export interface WikiRequest {
     /** The title of the page, in English: "Axolotl", "Nether portal". */
@@ -92,18 +93,29 @@ function cut(text: string, length: number): string {
     return end > length / 2 ? head.slice(0, end + 1) : `${head.trimEnd()}…`;
 }
 
-/**
- * What of the page answers `about`: the introduction, then the sections that share most words
- * with it (those of the title weigh more), within `length` characters. Worked out in code, not
- * by the model: it costs nothing, and the same page gives the same excerpt.
- */
-export function excerptOf(text: string, about: string, length = EXCERPT_LENGTH): { text: string; sections: string[] } {
-    const wanted = wordsOf(about);
+/** The sections a player may ask about: the page cleaned, without those that say nothing of use, and the introduction apart. */
+export function candidates(text: string): { intro: Section | undefined; rest: Section[] } {
     const all = sections(clean(text)).filter(section => !SKIPPED.test(section.title));
     const intro = all.find(section => section.title === 'Intro');
-    const scored = all
-        .filter(section => section !== intro)
+    return { intro, rest: all.filter(section => section !== intro) };
+}
+
+/** What a section is shown to an embedding model as: its title and how it starts. */
+export const asText = (section: Section): string => `${section.title}. ${section.body}`;
+
+/**
+ * What of the page answers `about`: the introduction, then the sections closest to it, within
+ * `length` characters. `similarity` (one score per section of `candidates(text).rest`, from an
+ * embedding model) says which; without it, the sections that share most words with `about` do,
+ * those of the title weighing more. Worked out in code, not by the model's own words: the same
+ * page gives the same excerpt.
+ */
+export function excerptOf(text: string, about: string, length = EXCERPT_LENGTH, similarity?: readonly number[]): { text: string; sections: string[] } {
+    const wanted = wordsOf(about);
+    const { intro, rest } = candidates(text);
+    const scored = rest
         .map((section, order) => {
+            if (similarity?.length === rest.length) return { section, order, score: similarity[order]! };
             const inBody = [...wordsOf(section.body)].filter(word => wanted.has(word)).length;
             const inTitle = [...wordsOf(section.title)].filter(word => wanted.has(word)).length;
             return { section, order, score: inBody + 3 * inTitle };
@@ -135,7 +147,12 @@ export interface WikiOptions {
     readonly fetch?: typeof globalThis.fetch;
     readonly now?: () => number;
     readonly timeoutMs?: number;
+    /** Says which sections answer the request, by meaning. Left out, or failing: by the words they share. */
+    readonly rank?: Ranker;
 }
+
+/** More than this many sections, and the first ones are the page's main ones. */
+const MAX_RANKED = 40;
 
 const slug = (key: string): string => key.replace(/[^a-z0-9]+/g, '-').slice(0, 80);
 const normalise = (title: string): string => title.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -199,12 +216,27 @@ export function createWiki(options: WikiOptions = {}): Wiki {
         return { title: found.title ?? title, text: found.extract.slice(0, MAX_PAGE_LENGTH) };
     }
 
+    /** The excerpt of a page for a request, the sections chosen by meaning when there is a way to. */
+    async function excerpt(stored: { title: string; text: string }, { page: wanted, about }: WikiRequest, cached: boolean, signal?: AbortSignal): Promise<Excerpt> {
+        let similarity: number[] | undefined;
+        if (options.rank) {
+            const { rest } = candidates(stored.text);
+            try {
+                if (rest.length > 1) similarity = [...(await options.rank(`${about} ${wanted}`, rest.slice(0, MAX_RANKED).map(asText), signal)), ...rest.slice(MAX_RANKED).map(() => -1)];
+            } catch {
+                // No embedding model, or too slow: the words decide.
+            }
+        }
+        return { page: stored.title, ...excerptOf(stored.text, about, EXCERPT_LENGTH, similarity), cached };
+    }
+
     return {
-        async lookup({ page: wanted, about }, signal) {
+        async lookup(request, signal) {
+            const { page: wanted, about } = request;
             const key = normalise(wanted);
             if (key === '') return null;
             const stored = await read(key);
-            if (stored && now() - stored.at < MAX_AGE_MS) return { page: stored.title, ...excerptOf(stored.text, about), cached: true };
+            if (stored && now() - stored.at < MAX_AGE_MS) return excerpt(stored, request, true, signal);
             try {
                 let found = await page(wanted, signal);
                 if (!found) {
@@ -214,10 +246,10 @@ export function createWiki(options: WikiOptions = {}): Wiki {
                 }
                 if (!found) return null;
                 await write(key, { ...found, at: now() });
-                return { page: found.title, ...excerptOf(found.text, about), cached: false };
+                return await excerpt(found, request, false, signal);
             } catch (err) {
                 // A week-old page beats none when the wiki cannot be reached.
-                if (stored && !signal?.aborted) return { page: stored.title, ...excerptOf(stored.text, about), cached: true };
+                if (stored && !signal?.aborted) return excerpt(stored, request, true, signal);
                 throw err;
             }
         },

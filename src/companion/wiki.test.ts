@@ -130,6 +130,15 @@ describe('the wiki', () => {
         assert.ok(files.includes('page-101.json'));
     });
 
+    it('chooses the sections by meaning when it can, and by words when the ranker fails', async () => {
+        const { get } = fakeFetch({ axolotl: { title: 'Axolotl', extract: AXOLOTL } });
+        // Scores follow the order of the sections kept: Spawning, Behavior, Breeding.
+        const byMeaning = await createWiki({ fetch: get, rank: async () => [0.1, 0.9, 0.2] }).lookup({ page: 'Axolotl', about: 'breeding' });
+        assert.deepEqual(byMeaning?.sections.slice(0, 2), ['Intro', 'Behavior']);
+        const byWords = await createWiki({ fetch: get, rank: async () => Promise.reject(new Error('no model')) }).lookup({ page: 'Axolotl', about: 'breeding' });
+        assert.deepEqual(byWords?.sections.slice(0, 2), ['Intro', 'Breeding']);
+    });
+
     it('gives up when told to', async () => {
         const controller = new AbortController();
         controller.abort();
