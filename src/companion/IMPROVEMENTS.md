@@ -63,8 +63,6 @@ chest (`store` with `into`), looking into an ender chest by name.
    Slime chunks against chunkbase.com (needs a browser: a list was given to the user to compare).
 3. A seed typed as words rather than a number (hash tested against Java's, not in game); the biomes of the fork (only its structures
    and placements were compared).
-4. A structure asked for in a version that lacks it can reach an `exit()` of the library: never triggered, not known
-   whether it would end the module or the bot.
 
 The test world carries what the live runs left: a shaft 87 blocks deep at (1185, 14..101, 1649), a few galleries in the village at
 (753, 81, 1189) where two test chests stood (water now runs into one of the cells), and a bot whose inventory and memory were

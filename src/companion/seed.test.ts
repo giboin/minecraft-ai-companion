@@ -76,3 +76,13 @@ test('the way to go, as a player says it: north is towards smaller z, east towar
     assert.equal(compass(752 - 935, 1184 - 1713), 'north');
     assert.equal(compass(-183, -300), 'north-west');
 });
+
+test('a structure the module traps on is dropped, not thrown: the player is told nothing was found', () => {
+    const broken = {
+        kinds: [{ name: 'stronghold', dimension: 'overworld' }],
+        locate: () => { throw new RangeError('memory access out of bounds'); },
+    } as unknown as Parameters<typeof createSeed>[1];
+    const tools = createSeed(42n, broken);
+    assert.equal(tools.locate('stronghold', { x: 0, z: 0 }, 1000), null);
+    assert.ok(!tools.kinds().includes('stronghold'));
+});

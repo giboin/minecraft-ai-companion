@@ -133,7 +133,14 @@ export function createSeed(seed: bigint, structures: Structures | null = null): 
             // Where the spot is in the dimension of the structure: the nether is eight times smaller, the end has the one island to start from.
             const scale = (name: string) => (name === 'the_nether' ? NETHER_SCALE : 1);
             const start = dimension === from ? near : dimension === 'the_end' ? { x: 0, z: 0 } : { x: (near.x * scale(from)) / scale(dimension), z: (near.z * scale(from)) / scale(dimension) };
-            const found = structures.locate(kind, start.x, start.z, Math.max(1, Math.round(radius / scale(dimension))));
+            let found: ReturnType<Structures['locate']>;
+            try {
+                found = structures.locate(kind, start.x, start.z, Math.max(1, Math.round(radius / scale(dimension))));
+            } catch {
+                // The module trapped (the stronghold of 1.16 does): a kind it cannot work out is no longer offered, and says nothing is found.
+                dimensionOf.delete(kind);
+                return null;
+            }
             if (!found) return null;
             const away = Math.hypot(found.x - start.x, found.z - start.z) * scale(dimension);
             const estimate = ESTIMATES[kind];
