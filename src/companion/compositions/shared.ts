@@ -261,6 +261,18 @@ export function containersInRange(bot: CompanionBot) {
     return bot.findBlocks({ matching: ids, maxDistance: CHEST_RANGE, count: 8 });
 }
 
+/** The containers within `radius` of a point (the bot when null), nearest first, with their block. */
+export function containersNear(bot: CompanionBot, point: Vec3 | null, radius: number, count = 8): { block: string; at: Position }[] {
+    const around = point ?? bot.entity.position;
+    const ids = CONTAINERS.flatMap(name => bot.registry.blocksByName[name]?.id ?? []);
+    return bot
+        .findBlocks({ matching: ids, maxDistance: radius, count, point: around })
+        .map(found => ({ block: bot.blockAt(found)?.name ?? '', at: { x: found.x, y: found.y, z: found.z }, away: found.distanceTo(around) }))
+        .filter(found => found.block !== '')
+        .sort((a, b) => a.away - b.away)
+        .map(({ block, at }) => ({ block, at }));
+}
+
 export function held(bot: CompanionBot, item: ItemName): number {
     return bot.inventory.items().reduce((sum, stack) => sum + (stack.name === item ? stack.count : 0), 0);
 }

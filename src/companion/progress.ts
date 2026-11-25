@@ -41,6 +41,7 @@ const REASONS: Readonly<Record<TaskBlockReason, string>> = {
     no_chest: 'there is no chest nearby',
     chest_full: 'the nearby chests are full',
     chest_gone: 'the chest I counted on is not there any more',
+    not_in_chest: 'there is no {subject} in that chest',
     reserved: 'I was told not to take {subject} out of that chest',
     player_not_found: '{subject} is not in sight',
     missing_blocks: 'I am {subject} blocks short',
@@ -86,6 +87,8 @@ export function describeTask(task: Task): string {
             return `go to ${task.place}`;
         case 'mark':
             return `remember this place as ${task.place}`;
+        case 'take':
+            return `${task.items === null ? 'look into' : `take ${task.count ?? 'all the'} ${itemsLabel(task.items)} out of`} ${task.place === null ? 'the nearest chest' : task.place === 'player' ? 'the chest at your side' : `the chest at ${task.place}`}`;
         case 'reserve':
             return `${task.allowed ? 'allow' : 'forbid'} taking ${task.item ?? 'anything'} out of ${task.place === null ? 'any chest' : task.place === 'player' ? 'the chest at your side' : `the chests around ${task.place}`}`;
         case 'explore':
@@ -230,6 +233,8 @@ export function activityAfter(activity: Activity | null, event: ExecutorEvent, n
             const { held: _held, ...rest } = activity;
             return rest;
         }
+        case 'chest_opened':
+            return activity;
     }
 }
 

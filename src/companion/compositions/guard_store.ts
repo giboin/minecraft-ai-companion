@@ -137,7 +137,7 @@ export async function store(bot: CompanionBot, item: ItemName, count: number, at
  * answered before anything is opened. A container that holds less than was counted on is not a
  * failure: what it holds is told to the hooks, and the next plan is worked out from that.
  */
-export async function take(bot: CompanionBot, item: ItemName, count: number, at: Position, hooks?: ContainerHooks): Promise<FailureCode | undefined> {
+export async function take(bot: CompanionBot, item: ItemName | null, count: number, at: Position, hooks?: ContainerHooks, told = false): Promise<FailureCode | undefined> {
     const dimension = dimensionOf(bot);
     const block = bot.blockAt(vec(at));
     if (!block || !CONTAINER_BLOCKS.includes(block.name)) {
@@ -145,7 +145,8 @@ export async function take(bot: CompanionBot, item: ItemName, count: number, at:
         skills.log(bot, 'The chest I counted on is not there any more.');
         return 'chest_gone';
     }
-    if (hooks && !hooks.may({ block: block.name, at, dimension }, item)) {
+    // The player pointed at this chest in person: it is theirs to open to the bot, whatever was said before.
+    if (item !== null && !told && hooks && !hooks.may({ block: block.name, at, dimension }, item)) {
         skills.log(bot, `I may not take ${item} out of that ${block.name}.`);
         return 'reserved';
     }
@@ -154,7 +155,7 @@ export async function take(bot: CompanionBot, item: ItemName, count: number, at:
     const container = await bot.openContainer(block);
     let taken = 0;
     try {
-        for (const stack of container.containerItems().filter(s => s.name === item)) {
+        for (const stack of item === null ? [] : container.containerItems().filter(s => s.name === item)) {
             if (taken >= count) break;
             const amount = Math.min(stack.count, count - taken);
             try {
@@ -168,6 +169,6 @@ export async function take(bot: CompanionBot, item: ItemName, count: number, at:
     } finally {
         container.close();
     }
-    skills.log(bot, taken > 0 ? `Took ${taken} ${item} from the ${block.name}.` : `There was no ${item} in the ${block.name}.`);
+    skills.log(bot, item === null ? `Looked into the ${block.name}.` : taken > 0 ? `Took ${taken} ${item} from the ${block.name}.` : `There was no ${item} in the ${block.name}.`);
     return undefined;
 }

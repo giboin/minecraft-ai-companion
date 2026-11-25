@@ -133,7 +133,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
                 return received || bot.interrupt_code ? undefined : 'not_received';
             }),
         store: (item, count, at) => act('store', MINUTES.short, () => gestures.store(bot, item, count, at, containers)),
-        take: (item, count, at) => act('take', MINUTES.short, () => gestures.take(bot, item, count, at, containers)),
+        take: (item, count, at, told = false) => act('take', MINUTES.short, () => gestures.take(bot, item, count, at, containers, told)),
         goToPlayer: player =>
             act('come', MINUTES.short, async () => {
                 if (playerMissing(player)) return 'player_not_found';
@@ -281,6 +281,7 @@ export function createWorldView(agent: AgentHandle): WorldView {
                 });
         },
         chestNearby: () => gestures.containersInRange(bot).length > 0,
+        containersAround: (near, radius) => gestures.containersNear(bot, near ? new Vec3(near.x, near.y, near.z) : null, radius),
         facing() {
             // mineflayer: yaw 0 looks north (-z) and grows counter-clockwise.
             const dx = -Math.sin(bot.entity.yaw);

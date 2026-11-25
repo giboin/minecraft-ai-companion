@@ -240,18 +240,20 @@ export class FakeGame implements Skills, WorldView {
         });
     }
 
-    take(item: ItemName, count: number, at: Position) {
-        return this.attempt(`take ${item}`, () => {
+    take(item: ItemName | null, count: number, at: Position, told = false) {
+        return this.attempt(`take ${item ?? 'a look'}`, () => {
             const vault = this.vaults.get(`${at.x},${at.y},${at.z}`);
             if (!vault) {
                 this.hooks?.gone(at, 'overworld');
                 return;
             }
-            if (this.hooks && !this.hooks.may({ block: vault.block, at, dimension: 'overworld' }, item)) return;
+            if (item !== null && !told && this.hooks && !this.hooks.may({ block: vault.block, at, dimension: 'overworld' }, item)) return;
             this.here = at;
-            const taken = Math.min(count, vault.items[item] ?? 0);
-            this.add(item, taken);
-            vault.items[item] = (vault.items[item] ?? 0) - taken;
+            if (item !== null) {
+                const taken = Math.min(count, vault.items[item] ?? 0);
+                this.add(item, taken);
+                if (taken > 0) vault.items[item] = (vault.items[item] ?? 0) - taken;
+            }
             this.hooks?.seen({ block: vault.block, at, dimension: 'overworld', items: { ...vault.items } });
         });
     }
@@ -472,6 +474,18 @@ export class FakeGame implements Skills, WorldView {
             if (placed) return !data.isWalkThrough(placed);
             return !this.isOpen(cell);
         }).length;
+    }
+    containersAround(near: Position | null, radius: number) {
+        const from = near ?? this.here;
+        return [...this.vaults.entries()]
+            .map(([key, vault]) => {
+                const [x = 0, y = 0, z = 0] = key.split(',').map(Number);
+                return { block: vault.block, at: { x, y, z } };
+            })
+            .map(found => ({ ...found, away: Math.hypot(found.at.x - from.x, found.at.y - from.y, found.at.z - from.z) }))
+            .filter(found => found.away <= radius)
+            .sort((a, b) => a.away - b.away)
+            .map(({ block, at }) => ({ block, at }));
     }
     chestNearby() {
         return this.chest !== null;

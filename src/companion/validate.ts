@@ -549,6 +549,27 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             const place = placeKey(request.place);
             return place.length > 0 ? { type: 'mark', place } : 'mark needs a place name.';
         }
+        case 'take': {
+            if (request.count !== null && request.count < 1) return 'count must be at least 1.';
+            let items: readonly ItemName[] | null = null;
+            if (request.item !== null && request.item.trim().length > 0) {
+                const resolved = resolveItem(request.item, data);
+                if (!resolved.ok) return unknownItem(request.item, resolved.suggestions);
+                items = resolved.items;
+            }
+            let place: string | null = null;
+            if (request.place !== null && request.place.trim().length > 0) {
+                if (request.place.trim().toLowerCase() === 'player') {
+                    if (!player) return 'take with "place":"player" needs a player at whose side the chest is, and nobody is talking to me.';
+                    place = 'player';
+                } else {
+                    const resolved = resolvePlace(request.place, context);
+                    if (!resolved.ok) return resolved.error;
+                    place = resolved.place;
+                }
+            }
+            return { type: 'take', items, count: request.count, place, player: player ?? null };
+        }
         case 'reserve': {
             const hasItem = request.item !== null && request.item.trim().length > 0;
             const hasPlace = request.place !== null && request.place.trim().length > 0;

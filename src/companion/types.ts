@@ -125,6 +125,13 @@ type Work =
      * A rule on what may be taken out of chests (see chests.ts): an item anywhere, the chests around
      * a place, or both. `player` is whoever said it, for "this chest" (the one at their side).
      */
+    /**
+     * Go to a chest, open it, and take `items` out of it (`count` of them, null for all there is), or
+     * only look inside when `items` is null. The chest is the nearest to a place, to the player (the
+     * one at their side), or to the bot. Asked for by the player in person, so no rule on chests is
+     * consulted: it is the player's chest and word.
+     */
+    | { readonly type: 'take'; readonly items: readonly ItemName[] | null; readonly count: number | null; readonly place: string | null; readonly player: string | null }
     | { readonly type: 'reserve'; readonly item: ItemName | null; readonly place: string | null; readonly allowed: boolean; readonly player: string | null }
     | { readonly type: 'explore' }
     /** Feed adults of a kind in pairs so that they breed. */
@@ -240,6 +247,8 @@ export type FailureCode =
     | 'chest_gone'
     /** A rule says the bot may not take that out of that chest. */
     | 'reserved'
+    /** The player asked for something out of a chest that does not hold it. */
+    | 'not_in_chest'
     | 'player_not_found'
     | 'unreachable'
     /** Items were tossed towards the player, who did not pick them up. */
@@ -300,6 +309,8 @@ export type TaskReport =
       };
 
 export type ExecutorEvent =
+    /** A chest the player pointed at was opened: what it holds now, for the player to be told. */
+    | { readonly type: 'chest_opened'; readonly block: string; readonly items: Readonly<Record<string, number>> }
     | { readonly type: 'task_started'; readonly task: Task }
     | { readonly type: 'step_started'; readonly step: StepInfo }
     /** The plan changed: its first steps in words, and how many there are in all. */
@@ -377,8 +388,11 @@ export interface Skills {
     give(player: string, item: ItemName, count: number): Promise<SkillOutcome>;
     /** Put the item in the containers around, or in the one at `at` when given (the bot walks there first). */
     store(item: ItemName, count: number, at: Position | null): Promise<SkillOutcome>;
-    /** Walk to the container at `at` and take up to `count` of the item out of it. */
-    take(item: ItemName, count: number, at: Position): Promise<SkillOutcome>;
+    /**
+     * Walk to the container at `at` and take up to `count` of the item out of it; with no item,
+     * only look inside. `told`: the player asked for this one in person, no rule is consulted.
+     */
+    take(item: ItemName | null, count: number, at: Position, told?: boolean): Promise<SkillOutcome>;
     goToPlayer(player: string): Promise<SkillOutcome>;
     /** Walk to a position, stopping within this many blocks of it. */
     goTo(position: Position, within: number): Promise<SkillOutcome>;
@@ -415,6 +429,8 @@ export interface WorldView {
     /** Hostile mobs within this range. */
     threats(range: number): { readonly id: number; readonly kind: MobName; readonly position: Position }[];
     chestNearby(): boolean;
+    /** The containers within `radius` of a position (of the bot when null), nearest first: what a player means by "that chest". */
+    containersAround(near: Position | null, radius: number): readonly { readonly block: string; readonly at: Position }[];
     vitals(): Vitals;
     facing(): Facing;
     /** Name of the block at a position, null when the area is not loaded. */

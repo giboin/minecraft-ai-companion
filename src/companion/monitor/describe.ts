@@ -1,5 +1,6 @@
 // One record of the monitor as one line of text: what scripts/ask.ts prints live and
 // scripts/events.ts prints from the journal.
+import { chestContents } from '../chests.ts';
 import type { Task } from '../types.ts';
 import type { MonitorRecord } from './monitor.ts';
 
@@ -37,6 +38,8 @@ export function describeRecord(event: MonitorRecord): string | null {
             return `filling: ${event.remaining} blocks to put back`;
         case 'sheltering':
             return `sheltering: ${event.why}`;
+        case 'chest_opened':
+            return `${event.block} opened: ${chestContents(event.items)}`;
         case 'task_finished': {
             const { report } = event;
             return report.outcome === 'done'

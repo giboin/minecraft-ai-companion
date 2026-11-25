@@ -37,8 +37,8 @@ export type Expansion =
     | { readonly ok: false; readonly errors: readonly Diagnostic[] };
 
 const MAX_DEPTH = 8;
-/** What a pattern may not do: what may be taken out of chests is the player's word, never that of a pattern someone wrote. */
-const PLAYER_ONLY: ReadonlySet<string> = new Set(['reserve']);
+/** What a pattern may not do: what may be taken out of chests, and from which, is the player's word, never that of a pattern someone wrote. */
+const PLAYER_ONLY: ReadonlySet<string> = new Set(['reserve', 'take']);
 const STEP_TASKS = TASK_REQUESTS.filter(variant => !PLAYER_ONLY.has(variant.properties.type.const));
 /** Every kind of step: the tasks of a turn, and the two that only a pattern has. */
 export const STEP_TYPES: readonly string[] = [...STEP_TASKS.map(variant => variant.properties.type.const), 'structure', 'script'];

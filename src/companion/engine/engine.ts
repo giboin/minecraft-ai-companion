@@ -71,6 +71,10 @@ const PICKUP_MS = 3000;
 /** How far from a shelter its "outside" spot is: room for a field or a pen. */
 const CLEARANCE = 12;
 const MAX_EXPLORE_HOPS = 12;
+/** How far around the bot the chest a player means is looked for, when no place is named. */
+const CHEST_SEARCH = 24;
+/** "All of it": more than any chest holds. */
+const EVERYTHING = 3456;
 /** How many steps of a plan are written to the log. */
 const PLAN_SHOWN = 40;
 /** How close to a spot animals have to stand to be there. */
@@ -655,6 +659,8 @@ export class Engine {
                 return Promise.resolve('done');
             case 'reserve':
                 return Promise.resolve(this.reserve(task));
+            case 'take':
+                return this.takeFrom(task, run);
             case 'explore':
                 return this.pursue({ kind: 'explored', key: this.entry(), hops: 1 }, run);
             case 'search':
@@ -712,6 +718,55 @@ export class Engine {
         const target = this.deps.places.get(task.place);
         if (!target) return Promise.resolve(blocked('unknown_place', task.place));
         return this.pursue({ kind: 'creatures', mob: task.mob, at: target, within: HERD_ARRIVAL, count: task.count }, run, { subject: task.mob });
+    }
+
+    /**
+     * A chest the player pointed at: walk to it, open it, take what was asked out of it, or only
+     * look. The bot may never have seen it: opening it tells the bot, and through the event, the
+     * player, what it holds. The player asked in person, so no rule on chests is consulted.
+     */
+    private async takeFrom(task: Extract<Task, { type: 'take' }>, run: Run): Promise<Verdict> {
+        const { world, places, skills, containers } = this.deps;
+        let near: Position | null = null;
+        let radius = CHEST_SEARCH;
+        let subject = 'chest';
+        if (task.place === 'player') {
+            near = task.player ? world.playerPosition(task.player) : null;
+            if (!near) return blocked('player_not_found', task.player ?? 'player');
+            radius = PLAYER_RADIUS * 2;
+        } else if (task.place !== null) {
+            near = places.get(task.place) ?? null;
+            if (!near) return blocked('unknown_place', task.place);
+            radius = PLACE_RADIUS;
+            subject = task.place;
+        }
+        // The chests there may lie out of the loaded world from here: go and see them first.
+        if (near) {
+            const arrival = await this.pursue({ kind: 'near', to: { pos: near }, within: ARRIVAL_DISTANCE }, run, { subject });
+            if (arrival !== 'done') return arrival;
+        }
+        const found = world.containersAround(near, radius)[0];
+        if (!found) return blocked('no_chest', subject);
+
+        let left = task.count ?? EVERYTHING;
+        let taken = 0;
+        for (const item of task.items ?? [null]) {
+            if (item !== null && left <= 0) break;
+            const before = item === null ? 0 : (world.inventory()[item] ?? 0);
+            const outcome = await this.gesture(run, () => skills.take(item, left, found.at, true));
+            if (!outcome) return 'cancelled';
+            if (outcome.code) return blocked(outcome.code, item ?? subject, outcome.log);
+            if (item !== null) {
+                const got = (world.inventory()[item] ?? 0) - before;
+                taken += got;
+                left -= got;
+            }
+        }
+        // What it holds now, whatever was done: for the player to be told.
+        const record = containers.containers(world.whereabouts(found.at).dimension).find(known => known.at.x === found.at.x && known.at.y === found.at.y && known.at.z === found.at.z);
+        this.deps.emit({ type: 'chest_opened', block: found.block, items: record?.items ?? {} });
+        if (task.items !== null && taken === 0) return blocked('not_in_chest', task.items[0] ?? 'it');
+        return 'done';
     }
 
     /**

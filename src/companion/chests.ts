@@ -93,6 +93,17 @@ export function itemsOf(record: ContainerRecord, ender: Readonly<Record<string, 
     return record.block === ENDER ? ender : record.items;
 }
 
+/** How many kinds of item are listed when a chest is described: the rest is only counted. */
+const LISTED = 12;
+
+/** What a chest holds, in a line: the most numerous first, the rest counted. */
+export function chestContents(items: Readonly<Record<string, number>>): string {
+    const stacks = Object.entries(items).filter(([, count]) => count > 0).sort((a, b) => b[1] - a[1]);
+    if (stacks.length === 0) return 'empty';
+    const shown = stacks.slice(0, LISTED).map(([item, count]) => `${count} ${item.replaceAll('_', ' ')}`);
+    return stacks.length > LISTED ? `${shown.join(', ')} and ${stacks.length - LISTED} more kinds` : shown.join(', ');
+}
+
 /** A rule over the containers near a spot, and/or one item. */
 export function ruleFor(item: string | null, area: { dimension: string; at: Position; radius: number } | null, allowed: boolean): AccessRule {
     return { item, area, allowed };

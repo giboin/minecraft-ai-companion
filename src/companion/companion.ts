@@ -12,6 +12,7 @@ import type { TaskRequest, Turn, TurnSchema } from './schema.ts';
 import type { ExecutorEvent, GameData, Position, Skills, Task, TaskReport, WorldView } from './types.ts';
 import { catalogue, examples } from './patterns/library.ts';
 import type { Pattern } from './patterns/schema.ts';
+import { chestContents } from './chests.ts';
 import { narrowTurn, reportSchema, turnSchemaFor } from './schema.ts';
 import { limitsOf, type MessageKind, type MessageRead, readingLine, readMessage } from './triage.ts';
 import { validateTurn } from './validate.ts';
@@ -325,7 +326,10 @@ export class Companion {
         this.options.observe?.(event);
         this.activity = activityAfter(this.activity, event, Date.now());
         this.progress.onEvent(event);
-        if (event.type === 'task_finished') {
+        if (event.type === 'chest_opened') {
+            // What the player pointed the bot at: what is in there, for the reply.
+            void this.options.history.add('system', `CHEST: the ${event.block.replaceAll('_', ' ')} holds: ${chestContents(event.items)}.`);
+        } else if (event.type === 'task_finished') {
             const text = describeReport(event.report, event.dropped);
             this.options.memory.log(text);
             this.unreported.push(event.report);

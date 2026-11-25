@@ -178,3 +178,69 @@ test('a chest the bot puts down is a place to store into from then on', async ()
     assert.equal(known[0]?.block, 'chest');
     assert.equal(known[0]?.seen, null, 'never looked into');
 });
+
+// ---- a chest the player points at ------------------------------------------------
+
+/** A chest the bot has never seen: it is there in the world, and nowhere in the bot's memory. */
+const unseen = (game: FakeGame, at: Position, items: Record<ItemName, number>, block = 'chest') => game.vaults.set(`${at.x},${at.y},${at.z}`, { block, items: { ...items } });
+const takeTask = (items: ItemName[] | null, place: string | null, count: number | null = null): Task => ({ type: 'take', items, count, place, player: 'louis' });
+
+test('the player points at a chest never seen: the bot takes what was asked and tells what is left', async () => {
+    const { game, containers } = setup();
+    game.playerAt = { x: 30, y: 64, z: 30 };
+    unseen(game, { x: 31, y: 64, z: 30 }, { diamond: 5, bread: 9 });
+    const events: string[] = [];
+    const watched = new Engine({ data, world: game, skills: game, places: new Map(), rooms: { last: () => undefined, save: () => {} }, containers, emit: event => events.push(JSON.stringify(event)), persist: () => {}, sleep: () => new Promise(resolve => setImmediate(resolve)) });
+    await watched.submit('replace', [takeTask(['diamond'], 'player', 2)]);
+    await watched.settled();
+    assert.equal(game.inv.diamond, 2);
+    assert.ok(events.some(event => event.includes('chest_opened') && event.includes('"diamond":3') && event.includes('"bread":9')));
+    assert.deepEqual(containers.containers('overworld')[0]?.items, { diamond: 3, bread: 9 }, 'known from now on');
+});
+
+test('asked in person, the chest is opened to the bot whatever the rules say', async () => {
+    const { game, containers, executor, outcomes } = setup(false);
+    containers.addRule({ item: 'diamond', area: null, allowed: false });
+    game.playerAt = { x: 30, y: 64, z: 30 };
+    unseen(game, { x: 31, y: 64, z: 30 }, { diamond: 5 });
+    await executor.submit('replace', [takeTask(['diamond'], 'player')]);
+    await executor.settled();
+    assert.equal(game.inv.diamond, 5);
+    assert.deepEqual(outcomes(), ['done']);
+});
+
+test('looking only: nothing is taken, and the chest is known afterwards', async () => {
+    const { game, containers, executor, outcomes } = setup();
+    unseen(game, { x: 5, y: 64, z: 0 }, { oak_log: 40 });
+    await executor.submit('replace', [takeTask(null, null)]);
+    await executor.settled();
+    assert.equal(game.inv.oak_log, undefined);
+    assert.deepEqual(containers.containers('overworld')[0]?.items, { oak_log: 40 });
+    assert.deepEqual(outcomes(), ['done']);
+});
+
+test('what the chest does not hold is said, and what it holds is known all the same', async () => {
+    const { game, containers, executor, outcomes } = setup();
+    unseen(game, { x: 5, y: 64, z: 0 }, { oak_log: 40 });
+    await executor.submit('replace', [takeTask(['diamond'], null)]);
+    await executor.settled();
+    assert.deepEqual(outcomes(), ['blocked']);
+    assert.deepEqual(containers.containers('overworld')[0]?.items, { oak_log: 40 });
+});
+
+test('no chest where the player points: refused, not invented', async () => {
+    const { game, executor, outcomes } = setup();
+    game.playerAt = { x: 30, y: 64, z: 30 };
+    await executor.submit('replace', [takeTask(['diamond'], 'player')]);
+    await executor.settled();
+    assert.deepEqual(outcomes(), ['blocked']);
+});
+
+test('the model may send take, and a pattern may not', () => {
+    const game = new FakeGame();
+    const check = (task: object) => validateTurn({ queue: 'replace', tasks: [task], stance: 'keep', remember: [], reply: '' } as unknown as Turn, { data, world: game, player: 'louis', knownPlaces: ['home'], hasRoom: false });
+    assert.equal(check({ type: 'take', item: 'diamond', count: 3, place: 'home' }).ok, true);
+    assert.equal(check({ type: 'take', item: null, count: null, place: 'player' }).ok, true);
+    assert.equal(check({ type: 'take', item: 'diamond', count: 0, place: null }).ok, false);
+    assert.equal(check({ type: 'take', item: 'diamond', count: 1, place: 'nowhere_known' }).ok, false);
+});
