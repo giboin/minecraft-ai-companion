@@ -14,6 +14,7 @@ interface SeedtoolsExports {
     seedtools_kind_name(index: number): number;
     seedtools_kind_dim(index: number): number;
     seedtools_locate(kind: number, x: number, z: number, radius: number, out: number): number;
+    seedtools_dungeon_attempts(chunkX: number, chunkZ: number, out: number, max: number): number;
 }
 
 export interface StructureKind {
@@ -29,6 +30,13 @@ export interface Structures {
     locate(name: string, x: number, z: number, radius: number): { readonly x: number; readonly z: number } | null;
     /** Is this chunk a slime chunk? As cubiomes works it out from the seed. */
     slime(chunkX: number, chunkZ: number): boolean;
+    /**
+     * Where the game tries to put a monster room in a chunk: ten tries high up, four deep down. A
+     * room is only made where the terrain there fits, which a seed cannot tell: in the one area
+     * counted (4 rooms in some 270 chunks, so 4 of nearly 4000 attempts) almost none came out. Null for a version whose
+     * order of features is not known here: only 26.x was read from the game.
+     */
+    dungeonAttempts(chunkX: number, chunkZ: number): readonly { readonly x: number; readonly y: number; readonly z: number; readonly deep: boolean }[] | null;
 }
 
 const DIMENSIONS: Readonly<Record<number, string>> = { [-1]: 'the_nether', 0: 'overworld', 1: 'the_end' };
@@ -66,6 +74,8 @@ export function openWorld(seed: bigint, version: string): Structures | null {
         if (dimension !== undefined) kinds.push({ name: text(tools.seedtools_kind_name(index)), dimension, index });
     }
     const out = tools.seedtools_alloc(8);
+    const attemptsAt = tools.seedtools_alloc(4 * 4 * 20);
+    const roomsKnown = major >= 26;
     return {
         kinds: kinds.map(({ name, dimension }) => ({ name, dimension })),
         locate(name, x, z, radius) {
@@ -76,5 +86,11 @@ export function openWorld(seed: bigint, version: string): Structures | null {
             return { x: found[0]!, z: found[1]! };
         },
         slime: (chunkX, chunkZ) => tools.seedtools_slime_chunk(low, high, chunkX, chunkZ) !== 0,
+        dungeonAttempts(chunkX, chunkZ) {
+            if (!roomsKnown) return null;
+            const count = tools.seedtools_dungeon_attempts(chunkX, chunkZ, attemptsAt, 20);
+            const numbers = new Int32Array(tools.memory.buffer, attemptsAt, 4 * count);
+            return Array.from({ length: count }, (_, index) => ({ x: numbers[4 * index]!, y: numbers[4 * index + 1]!, z: numbers[4 * index + 2]!, deep: numbers[4 * index + 3] === 1 }));
+        },
     };
 }

@@ -13,6 +13,9 @@ extern "C" {
     fn shim_version(major: c_int, minor: c_int, patch: c_int) -> c_int;
     fn shim_init(mc: c_int, seed_lo: u32, seed_hi: u32);
     fn shim_slime(seed_lo: u32, seed_hi: u32, chunk_x: c_int, chunk_z: c_int) -> c_int;
+    fn shim_dungeon_attempts(chunk_x: c_int, chunk_z: c_int, out: *mut c_int, max: c_int) -> c_int;
+    fn shim_biome(x: c_int, y: c_int, z: c_int) -> c_int;
+    fn shim_biome_name(id: c_int) -> *const c_char;
     fn shim_kind_count() -> c_int;
     fn shim_kind_is_stronghold(index: c_int) -> c_int;
     fn shim_stronghold_count() -> c_int;
@@ -100,6 +103,27 @@ pub extern "C" fn seedtools_init(major: i32, minor: i32, patch: i32, seed_lo: u3
 #[no_mangle]
 pub extern "C" fn seedtools_slime_chunk(seed_lo: u32, seed_hi: u32, chunk_x: i32, chunk_z: i32) -> i32 {
     unsafe { shim_slime(seed_lo, seed_hi, chunk_x, chunk_z) }
+}
+
+/// The attempts at a monster room in a chunk, four ints each (x, y, z, deep): see `shim_dungeon_attempts`.
+///
+/// # Safety
+/// `out` must point at room for `4 * max` ints.
+#[no_mangle]
+pub unsafe extern "C" fn seedtools_dungeon_attempts(chunk_x: i32, chunk_z: i32, out: *mut i32, max: i32) -> i32 {
+    shim_dungeon_attempts(chunk_x, chunk_z, out, max)
+}
+
+/// The biome of the overworld at a block, as an id of the library.
+#[no_mangle]
+pub extern "C" fn seedtools_biome_at(x: i32, y: i32, z: i32) -> i32 {
+    unsafe { shim_biome(x, y, z) }
+}
+
+/// The name of a biome id, a C string that lives as long as the module.
+#[no_mangle]
+pub extern "C" fn seedtools_biome_name(id: i32) -> *const c_char {
+    unsafe { shim_biome_name(id) }
 }
 
 #[no_mangle]

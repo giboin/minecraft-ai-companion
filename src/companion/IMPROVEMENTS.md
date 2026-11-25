@@ -33,6 +33,14 @@ What is left to do, from play sessions.
 
 ## World knowledge
 
+- The seed engine is cubiomes of Cubitect, which stops at 1.21.3 (last commit 2024-11-10): the game here is 26.1,
+  and chunkbase.com goes up to 26.3. Forks of it carry 26.x: `CC-Odin/cubiomes` (4 commits over Cubitect's, from
+  `nsyout/cubiomes`: biome trees generated from the game's own data, README claims a check against the 26.3 server
+  on 5 seeds, made with AI help by its own label) and `Conflux-Union/cubiomes` (159 commits, GPU code, `xpple`
+  among the authors). None was run yet: to compare against the game before switching the vendored copy.
+- Dungeons (monster rooms): the attempts are exact (4 of 4 real spawners found among them) but a seed cannot tell which
+  attempt becomes a room: that needs the terrain and its caves. Nearly all of the fourteen attempts a chunk are empty.
+
 - [need tools]Option to make web requests, or to use a tool that finds structures or biomes from the seed.
   To be switched on and off from the interface.
 - Knowledge, available on request, of where a resource is most likely to be found: slime in a

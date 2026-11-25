@@ -2,6 +2,11 @@
 // what Rust sees is numbers. One world at a time: `shim_init` gives the seed and the version.
 #include "finders.h"
 #include "generator.h"
+#include "util.h"
+#include "rng.h"
+
+/* Defined in finders.c of cubiomes, declared in none of its headers. */
+uint64_t getPopulationSeed(int mc, uint64_t ws, int x, int z);
 
 static Generator g;
 static int g_mc = MC_NEWEST;
@@ -37,6 +42,7 @@ static const Kind KINDS[] = {
     {"shipwreck", Shipwreck},
     {"ocean_ruin", Ocean_Ruin},
     {"buried_treasure", Treasure},
+    {"mineshaft", Mineshaft},
     {"ancient_city", Ancient_City},
     {"trail_ruins", Trail_Ruins},
     {"trial_chambers", Trial_Chambers},
@@ -124,6 +130,49 @@ int shim_viable(int index, int x, int z)
     use_dim(sc.dim);
     return isViableStructurePos(KINDS[index].type, &g, x, z, 0);
 }
+
+/*
+ * The attempts of the two monster room features in a chunk: where the game draws a room's centre, ten
+ * tries high up and four deep down. Only the first of each is exact: the game places a room, or
+ * finds the terrain unfit, before it draws the next, and a room placed draws a lot more. These are the
+ * attempts as they come when every one before failed on its way in, which is what a room that does not fit
+ * costs: two draws of its size. Salts are step 3 (the underground structures) of the order the game sorts
+ * its features in, which for the overworld of 26.x is fossil_upper, fossil_lower, monster_room, monster_room_deep.
+ * Out gets x, y, z and 1 for the deep ones, per attempt; the return is how many attempts.
+ */
+#define SALT_MONSTER_ROOM 30002
+#define SALT_MONSTER_ROOM_DEEP 30003
+int shim_dungeon_attempts(int chunk_x, int chunk_z, int *out, int max)
+{
+    uint64_t population = getPopulationSeed(g_mc, g_seed, chunk_x * 16, chunk_z * 16);
+    int n = 0;
+    for (int deep = 0; deep < 2; deep++) {
+        Xoroshiro xr;
+        int count = deep ? 4 : 10;
+        int low = deep ? -58 : 0;
+        int high = deep ? -1 : 319;
+        xSetSeed(&xr, population + (deep ? SALT_MONSTER_ROOM_DEEP : SALT_MONSTER_ROOM));
+        for (int i = 0; i < count && n < max; i++) {
+            out[n * 4 + 0] = chunk_x * 16 + xNextIntJ(&xr, 16);
+            out[n * 4 + 2] = chunk_z * 16 + xNextIntJ(&xr, 16);
+            out[n * 4 + 1] = low + xNextIntJ(&xr, high - low + 1);
+            out[n * 4 + 3] = deep;
+            n++;
+            xNextIntJ(&xr, 2);
+            xNextIntJ(&xr, 2);
+        }
+    }
+    return n;
+}
+
+/* The biome of the overworld at a block, and its name: for checking the generator against the game. */
+int shim_biome(int x, int y, int z)
+{
+    use_dim(DIM_OVERWORLD);
+    return getBiomeAt(&g, 1, x, y, z);
+}
+
+const char *shim_biome_name(int id) { return biome2str(g_mc, id); }
 
 /* How many strongholds the world has (128 since 1.9), their places found on the first call. */
 int shim_stronghold_count(void)

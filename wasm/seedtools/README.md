@@ -27,6 +27,16 @@ natively.
   integers that wrap around, as Java's do, and without it an optimising compiler gets a slime chunk
   wrong (`src/companion/seed_wasm.test.ts` checks the JS slime chunks against cubiomes').
 
+## Monster rooms
+
+`seedtools_dungeon_attempts` gives where the game tries to put a monster room in a chunk (ten tries
+high up, four deep down). The salts come from the order the game sorts its features in, read from
+the data of the game itself: for the overworld of 26.1 the underground structures step is
+fossil_upper, fossil_lower, monster_room, monster_room_deep. Checked against the spawners of a real
+world: all four found in the loaded chunks are among the attempts (`seed_wasm.test.ts`). What the
+seed cannot say is which attempt becomes a room: that depends on the terrain, caves included, and
+nearly all of them come to nothing. Only 26.x is offered, the only version read from the game.
+
 ## Limits
 
 - Versions: cubiomes stops at Minecraft 1.21.3, with 1.21.4 as its "winter drop". A newer game is

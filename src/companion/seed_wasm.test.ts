@@ -20,7 +20,7 @@ test('the slime chunks worked out in JS are those of cubiomes, for any seed', ()
 
 test('a world knows the structures of its version of the game', () => {
     const names = (version: string) => world(42n, version).kinds.map(kind => kind.name);
-    for (const kind of ['village', 'ocean_monument', 'woodland_mansion', 'ancient_city', 'nether_fortress', 'bastion_remnant', 'end_city', 'trial_chambers']) {
+    for (const kind of ['village', 'mineshaft', 'ocean_monument', 'woodland_mansion', 'ancient_city', 'nether_fortress', 'bastion_remnant', 'end_city', 'trial_chambers']) {
         assert.ok(names('1.21.1').includes(kind), kind);
     }
     // What came with a version is not in the ones before it.
@@ -88,4 +88,30 @@ test('through the port: slime chunks and structures alike, the nether in its own
     // Without the rules, only the slime chunks are told of.
     assert.deepEqual(createSeed(42n).kinds(), ['slime_chunk']);
     assert.equal(createSeed(42n).locate('village', { x: 0, z: 0 }, 4000), null);
+});
+
+test('the monster room attempts are those of the game: the spawners of a real world are among them', () => {
+    // Spawners read out of the loaded chunks of a world of seed 889631183908453648, version 26.1, around (753, 1189):
+    // each is the centre of a monster room, and each is one of the attempts worked out here, late ones included.
+    const tools = world(889631183908453648n, '26.1');
+    const spawners = [[807, 1, 1202], [661, -46, 1102], [617, 13, 1063], [899, -6, 1313]] as const;
+    for (const [x, y, z] of spawners) {
+        const attempts = tools.dungeonAttempts(Math.floor(x / 16), Math.floor(z / 16));
+        assert.ok(attempts?.some(attempt => attempt.x === x && attempt.y === y && attempt.z === z), `a room at ${x} ${y} ${z}`);
+    }
+    // Fourteen tries a chunk: most of them come to nothing, since the terrain has to fit.
+    assert.equal(tools.dungeonAttempts(0, 0)?.length, 14);
+    assert.equal(tools.dungeonAttempts(0, 0)?.filter(attempt => attempt.deep).length, 4);
+    // Not offered for a version whose order of features was not read from the game.
+    assert.equal(world(889631183908453648n, '1.21.1').dungeonAttempts(0, 0), null);
+});
+
+test('mineshafts: found within a few chunks, and the same every time', () => {
+    const tools = world(889631183908453648n, '26.1');
+    const found = tools.locate('mineshaft', 935, 1713, 3000);
+    assert.ok(found);
+    assert.ok(Math.hypot(found.x - 935, found.z - 1713) < 600);
+    assert.deepEqual(tools.locate('mineshaft', 935, 1713, 3000), found);
+    // Confirmed by the game for eight spots of this world: it answers "0 blocks away" from each.
+    assert.deepEqual(found, { x: 944, z: 1824 });
 });
