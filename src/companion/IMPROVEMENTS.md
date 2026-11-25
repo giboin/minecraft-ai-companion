@@ -31,35 +31,43 @@ How to run it:
   `node scripts/scout.ts find "^spawner$" --radius 150` around the bot (a square; the scout only sees loaded chunks).
 
 Checked against the game: villages, outposts, jungle temples, ruined portals, ancient cities, mineshafts (8 of 8),
-the nearest stronghold, nether fortresses and bastions (4 of 4 each) and end cities (3 of 3, after the fix that adds the terrain test),
-and that monuments, trial chambers, desert pyramids and shipwrecks exist where given, all in
-26.1 and in the overworld; dungeons on 42 real rooms (58% of what is shown is a room, 74% of the rooms are shown); slime chunks
-against cubiomes (not against the game). The bot asked in chat in French: village, stronghold, slime chunk, monument,
-mineshaft, dungeon, and walked to a village, a mineshaft, a slime chunk.
+the nearest stronghold, nether fortresses and bastions (4 of 4 each) and end cities (3 of 3, after the fix that adds the terrain
+test), and that monuments, trial chambers, desert pyramids and shipwrecks exist where given, all in 26.1; dungeons on 42 real
+rooms (58% of what is shown is a room, 74% of the rooms are shown); slime chunks against cubiomes (not against the game).
+In game, through the chat in French: the seed kinds (village, stronghold, slime chunk, monument, mineshaft, dungeon), walking to
+a village, a mineshaft and a slime chunk, going down 87 blocks to a stronghold with `y`; for the chests, looking into one never seen
+(`take`), fetching from one for a plan (and part of an amount from it, the rest made), a rule on an item that keeps it out of the
+plans, storing into a chest 215 blocks away that the bot remembered, storing into an ender chest chosen over a nearer ordinary
+chest (`store` with `into`), looking into an ender chest by name.
 
 **Not checked, in the order to do it:**
 
-1. The interface: its data path was checked with the same socket messages the form sends (`get-settings`, `set-agent-settings`: the three
-   settings come with their defaults, and a seed sent as text turns the tools on after the restart of the agent). Not checked: the form
-   as drawn in a browser. A seed written as a number in `settings.js` loses digits (JS): the agent refuses it and says so.
-2. The chests in game: storing, fetching, a chest the bot never saw (`take`), ender chests, a double chest, `reserve`,
-   the switch. Only tried on `fake_game.ts`.
+1. The interface as drawn in a browser: its data path was checked (`get-settings` / `set-agent-settings` with the messages the form sends).
+2. The chests, what the live run did not cover: a double chest, a barrel, `reserve` on a place or a chest (only on an item), the
+   switch `bot_takes_from_chests` off, `store` into a chest by a place or at the player's side, fetching from an ender chest, a
+   chest emptied by the player between two visits. `ask.ts`'s player is not in the game: anything that needs the player in sight
+   (`give`, "at my side", "here") cannot be tried that way, only with a real player.
 3. Versions other than 26.1. Checked against the data of the game: the placement of every kind (salt, spacing, range) in the
    jars of 26.1 and 26.3, 19 of 19 once the buried treasure is left out (`scripts/check-seed-config.mjs <jar> <version>`), and
    the order of features behind the dungeons, the same in 26.3. Not checked: 26.2 (no jar here), the mapping of 1.21.5 to
    1.21.11 to the fork's versions (a guess), anything older, the terrain and biomes in 26.3 (the dungeon figures are 26.1's).
    Slime chunks against chunkbase.com (needs a browser: a list was given to the user to compare).
-4. Going down to a dungeon with `y` (digging down in the game); a seed typed as words rather than a number; the
-   biomes of the fork (only its structures were compared).
+4. A seed typed as words rather than a number (hash tested against Java's, not in game); the biomes of the fork (only its structures
+   and placements were compared).
 5. A structure asked for in a version that lacks it can reach an `exit()` of the library: never triggered, not known
    whether it would end the module or the bot.
 
 **Not done:** the planner does not use the seed (carrots do not send the bot to a village, slime balls to a slime
 chunk); no search for a biome; no depth for structures other than dungeons; dungeons miss about one room in four (the
-aquifers and other structures are not modelled); `uncertain` is in English; the model sends `go: true` on plain
-questions, which is why a height is needed to dig.
+aquifers and other structures are not modelled); `uncertain` is in English.
 
-Pitfalls met: the shell is zsh (unquoted variables are not split: build argument lists in Python or `bash -c`); the
+**What the small model does wrong (seen live, worked around in the validator or the prompt, not cured):** it sends `go: true` on
+plain questions (so a height is needed to dig); it adds `obtain chest` before a `store`; it puts a rule in `remember` rather than
+sending `reserve` (the prompt now says a rule is kept by the task alone); it picks `place: "player"` when the player is out of
+sight (the validator refuses and says what to send); it took a dungeon for a stronghold in French (the prompt now glosses both).
+`bench-decide` was run after the changes to the triage: 93% to 95% right on the real condition.
+
+Pitfalls met: the shell is zsh (unquoted variables are not split: build argument lists in Python; macOS bash has no `mapfile`); the
 auto-mode classifier refuses to run third-party code that was not reviewed (an agent reviewed the fork before it was
 run); never `/tp` the bot to a height inside rock (it suffocated); a goal with a made-up height makes the path-finder
 stand still (see the `locate` task); the module needs `-fwrapv` or slime chunks come out wrong.
