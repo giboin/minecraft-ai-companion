@@ -31,7 +31,8 @@ How to run it:
   `node scripts/scout.ts find "^spawner$" --radius 150` around the bot (a square; the scout only sees loaded chunks).
 
 Checked against the game: villages, outposts, jungle temples, ruined portals, ancient cities, mineshafts (8 of 8),
-the nearest stronghold, and that monuments, trial chambers, desert pyramids and shipwrecks exist where given, all in
+the nearest stronghold, nether fortresses and bastions (4 of 4 each) and end cities (3 of 3, after the fix that adds the terrain test),
+and that monuments, trial chambers, desert pyramids and shipwrecks exist where given, all in
 26.1 and in the overworld; dungeons on 42 real rooms (58% of what is shown is a room, 74% of the rooms are shown); slime chunks
 against cubiomes (not against the game). The bot asked in chat in French: village, stronghold, slime chunk, monument,
 mineshaft, dungeon, and walked to a village, a mineshaft, a slime chunk.
@@ -43,8 +44,7 @@ mineshaft, dungeon, and walked to a village, a mineshaft, a slime chunk.
    as drawn in a browser. A seed written as a number in `settings.js` loses digits (JS): the agent refuses it and says so.
 2. The chests in game: storing, fetching, a chest the bot never saw (`take`), ender chests, a double chest, `reserve`,
    the switch. Only tried on `fake_game.ts`.
-3. The Nether and End kinds (fortress, bastion, end city: coordinates of their own dimension, told not walked to), against
-   `/execute in minecraft:the_nether run locate structure ...`. Versions other than 26.1: 26.2 and 26.3 (camps),
+3. Versions other than 26.1: 26.2 and 26.3 (camps),
    1.21.x (the mapping of 1.21.5 to 1.21.11 to the fork's versions is a guess), anything older. Slime chunks against
    chunkbase.com (needs a browser: a list was given to the user to compare).
 4. Going down to a dungeon with `y` (digging down in the game); a seed typed as words rather than a number; the

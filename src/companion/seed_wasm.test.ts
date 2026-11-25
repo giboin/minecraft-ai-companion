@@ -129,3 +129,14 @@ test('a dungeon is found from the terrain of the seed: the real one in reach is 
     tools.locate('dungeon', -20000, 20000, 6000);
     assert.ok(Date.now() - started < 15_000, `${Date.now() - started} ms`);
 });
+
+test('the structures of the nether and the end are those the game confirmed, in their own coordinates', () => {
+    const tools = world(889631183908453648n, '26.1');
+    // Asked of the game from each of these spots, in its own dimension: "0 blocks away".
+    assert.deepEqual(tools.locate('nether_fortress', 0, 0, 4000), { x: -304, z: 64 });
+    assert.deepEqual(tools.locate('nether_fortress', 900, -700, 4000), { x: 896, z: -592 });
+    assert.deepEqual(tools.locate('bastion_remnant', -600, 500, 4000), { x: -640, z: 496 });
+    // An end city needs a surface high enough as well as the biome: without that test, the three first answers here were over the void.
+    assert.deepEqual(tools.locate('end_city', 1200, 300, 4000), { x: 1936, z: -256 });
+    assert.deepEqual(tools.locate('end_city', -2000, 1500, 4000), { x: -1568, z: 1696 });
+});

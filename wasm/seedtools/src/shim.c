@@ -17,6 +17,8 @@ static int g_mc = MC_NEWEST;
 static uint64_t g_seed = 0;
 /* The dimension the generator is applied to; applying the seed again is slow, so it is done on a change only. */
 static int g_dim = 99;
+static SurfaceNoise g_end_noise;
+static int g_end_noise_ready = 0;
 
 /* The strongholds of the world, worked out once: each asks for a search of the biomes around. */
 #define STRONGHOLDS 128
@@ -81,6 +83,7 @@ void shim_init(int mc, unsigned int seed_lo, unsigned int seed_hi)
     g_mc = mc;
     g_seed = ((uint64_t)seed_hi << 32) | seed_lo;
     g_dim = 99;
+    g_end_noise_ready = 0;
     g_stronghold_count = -1;
     terrain_reset();
     setupGenerator(&g, mc, 0);
@@ -137,7 +140,16 @@ int shim_viable(int index, int x, int z)
     StructureConfig sc;
     if (index < 0 || index >= KIND_COUNT || !getStructureConfig(KINDS[index].type, g_mc, &sc)) return 0;
     use_dim(sc.dim);
-    return isViableStructurePos(KINDS[index].type, &g, x, z, 0);
+    if (!isViableStructurePos(KINDS[index].type, &g, x, z, 0)) return 0;
+    /* What the biome does not tell: an end city needs a surface high enough, and some structures a sufficiently high ground. */
+    if (KINDS[index].type == End_City) {
+        if (!g_end_noise_ready) {
+            initSurfaceNoise(&g_end_noise, DIM_END, g_seed);
+            g_end_noise_ready = 1;
+        }
+        return isViableEndCityTerrain(&g, &g_end_noise, x, z);
+    }
+    return isViableStructureTerrain(KINDS[index].type, &g, x, z);
 }
 
 /*
