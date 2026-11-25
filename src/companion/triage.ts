@@ -14,8 +14,8 @@ export type MessageKind = 'talk' | 'order' | 'add' | 'stop';
 export type Reading = MessageKind | 'unclear';
 
 const MEANING: Record<MessageKind, string> = {
-    talk: 'the player is only talking: a greeting, a question, a remark, thanks, something about themselves. The companion has nothing to do but answer.',
-    order: 'the player wants the companion to do, make or get something now, in place of whatever is in progress, whether they say it as an order, a request or a need: make, fetch, build, dig, go somewhere, come, follow, explore, remember a place...',
+    talk: 'the player is only talking: a greeting, a question about the companion or what it already knows, a remark, thanks, something about themselves. The companion has nothing to do but answer.',
+    order: 'the player wants the companion to do, make or get something now, in place of whatever is in progress, whether they say it as an order, a request or a need: make, fetch, build, dig, go somewhere, come, follow, explore, remember a place... Also a question whose answer has to be looked for in the world: where something lies, what a chest holds.',
     add: 'the player wants the companion to do, make or get something more, after what is in progress.',
     stop: 'the player wants the companion to stop what is in progress, and asks for nothing else.',
 };
