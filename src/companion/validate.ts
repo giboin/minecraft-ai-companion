@@ -602,7 +602,8 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
                     place = 'player';
                 } else {
                     const resolved = resolvePlace(request.place, context);
-                    if (!resolved.ok) return resolved.error;
+                    // A word that names no place ("nearest", "east") is the model asking for the chest next to it: say how.
+                    if (!resolved.ok) return resolved.unknown ? `${resolved.error} For the chest nearest to you, send "place": null.` : resolved.error;
                     place = resolved.place;
                 }
             }

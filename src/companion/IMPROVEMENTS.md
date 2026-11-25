@@ -56,9 +56,12 @@ chest (`store` with `into`), looking into an ender chest by name.
 **Not checked, in the order to do it:**
 
 1. The interface as drawn in a browser: its data path was checked (`get-settings` / `set-agent-settings` with the messages the form sends).
-2. The chests, what the live run did not cover: a double chest, a barrel, `reserve` on a place or a chest (only on an item), the
-   switch `bot_takes_from_chests` off, `store` into a chest by a place or at the player's side, fetching from an ender chest, a
-   chest emptied by the player between two visits. `ask.ts`'s player is not in the game: anything that needs the player in sight
+2. The chests, what the live runs did not cover: `reserve` on a chest at the player's side, `store` into a chest by a place or at
+   the player's side, fetching from an ender chest, a chest emptied by the player between two visits. Checked since: a double
+   chest (read whole, 54 slots, and part of an amount taken from it), a barrel, `reserve` on a place (the plan leaves the chests
+   there), the switch `bot_takes_from_chests` off (the plan no longer fetches, an explicit `take` still works). To set a double
+   chest up with `/setblock`: for `facing=south` the `left` half is at the east (x+1) of the `right` one, else the game opens two
+   single chests; slots of each half run 0 to 26. `ask.ts`'s player is not in the game: anything that needs the player in sight
    (`give`, "at my side", "here") cannot be tried that way, only with a real player.
 3. Versions other than 26.1. Checked against the data of the game: the placement of every kind (salt, spacing, range) in the
    jars of 26.1 and 26.3, 19 of 19 once the buried treasure is left out (`scripts/check-seed-config.mjs <jar> <version>`), and
