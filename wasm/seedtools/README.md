@@ -33,4 +33,6 @@ natively.
   taken for the newest it knows, which holds as long as the generation did not change.
 - A position is where the generation attempt is, the biome allowing it. The terrain checks some
   structures make since 1.18 are not made, so a structure may be missing at a spot that is shown.
-- Strongholds are not there: their places depend on the biomes in a way that asks for another search.
+- Strongholds are the 128 of the game, worked out once per world (a search of the biomes for each) and
+  then only measured. Their places are those of the generation: the first ring holds three, 1280 to
+  2816 blocks from the origin.

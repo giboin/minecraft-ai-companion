@@ -49,6 +49,25 @@ test('the nearest village is within the radius, the same every time, and the nea
     assert.equal(tools.locate('not_a_structure', 0, 0, 4000), null);
 });
 
+test('the strongholds: the nearest of the 128, found the first time and then at once', () => {
+    const tools = world(42n);
+    assert.equal(tools.kinds.find(kind => kind.name === 'stronghold')?.dimension, 'overworld');
+    const started = Date.now();
+    const first = tools.locate('stronghold', 0, 0, 5000);
+    const worked = Date.now() - started;
+    assert.ok(first);
+    // The first ring: three strongholds 1280 to 2816 blocks out, give or take the search for a biome.
+    const away = Math.hypot(first.x, first.z);
+    assert.ok(away >= 1280 - 130 && away <= 2816 + 130, `${away} blocks from the origin`);
+    const again = Date.now();
+    assert.deepEqual(tools.locate('stronghold', 0, 0, 5000), first);
+    assert.ok(Date.now() - again < 50, 'the second time is only a measure');
+    // Far out, the nearest is another one.
+    const far = tools.locate('stronghold', 6000, 6000, 20000)!;
+    assert.ok(far && Math.hypot(far.x - 6000, far.z - 6000) < Math.hypot(first.x - 6000, first.z - 6000) + 1);
+    console.log(`strongholds of a world worked out in ${worked} ms`);
+});
+
 test('another seed, another map', () => {
     const here = world(42n).locate('village', 0, 0, 4000);
     const there = world(43n).locate('village', 0, 0, 4000);

@@ -14,6 +14,9 @@ extern "C" {
     fn shim_init(mc: c_int, seed_lo: u32, seed_hi: u32);
     fn shim_slime(seed_lo: u32, seed_hi: u32, chunk_x: c_int, chunk_z: c_int) -> c_int;
     fn shim_kind_count() -> c_int;
+    fn shim_kind_is_stronghold(index: c_int) -> c_int;
+    fn shim_stronghold_count() -> c_int;
+    fn shim_stronghold_pos(index: c_int, out: *mut c_int) -> c_int;
     fn shim_kind_name(index: c_int) -> *const c_char;
     fn shim_kind_dim(index: c_int) -> c_int;
     fn shim_region_blocks(index: c_int) -> c_int;
@@ -21,8 +24,28 @@ extern "C" {
     fn shim_viable(index: c_int, x: c_int, z: c_int) -> c_int;
 }
 
+/// The nearest of the strongholds within `radius` blocks of (x, z). They come in rings round the
+/// origin, 128 in all, and are worked out once for the world, so they are simply measured.
+fn nearest_stronghold(x: i32, z: i32, radius: i32) -> Option<(i32, i32)> {
+    let mut best: Option<(i32, i32, f64)> = None;
+    for index in 0..unsafe { shim_stronghold_count() } {
+        let mut at = [0 as c_int; 2];
+        if unsafe { shim_stronghold_pos(index, at.as_mut_ptr()) } == 0 {
+            continue;
+        }
+        let away = f64::from(at[0] - x).hypot(f64::from(at[1] - z));
+        if away <= f64::from(radius) && best.map_or(true, |(_, _, known)| away < known) {
+            best = Some((at[0], at[1], away));
+        }
+    }
+    best.map(|(x, z, _)| (x, z))
+}
+
 /// The nearest structure of a kind within `radius` blocks of (x, z), the biome allowing it.
 fn nearest(kind: c_int, x: i32, z: i32, radius: i32) -> Option<(i32, i32)> {
+    if unsafe { shim_kind_is_stronghold(kind) } != 0 {
+        return nearest_stronghold(x, z, radius);
+    }
     let region = unsafe { shim_region_blocks(kind) };
     if region <= 0 {
         return None;
@@ -135,6 +158,20 @@ mod tests {
         assert!(f64::from(x).hypot(f64::from(z)) <= 3000.0);
         // Asked again from where it is, the nearest is itself.
         assert_eq!(nearest(village, x, z, 100), Some((x, z)));
+    }
+
+    #[test]
+    fn the_strongholds_come_in_rings_round_the_origin() {
+        world(42);
+        let count = unsafe { shim_stronghold_count() };
+        assert_eq!(count, 128);
+        // The first ring holds three, 1280 to 2816 blocks from the origin, give or take the search for a biome.
+        for index in 0..3 {
+            let mut at = [0 as c_int; 2];
+            assert_eq!(unsafe { shim_stronghold_pos(index, at.as_mut_ptr()) }, 1);
+            let away = f64::from(at[0]).hypot(f64::from(at[1]));
+            assert!((1280.0 - 130.0..=2816.0 + 130.0).contains(&away), "stronghold {index} is {away} blocks from the origin");
+        }
     }
 
     #[test]

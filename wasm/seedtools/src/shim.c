@@ -9,6 +9,19 @@ static uint64_t g_seed = 0;
 /* The dimension the generator is applied to; applying the seed again is slow, so it is done on a change only. */
 static int g_dim = 99;
 
+/* The strongholds of the world, worked out once: each asks for a search of the biomes around. */
+#define STRONGHOLDS 128
+static Pos g_strongholds[STRONGHOLDS];
+static int g_stronghold_count = -1;
+
+static void use_dim(int dim)
+{
+    if (g_dim != dim) {
+        applySeed(&g, dim, g_seed);
+        g_dim = dim;
+    }
+}
+
 typedef struct { const char *name; int type; } Kind;
 /* The structures a player asks for, by the names the game gives them. */
 static const Kind KINDS[] = {
@@ -54,6 +67,7 @@ void shim_init(int mc, unsigned int seed_lo, unsigned int seed_hi)
     g_mc = mc;
     g_seed = ((uint64_t)seed_hi << 32) | seed_lo;
     g_dim = 99;
+    g_stronghold_count = -1;
     setupGenerator(&g, mc, 0);
 }
 
@@ -63,10 +77,14 @@ int shim_slime(unsigned int seed_lo, unsigned int seed_hi, int chunk_x, int chun
     return isSlimeChunk(((uint64_t)seed_hi << 32) | seed_lo, chunk_x, chunk_z);
 }
 
-int shim_kind_count(void) { return KIND_COUNT; }
+/* The kinds of the table, and one more that is not a region's attempt: the strongholds, which come in rings. */
+int shim_kind_count(void) { return KIND_COUNT + 1; }
+
+int shim_kind_is_stronghold(int index) { return index == KIND_COUNT; }
 
 const char *shim_kind_name(int index)
 {
+    if (index == KIND_COUNT) return "stronghold";
     return index >= 0 && index < KIND_COUNT ? KINDS[index].name : 0;
 }
 
@@ -74,6 +92,7 @@ const char *shim_kind_name(int index)
 int shim_kind_dim(int index)
 {
     StructureConfig sc;
+    if (index == KIND_COUNT) return DIM_OVERWORLD;
     if (index < 0 || index >= KIND_COUNT || !getStructureConfig(KINDS[index].type, g_mc, &sc)) return 99;
     return sc.dim;
 }
@@ -102,9 +121,31 @@ int shim_viable(int index, int x, int z)
 {
     StructureConfig sc;
     if (index < 0 || index >= KIND_COUNT || !getStructureConfig(KINDS[index].type, g_mc, &sc)) return 0;
-    if (g_dim != sc.dim) {
-        applySeed(&g, sc.dim, g_seed);
-        g_dim = sc.dim;
-    }
+    use_dim(sc.dim);
     return isViableStructurePos(KINDS[index].type, &g, x, z, 0);
+}
+
+/* How many strongholds the world has (128 since 1.9), their places found on the first call. */
+int shim_stronghold_count(void)
+{
+    if (g_stronghold_count < 0) {
+        StrongholdIter sh;
+        int more;
+        use_dim(DIM_OVERWORLD);
+        initFirstStronghold(&sh, g_mc, g_seed);
+        g_stronghold_count = 0;
+        do {
+            more = nextStronghold(&sh, &g);
+            if (g_stronghold_count < STRONGHOLDS) g_strongholds[g_stronghold_count++] = sh.pos;
+        } while (more > 0 && g_stronghold_count < STRONGHOLDS);
+    }
+    return g_stronghold_count;
+}
+
+int shim_stronghold_pos(int index, int *out)
+{
+    if (index < 0 || index >= shim_stronghold_count()) return 0;
+    out[0] = g_strongholds[index].x;
+    out[1] = g_strongholds[index].z;
+    return 1;
 }
