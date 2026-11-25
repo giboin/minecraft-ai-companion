@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createSeed, isSlimeChunk } from './seed.ts';
+import { openWorld } from './seed_wasm.ts';
+
+const world = (seed: bigint, version = '1.21.1') => {
+    const opened = openWorld(seed, version);
+    assert.ok(opened, `a world of version ${version}`);
+    return opened;
+};
+
+test('the slime chunks worked out in JS are those of cubiomes, for any seed', () => {
+    for (const seed of [0n, 42n, -1n, 123456789012345n, -4172144997902289642n, 9223372036854775807n]) {
+        const tools = world(seed);
+        for (let x = -60; x < 60; x++) {
+            for (let z = -60; z < 60; z++) assert.equal(isSlimeChunk(seed, x, z), tools.slime(x, z), `seed ${seed}, chunk ${x} ${z}`);
+        }
+    }
+});
+
+test('a world knows the structures of its version of the game', () => {
+    const names = (version: string) => world(42n, version).kinds.map(kind => kind.name);
+    for (const kind of ['village', 'ocean_monument', 'woodland_mansion', 'ancient_city', 'nether_fortress', 'bastion_remnant', 'end_city', 'trial_chambers']) {
+        assert.ok(names('1.21.1').includes(kind), kind);
+    }
+    // What came with a version is not in the ones before it.
+    assert.ok(names('1.20.4').includes('trail_ruins'));
+    assert.ok(!names('1.19.2').includes('trail_ruins'));
+    assert.ok(!names('1.20.4').includes('trial_chambers'));
+    const dimension = (name: string) => world(42n).kinds.find(kind => kind.name === name)?.dimension;
+    assert.equal(dimension('village'), 'overworld');
+    assert.equal(dimension('nether_fortress'), 'the_nether');
+    assert.equal(dimension('end_city'), 'the_end');
+});
+
+test('a version older than the library knows opens no world', () => {
+    assert.equal(openWorld(42n, '1.8.9'), null);
+    assert.equal(openWorld(42n, '1.12.2'), null);
+});
+
+test('the nearest village is within the radius, the same every time, and the nearest of those asked from its own place', () => {
+    const tools = world(42n);
+    const found = tools.locate('village', 0, 0, 4000);
+    assert.ok(found);
+    assert.ok(Math.hypot(found.x, found.z) <= 4000);
+    assert.deepEqual(tools.locate('village', 0, 0, 4000), found);
+    assert.deepEqual(tools.locate('village', found.x, found.z, 200), found);
+    assert.equal(tools.locate('village', 0, 0, 0), null, 'a radius of nothing holds nothing, unless the spot is on one');
+    assert.equal(tools.locate('not_a_structure', 0, 0, 4000), null);
+});
+
+test('another seed, another map', () => {
+    const here = world(42n).locate('village', 0, 0, 4000);
+    const there = world(43n).locate('village', 0, 0, 4000);
+    assert.notDeepEqual(here, there);
+});
+
+test('through the port: slime chunks and structures alike, the nether in its own coordinates', () => {
+    const tools = createSeed(42n, world(42n));
+    assert.deepEqual(tools.kinds().slice(0, 2), ['slime_chunk', 'village']);
+    const village = tools.locate('village', { x: 100, z: -100 }, 4000)!;
+    assert.equal(village.dimension, 'overworld');
+    const fortress = tools.locate('nether_fortress', { x: 800, z: 800 }, 4000)!;
+    assert.equal(fortress.dimension, 'the_nether');
+    // The nether is searched around one eighth of the spot: the fortress is within 4000 / 8 blocks of (100, 100).
+    assert.ok(Math.hypot(fortress.x - 100, fortress.z - 100) <= 500);
+    assert.ok(fortress.away <= 4000 + 8);
+    assert.equal(tools.locate('slime_chunk', { x: 0, z: 0 }, 500)?.dimension, 'overworld');
+    // Without the rules, only the slime chunks are told of.
+    assert.deepEqual(createSeed(42n).kinds(), ['slime_chunk']);
+    assert.equal(createSeed(42n).locate('village', { x: 0, z: 0 }, 4000), null);
+});

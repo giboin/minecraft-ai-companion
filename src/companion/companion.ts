@@ -9,7 +9,7 @@ import { resolveItem } from './items.ts';
 import { CONSOLIDATED_FACTS, MAX_FACTS, type Memory } from './memory.ts';
 import { type Activity, activityAfter, describeActivity, describePurpose, describeReport, describeStance, describeTask, Progress, type ProgressLines } from './progress.ts';
 import type { TaskRequest, Turn, TurnSchema } from './schema.ts';
-import type { ExecutorEvent, GameData, Position, Skills, Task, TaskReport, WorldView } from './types.ts';
+import type { ExecutorEvent, GameData, Position, Seed, Skills, Task, TaskReport, WorldView } from './types.ts';
 import { catalogue, examples } from './patterns/library.ts';
 import type { Pattern } from './patterns/schema.ts';
 import { chestContents } from './chests.ts';
@@ -32,6 +32,8 @@ export interface CompanionOptions {
     readonly world: WorldView;
     readonly skills: Skills;
     readonly memory: Memory;
+    /** What the seed tells, when the player turned it on and gave the seed. */
+    readonly seed?: Seed | null;
     readonly history: ConversationLog;
     readonly model: ChatModel;
     /**
@@ -218,6 +220,7 @@ export class Companion {
             places: options.memory,
             rooms: options.memory,
             containers: options.memory,
+            seed: options.seed ?? null,
             emit: event => this.onExecutorEvent(event),
             persist: state => options.memory.saveExecutorState(state),
             ...(options.sleep ? { sleep: options.sleep } : {}),
@@ -326,7 +329,15 @@ export class Companion {
         this.options.observe?.(event);
         this.activity = activityAfter(this.activity, event, Date.now());
         this.progress.onEvent(event);
-        if (event.type === 'chest_opened') {
+        if (event.type === 'located') {
+            const { spot, place } = event;
+            // A structure of the nether is told in its own coordinates, and where to go down to reach it.
+            const own = spot.dimension === 'overworld' ? '' : ` in ${spot.dimension.replace(/^the_/, 'the ')} (${spot.dimension === 'the_nether' ? `reached from the overworld around x ${spot.x * 8}, z ${spot.z * 8}` : 'reached through the end portal'})`;
+            void this.options.history.add(
+                'system',
+                `LOCATED: the nearest ${spot.kind.replaceAll('_', ' ')} is at x ${spot.x}, z ${spot.z}${own}, about ${spot.away} blocks away. It is remembered as the place "${place}": a goto task walks there. The seed gives the spot, not the height of the ground, and it is right only if the seed given in the interface is the world's.`,
+            );
+        } else if (event.type === 'chest_opened') {
             // What the player pointed the bot at: what is in there, for the reply.
             void this.options.history.add('system', `CHEST: the ${event.block.replaceAll('_', ' ')} holds: ${chestContents(event.items)}.`);
         } else if (event.type === 'task_finished') {
@@ -543,6 +554,7 @@ export class Companion {
             knownPlaces: memory.placeNames(),
             places: memory,
             hasRoom: memory.last() !== undefined,
+            seed: this.options.seed ?? null,
             placeAt: place => memory.get(place),
             // A search is agreed to when the player was told of it before their last message.
             searches: {
@@ -808,6 +820,7 @@ export class Companion {
                 knownPlaces: memory.placeNames(),
                 places: memory,
                 hasRoom: memory.last() !== undefined,
+            seed: this.options.seed ?? null,
                 placeAt: place => memory.get(place),
                 ...(this.options.patterns ? { patterns: this.options.patterns } : {}),
             },

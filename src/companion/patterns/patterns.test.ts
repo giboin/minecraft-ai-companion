@@ -237,7 +237,7 @@ test('the checker says where and what', () => {
     const coop = known('pen');
     const pen = { type: 'structure', name: 'pen' };
     // A step is a task of a turn: same kinds, same fields, same messages.
-    assert.match(messages({ ...coop, steps: [pen, { type: 'dance' }] })[0] ?? '', /^\/steps\/1\/type: "dance" is not a kind of step; it is one of: obtain, give, store, come, goto, mark, explore, search, breed, herd, build, do, dig, structure, script$/);
+    assert.match(messages({ ...coop, steps: [pen, { type: 'dance' }] })[0] ?? '', /^\/steps\/1\/type: "dance" is not a kind of step; it is one of: obtain, give, store, come, goto, mark, locate, explore, search, breed, herd, build, do, dig, structure, script$/);
     assert.match(messages({ ...coop, steps: [pen, { type: 'obtain', item: 'wheat_seeds', amount: 4 }] })[0] ?? '', /^\/steps\/1\/amount: Unexpected property \(a "obtain" has exactly these fields: type, item, count\)$/);
     assert.match(messages({ ...coop, steps: [pen, { type: 'obtain', item: 'wheat_seeds', count: 'four' }] })[0] ?? '', /^\/steps\/1\/count: /);
     assert.match(messages({ ...coop, steps: [pen, { type: 'obtain', item: 'weat_seeds' }] })[0] ?? '', /^\/steps\/1: "weat_seeds" is not an item\. Closest names: wheat_seeds/);

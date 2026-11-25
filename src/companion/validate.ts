@@ -12,7 +12,7 @@ import { coversOf, liquidBeside, openGroundProblem, roomProblem, underGround } f
 import { type Box, BUILD_LIMITS, type Shape, shapeCells, shapeProblem, toWorld } from './shapes.ts';
 import { type PlaceFound, placeKey } from './places.ts';
 import type { TaskRequest, Turn } from './schema.ts';
-import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type DigLocation, type GameData, type ItemName, type Position, type Stance, type Task, type Whereabouts, type WorldView } from './types.ts';
+import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type DigLocation, type GameData, type ItemName, type Position, type Seed, type Stance, type Task, type Whereabouts, type WorldView } from './types.ts';
 
 export interface ValidationContext {
     readonly data: GameData;
@@ -40,6 +40,8 @@ export interface ValidationContext {
      * answered: `agreed` says whether they were told of it at an earlier turn, `offered`
      * records that they are being told now. Left out, any search is accepted (a command typed by hand).
      */
+    /** The seed tools, when the player turned them on and gave the seed; left out, "locate" is refused. */
+    readonly seed?: Seed | null;
     readonly searches?: { agreed(item: ItemName): boolean; offered(item: ItemName): void };
 }
 
@@ -548,6 +550,16 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
         case 'mark': {
             const place = placeKey(request.place);
             return place.length > 0 ? { type: 'mark', place } : 'mark needs a place name.';
+        }
+        case 'locate': {
+            const seed = context.seed;
+            if (!seed) return 'The seed tools are off, so nothing can be found from the seed. Send no task; tell the player they can turn them on in the interface (seed_tools, and the seed of the world in world_seed).';
+            const kinds = seed.kinds();
+            const wanted = request.what.trim().toLowerCase().replace(/[\s-]+/g, '_');
+            // "monument" is "ocean_monument": a word that ends or starts exactly one kind is that kind.
+            const matches = kinds.includes(wanted) ? [wanted] : kinds.filter(kind => kind.endsWith(`_${wanted}`) || kind.startsWith(`${wanted}_`));
+            if (matches.length !== 1) return `"${request.what}" is not something the seed can find${matches.length > 1 ? ` (it could be ${matches.join(' or ')})` : ''}. It finds: ${kinds.join(', ')}. Send one of those, or send no task and say so.`;
+            return { type: 'locate', what: matches[0] ?? wanted };
         }
         case 'take': {
             if (request.count !== null && request.count < 1) return 'count must be at least 1.';

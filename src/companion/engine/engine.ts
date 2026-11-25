@@ -13,6 +13,7 @@ import { FAR_HOPS } from '../scarce.ts';
 import { chooseSite, CLEAR_LIMIT, terrainCells } from '../site.ts';
 import { INSIDE, OUTSIDE } from '../types.ts';
 import { CONTAINER_BLOCKS, PLACE_RADIUS, PLAYER_RADIUS } from '../chests.ts';
+import { LOCATE_RADIUS } from '../seed.ts';
 import type {
     AccessRule,
     BuildLocation,
@@ -26,6 +27,7 @@ import type {
     Position,
     Stump,
     Rooms,
+    Seed,
     SkillOutcome,
     Skills,
     Stance,
@@ -49,6 +51,8 @@ export interface EngineDeps {
     readonly rooms: Rooms;
     /** The containers the bot knows and the rules on what it may take from them. */
     readonly containers: Containers;
+    /** What the seed tells, when the player turned it on and gave it; null otherwise. */
+    readonly seed?: Seed | null;
     readonly emit: (event: ExecutorEvent) => void;
     /** Called on every change of queue or stance, so a restarted process can resume. */
     readonly persist: (state: ExecutorState) => void;
@@ -661,6 +665,8 @@ export class Engine {
                 return Promise.resolve(this.reserve(task));
             case 'take':
                 return this.takeFrom(task, run);
+            case 'locate':
+                return Promise.resolve(this.locate(task));
             case 'explore':
                 return this.pursue({ kind: 'explored', key: this.entry(), hops: 1 }, run);
             case 'search':
@@ -718,6 +724,24 @@ export class Engine {
         const target = this.deps.places.get(task.place);
         if (!target) return Promise.resolve(blocked('unknown_place', task.place));
         return this.pursue({ kind: 'creatures', mob: task.mob, at: target, within: HERD_ARRIVAL, count: task.count }, run, { subject: task.mob });
+    }
+
+    /**
+     * Ask the seed where the nearest of a kind is. The spot is remembered as a place of its own
+     * ("nearest_village"), never under the name a player may have given to a place: a later "goto"
+     * walks there. How high the ground is there, nobody knows from here: the place is at the
+     * height of the bot, and the walk finds the ground as the chunks load.
+     */
+    private locate(task: Extract<Task, { type: 'locate' }>): Verdict {
+        const { seed, world, places } = this.deps;
+        if (!seed) return blocked('unsupported', task.what);
+        const here = world.position();
+        const spot = seed.locate(task.what, here, LOCATE_RADIUS, world.whereabouts().dimension);
+        if (!spot) return blocked('none_by_seed', task.what.replaceAll('_', ' '));
+        const place = `nearest_${task.what}`;
+        places.set(place, { x: spot.x, y: here.y, z: spot.z }, { dimension: spot.dimension, biome: null }, 'pattern');
+        this.deps.emit({ type: 'located', spot, place });
+        return 'done';
     }
 
     /**

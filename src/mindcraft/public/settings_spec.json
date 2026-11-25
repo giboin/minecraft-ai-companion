@@ -107,6 +107,16 @@
         "description": "Whether to show bot's chat messages in game chat",
         "default": true
     },
+    "seed_tools": {
+        "type": "boolean",
+        "description": "Whether the companion may use the world seed to find slime chunks and generated structures (villages, fortresses...). Needs world_seed. The seed is not sent to clients by the server: it is read as given here.",
+        "default": false
+    },
+    "world_seed": {
+        "type": "string",
+        "description": "The seed of the world, as /seed shows it: a number, or the words typed when the world was created. Only used when seed_tools is on.",
+        "default": ""
+    },
     "bot_takes_from_chests": {
         "type": "boolean",
         "description": "Whether the companion may take items out of the chests it has seen, unless the player forbade it. Off: it only takes from the chests it put down and from those the player opened to it. It puts into any chest either way.",

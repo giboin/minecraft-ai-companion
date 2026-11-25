@@ -8,6 +8,9 @@ import { createGameData } from '../companion/game_data.ts';
 import { DEFAULT_LIBRARY, loadLibrary } from '../companion/patterns/library.ts';
 import type { CompanionBot } from '../companion/compositions.ts';
 import { Memory } from '../companion/memory.ts';
+import { createSeed, parseSeed } from '../companion/seed.ts';
+import { openWorld, type Structures } from '../companion/seed_wasm.ts';
+import type { Seed } from '../companion/types.ts';
 import { Monitor } from '../companion/monitor/monitor.ts';
 import type { ProgressLines } from '../companion/progress.ts';
 import { Prompter } from '../models/prompter.js';
@@ -31,6 +34,9 @@ interface AgentSettings {
     only_chat_with: string[];
     speak: boolean;
     chat_ingame: boolean;
+    /** True: the companion may use the seed in `world_seed` to find slime chunks and structures (see companion/seed.ts). */
+    seed_tools?: boolean;
+    world_seed?: string | number;
     /** False: the bot only takes out of the chests it put down, and those the player opened to it (see companion/chests.ts). */
     bot_takes_from_chests?: boolean;
 }
@@ -199,6 +205,7 @@ export class Agent {
             // Each chest the bot opens tells it what it holds, and what may be taken out of it is asked of the same memory.
             skills: createSkills(handle, { seen: seen => memory.opened(seen), gone: (at, dimension) => memory.gone(at, dimension), may: (container, item) => memory.mayTake(container, item) }),
             memory,
+            seed: this.createSeedTools(),
             history: this.history,
             model: this.prompter.chat_model as ChatModel,
             // On unless the profile says no, and only with a model whose first token can be read.
@@ -211,6 +218,28 @@ export class Agent {
             // The monitor journals every event and sends it on to the MindServer (scripts/ask.ts).
             observe: event => this.monitor?.observe(event),
         });
+    }
+
+    /**
+     * What the world's seed tells, when the player turned it on and gave the seed: the server does
+     * not tell a client the seed, so it is read as given in the interface. A failure leaves the bot
+     * without the tools, never without the game.
+     */
+    private createSeedTools(): Seed | null {
+        if (!settings.seed_tools) return null;
+        const seed = parseSeed(String(settings.world_seed ?? ''));
+        if (seed === null) {
+            console.warn('seed_tools is on but world_seed is empty: the seed tools stay off.');
+            return null;
+        }
+        let structures: Structures | null = null;
+        try {
+            structures = openWorld(seed, this.bot.version);
+        } catch (err) {
+            console.warn('The structure rules could not be loaded; only slime chunks can be found:', err);
+        }
+        if (!structures) console.warn(`The structure rules know no version as old as ${this.bot.version}: only slime chunks can be found.`);
+        return createSeed(seed, structures);
     }
 
     // ---- chat --------------------------------------------------------------------

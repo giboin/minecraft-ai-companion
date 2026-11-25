@@ -38,6 +38,8 @@ export function describeRecord(event: MonitorRecord): string | null {
             return `filling: ${event.remaining} blocks to put back`;
         case 'sheltering':
             return `sheltering: ${event.why}`;
+        case 'located':
+            return `${event.spot.kind} found at ${event.spot.x} ${event.spot.z} (${event.spot.dimension}), ${event.spot.away} blocks away`;
         case 'chest_opened':
             return `${event.block} opened: ${chestContents(event.items)}`;
         case 'task_finished': {

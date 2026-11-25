@@ -132,6 +132,8 @@ type Work =
      * consulted: it is the player's chest and word.
      */
     | { readonly type: 'take'; readonly items: readonly ItemName[] | null; readonly count: number | null; readonly place: string | null; readonly player: string | null }
+    /** Find where the nearest structure or slime chunk of a kind is, from the world's seed (see seed.ts). */
+    | { readonly type: 'locate'; readonly what: string }
     | { readonly type: 'reserve'; readonly item: ItemName | null; readonly place: string | null; readonly allowed: boolean; readonly player: string | null }
     | { readonly type: 'explore' }
     /** Feed adults of a kind in pairs so that they breed. */
@@ -249,6 +251,8 @@ export type FailureCode =
     | 'reserved'
     /** The player asked for something out of a chest that does not hold it. */
     | 'not_in_chest'
+    /** The seed shows none of what was asked for within the distance it is looked for. */
+    | 'none_by_seed'
     | 'player_not_found'
     | 'unreachable'
     /** Items were tossed towards the player, who did not pick them up. */
@@ -309,6 +313,8 @@ export type TaskReport =
       };
 
 export type ExecutorEvent =
+    /** The seed told where the nearest of a kind is: for the player to be told. */
+    | { readonly type: 'located'; readonly spot: SeedSpot; readonly place: string }
     /** A chest the player pointed at was opened: what it holds now, for the player to be told. */
     | { readonly type: 'chest_opened'; readonly block: string; readonly items: Readonly<Record<string, number>> }
     | { readonly type: 'task_started'; readonly task: Task }
@@ -539,6 +545,34 @@ export interface Containers {
     /** May the bot take this item out of that container? */
     mayTake(container: { readonly block: string; readonly at: Position; readonly dimension: string }, item: string): boolean;
     addRule(rule: AccessRule): void;
+}
+
+/** A spot the seed tells of: the middle of a chunk, or the position of a structure, on the horizontal plane. */
+export interface SeedSpot {
+    /** "slime_chunk", "village", "fortress"... */
+    readonly kind: string;
+    readonly x: number;
+    readonly z: number;
+    /** The dimension it is in, which x and z are the coordinates of. */
+    readonly dimension: string;
+    /** How far it is from where it was asked from, in blocks of the overworld: a block of the nether is eight. */
+    readonly away: number;
+}
+
+/**
+ * What the world's seed tells, asked only when the player gave the seed and turned the option on
+ * (see seed.ts). Positions are on the horizontal plane: how high the ground is there is for the
+ * bot to find out on arrival.
+ */
+export interface Seed {
+    /** The kinds of spot it can find. */
+    kinds(): readonly string[];
+    /**
+     * The nearest of a kind within `radius` blocks of a spot, null when there is none or the kind is
+     * not known. `near` is in the dimension `from` (the overworld when left out): a structure of
+     * another dimension is looked for around the same place, a nether block being eight of the overworld.
+     */
+    locate(kind: string, near: { readonly x: number; readonly z: number }, radius: number, from?: string): SeedSpot | null;
 }
 
 /** Where the places the engine names (`mark`, the marks of a pattern) are kept. */
