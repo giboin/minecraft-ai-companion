@@ -44,9 +44,11 @@ mineshaft, dungeon, and walked to a village, a mineshaft, a slime chunk.
    as drawn in a browser. A seed written as a number in `settings.js` loses digits (JS): the agent refuses it and says so.
 2. The chests in game: storing, fetching, a chest the bot never saw (`take`), ender chests, a double chest, `reserve`,
    the switch. Only tried on `fake_game.ts`.
-3. Versions other than 26.1: 26.2 and 26.3 (camps),
-   1.21.x (the mapping of 1.21.5 to 1.21.11 to the fork's versions is a guess), anything older. Slime chunks against
-   chunkbase.com (needs a browser: a list was given to the user to compare).
+3. Versions other than 26.1. Checked against the data of the game: the placement of every kind (salt, spacing, range) in the
+   jars of 26.1 and 26.3, 19 of 19 once the buried treasure is left out (`scripts/check-seed-config.mjs <jar> <version>`), and
+   the order of features behind the dungeons, the same in 26.3. Not checked: 26.2 (no jar here), the mapping of 1.21.5 to
+   1.21.11 to the fork's versions (a guess), anything older, the terrain and biomes in 26.3 (the dungeon figures are 26.1's).
+   Slime chunks against chunkbase.com (needs a browser: a list was given to the user to compare).
 4. Going down to a dungeon with `y` (digging down in the game); a seed typed as words rather than a number; the
    biomes of the fork (only its structures were compared).
 5. A structure asked for in a version that lacks it can reach an `exit()` of the library: never triggered, not known

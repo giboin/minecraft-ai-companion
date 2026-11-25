@@ -25,6 +25,7 @@ extern "C" {
     fn shim_kind_name(index: c_int) -> *const c_char;
     fn shim_kind_dim(index: c_int) -> c_int;
     fn shim_region_blocks(index: c_int) -> c_int;
+    fn shim_kind_config(index: c_int, out: *mut c_int) -> c_int;
     fn shim_pos(index: c_int, rx: c_int, rz: c_int, out: *mut c_int) -> c_int;
     fn shim_viable(index: c_int, x: c_int, z: c_int) -> c_int;
 }
@@ -138,6 +139,15 @@ pub extern "C" fn seedtools_biome_at(x: i32, y: i32, z: i32) -> i32 {
 #[no_mangle]
 pub extern "C" fn seedtools_biome_name(id: i32) -> *const c_char {
     unsafe { shim_biome_name(id) }
+}
+
+/// How the game places a kind (salt, spacing, range, rarity in thousandths): four ints, for checking against the game.
+///
+/// # Safety
+/// `out` must point at room for four ints.
+#[no_mangle]
+pub unsafe extern "C" fn seedtools_kind_config(index: i32, out: *mut i32) -> i32 {
+    shim_kind_config(index, out)
 }
 
 #[no_mangle]

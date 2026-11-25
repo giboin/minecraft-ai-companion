@@ -115,6 +115,18 @@ int shim_kind_dim(int index)
     return sc.dim;
 }
 
+/* How the game places a kind: salt, spacing in chunks, and how far in a region the attempt can fall (spacing minus separation). 0 when this version has no such structure. */
+int shim_kind_config(int index, int *out)
+{
+    StructureConfig sc;
+    if (index < 0 || index >= KIND_COUNT || !getStructureConfig(KINDS[index].type, g_mc, &sc)) return 0;
+    out[0] = sc.salt;
+    out[1] = sc.regionSize;
+    out[2] = sc.chunkRange;
+    out[3] = (int)(sc.rarity * 1000.0f + 0.5f);
+    return 1;
+}
+
 /* Side of the regions that hold one attempt each, in blocks; 0 when the structure does not exist in this version. */
 int shim_region_blocks(int index)
 {
