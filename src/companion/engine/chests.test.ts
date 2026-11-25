@@ -244,3 +244,28 @@ test('the model may send take, and a pattern may not', () => {
     assert.equal(check({ type: 'take', item: 'diamond', count: 0, place: null }).ok, false);
     assert.equal(check({ type: 'take', item: 'diamond', count: 1, place: 'nowhere_known' }).ok, false);
 });
+
+test('"the chest at the player\'s side" is refused when the player is not in sight, and says what to send instead', () => {
+    const game = new FakeGame();
+    game.player = null;
+    const check = (task: object) => validateTurn({ queue: 'replace', tasks: [task], stance: 'keep', remember: [], reply: '' } as unknown as Turn, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
+    const reserve = check({ type: 'reserve', item: null, place: 'player', allowed: false });
+    assert.ok(!reserve.ok && reserve.errors.join(' ').includes('"item"'));
+    assert.ok(!check({ type: 'take', item: 'diamond', count: null, place: 'player' }).ok);
+    // With the item, nothing about a place is needed.
+    assert.ok(check({ type: 'reserve', item: 'diamond', count: null, place: null, allowed: false }).ok);
+});
+
+test('what only a chest can give is promised when the bot knows the chest, and refused when it does not', () => {
+    const game = new FakeGame();
+    const ask = (containers?: FakeContainers) =>
+        validateTurn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'saddle', count: 1, trees: null }], stance: 'keep', remember: [], reply: '' } as unknown as Turn, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, ...(containers ? { containers } : {}) });
+    // A saddle is found, not made: nothing but a chest can hand one over.
+    assert.equal(ask().ok, false);
+    const known = new FakeContainers();
+    known.opened({ block: 'chest', at: { x: 5, y: 64, z: 5 }, dimension: 'overworld', items: { saddle: 1 } });
+    assert.equal(ask(known).ok, true);
+    // And not when a rule keeps it out of reach.
+    known.addRule({ item: 'saddle', area: null, allowed: false });
+    assert.equal(ask(known).ok, false);
+});

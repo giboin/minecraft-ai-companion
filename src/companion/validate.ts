@@ -12,7 +12,7 @@ import { coversOf, liquidBeside, openGroundProblem, roomProblem, underGround } f
 import { type Box, BUILD_LIMITS, type Shape, shapeCells, shapeProblem, toWorld } from './shapes.ts';
 import { type PlaceFound, placeKey } from './places.ts';
 import type { TaskRequest, Turn } from './schema.ts';
-import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type DigLocation, type GameData, type ItemName, type Position, type Seed, type Stance, type Task, type Whereabouts, type WorldView } from './types.ts';
+import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type DigLocation, type GameData, type ItemName, type Containers, type Position, type Seed, type Stance, type Task, type Whereabouts, type WorldView } from './types.ts';
 
 export interface ValidationContext {
     readonly data: GameData;
@@ -40,6 +40,8 @@ export interface ValidationContext {
      * answered: `agreed` says whether they were told of it at an earlier turn, `offered`
      * records that they are being told now. Left out, any search is accepted (a command typed by hand).
      */
+    /** The containers the bot knows: what a chest holds is a way of getting something, so a task is checked with them. */
+    readonly containers?: Containers;
     /** The seed tools, when the player turned them on and gave the seed; left out, "locate" is refused. */
     readonly seed?: Seed | null;
     readonly searches?: { agreed(item: ItemName): boolean; offered(item: ItemName): void };
@@ -141,7 +143,7 @@ function cheapest(blocks: readonly BlockName[], family: Family | undefined, cont
     else {
         let least = Infinity;
         for (const block of blocks) {
-            const { result } = dryRun(has([block], 1), context.world, context.data);
+            const { result } = dryRun(has([block], 1), context.world, context.data, false, context.containers);
             const steps = result.ok ? result.actions.length : Infinity;
             if (steps < least) [pick, least] = [block, steps];
             if (steps === 0) break;
@@ -315,7 +317,7 @@ function herdProblems(animal: Livestock, to: string, context: ValidationContext)
     const found = resolvePlace(to, context);
     if (!found.ok) problems.push(`I know no place called "${to}" to lead the ${animal.mob}s to.${penning(context)}`);
     // None in sight is no reason to refuse: they are looked for around, as prey is when hunting.
-    const { result } = dryRun(has(animal.food, 1), world, data);
+    const { result } = dryRun(has(animal.food, 1), world, data, false, context.containers);
     if (!result.ok) {
         const obstacle = obstacleTo(result.stuck, world, knowledgeOf(data));
         const food = animal.food[0] ?? '';
@@ -466,7 +468,7 @@ function placeProblem(tasks: readonly Task[], request: Extract<TaskRequest, { ty
     if (origin === null) return `There is no ground to put "${request.pattern}" on around there: it is water every way. Send no task for it; tell the player it has to be asked for from dry land.`;
     if (first.block && first.shape.kind !== 'space' && knowledgeOf(data).dim[first.block]) {
         const cells = shapeCells(first.shape, { origin, facing }, first.block, data.isWalkThrough(first.block));
-        const { result } = dryRun(all(cells.map(planned => ({ kind: 'block' as const, at: { x: planned.x, y: planned.y, z: planned.z }, blocks: planned.accept ?? [planned.block] }))), world, data);
+        const { result } = dryRun(all(cells.map(planned => ({ kind: 'block' as const, at: { x: planned.x, y: planned.y, z: planned.z }, blocks: planned.accept ?? [planned.block] }))), world, data, false, context.containers);
         if (!result.ok && result.stuck.kind === 'dim') return `It is too bright there for ${first.block}: it only holds in the dark (a cave, a room with no torch close by) or on podzol or mycelium. Send no task for it; tell the player.`;
     }
     return null;
@@ -517,7 +519,7 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             const count = request.count ?? defaultCount(first, data);
             // Dry run: is there any way at all to produce this? It says nothing about
             // whether the resource exists nearby, only the executor finds that out.
-            const { result } = dryRun(has(resolved.items, count), world, data);
+            const { result } = dryRun(has(resolved.items, count), world, data, false, context.containers);
             if (!result.ok) {
                 const obstacle = obstacleTo(result.stuck, world, knowledgeOf(data));
                 if (obstacle) return standsInTheWay(first, obstacle, context);
@@ -575,6 +577,7 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             if (request.place !== null && request.place.trim().length > 0) {
                 if (request.place.trim().toLowerCase() === 'player') {
                     if (!player) return 'take with "place":"player" needs a player at whose side the chest is, and nobody is talking to me.';
+                    if (world.playerPosition(player) === null) return `${player} is not in sight, so "the chest at their side" is nowhere: name a place you know, or send "place": null for the nearest chest.`;
                     place = 'player';
                 } else {
                     const resolved = resolvePlace(request.place, context);
@@ -599,6 +602,7 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             if (hasPlace) {
                 if ((request.place ?? '').trim().toLowerCase() === 'player') {
                     if (!player) return 'reserve with "place":"player" needs a player at whose side the chest is, and nobody is talking to me.';
+                    if (world.playerPosition(player) === null) return `${player} is not in sight, so "the chest at their side" is nowhere. If they spoke of an item ("the diamonds"), send it as "item" with "place": null; if of a chest, ask them to come to it.`;
                     place = 'player';
                 } else {
                     const resolved = resolvePlace(request.place ?? '', context);
@@ -627,7 +631,7 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             // As for the food: the task that brings them is said, to go before this one, rather than giving up on the breed.
             if (adults < 2 && !herded) return `Breeding takes two grown ${animal.mob}s, and I see ${adults} around. Add before this task {"type":"herd","animal":"${animal.mob}","count":2,"to":...}, which finds them around and leads them to a named place (a pen built with "do" has "pen.center"), and keep this task.`;
             const pairs = herded ? (request.count ?? 1) : Math.min(request.count ?? 1, Math.floor(adults / 2));
-            const { result } = dryRun(has(animal.food, pairs * 2), world, data);
+            const { result } = dryRun(has(animal.food, pairs * 2), world, data, false, context.containers);
             if (!result.ok) {
                 const obstacle = obstacleTo(result.stuck, world, knowledgeOf(data));
                 const food = animal.food[0] ?? '';
@@ -654,7 +658,7 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             const rare = scarceBehind(resolved.items, knowledgeOf(data));
             if (!rare) {
                 // Sent to "obtain" only when that can be done: a refusal that leads to another teaches nothing.
-                const { result } = dryRun(has(resolved.items, 1), world, data);
+                const { result } = dryRun(has(resolved.items, 1), world, data, false, context.containers);
                 if (!result.ok && !obstacleTo(result.stuck, world, knowledgeOf(data))) return unobtainable(first, result.stuck.kind === 'has' ? (result.stuck.items[0] ?? first) : first, context);
                 return `"search" is only for what is not found around here and takes a long search far away. For "${first}", use {"type":"obtain","item":"${first}",...}.`;
             }
@@ -665,7 +669,7 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
                 return `The player has not agreed to a search yet. ${rare.item} only comes from ${rare.where}: finding it means a long search, which I am not good at yet, and it can take a long time and find nothing. Send no task. Tell the player so and ask whether to go looking anyway; send "search" only once they have answered yes.`;
             }
             const count = request.count ?? defaultCount(first, data);
-            const { result } = dryRun(has(resolved.items, count), world, data, true);
+            const { result } = dryRun(has(resolved.items, count), world, data, true, context.containers);
             if (!result.ok) return unobtainable(first, first, context);
             return { type: 'search', items: resolved.items, count };
         }

@@ -560,6 +560,7 @@ export class Companion {
             places: memory,
             hasRoom: memory.last() !== undefined,
             seed: this.options.seed ?? null,
+            containers: memory,
             placeAt: place => memory.get(place),
             // A search is agreed to when the player was told of it before their last message.
             searches: {
@@ -790,7 +791,7 @@ export class Companion {
                     this.say(`Unknown item "${first}". Closest: ${resolved.suggestions.join(', ') || 'none'}.`);
                     return;
                 }
-                const { result, know } = dryRun(has(resolved.items, count ?? 1), world, data);
+                const { result, know } = dryRun(has(resolved.items, count ?? 1), world, data, false, memory);
                 this.say(
                     result.ok
                         ? `Plan: ${result.actions.map(action => describeAction(action, know)).join(' > ') || 'nothing to do'}`
@@ -826,6 +827,7 @@ export class Companion {
                 places: memory,
                 hasRoom: memory.last() !== undefined,
             seed: this.options.seed ?? null,
+            containers: memory,
                 placeAt: place => memory.get(place),
                 ...(this.options.patterns ? { patterns: this.options.patterns } : {}),
             },
