@@ -55,8 +55,15 @@ do not run there. Check with a datapack in the world instead: one function per p
 the chat is in `logs/latest.log` of the launcher (`[CHAT]`). `pack.mcmeta` takes `min_format`/`max_format` of the game's
 `data_major` (121 for 26.3); `forceload` takes 256 chunks at most per call. Remove the pack afterwards.
 
+## Checking the placement
+
+`scripts/check-seed-config.mjs <client.jar> <version>` compares the placement the module has with the data of a game version
+(a jar the launcher did not download is at the URL in `versions/<v>/<v>.json`, `downloads.client`, with its sha1).
+
 ## Limits
 
+- Not done: the planner does not use the seed (carrots do not send the bot to a village), there is no search for a biome, and only
+  dungeons have a depth. Dungeons miss about one room in five (aquifers and other structures are not modelled).
 - Versions: the fork stops at 26.3, a newer game is taken for that one. The structures it gives in 26.1 were
   the same, spot for spot, as those of the upstream cubiomes, and each was confirmed by the game (`/locate`, from the
   spot: "0 blocks away").

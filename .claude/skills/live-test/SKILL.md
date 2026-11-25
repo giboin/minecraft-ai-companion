@@ -55,6 +55,11 @@ false andy`, a few hundred blocks from the last spot.
 - A double chest by `/setblock`: for `facing=south` the `left` half is at x+1 of the `right` one (else the game opens two single
   chests); the `Items` slots of each half run 0 to 26.
 
+- Seed tools (`locate`): turn `seed_tools` on and put the world's seed (`/seed`, as text) in `world_seed` of `settings.js` for the
+  run, and put both back after. Real structures: `node scripts/scout.ts run "/execute positioned X 0 Z run locate structure
+  #minecraft:village"` (with the `#`; "0 blocks away" when it is real), spawners: `scout.ts find "^spawner$" --radius 150`. Never
+  `/tp` the bot to a height inside rock (it suffocates). After touching `triage.ts`, run `scripts/bench-decide.ts`.
+
 ## Looking at the world from outside the bot
 
 `node scripts/scout.ts` joins as a second player, a spectator, answers one question and leaves
