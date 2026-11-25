@@ -4,28 +4,41 @@ What is left to do, from play sessions.
 
 ## Resuming: the chests and the seed explorer
 
-Two features were built in one long session (see `git log`, commits from "chests remembered" to "a dungeon is gone down
-to only at the height the player gives"). What they are, how to run them, what was checked and what was not.
+Two features were built in one long session (see `git log`, from the commit "chests remembered" on, and the live runs that
+followed). What they are, how to run them, what was checked and what was not.
 
 **Chests** (`chests.ts`, `memory.ts`, `engine/operators.ts` `take`/`store`, `compositions/guard_store.ts`): the bot keeps
 what each chest held when it last opened it (`companion.json`: `containers`, `ender`, `rules`), fetches from them when a
-plan needs an item, stores into any remembered chest (ender chests share one inventory). Tasks `reserve` (rules on what may
-be taken: an item, a place, or both) and `take` (the player points at a chest: look inside, or take from it, whatever the
-rules say) are the player's word only: a pattern may not send them. Switch `bot_takes_from_chests` in the interface.
+plan needs an item (the validator and `!plan` see them too: `dryRun` takes the containers), stores into the nearest chest around
+or remembered. Task `store` takes `into` (`"ender"`, `"player"`, or a place) to use one chosen chest and no other; with it
+the engine finds the chest, walks there and deposits itself (`storeInto`), without the planner. Tasks `reserve` (rules on
+what may be taken: an item, a place, or both) and `take` (the player points at a chest: look inside, or take from it,
+whatever the rules say; `place` is a place, `"player"`, `"ender"` or null for the nearest) are the player's word only: a
+pattern may not send them. An ender chest becomes known by being placed by the bot (`build`) or looked into (`take`
+with `"ender"`). Switch `bot_takes_from_chests` in the interface. The triage (`triage.ts`) counts a rule about what
+may be touched, and a question whose answer is looked for in the world, as orders: otherwise the model may send no task.
 
 **Seed explorer** (`seed.ts` slime chunks in JS, `seed_wasm.ts` loader, `wasm/seedtools` the module, task `locate`): needs
-`seed_tools` on and the seed in `world_seed` (the server never tells it: `/seed`). `locate` finds slime chunks, 20 kinds
-of structure, strongholds, mineshafts and dungeons; `go` walks to the column (never to a made-up height); `y` goes down to
-it. A dungeon is an estimate, and `Progress` says so in a line of its own (`progress_lines.uncertain`).
+`seed_tools` on and the seed in `world_seed`, as text (the server never tells it: `/seed`). `locate` finds slime chunks and
+the structures of the game (villages to end cities, strongholds, mineshafts, abandoned camps in 26.3) and dungeons. `go` walks
+to the column (never to a made-up height: the seed does not know it); `y` goes down to it, and only a `y` the player gives
+makes the bot dig down. The place `nearest_<kind>` is made once the bot is there, never before. A dungeon is an estimate
+(a test of the terrain of the seed, caves included: a search looks into 300 chunks at most), and `Progress` says so in a line
+of its own (`progress_lines.uncertain`) that the model cannot hold back. The module also exports, for checking only, the
+biome at a block, whether a block is solid, and the placement of each kind (`seedtools_biome_at`, `_solid`, `_kind_config`).
 
 How to run it:
 
-- `npm run check`, `npm test` (429 tests, a few seconds). The module is `src/companion/seedtools.wasm`, kept in the repo:
+- `npm run check`, `npm test` (437 tests, a few seconds). The module is `src/companion/seedtools.wasm`, kept in the repo:
   running the bot needs no Rust. Rebuilding it: `scripts/build-seed-wasm.sh` (Rust with the `wasm32-wasip1` target; it
   downloads a pinned wasi-sdk into `wasm/seedtools/.toolchain`, git-ignored). The C comes from the Conflux fork of
   cubiomes, see `wasm/seedtools/vendor/cubiomes/VENDORED.md` and `wasm/seedtools/README.md` (how it is built, the figures).
 - Live test world: seed `889631183908453648`, Java 26.1. To try the seed in game: turn `seed_tools` on and set `world_seed`
   in `settings.js` for the run, put them back after. Follow the `live-test` skill, with a copy of `bots/andy/` kept to put back.
+- `scripts/check-seed-config.mjs <client.jar> <version>` compares the placement the module has with the data of a game
+  version (a jar not downloaded by the launcher is at the URL in `versions/<v>/<v>.json`, `downloads.client`, with its sha1).
+  `scripts/bench-decide.ts` measures the triage (run it after touching `triage.ts`; it has cases for rules and for questions
+  answered by looking in the world).
 - Checking positions against the game: `node scripts/scout.ts run "/execute positioned X 0 Z run locate structure minecraft:village"`
   (from a spot that is ours, the game answers "0 blocks away" when the structure is real). Real spawners:
   `node scripts/scout.ts find "^spawner$" --radius 150` around the bot (a square; the scout only sees loaded chunks).
@@ -56,6 +69,10 @@ chest (`store` with `into`), looking into an ender chest by name.
    and placements were compared).
 5. A structure asked for in a version that lacks it can reach an `exit()` of the library: never triggered, not known
    whether it would end the module or the bot.
+
+The test world carries what the live runs left: a shaft 87 blocks deep at (1185, 14..101, 1649), a few galleries in the village at
+(753, 81, 1189) where two test chests stood (water now runs into one of the cells), and a bot whose inventory and memory were
+changed and restored by hand. Nothing in the repository depends on them.
 
 **Not done:** the planner does not use the seed (carrots do not send the bot to a village, slime balls to a slime
 chunk); no search for a biome; no depth for structures other than dungeons; dungeons miss about one room in four (the
