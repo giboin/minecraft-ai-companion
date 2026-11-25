@@ -19,6 +19,7 @@ export function actionKey(action: Action): string {
             return `smelt:${action.output}`;
         case 'give':
         case 'store':
+        case 'take':
             return `${action.op}:${action.item}`;
         case 'place':
         case 'dig':
@@ -137,6 +138,8 @@ export function describeAction(action: Action, know: Knowledge): string {
         case 'give':
         case 'store':
             return `${action.op} ${action.item} x${action.count}`;
+        case 'take':
+            return `take ${action.item} x${action.count} from a chest`;
         case 'herd':
             return `herd ${action.mob} x${action.count}`;
         case 'breed':
@@ -156,6 +159,7 @@ export function subjectOf(action: Action, fallback: string | undefined, know: Kn
         case 'hunt':
         case 'give':
         case 'store':
+        case 'take':
             return action.item;
         case 'smelt':
             return action.output;

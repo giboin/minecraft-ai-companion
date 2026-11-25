@@ -37,8 +37,11 @@ export type Expansion =
     | { readonly ok: false; readonly errors: readonly Diagnostic[] };
 
 const MAX_DEPTH = 8;
+/** What a pattern may not do: what may be taken out of chests is the player's word, never that of a pattern someone wrote. */
+const PLAYER_ONLY: ReadonlySet<string> = new Set(['reserve']);
+const STEP_TASKS = TASK_REQUESTS.filter(variant => !PLAYER_ONLY.has(variant.properties.type.const));
 /** Every kind of step: the tasks of a turn, and the two that only a pattern has. */
-export const STEP_TYPES: readonly string[] = [...TASK_REQUESTS.map(variant => variant.properties.type.const), 'structure', 'script'];
+export const STEP_TYPES: readonly string[] = [...STEP_TASKS.map(variant => variant.properties.type.const), 'structure', 'script'];
 
 let sites = 0;
 
@@ -211,7 +214,7 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
             return;
         }
 
-        const variant = TASK_REQUESTS.find(candidate => candidate.properties.type.const === step.type);
+        const variant = STEP_TASKS.find(candidate => candidate.properties.type.const === step.type);
         if (!variant) return fail(`"${step.type}" is not a kind of step; it is one of: ${STEP_TYPES.join(', ')}`, `${path}/type`);
 
         // Fields left out are null, as the model would write them; "at" and "direction" default to those of the call.

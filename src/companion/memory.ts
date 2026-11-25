@@ -1,13 +1,16 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { findPlace, type PlaceFound, placeKey, placesView, SAME_LANDMARK, type Site, siteAt, siteByKey, siteLabel, sitesOf } from './places.ts';
-import type { ExecutorState, Landmark, Places, Position, RoomRecord, Rooms, Whereabouts } from './types.ts';
+import { ENDER, itemsOf, mayTake as mayTakeFrom, withOpened, withPlaced } from './chests.ts';
+import type { AccessRule, ContainerRecord, ContainerSeen, Containers, ExecutorState, Landmark, Places, Position, RoomRecord, Rooms, Whereabouts } from './types.ts';
 
 export const MAX_FACTS = 30;
 export const CONSOLIDATED_FACTS = 15;
 const MAX_JOURNAL = 30;
 /** Past this, the oldest of what the bot built is forgotten; what the player named never is. */
 const MAX_LANDMARKS = 300;
+/** Past this, the oldest rule on containers is forgotten. */
+const MAX_RULES = 50;
 /** Where a place written before dimensions were remembered most likely is. */
 const OLD_DIMENSION = 'overworld';
 
@@ -34,6 +37,12 @@ interface Stored {
     executor: ExecutorState;
     /** Blocks the bot put down itself ("x,y,z"): its own to break again after a restart. */
     own: string[];
+    /** The containers it has opened, or put down, and what they held (see chests.ts). */
+    containers: ContainerRecord[];
+    /** What the bot's ender chest holds: the same in every ender chest. */
+    ender: Record<string, number>;
+    /** What it may take out of containers, in the order the player said it. */
+    rules: AccessRule[];
 }
 
 const empty = (): Stored => ({
@@ -45,6 +54,9 @@ const empty = (): Stored => ({
     room: null,
     executor: { queue: [], stance: { kind: 'free' } },
     own: [],
+    containers: [],
+    ender: {},
+    rules: [],
 });
 
 const factKey = (fact: string) => fact.trim().toLowerCase().replace(/[\s.!]+/g, ' ').trim();
@@ -73,12 +85,22 @@ function migrate(stored: Partial<Stored> & Legacy): Stored {
  * made of, a short journal, and the task queue so that a restarted process resumes its work.
  * One small JSON file, rewritten on every change.
  */
-export class Memory implements Places, Rooms {
+export interface MemoryOptions {
+    /**
+     * True when the bot may take from any container it has seen, unless a rule says otherwise;
+     * false when it may only take from the ones it put down, and from those a rule opens.
+     */
+    readonly chestsOpen?: boolean;
+}
+
+export class Memory implements Places, Rooms, Containers {
     private readonly path: string;
     private data: Stored;
+    private readonly chestsOpen: boolean;
 
-    constructor(path: string) {
+    constructor(path: string, options: MemoryOptions = {}) {
         this.path = path;
+        this.chestsOpen = options.chestsOpen !== false;
         this.data = empty();
         if (existsSync(path)) {
             try {
@@ -219,6 +241,40 @@ export class Memory implements Places, Rooms {
 
     save(record: RoomRecord): void {
         this.data.room = record;
+        this.write();
+    }
+
+    // ---- containers --------------------------------------------------------------
+
+    containers(dimension: string): readonly ContainerRecord[] {
+        return this.data.containers.filter(record => record.dimension === dimension).map(record => ({ ...record, items: itemsOf(record, this.data.ender) }));
+    }
+
+    opened(seen: ContainerSeen): void {
+        if (seen.block === ENDER) this.data.ender = { ...seen.items };
+        this.data.containers = withOpened(this.data.containers, seen, new Date().toISOString());
+        this.write();
+    }
+
+    placed(block: string, at: Position, dimension: string): void {
+        this.data.containers = withPlaced(this.data.containers, block, at, dimension);
+        this.write();
+    }
+
+    gone(at: Position, dimension: string): void {
+        const before = this.data.containers.length;
+        this.data.containers = this.data.containers.filter(record => !(record.dimension === dimension && record.at.x === at.x && record.at.y === at.y && record.at.z === at.z));
+        if (this.data.containers.length !== before) this.write();
+    }
+
+    mayTake(container: { readonly block: string; readonly at: Position; readonly dimension: string }, item: string): boolean {
+        return mayTakeFrom(this.data.rules, this.chestsOpen, new Set(this.data.own), container, item);
+    }
+
+    addRule(rule: AccessRule): void {
+        // The same words said again: the earlier rule is replaced, so that the list stays what was last decided.
+        const same = (other: AccessRule) => other.item === rule.item && JSON.stringify(other.area) === JSON.stringify(rule.area);
+        this.data.rules = [...this.data.rules.filter(other => !same(other)), rule].slice(-MAX_RULES);
         this.write();
     }
 

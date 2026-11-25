@@ -549,6 +549,30 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             const place = placeKey(request.place);
             return place.length > 0 ? { type: 'mark', place } : 'mark needs a place name.';
         }
+        case 'reserve': {
+            const hasItem = request.item !== null && request.item.trim().length > 0;
+            const hasPlace = request.place !== null && request.place.trim().length > 0;
+            if (!hasItem && !hasPlace) return 'reserve needs an item, a place, or both: what may not be taken out of chests, or where.';
+            let item: ItemName | null = null;
+            if (hasItem) {
+                const resolved = resolveItem(request.item ?? '', data);
+                if (!resolved.ok) return unknownItem(request.item ?? '', resolved.suggestions);
+                if (resolved.items.length > 1) return `reserve names one item exactly, and "${request.item}" stands for several (${resolved.items.slice(0, 4).join(', ')}...): send one reserve per item.`;
+                item = resolved.items[0] ?? null;
+            }
+            let place: string | null = null;
+            if (hasPlace) {
+                if ((request.place ?? '').trim().toLowerCase() === 'player') {
+                    if (!player) return 'reserve with "place":"player" needs a player at whose side the chest is, and nobody is talking to me.';
+                    place = 'player';
+                } else {
+                    const resolved = resolvePlace(request.place ?? '', context);
+                    if (!resolved.ok) return resolved.error;
+                    place = resolved.place;
+                }
+            }
+            return { type: 'reserve', item, place, allowed: request.allowed, player: player ?? null };
+        }
         case 'explore':
             return { type: 'explore' };
         case 'breed': {

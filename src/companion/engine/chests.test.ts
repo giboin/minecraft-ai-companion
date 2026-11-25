@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { data, FakeContainers, FakeGame } from '../fake_game.ts';
+import { validateTurn } from '../validate.ts';
+import type { Turn } from '../schema.ts';
+import type { ExecutorEvent, ItemName, Position, Task } from '../types.ts';
+import { Engine } from './engine.ts';
+
+const home: Position = { x: 12, y: 64, z: 0 };
+const farChest: Position = { x: 40, y: 64, z: 0 };
+
+function setup(open = true) {
+    const game = new FakeGame();
+    const containers = new FakeContainers(open);
+    game.hooks = { seen: seen => containers.opened(seen), gone: (at, dimension) => containers.gone(at, dimension), may: (container, item) => containers.mayTake(container, item) };
+    const events: ExecutorEvent[] = [];
+    const executor = new Engine({
+        data,
+        world: game,
+        skills: game,
+        places: new Map<string, Position>(),
+        rooms: { last: () => undefined, save: () => {} },
+        containers,
+        emit: event => events.push(event),
+        persist: () => {},
+        sleep: () => new Promise(resolve => setImmediate(resolve)),
+    });
+    const outcomes = () => events.flatMap(event => (event.type === 'task_finished' ? [event.report.outcome] : []));
+    /** A chest the bot has opened before: it knows what it held, and it stands there. */
+    const remember = (at: Position, items: Record<ItemName, number>, block = 'chest', real: Record<ItemName, number> = items) => {
+        game.vaults.set(`${at.x},${at.y},${at.z}`, { block, items: { ...real } });
+        containers.opened({ block, at, dimension: 'overworld', items });
+    };
+    return { game, containers, executor, outcomes, remember };
+}
+
+const obtain = (item: ItemName, count = 1): Task => ({ type: 'obtain', items: [item], count });
+
+test('what was seen in a chest is fetched when it is needed', async () => {
+    const { game, executor, outcomes, remember } = setup();
+    remember(home, { oak_planks: 8 });
+    await executor.submit('replace', [obtain('oak_planks', 4)]);
+    await executor.settled();
+    assert.equal(game.inv.oak_planks, 4);
+    assert.deepEqual(game.calls.filter(call => call !== 'goTo'), ['take oak_planks']);
+    assert.deepEqual(outcomes(), ['done']);
+});
+
+test('what is made of what is in the chest: the planks come out of it for the sticks', async () => {
+    const { game, executor, remember } = setup();
+    remember(home, { oak_planks: 8 });
+    await executor.submit('replace', [obtain('stick', 4)]);
+    await executor.settled();
+    assert.equal(game.inv.stick, 4);
+    assert.ok(game.calls.includes('take oak_planks'));
+    assert.ok(!game.calls.includes('mine oak_log'));
+});
+
+test('an item forbidden by a rule is not taken, and nothing else gives it', async () => {
+    const { game, containers, executor, outcomes, remember } = setup();
+    remember(home, { oak_planks: 8 });
+    containers.addRule({ item: 'oak_planks', area: null, allowed: false });
+    await executor.submit('replace', [obtain('oak_planks', 4)]);
+    await executor.settled();
+    assert.ok(!game.calls.some(call => call.startsWith('take')));
+    assert.equal(game.inv.oak_planks, undefined);
+    assert.notDeepEqual(outcomes(), ['done']);
+});
+
+test('with the chests closed, only the ones the bot put down are used', async () => {
+    const { game, containers, executor, remember } = setup(false);
+    remember(home, { oak_planks: 8 });
+    remember({ x: 20, y: 64, z: 0 }, { oak_planks: 8 });
+    containers.own.add('20,64,0');
+    await executor.submit('replace', [obtain('oak_planks', 4)]);
+    await executor.settled();
+    assert.equal(game.inv.oak_planks, 4);
+    assert.equal(game.here.x, 20, 'went to its own chest, not the other one');
+});
+
+test('a chest holding less than was remembered is read again, not insisted on', async () => {
+    const { game, containers, executor, remember } = setup();
+    // The player took most of it since: the bot remembers 8, there are 2.
+    remember(home, { oak_planks: 8 }, 'chest', { oak_planks: 2 });
+    await executor.submit('replace', [obtain('oak_planks', 4)]);
+    await executor.settled();
+    assert.equal(game.inv.oak_planks, 2);
+    assert.equal(containers.containers('overworld')[0]?.items.oak_planks, 0, 'what the chest holds now is known');
+});
+
+test('a chest that is gone is forgotten', async () => {
+    const { game, containers, executor, remember } = setup();
+    remember(home, { oak_planks: 8 });
+    game.vaults.delete(`${home.x},${home.y},${home.z}`);
+    await executor.submit('replace', [obtain('oak_planks', 4)]);
+    await executor.settled();
+    assert.equal(containers.containers('overworld').length, 0);
+});
+
+test('stored in a chest remembered from before, when none is close', async () => {
+    const { game, containers, executor, outcomes, remember } = setup();
+    remember(farChest, {});
+    game.inv = { oak_log: 4 };
+    await executor.submit('replace', [{ type: 'store', items: ['oak_log'], count: 4 }]);
+    await executor.settled();
+    assert.equal(game.inv.oak_log, undefined);
+    assert.deepEqual(game.vaults.get('40,64,0')?.items, { oak_log: 4 });
+    assert.deepEqual(containers.containers('overworld')[0]?.items, { oak_log: 4 }, 'and now it knows what is in there');
+    assert.deepEqual(outcomes(), ['done']);
+});
+
+test('stored in an ender chest, which every other one then shows', async () => {
+    const { game, containers, executor, remember } = setup();
+    remember(farChest, {}, 'ender_chest');
+    remember({ x: 90, y: 64, z: 0 }, {}, 'ender_chest');
+    game.inv = { diamond: 3 };
+    await executor.submit('replace', [{ type: 'store', items: ['diamond'], count: 3 }]);
+    await executor.settled();
+    assert.deepEqual(containers.ender, { diamond: 3 });
+    assert.deepEqual(containers.containers('overworld').map(record => record.items), [{ diamond: 3 }, { diamond: 3 }]);
+});
+
+test('fetched from an ender chest, wherever it was filled', async () => {
+    const { game, containers, executor, remember } = setup();
+    remember(farChest, { diamond: 3 }, 'ender_chest');
+    game.vaults.get('40,64,0')!.items = { diamond: 3 };
+    containers.ender = { diamond: 3 };
+    await executor.submit('replace', [obtain('diamond', 2)]);
+    await executor.settled();
+    assert.equal(game.inv.diamond, 2);
+});
+
+test('no chest known and none close: refused as before', async () => {
+    const { game, executor, outcomes } = setup();
+    game.inv = { oak_log: 4 };
+    await executor.submit('replace', [{ type: 'store', items: ['oak_log'], count: 4 }]);
+    await executor.settled();
+    assert.deepEqual(outcomes(), ['blocked']);
+});
+
+test('a reserve task writes the rule: an item anywhere, or the chests around a place', async () => {
+    const { game, containers, executor, outcomes } = setup();
+    game.playerAt = { x: 5, y: 64, z: 5 };
+    await executor.submit('replace', [
+        { type: 'reserve', item: 'diamond', place: null, allowed: false, player: 'louis' },
+        { type: 'reserve', item: null, place: 'player', allowed: false, player: 'louis' },
+    ]);
+    await executor.settled();
+    assert.deepEqual(outcomes(), ['done', 'done']);
+    assert.deepEqual(containers.rules[0], { item: 'diamond', area: null, allowed: false });
+    assert.deepEqual(containers.rules[1]?.area, { dimension: 'overworld', at: { x: 5, y: 64, z: 5 }, radius: 3 });
+});
+
+test('the model may send reserve, with an item or a place, and is told when it names neither', () => {
+    const game = new FakeGame();
+    const check = (task: object) =>
+        validateTurn({ queue: 'replace', tasks: [task], stance: 'keep', remember: [], reply: '' } as unknown as Turn, { data, world: game, player: 'louis', knownPlaces: ['home'], hasRoom: false });
+    const fine = check({ type: 'reserve', item: 'diamond', place: null, allowed: false });
+    assert.equal(fine.ok, true);
+    assert.deepEqual(fine.ok && fine.tasks[0], { type: 'reserve', item: 'diamond', place: null, allowed: false, player: 'louis' });
+    assert.equal(check({ type: 'reserve', item: null, place: 'home', allowed: true }).ok, true);
+    assert.equal(check({ type: 'reserve', item: null, place: 'player', allowed: false }).ok, true);
+    const empty = check({ type: 'reserve', item: null, place: null, allowed: false });
+    assert.equal(empty.ok, false);
+    assert.equal(check({ type: 'reserve', item: 'unobtainium', place: null, allowed: false }).ok, false);
+    assert.equal(check({ type: 'reserve', item: null, place: 'nowhere_known', allowed: false }).ok, false);
+});
+
+test('a chest the bot puts down is a place to store into from then on', async () => {
+    const { game, containers, executor, outcomes } = setup();
+    game.inv = { chest: 1 };
+    game.groundLevel = 64;
+    await executor.submit('replace', [{ type: 'build', shape: { kind: 'single' }, block: 'chest', where: { kind: 'here' }, direction: null, cells: null } as Task]);
+    await executor.settled();
+    assert.deepEqual(outcomes(), ['done']);
+    const known = containers.containers('overworld');
+    assert.equal(known.length, 1);
+    assert.equal(known[0]?.block, 'chest');
+    assert.equal(known[0]?.seen, null, 'never looked into');
+});

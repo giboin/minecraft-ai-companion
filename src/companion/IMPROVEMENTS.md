@@ -29,7 +29,7 @@ What is left to do, from play sessions.
   bone meal (flowers, moss): the bot has no use of bone meal at all.
 - Taking logs from the houses of a village: seen in a play session, nothing forbids it. A rule of
   caution, or expected?
-- [need tools?]Interactions with chests: put in chest, remember what was in last chests, put from chests, ender chest, ...
+- Chests only show their content once opened: the bot knows a chest it never opened is there (when it built it), not what it holds. Whether it should look into the chests it passes, with the player's leave, is open.
 
 ## World knowledge
 

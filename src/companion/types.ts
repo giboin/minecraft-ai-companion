@@ -121,6 +121,11 @@ type Work =
     | { readonly type: 'come'; readonly player: string }
     | { readonly type: 'goto'; readonly place: string }
     | { readonly type: 'mark'; readonly place: string }
+    /**
+     * A rule on what may be taken out of chests (see chests.ts): an item anywhere, the chests around
+     * a place, or both. `player` is whoever said it, for "this chest" (the one at their side).
+     */
+    | { readonly type: 'reserve'; readonly item: ItemName | null; readonly place: string | null; readonly allowed: boolean; readonly player: string | null }
     | { readonly type: 'explore' }
     /** Feed adults of a kind in pairs so that they breed. */
     | {
@@ -231,6 +236,10 @@ export type Stance =
 export type FailureCode =
     | 'no_chest'
     | 'chest_full'
+    /** The chest the plan counted on is no longer there. */
+    | 'chest_gone'
+    /** A rule says the bot may not take that out of that chest. */
+    | 'reserved'
     | 'player_not_found'
     | 'unreachable'
     /** Items were tossed towards the player, who did not pick them up. */
@@ -366,7 +375,10 @@ export interface Skills {
     /** Get this far away from where the bot stands. */
     flee(distance: number): Promise<SkillOutcome>;
     give(player: string, item: ItemName, count: number): Promise<SkillOutcome>;
-    store(item: ItemName, count: number): Promise<SkillOutcome>;
+    /** Put the item in the containers around, or in the one at `at` when given (the bot walks there first). */
+    store(item: ItemName, count: number, at: Position | null): Promise<SkillOutcome>;
+    /** Walk to the container at `at` and take up to `count` of the item out of it. */
+    take(item: ItemName, count: number, at: Position): Promise<SkillOutcome>;
     goToPlayer(player: string): Promise<SkillOutcome>;
     /** Walk to a position, stopping within this many blocks of it. */
     goTo(position: Position, within: number): Promise<SkillOutcome>;
@@ -459,6 +471,58 @@ export interface Landmark extends Whereabouts {
     /** Who made it known: the player naming a spot, a pattern placing a spot of its own, the bot building it. */
     readonly source: 'player' | 'pattern' | 'built';
     readonly since: string;
+}
+
+/** What a container held when the bot last opened it. */
+export interface ContainerRecord {
+    /** "<dimension>:x,y,z". */
+    readonly id: string;
+    /** chest, trapped_chest, barrel or ender_chest. */
+    readonly block: string;
+    readonly at: Position;
+    readonly dimension: string;
+    /**
+     * What it held then, by item. Every ender chest shows the same: the one inventory the bot has
+     * in them all, so that of an ender chest is read from there, not from the record.
+     */
+    readonly items: Readonly<Record<string, number>>;
+    /** When it was last opened; null for one the bot put down and never looked into. */
+    readonly seen: string | null;
+}
+
+/** What a gesture tells of a container it just opened. */
+export interface ContainerSeen {
+    readonly block: string;
+    readonly at: Position;
+    readonly dimension: string;
+    readonly items: Readonly<Record<string, number>>;
+}
+
+/**
+ * One rule on what the bot may take out of containers: the item, a zone around a spot, or both.
+ * The rules come in the order they were given, and the latest one that fits wins (see chests.ts).
+ */
+export interface AccessRule {
+    /** Null for any item. */
+    readonly item: string | null;
+    /** Null for every container. */
+    readonly area: { readonly dimension: string; readonly at: Position; readonly radius: number } | null;
+    readonly allowed: boolean;
+}
+
+/** Where the containers the bot knows, and the rules on them, are kept. */
+export interface Containers {
+    /** The containers known in a dimension, with what they held. */
+    containers(dimension: string): readonly ContainerRecord[];
+    /** A container was opened: this is what it holds now. */
+    opened(seen: ContainerSeen): void;
+    /** The bot put a container down: it is known, and empty as far as the bot knows. */
+    placed(block: string, at: Position, dimension: string): void;
+    /** A container the bot counted on is no longer there. */
+    gone(at: Position, dimension: string): void;
+    /** May the bot take this item out of that container? */
+    mayTake(container: { readonly block: string; readonly at: Position; readonly dimension: string }, item: string): boolean;
+    addRule(rule: AccessRule): void;
 }
 
 /** Where the places the engine names (`mark`, the marks of a pattern) are kept. */

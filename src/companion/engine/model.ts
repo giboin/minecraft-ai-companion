@@ -55,6 +55,10 @@ export interface State {
     players: Record<string, PlayerSight>;
     /** True when a chest is close enough to store into. */
     chest: boolean;
+    /** Containers known by heart that the bot may take from, with what they held of what the goals can need. */
+    stocks: Stock[];
+    /** Containers known by heart to store into, nearest first, for when none is close enough. */
+    depots: Pos[];
     /** Counters the engine keeps for what leaves no trace in the world: items handed over, hops explored. */
     ledger: Record<string, number>;
     /** Planning only: set once waiting for neighbours has failed, to allow shoring a block up from the ground. */
@@ -67,6 +71,12 @@ export interface State {
     animals: Record<string, number>;
     /** True when a long search far from here was agreed to: what is scarce may then be gone after. */
     far?: boolean;
+}
+
+/** A container the bot may take from: where it is, and what it held the last time it was opened. */
+export interface Stock {
+    readonly at: Pos;
+    readonly items: Record<string, number>;
 }
 
 export type Target = 'self' | { readonly pos: Pos } | { readonly player: string };
@@ -137,7 +147,10 @@ export type Action =
     | { readonly op: 'collect'; readonly block: string }
     | { readonly op: 'move'; readonly to: Target; readonly within: number }
     | { readonly op: 'give'; readonly key: string; readonly player: string; readonly item: string; readonly count: number }
-    | { readonly op: 'store'; readonly key: string; readonly item: string; readonly count: number }
+    /** `at`: the container to walk to, null for those around. */
+    | { readonly op: 'store'; readonly key: string; readonly item: string; readonly count: number; readonly at: Pos | null }
+    /** Take up to `count` of `item` out of the container at `at`. */
+    | { readonly op: 'take'; readonly item: string; readonly count: number; readonly at: Pos }
     /**
      * Brick 4, use an item on a block. `use` is a line of the knowledge table (a hoe on earth,
      * a bucket on water...); `at` is the cell that changes, null when the nearest block of

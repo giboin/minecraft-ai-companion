@@ -7,7 +7,7 @@ import { installHands, refusals } from './bricks/hands.ts';
 import { enforceCaution, spared } from './bricks/rules.ts';
 import type { BrickBot } from './bricks/types.ts';
 import { Engine } from './engine/engine.ts';
-import { data, FakeGame } from './fake_game.ts';
+import { data, FakeContainers, FakeGame } from './fake_game.ts';
 import { livestockNamed } from './livestock.ts';
 import { checkPattern } from './patterns/check.ts';
 import { DEFAULT_LIBRARY, loadLibrary } from './patterns/library.ts';
@@ -30,6 +30,7 @@ function setup(inventory: Record<string, number> = {}, visible: string[] = []) {
         skills: game,
         places,
         rooms: { last: () => undefined, save: () => {} },
+        containers: new FakeContainers(),
         emit: (event: ExecutorEvent) => void (event.type === 'task_finished' && reports.push(event.report)),
         persist: () => {},
         sleep: () => new Promise(resolve => setImmediate(resolve)),

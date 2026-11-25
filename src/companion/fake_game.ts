@@ -3,10 +3,46 @@ import { knowledgeOf } from './engine/knowledge.ts';
 import { cropKind } from './crops.ts';
 import { createGameData } from './game_data.ts';
 import type { PlannedCell } from './shapes.ts';
-import type { BlockName, ItemName, Position, SkillOutcome, Skills, Stump, WorldView } from './types.ts';
+import { itemsOf, mayTake, withOpened, withPlaced } from './chests.ts';
+import type { ContainerHooks } from './compositions/guard_store.ts';
+import type { AccessRule, BlockName, ContainerRecord, ContainerSeen, Containers, ItemName, Position, SkillOutcome, Skills, Stump, WorldView } from './types.ts';
 
 export const data = createGameData('1.21.1');
 const ok: SkillOutcome = { interrupted: false, log: '' };
+
+/** What the bot knows of its containers, kept in memory only: the same rules as the real ones (chests.ts). */
+export class FakeContainers implements Containers {
+    records: ContainerRecord[] = [];
+    ender: Record<string, number> = {};
+    rules: AccessRule[] = [];
+    /** The blocks the bot put down itself, "x,y,z": what a closed setting still lets it take from. */
+    own = new Set<string>();
+
+    private readonly open: boolean;
+    constructor(open = true) {
+        this.open = open;
+    }
+
+    containers(dimension: string) {
+        return this.records.filter(record => record.dimension === dimension).map(record => ({ ...record, items: itemsOf(record, this.ender) }));
+    }
+    opened(seen: ContainerSeen) {
+        if (seen.block === 'ender_chest') this.ender = { ...seen.items };
+        this.records = withOpened(this.records, seen, new Date().toISOString());
+    }
+    placed(block: string, at: Position, dimension: string) {
+        this.records = withPlaced(this.records, block, at, dimension);
+    }
+    gone(at: Position, dimension: string) {
+        this.records = this.records.filter(record => !(record.dimension === dimension && record.at.x === at.x && record.at.y === at.y && record.at.z === at.z));
+    }
+    mayTake(container: { block: string; at: Position; dimension: string }, item: string) {
+        return mayTake(this.rules, this.open, this.own, container, item);
+    }
+    addRule(rule: AccessRule) {
+        this.rules.push(rule);
+    }
+}
 
 /** A world reduced to what the executor can observe: an inventory, blocks in sight, a player, a chest. */
 export class FakeGame implements Skills, WorldView {
@@ -20,6 +56,10 @@ export class FakeGame implements Skills, WorldView {
     hiddenMobs = new Map<string, number>();
     player: { name: string; distance: number } | null = { name: 'louis', distance: 30 };
     chest: Record<ItemName, number> | null = null;
+    /** Containers away from the bot, by "x,y,z": the block, and what they hold. */
+    vaults = new Map<string, { block: string; items: Record<ItemName, number> }>();
+    /** Where the gestures tell what they find in the containers they open (the memory, in the real game). */
+    hooks: ContainerHooks | null = null;
     given: Record<ItemName, number> = {};
     here: Position = { x: 0, y: 64, z: 0 };
     calls: string[] = [];
@@ -184,11 +224,35 @@ export class FakeGame implements Skills, WorldView {
         });
     }
 
-    store(item: ItemName, count: number) {
+    store(item: ItemName, count: number, at: Position | null = null) {
         return this.attempt(`store ${item}`, () => {
+            const vault = at ? this.vaults.get(`${at.x},${at.y},${at.z}`) : undefined;
+            if (at && vault) {
+                this.here = at;
+                this.add(item, -count);
+                vault.items[item] = (vault.items[item] ?? 0) + count;
+                this.hooks?.seen({ block: vault.block, at, dimension: 'overworld', items: { ...vault.items } });
+                return;
+            }
             if (!this.chest) return;
             this.add(item, -count);
             this.chest[item] = (this.chest[item] ?? 0) + count;
+        });
+    }
+
+    take(item: ItemName, count: number, at: Position) {
+        return this.attempt(`take ${item}`, () => {
+            const vault = this.vaults.get(`${at.x},${at.y},${at.z}`);
+            if (!vault) {
+                this.hooks?.gone(at, 'overworld');
+                return;
+            }
+            if (this.hooks && !this.hooks.may({ block: vault.block, at, dimension: 'overworld' }, item)) return;
+            this.here = at;
+            const taken = Math.min(count, vault.items[item] ?? 0);
+            this.add(item, taken);
+            vault.items[item] = (vault.items[item] ?? 0) - taken;
+            this.hooks?.seen({ block: vault.block, at, dimension: 'overworld', items: { ...vault.items } });
         });
     }
 

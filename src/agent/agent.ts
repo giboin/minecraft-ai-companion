@@ -31,6 +31,8 @@ interface AgentSettings {
     only_chat_with: string[];
     speak: boolean;
     chat_ingame: boolean;
+    /** False: the bot only takes out of the chests it put down, and those the player opened to it (see companion/chests.ts). */
+    bot_takes_from_chests?: boolean;
 }
 const settings = rawSettings as AgentSettings;
 
@@ -186,7 +188,7 @@ export class Agent {
         for (const { file, problems } of library.rejected) {
             console.warn(`Pattern ${file} left out:`, problems.map(problem => `${problem.path} ${problem.message}`).join('; '));
         }
-        const memory = new Memory(`./bots/${this.name}/companion.json`);
+        const memory = new Memory(`./bots/${this.name}/companion.json`, { chestsOpen: settings.bot_takes_from_chests !== false });
         // What the bot put down stays its own across restarts: it may break it again.
         keepOwnBlocks(this.bot as unknown as BrickBot, { load: () => memory.ownBlocks(), save: keys => memory.saveOwnBlocks(keys) });
         return new Companion({
@@ -194,7 +196,8 @@ export class Agent {
             data,
             patterns: library.patterns,
             world: createWorldView(handle),
-            skills: createSkills(handle),
+            // Each chest the bot opens tells it what it holds, and what may be taken out of it is asked of the same memory.
+            skills: createSkills(handle, { seen: seen => memory.opened(seen), gone: (at, dimension) => memory.gone(at, dimension), may: (container, item) => memory.mayTake(container, item) }),
             memory,
             history: this.history,
             model: this.prompter.chat_model as ChatModel,

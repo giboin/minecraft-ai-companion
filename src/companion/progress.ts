@@ -40,6 +40,8 @@ const REASONS: Readonly<Record<TaskBlockReason, string>> = {
     step_failed: 'getting {subject} kept failing',
     no_chest: 'there is no chest nearby',
     chest_full: 'the nearby chests are full',
+    chest_gone: 'the chest I counted on is not there any more',
+    reserved: 'I was told not to take {subject} out of that chest',
     player_not_found: '{subject} is not in sight',
     missing_blocks: 'I am {subject} blocks short',
     no_room: 'I have not dug a room yet',
@@ -84,6 +86,8 @@ export function describeTask(task: Task): string {
             return `go to ${task.place}`;
         case 'mark':
             return `remember this place as ${task.place}`;
+        case 'reserve':
+            return `${task.allowed ? 'allow' : 'forbid'} taking ${task.item ?? 'anything'} out of ${task.place === null ? 'any chest' : task.place === 'player' ? 'the chest at your side' : `the chests around ${task.place}`}`;
         case 'explore':
             return 'explore';
         case 'breed':

@@ -480,17 +480,56 @@ const give: Operator<Of<'give'>> = {
     },
 };
 
+/** Near enough to a container to open it. */
+const CONTAINER_REACH = 3;
+
 const store: Operator<Of<'store'>> = {
     propose(need, s) {
-        if (need.kind !== 'delivered' || need.to !== 'chest' || !s.chest) return [];
-        return [{ op: 'store', key: need.key, item: need.item, count: need.count - (s.ledger[need.key] ?? 0) }];
+        if (need.kind !== 'delivered' || need.to !== 'chest') return [];
+        const left = need.count - (s.ledger[need.key] ?? 0);
+        // A chest close by is used as it stands; otherwise the nearest one known is walked to.
+        if (s.chest) return [{ op: 'store', key: need.key, item: need.item, count: left, at: null }];
+        const depot = s.depots[0];
+        return depot ? [{ op: 'store', key: need.key, item: need.item, count: left, at: depot }] : [];
     },
-    needs: action => ({ requires: [], consumes: { [action.item]: action.count } }),
+    needs: action => ({
+        requires: action.at ? [{ kind: 'near', to: { pos: action.at }, within: CONTAINER_REACH }] : [],
+        consumes: { [action.item]: action.count },
+    }),
     cost: () => 1,
     apply(action, s) {
         add(s, action.item, -action.count);
         bump(s, action.key, action.count);
     },
+};
+
+/**
+ * Taking what was seen in a chest: cheaper than any way of making or finding the same thing,
+ * for it is one walk to a place already known, dearer only with the walk's length.
+ */
+const take: Operator<Of<'take'>> = {
+    propose(need, s) {
+        if (need.kind !== 'has') return [];
+        const wanted = need.count - held(s, need.items);
+        if (wanted <= 0) return [];
+        const found: Of<'take'>[] = [];
+        for (const stock of s.stocks) {
+            for (const item of need.items) {
+                const there = stock.items[item] ?? 0;
+                if (there > 0) found.push({ op: 'take', item, count: Math.min(wanted, there), at: stock.at });
+            }
+        }
+        return found;
+    },
+    needs: action => ({ requires: [{ kind: 'near', to: { pos: action.at }, within: CONTAINER_REACH }], consumes: {} }),
+    cost: (action, s) => 0.5 + dist(s.at, action.at) / 64,
+    apply(action, s) {
+        add(s, action.item, action.count);
+        // What was taken is no longer there: a second look at the same chest finds less.
+        const stock = s.stocks.find(found => found.at.x === action.at.x && found.at.y === action.at.y && found.at.z === action.at.z);
+        if (stock) stock.items[action.item] = Math.max(0, (stock.items[action.item] ?? 0) - action.count);
+    },
+    merge: (a, b) => (a.item === b.item && a.at.x === b.at.x && a.at.y === b.at.y && a.at.z === b.at.z ? { ...a, count: a.count + b.count } : null),
 };
 
 // ---- bricks 4, 7 and 9: using what is in hand ------------------------------------
@@ -732,6 +771,7 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     move,
     give,
     store,
+    take,
     use,
     useOnEntity,
     consume,

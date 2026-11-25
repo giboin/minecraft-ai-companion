@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { data, FakeGame } from '../fake_game.ts';
+import { data, FakeContainers, FakeGame } from '../fake_game.ts';
 import type { ExecutorEvent, ExecutorState, ItemName, Position, RoomRecord, Task, Whereabouts } from '../types.ts';
 import { Engine } from './engine.ts';
 import { spotBeside } from './spots.ts';
@@ -21,6 +21,7 @@ function setup() {
         skills: game,
         places,
         rooms: { last: () => rooms.at(-1), save: record => void rooms.push(record) },
+        containers: new FakeContainers(),
         emit: event => events.push(event),
         persist: state => {
             saved = state;

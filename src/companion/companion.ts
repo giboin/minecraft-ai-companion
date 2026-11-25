@@ -216,6 +216,7 @@ export class Companion {
             skills: options.skills,
             places: options.memory,
             rooms: options.memory,
+            containers: options.memory,
             emit: event => this.onExecutorEvent(event),
             persist: state => options.memory.saveExecutorState(state),
             ...(options.sleep ? { sleep: options.sleep } : {}),

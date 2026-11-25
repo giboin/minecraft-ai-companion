@@ -12,8 +12,11 @@ import { ALERT, ARMED, HORIZON, respond, type Response, type Situation } from '.
 import { FAR_HOPS } from '../scarce.ts';
 import { chooseSite, CLEAR_LIMIT, terrainCells } from '../site.ts';
 import { INSIDE, OUTSIDE } from '../types.ts';
+import { CONTAINER_BLOCKS, PLACE_RADIUS, PLAYER_RADIUS } from '../chests.ts';
 import type {
+    AccessRule,
     BuildLocation,
+    Containers,
     DigLocation,
     ExecutorEvent,
     ExecutorState,
@@ -44,6 +47,8 @@ export interface EngineDeps {
     readonly skills: Skills;
     readonly places: Places;
     readonly rooms: Rooms;
+    /** The containers the bot knows and the rules on what it may take from them. */
+    readonly containers: Containers;
     readonly emit: (event: ExecutorEvent) => void;
     /** Called on every change of queue or stance, so a restarted process can resume. */
     readonly persist: (state: ExecutorState) => void;
@@ -562,7 +567,7 @@ export class Engine {
     // ---- tasks: what was asked, as a condition -----------------------------------
 
     private perceive(conditions: readonly Condition[], sight = true): State {
-        return perceive(conditions, { world: this.deps.world, know: this.know, ledger: this.ledger, placed: this.stations.map(station => station.block), stationsFromBags: this.clumsy, far: this.far, sight });
+        return perceive(conditions, { world: this.deps.world, know: this.know, containers: this.deps.containers, ledger: this.ledger, placed: this.stations.map(station => station.block), stationsFromBags: this.clumsy, far: this.far, sight });
     }
 
     /**
@@ -635,7 +640,8 @@ export class Engine {
                 return this.hand(task.items, task.count, { player: task.player }, run);
             }
             case 'store':
-                if (!world.chestNearby()) return Promise.resolve(blocked('no_chest', 'chest'));
+                // A chest close by, or one remembered from before: any will do, the ender ones too.
+                if (!world.chestNearby() && this.deps.containers.containers(world.whereabouts().dimension).length === 0) return Promise.resolve(blocked('no_chest', 'chest'));
                 return this.hand(task.items, task.count, 'chest', run);
             case 'come':
                 return this.pursue({ kind: 'near', to: { player: task.player }, within: ARRIVAL_DISTANCE }, run);
@@ -647,6 +653,8 @@ export class Engine {
             case 'mark':
                 places.set(task.place, world.position(), world.whereabouts(), 'player');
                 return Promise.resolve('done');
+            case 'reserve':
+                return Promise.resolve(this.reserve(task));
             case 'explore':
                 return this.pursue({ kind: 'explored', key: this.entry(), hops: 1 }, run);
             case 'search':
@@ -704,6 +712,23 @@ export class Engine {
         const target = this.deps.places.get(task.place);
         if (!target) return Promise.resolve(blocked('unknown_place', task.place));
         return this.pursue({ kind: 'creatures', mob: task.mob, at: target, within: HERD_ARRIVAL, count: task.count }, run, { subject: task.mob });
+    }
+
+    /**
+     * Say what may be taken out of chests: an item anywhere, the chests around a place, or the
+     * chest at the player's side. Written at once, so that the rule holds before the next gesture.
+     */
+    private reserve(task: Extract<Task, { type: 'reserve' }>): Verdict {
+        const { world, places, containers } = this.deps;
+        let area: AccessRule['area'] = null;
+        if (task.place !== null) {
+            const dimension = world.whereabouts().dimension;
+            const at = task.place === 'player' ? (task.player ? world.playerPosition(task.player) : null) : (places.get(task.place) ?? null);
+            if (!at) return blocked(task.place === 'player' ? 'player_not_found' : 'unknown_place', task.place === 'player' ? (task.player ?? 'player') : task.place);
+            area = { dimension, at, radius: task.place === 'player' ? PLAYER_RADIUS : PLACE_RADIUS };
+        }
+        containers.addRule({ item: task.item, area, allowed: task.allowed });
+        return 'done';
     }
 
     /** Give or store what is carried: one counter per kind of item, so that what was really handed over is known. */
@@ -930,7 +955,11 @@ export class Engine {
      * becomes a landmark: one per kind of thing in the build, where most of it stands.
      */
     private noteLandmarks(cells: readonly PlannedCell[]): void {
-        const { places, world } = this.deps;
+        const { places, world, containers } = this.deps;
+        // Each container put down is known from now on, though the bot has not looked into it: it is somewhere to store into.
+        for (const planned of cells) {
+            if (CONTAINER_BLOCKS.includes(planned.block) && world.blockAt(planned) === planned.block) containers.placed(planned.block, planned, world.whereabouts(planned).dimension);
+        }
         if (!places.note) return;
         const found = new Map<string, { detail: string | undefined; cells: Position[] }>();
         for (const planned of cells) {
@@ -1324,7 +1353,9 @@ export class Engine {
             case 'give':
                 return skills.give(action.player, action.item, action.count);
             case 'store':
-                return skills.store(action.item, action.count);
+                return skills.store(action.item, action.count, action.at);
+            case 'take':
+                return skills.take(action.item, action.count, action.at);
             case 'use': {
                 const entry = this.know.uses[action.use];
                 if (!entry) return Promise.resolve({ interrupted: false, log: '' });

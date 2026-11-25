@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Engine } from '../engine/engine.ts';
-import { data, FakeGame } from '../fake_game.ts';
+import { data, FakeContainers, FakeGame } from '../fake_game.ts';
 import { parseAs, turnSchemaFor } from '../schema.ts';
 import { shapeCells } from '../shapes.ts';
 import type { ExecutorEvent, ExecutorState, Position, Task } from '../types.ts';
@@ -97,6 +97,7 @@ function setup(game = new FakeGame()) {
         skills: game,
         places,
         rooms: { last: () => undefined, save: () => {} },
+        containers: new FakeContainers(),
         emit: (event: ExecutorEvent) => void (event.type === 'task_finished' && outcomes.push(event.report.outcome === 'done' ? 'done' : `blocked ${event.report.reason} ${event.report.subject} ${event.report.detail}`)),
         persist: state => void saved.push(state),
         sleep: () => new Promise(resolve => setImmediate(resolve)),

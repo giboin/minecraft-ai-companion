@@ -43,7 +43,7 @@ export interface AgentHandle {
 const NO_PICKUP_AFTER_GIVE_MS = 60_000;
 const MINUTES = { short: 3, long: 10, dig: 30, endless: -1 } as const;
 
-export function createSkills(agent: AgentHandle): Skills {
+export function createSkills(agent: AgentHandle, containers?: gestures.ContainerHooks): Skills {
     const { bot } = agent;
     // From here on every dig, placement, click and blow of this bot goes through one door,
     // whoever asks for it: a brick, the path-finder, a plugin, or Mindcraft's own skills.
@@ -132,7 +132,8 @@ export function createSkills(agent: AgentHandle): Skills {
                 bot.no_pickup_until = Date.now() + NO_PICKUP_AFTER_GIVE_MS;
                 return received || bot.interrupt_code ? undefined : 'not_received';
             }),
-        store: (item, count) => act('store', MINUTES.short, () => gestures.store(bot, item, count)),
+        store: (item, count, at) => act('store', MINUTES.short, () => gestures.store(bot, item, count, at, containers)),
+        take: (item, count, at) => act('take', MINUTES.short, () => gestures.take(bot, item, count, at, containers)),
         goToPlayer: player =>
             act('come', MINUTES.short, async () => {
                 if (playerMissing(player)) return 'player_not_found';

@@ -16,7 +16,7 @@ paths:
 | Store | Written by | Holds | Read back |
 |---|---|---|---|
 | `bots/<name>/memory.json` | `History` (`src/agent/history.js`, Mindcraft's) | The conversation window (`turns`, about `max_messages`) and a rolling free-text summary (`memory`, at most 500 characters) | Only when the process restarts after a crash (`load_memory`); a normal launch starts with an empty conversation |
-| `bots/<name>/companion.json` | `Memory` (`src/companion/memory.ts`) | `facts` per player, `landmarks` (see Places below) and the sites already `offered` to be named, `journal` (task outcomes), `room` (the last one dug, which `"at": "room"` and filling refer to), `executor` (queue and stance), `own` (blocks the bot put down) | Always; a normal launch only empties the queue (`Companion.start(false)`) |
+| `bots/<name>/companion.json` | `Memory` (`src/companion/memory.ts`) | `facts` per player, `landmarks` (see Places below) and the sites already `offered` to be named, `journal` (task outcomes), `room` (the last one dug, which `"at": "room"` and filling refer to), `executor` (queue and stance), `own` (blocks the bot put down), `containers` (every chest, barrel or ender chest it opened or put down, with what it held then, see `chests.ts`), `ender` (what its ender chest holds, the same in all of them) and `rules` (what the player said it may or may not take out of chests) | Always; a normal launch only empties the queue (`Companion.start(false)`) |
 | `bots/<name>/histories/*.json` | `History` | Turns that left the window, as an archive | Never |
 | `bots/<name>/events.jsonl` | `Monitor` | The black box: bricks, reports, errors | Never by the bot: diagnosis only |
 

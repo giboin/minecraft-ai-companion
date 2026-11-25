@@ -3,7 +3,9 @@ import pathfinder from 'mineflayer-pathfinder';
 import * as skills from '../../agent/library/skills.js';
 import * as world from '../../agent/library/world.js';
 import { isHostile } from '../../utils/mcdata.js';
-import type { FailureCode, ItemName } from '../types.ts';
+import { Vec3 } from 'vec3';
+import { CONTAINER_BLOCKS } from '../chests.ts';
+import type { ContainerSeen, FailureCode, ItemName, Position } from '../types.ts';
 import { type CompanionBot, containersInRange, goals, wait } from './shared.ts';
 
 // ---- guard / stay -----------------------------------------------------------------
@@ -52,21 +54,55 @@ export async function stay(bot: CompanionBot): Promise<void> {
     while (!bot.interrupt_code) await wait(500);
 }
 
-// ---- store ------------------------------------------------------------------------
+// ---- containers -------------------------------------------------------------------
 
-/** Put up to `count` of an item into nearby containers, moving on to the next one when one is full. */
-export async function store(bot: CompanionBot, item: ItemName, count: number): Promise<FailureCode | undefined> {
-    const containers = containersInRange(bot);
+/** What these gestures tell of the containers they open, and ask before they take something out. */
+export interface ContainerHooks {
+    /** A container was opened: this is what it holds now. */
+    seen(seen: ContainerSeen): void;
+    /** The container the plan counted on is gone. */
+    gone(at: Position, dimension: string): void;
+    /** May this item be taken out of that container (see chests.ts)? */
+    may(container: { block: string; at: Position; dimension: string }, item: string): boolean;
+}
+
+const dimensionOf = (bot: CompanionBot): string => String((bot as unknown as { game?: { dimension?: string } }).game?.dimension ?? 'overworld').replace(/^minecraft:/, '');
+const vec = (at: Position) => new Vec3(at.x, at.y, at.z);
+const sameCell = (a: Position, b: Position) => a.x === b.x && a.y === b.y && a.z === b.z;
+
+/** What an open container holds, by item. */
+function contentsOf(container: { containerItems(): { name: string; count: number }[] }): Record<string, number> {
+    const items: Record<string, number> = {};
+    for (const stack of container.containerItems()) items[stack.name] = (items[stack.name] ?? 0) + stack.count;
+    return items;
+}
+
+/**
+ * Put up to `count` of an item into containers, moving on to the next one when one is full.
+ * With `at` the bot walks to that container first (one it remembers, or an ender chest); without,
+ * it uses those around it. What each one holds afterwards is told to the hooks.
+ */
+export async function store(bot: CompanionBot, item: ItemName, count: number, at: Position | null = null, hooks?: ContainerHooks): Promise<FailureCode | undefined> {
+    const dimension = dimensionOf(bot);
+    if (at) {
+        const block = bot.blockAt(vec(at));
+        if (!block || !CONTAINER_BLOCKS.includes(block.name)) hooks?.gone(at, dimension);
+        else await skills.goToPosition(bot, at.x, at.y, at.z, 2);
+    }
+    const around = containersInRange(bot).map(found => ({ x: found.x, y: found.y, z: found.z }));
+    const containers = at ? [at, ...around.filter(found => !sameCell(found, at))] : around;
     if (containers.length === 0) {
         skills.log(bot, 'Could not find a chest nearby.');
         return 'no_chest';
     }
     let left = count;
     let stored = 0;
+    let found = 0;
     for (const position of containers) {
         if (left <= 0 || bot.interrupt_code) break;
-        const block = bot.blockAt(position);
-        if (!block) continue;
+        const block = bot.blockAt(vec(position));
+        if (!block || !CONTAINER_BLOCKS.includes(block.name)) continue;
+        found++;
         await skills.goToPosition(bot, position.x, position.y, position.z, 2);
         if (bot.interrupt_code) break;
         const container = await bot.openContainer(block);
@@ -82,14 +118,56 @@ export async function store(bot: CompanionBot, item: ItemName, count: number): P
                 left -= amount;
                 stored += amount;
             }
+            hooks?.seen({ block: block.name, at: position, dimension, items: contentsOf(container) });
         } finally {
             container.close();
         }
     }
+    if (found === 0 && !bot.interrupt_code) return 'chest_gone';
     if (stored === 0 && !bot.interrupt_code) {
         skills.log(bot, `No room for ${item} in the nearby chests.`);
         return 'chest_full';
     }
     skills.log(bot, `Stored ${stored} ${item}.`);
+    return undefined;
+}
+
+/**
+ * Walk to a container and take up to `count` of an item out of it. A rule that says no is
+ * answered before anything is opened. A container that holds less than was counted on is not a
+ * failure: what it holds is told to the hooks, and the next plan is worked out from that.
+ */
+export async function take(bot: CompanionBot, item: ItemName, count: number, at: Position, hooks?: ContainerHooks): Promise<FailureCode | undefined> {
+    const dimension = dimensionOf(bot);
+    const block = bot.blockAt(vec(at));
+    if (!block || !CONTAINER_BLOCKS.includes(block.name)) {
+        hooks?.gone(at, dimension);
+        skills.log(bot, 'The chest I counted on is not there any more.');
+        return 'chest_gone';
+    }
+    if (hooks && !hooks.may({ block: block.name, at, dimension }, item)) {
+        skills.log(bot, `I may not take ${item} out of that ${block.name}.`);
+        return 'reserved';
+    }
+    await skills.goToPosition(bot, at.x, at.y, at.z, 2);
+    if (bot.interrupt_code) return undefined;
+    const container = await bot.openContainer(block);
+    let taken = 0;
+    try {
+        for (const stack of container.containerItems().filter(s => s.name === item)) {
+            if (taken >= count) break;
+            const amount = Math.min(stack.count, count - taken);
+            try {
+                await container.withdraw(stack.type, null, amount);
+            } catch {
+                break; // no room left in the bags
+            }
+            taken += amount;
+        }
+        hooks?.seen({ block: block.name, at, dimension, items: contentsOf(container) });
+    } finally {
+        container.close();
+    }
+    skills.log(bot, taken > 0 ? `Took ${taken} ${item} from the ${block.name}.` : `There was no ${item} in the ${block.name}.`);
     return undefined;
 }

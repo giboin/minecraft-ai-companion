@@ -15,7 +15,7 @@ export const SCAN_RANGE = 64;
 /** How far the crafting and smelting gestures look for their table or furnace (`craftingTableRange` in skills.js): perception asks with the same range. */
 export const STATION_RANGE = 16;
 export const CHEST_RANGE = 32;
-const CONTAINERS: readonly BlockName[] = ['chest', 'barrel', 'trapped_chest'];
+const CONTAINERS: readonly BlockName[] = ['chest', 'barrel', 'trapped_chest', 'ender_chest'];
 
 /** A block buried in rock is only known of when it is this close: nobody sees ore through fifty blocks of stone. */
 const BURIED_SIGHT = 8;

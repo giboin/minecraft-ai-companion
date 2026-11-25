@@ -107,6 +107,11 @@
         "description": "Whether to show bot's chat messages in game chat",
         "default": true
     },
+    "bot_takes_from_chests": {
+        "type": "boolean",
+        "description": "Whether the companion may take items out of the chests it has seen, unless the player forbade it. Off: it only takes from the chests it put down and from those the player opened to it. It puts into any chest either way.",
+        "default": true
+    },
     "chat_bot_messages": {
         "type": "boolean",
         "description": "Whether to publicly chat messages to and from other bots",

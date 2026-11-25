@@ -26,6 +26,8 @@ function state(partial: Partial<State> = {}): State {
         threats: [],
         players: {},
         chest: false,
+        stocks: [],
+        depots: [],
         ledger: {},
         lastResort: false,
         assumed: [],

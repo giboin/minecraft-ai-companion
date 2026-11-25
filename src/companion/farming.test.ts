@@ -9,7 +9,7 @@ import { CLEARING, enforceCaution } from './bricks/rules.ts';
 import type { BrickBot } from './bricks/types.ts';
 import { cropKind, cropNamed } from './crops.ts';
 import { Engine } from './engine/engine.ts';
-import { data, FakeGame } from './fake_game.ts';
+import { data, FakeContainers, FakeGame } from './fake_game.ts';
 import { describeReport, describeTask } from './progress.ts';
 import { shapeCells } from './shapes.ts';
 import type { Turn } from './schema.ts';
@@ -29,6 +29,7 @@ function setup(inventory: Record<string, number> = {}, visible: string[] = []) {
         skills: game,
         places: new Map(),
         rooms: { last: () => undefined, save: () => {} },
+        containers: new FakeContainers(),
         emit: (event: ExecutorEvent) => void (event.type === 'task_finished' && reports.push(event.report)),
         persist: () => {},
         sleep: () => new Promise(resolve => setImmediate(resolve)),

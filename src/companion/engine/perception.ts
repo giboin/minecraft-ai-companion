@@ -1,19 +1,25 @@
 // Reading the game into a state. Only what the conditions at hand can ask about is looked
 // up: the cells they name, and the kinds of blocks and animals their items can come from.
 import { cropSeenAs, kindOf } from '../crops.ts';
-import type { WorldView } from '../types.ts';
+import type { Containers, WorldView } from '../types.ts';
 import { indexOf, sturdyTools } from './knowledge.ts';
-import { AIR, type Atom, atoms, type Condition, herdKey, key, type Knowledge, neighbours, type Pos, type State } from './model.ts';
+import { AIR, type Atom, atoms, type Condition, dist, herdKey, key, type Knowledge, neighbours, type Pos, type State, type Stock } from './model.ts';
 
 const THREAT_RANGE = 16;
 /** How far around the bot animals to lead are counted. */
 const ANIMAL_RANGE = 48;
 const SHORING_DEPTH = 6;
 const STATIONS = ['crafting_table', 'furnace'] as const;
+/** Containers further than this are not counted on: a walk that long is not worth a stack of logs. */
+const CONTAINER_RANGE = 512;
+/** How many containers the planner is shown to store into. */
+const DEPOTS = 3;
 
 export interface Relevant {
     readonly blocks: readonly string[];
     readonly mobs: readonly string[];
+    /** Every item the goals may end up needing, ingredients all the way down: what a chest is worth looking into for. */
+    readonly items: readonly string[];
 }
 
 const relevantCache = new WeakMap<Knowledge, Map<string, Relevant>>();
@@ -82,7 +88,7 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
         const inputs = know.smelting[item];
         if (inputs) queue.push(...inputs, 'furnace', ...Object.keys(know.fuels));
     }
-    const relevant = { blocks: [...blocks], mobs: [...mobs] };
+    const relevant = { blocks: [...blocks], mobs: [...mobs], items: [...seen] };
     byGoal.set(cacheKey, relevant);
     return relevant;
 }
@@ -97,6 +103,8 @@ export interface PerceptionDeps {
     readonly stationsFromBags?: boolean;
     /** A long search was agreed to. */
     readonly far?: boolean;
+    /** The containers the bot knows, and what it may take from them. */
+    readonly containers?: Containers;
     /**
      * False to leave out what is seen around (blocks and animals to gather, stations): looking
      * for them is most of the cost of a perception, and a plan worked out of the bags alone does
@@ -168,7 +176,8 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
 
     const visible: Record<string, number> = {};
     const sight = deps.sight !== false;
-    const relevant = sight ? relevantKinds(conditions, know) : { blocks: [], mobs: [] };
+    const kinds = relevantKinds(conditions, know);
+    const relevant = sight ? kinds : { blocks: [], mobs: [], items: kinds.items };
     const surroundings = world.surroundings();
     if (relevant.blocks.length > 0 || relevant.mobs.length > 0) {
         surroundings.nearbyBlocks.scan?.(relevant.blocks);
@@ -197,6 +206,28 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
     const wanted: Record<string, readonly string[]> = {};
     for (const atom of all) if (atom.kind === 'block') wanted[key(atom.at)] = atom.blocks;
 
+    // The containers known by heart: what may be taken from them for the goals, and where to store into.
+    const stocks: Stock[] = [];
+    const depots: Pos[] = [];
+    if (deps.containers) {
+        const dimension = world.whereabouts().dimension;
+        const known = deps.containers.containers(dimension).filter(record => dist(record.at, at) <= CONTAINER_RANGE);
+        if (all.some(atom => atom.kind === 'has')) {
+            for (const record of known) {
+                const items: Record<string, number> = {};
+                for (const item of kinds.items) {
+                    const there = record.items[item] ?? 0;
+                    if (there > 0 && deps.containers.mayTake(record, item)) items[item] = there;
+                }
+                if (Object.keys(items).length > 0) stocks.push({ at: record.at, items });
+            }
+        }
+        if (all.some(atom => atom.kind === 'delivered' && atom.to === 'chest')) {
+            // The nearest known ones: an ender chest too, which holds the same wherever it stands.
+            depots.push(...[...known].sort((a, b) => dist(a.at, at) - dist(b.at, at)).slice(0, DEPOTS).map(record => record.at));
+        }
+    }
+
     return {
         at,
         wanted,
@@ -213,6 +244,8 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         threats: world.threats(THREAT_RANGE).map(threat => ({ id: threat.id, kind: threat.kind, at: threat.position })),
         players,
         chest: all.some(atom => atom.kind === 'delivered' && atom.to === 'chest') && world.chestNearby(),
+        stocks,
+        depots,
         ledger: { ...deps.ledger },
         lastResort: false,
         assumed: [],
