@@ -327,3 +327,15 @@ test('the model is told when the chest it names is not one the bot knows', () =>
     assert.ok(!ask('nowhere_known', none).ok);
     assert.ok(ask('home', none, ['home']).ok);
 });
+
+test('an ender chest in sight is looked into by name, and is known afterwards', async () => {
+    const { game, containers, executor, outcomes } = setup();
+    game.chest = {};
+    game.vaults.set('4,64,0', { block: 'ender_chest', items: {} });
+    game.vaults.set('3,64,0', { block: 'chest', items: { bread: 2 } });
+    await executor.submit('replace', [{ type: 'take', items: null, count: null, place: 'ender', player: 'louis' }]);
+    await executor.settled();
+    assert.deepEqual(outcomes(), ['done']);
+    // The ordinary chest, nearer, was not the one opened.
+    assert.deepEqual(containers.containers('overworld').map(record => record.block), ['ender_chest']);
+});

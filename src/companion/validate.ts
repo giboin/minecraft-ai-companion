@@ -593,7 +593,10 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             }
             let place: string | null = null;
             if (request.place !== null && request.place.trim().length > 0) {
-                if (request.place.trim().toLowerCase() === 'player') {
+                if (/^ender([ _]chest)?$/.test(request.place.trim().toLowerCase())) {
+                    // The nearest ender chest in sight: opening one is how the bot comes to know it.
+                    place = 'ender';
+                } else if (request.place.trim().toLowerCase() === 'player') {
                     if (!player) return 'take with "place":"player" needs a player at whose side the chest is, and nobody is talking to me.';
                     if (world.playerPosition(player) === null) return `${player} is not in sight, so "the chest at their side" is nowhere: name a place you know, or send "place": null for the nearest chest.`;
                     place = 'player';

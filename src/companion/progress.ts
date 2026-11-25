@@ -93,7 +93,7 @@ export function describeTask(task: Task): string {
         case 'locate':
             return `find the nearest ${task.what.replaceAll('_', ' ')} from the seed${task.y !== null ? ` and go there, down to y ${task.y}` : task.go ? ' and go there' : ''}`;
         case 'take':
-            return `${task.items === null ? 'look into' : `take ${task.count ?? 'all the'} ${itemsLabel(task.items)} out of`} ${task.place === null ? 'the nearest chest' : task.place === 'player' ? 'the chest at your side' : `the chest at ${task.place}`}`;
+            return `${task.items === null ? 'look into' : `take ${task.count ?? 'all the'} ${itemsLabel(task.items)} out of`} ${task.place === null ? 'the nearest chest' : task.place === 'ender' ? 'the ender chest' : task.place === 'player' ? 'the chest at your side' : `the chest at ${task.place}`}`;
         case 'reserve':
             return `${task.allowed ? 'allow' : 'forbid'} taking ${task.item ?? 'anything'} out of ${task.place === null ? 'any chest' : task.place === 'player' ? 'the chest at your side' : `the chests around ${task.place}`}`;
         case 'explore':

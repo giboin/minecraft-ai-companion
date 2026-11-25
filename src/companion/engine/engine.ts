@@ -794,7 +794,10 @@ export class Engine {
         let near: Position | null = null;
         let radius = CHEST_SEARCH;
         let subject = 'chest';
-        if (task.place === 'player') {
+        if (task.place === 'ender') {
+            // An ender chest in sight: the nearest of the containers around that is one.
+            subject = 'ender chest';
+        } else if (task.place === 'player') {
             near = task.player ? world.playerPosition(task.player) : null;
             if (!near) return blocked('player_not_found', task.player ?? 'player');
             radius = PLAYER_RADIUS * 2;
@@ -809,7 +812,7 @@ export class Engine {
             const arrival = await this.pursue({ kind: 'near', to: { pos: near }, within: ARRIVAL_DISTANCE }, run, { subject });
             if (arrival !== 'done') return arrival;
         }
-        const found = world.containersAround(near, radius)[0];
+        const found = world.containersAround(near, radius).find(container => task.place !== 'ender' || container.block === 'ender_chest');
         if (!found) return blocked('no_chest', subject);
 
         let left = task.count ?? EVERYTHING;
