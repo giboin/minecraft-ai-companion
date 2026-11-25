@@ -167,7 +167,7 @@ test('a height is a height of the world, and implies the walk', () => {
 
 const dungeonSeed = (): Seed => createSeed(889631183908453648n, openWorld(889631183908453648n, '26.1'));
 
-test('a dungeon comes with its depth and the words that it is an estimate; going there goes down to it', async () => {
+test('a dungeon comes with its depth and the words that it is an estimate; going there stays on the ground unless asked to go down', async () => {
     const { game, events, executor, outcomes } = setup(dungeonSeed());
     game.here = { x: 663, y: 70, z: 1100 };
     await executor.submit('replace', [{ type: 'locate', what: 'dungeon', go: true, y: null }]);
@@ -177,7 +177,18 @@ test('a dungeon comes with its depth and the words that it is an estimate; going
     assert.ok(located && located.type === 'located');
     assert.deepEqual([located.spot.x, located.spot.y, located.spot.z], [661, -46, 1102]);
     assert.ok(located.spot.estimate, 'told as not certain');
-    assert.equal(game.here.y, -46, 'down to the room, with no height asked for');
+    // The seed knows how deep it is, but digging down is not done on a guess: only a height asked for is gone down to.
+    assert.equal(game.here.y, 70);
+    assert.ok(!game.calls.includes('goTo'));
+});
+
+test('given its height, the bot goes down to the dungeon', async () => {
+    const { game, executor, outcomes } = setup(dungeonSeed());
+    game.here = { x: 663, y: 70, z: 1100 };
+    await executor.submit('replace', [{ type: 'locate', what: 'dungeon', go: true, y: -46 }]);
+    await executor.settled();
+    assert.deepEqual(outcomes(), ['done']);
+    assert.equal(game.here.y, -46);
 });
 
 test('what is certain is not marked an estimate', () => {
