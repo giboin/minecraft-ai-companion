@@ -55,11 +55,10 @@ chest (`store` with `into`), looking into an ender chest by name.
 
 **Not checked, in the order to do it:**
 
-1. The interface as drawn in a browser: its data path was checked (`get-settings` / `set-agent-settings` with the messages the form sends).
-2. Versions: the placement matches the jars of 1.20.4, 1.21.5, 1.21.11, 26.1, 26.2 and 26.3 (before 1.19 the jar holds no
+1. Versions: the placement matches the jars of 1.20.4, 1.21.5, 1.21.11, 26.1, 26.2 and 26.3 (before 1.19 the jar holds no
    structure data to compare). Left: the terrain and biomes in 26.3 (the dungeon figures are 26.1's; needs a 26.3 world), and
    the slime chunks against chunkbase.com (needs a browser; a list was given to the user to compare).
-3. A seed typed as words rather than a number, in a world created with it (the hash is tested against Java's); the biomes of the
+2. A seed typed as words rather than a number, in a world created with it (the hash is tested against Java's); the biomes of the
    fork (only its structures and placements were compared).
 
 The test world carries what the live runs left: a shaft 87 blocks deep at (1185, 14..101, 1649), a few galleries in the village at
