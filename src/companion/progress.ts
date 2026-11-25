@@ -89,7 +89,7 @@ export function describeTask(task: Task): string {
         case 'mark':
             return `remember this place as ${task.place}`;
         case 'locate':
-            return `find the nearest ${task.what.replaceAll('_', ' ')} from the seed`;
+            return `find the nearest ${task.what.replaceAll('_', ' ')} from the seed${task.go ? ' and go there' : ''}`;
         case 'take':
             return `${task.items === null ? 'look into' : `take ${task.count ?? 'all the'} ${itemsLabel(task.items)} out of`} ${task.place === null ? 'the nearest chest' : task.place === 'player' ? 'the chest at your side' : `the chest at ${task.place}`}`;
         case 'reserve':

@@ -13,6 +13,7 @@ import type { ExecutorEvent, GameData, Position, Seed, Skills, Task, TaskReport,
 import { catalogue, examples } from './patterns/library.ts';
 import type { Pattern } from './patterns/schema.ts';
 import { chestContents } from './chests.ts';
+import { compass } from './seed.ts';
 import { narrowTurn, reportSchema, turnSchemaFor } from './schema.ts';
 import { limitsOf, type MessageKind, type MessageRead, readingLine, readMessage } from './triage.ts';
 import { validateTurn } from './validate.ts';
@@ -332,10 +333,14 @@ export class Companion {
         if (event.type === 'located') {
             const { spot, place } = event;
             // A structure of the nether is told in its own coordinates, and where to go down to reach it.
+            // Worked out here: a small model gets the way wrong.
+            const here = this.options.world.position();
+            const sameWorld = spot.dimension === this.options.world.whereabouts().dimension;
+            const way = sameWorld ? `, to the ${compass(spot.x - here.x, spot.z - here.z)}` : '';
             const own = spot.dimension === 'overworld' ? '' : ` in ${spot.dimension.replace(/^the_/, 'the ')} (${spot.dimension === 'the_nether' ? `reached from the overworld around x ${spot.x * 8}, z ${spot.z * 8}` : 'reached through the end portal'})`;
             void this.options.history.add(
                 'system',
-                `LOCATED: the nearest ${spot.kind.replaceAll('_', ' ')} is at x ${spot.x}, z ${spot.z}${own}, about ${spot.away} blocks away. It is remembered as the place "${place}": a goto task walks there. The seed gives the spot, not the height of the ground, and it is right only if the seed given in the interface is the world's.`,
+                `LOCATED: the nearest ${spot.kind.replaceAll('_', ' ')} is at x ${spot.x}, z ${spot.z}${own}, about ${spot.away} blocks away${way}. It is remembered as the place "${place}": a goto task walks there. The seed gives the spot, not the height of the ground, and it is right only if the seed given in the interface is the world's.`,
             );
         } else if (event.type === 'chest_opened') {
             // What the player pointed the bot at: what is in there, for the reply.

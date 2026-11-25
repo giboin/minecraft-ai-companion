@@ -559,7 +559,7 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             // "monument" is "ocean_monument": a word that ends or starts exactly one kind is that kind.
             const matches = kinds.includes(wanted) ? [wanted] : kinds.filter(kind => kind.endsWith(`_${wanted}`) || kind.startsWith(`${wanted}_`));
             if (matches.length !== 1) return `"${request.what}" is not something the seed can find${matches.length > 1 ? ` (it could be ${matches.join(' or ')})` : ''}. It finds: ${kinds.join(', ')}. Send one of those, or send no task and say so.`;
-            return { type: 'locate', what: matches[0] ?? wanted };
+            return { type: 'locate', what: matches[0] ?? wanted, go: request.go };
         }
         case 'take': {
             if (request.count !== null && request.count < 1) return 'count must be at least 1.';
@@ -727,6 +727,8 @@ export function validateTurn(turn: Turn, context: ValidationContext): Validation
         // A field laid out in this turn: what it is sown with is not there to harvest yet.
         if (task.type === 'build' && task.shape.kind === 'floor' && task.block && CROPS.some(crop => crop.plot !== null && crop.block === task.block)) context.sown?.add(task.block);
         if (task.type === 'mark') knownPlaces.push(task.place);
+        // A spot the seed is asked for becomes a place, "nearest_<what>", for the tasks after it: "go to the village" is one turn.
+        if (task.type === 'locate') knownPlaces.push(`nearest_${task.what}`);
         // The marks of what it builds are places for the tasks after it.
         if (task.type === 'build') {
             knownPlaces.push(...(task.marks ?? []).map(mark => mark.place));

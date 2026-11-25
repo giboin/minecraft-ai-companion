@@ -63,6 +63,15 @@ export function isSlimeChunk(seed: bigint, chunkX: number, chunkZ: number): bool
     return new JavaRandom(BigInt.asIntN(64, sum) ^ 0x3ad8025fn).nextInt(10) === 0;
 }
 
+const COMPASS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'] as const;
+
+/** Which way to go for a spot, as a player says it: north is towards smaller z, east towards larger x. */
+export function compass(dx: number, dz: number): string {
+    // atan2 turns clockwise from east when z grows to the south: eight sectors of 45 degrees, centred on the points.
+    const sector = Math.round(Math.atan2(dz, dx) / (Math.PI / 4));
+    return COMPASS[((sector % 8) + 8) % 8] ?? 'east';
+}
+
 /** How far from the bot the seed is asked: more than a player walks to, less than the border of the world. */
 export const LOCATE_RADIUS = 6000;
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createSeed, isSlimeChunk, JavaRandom, nearestSlimeChunk, parseSeed, stringHash } from './seed.ts';
+import { compass, createSeed, isSlimeChunk, JavaRandom, nearestSlimeChunk, parseSeed, stringHash } from './seed.ts';
 
 test('java.util.Random: the first int the language itself gives', () => {
     // Known from Java: new Random(0).nextInt() and new Random(42).nextInt().
@@ -63,4 +63,16 @@ test('the seed tools know only what they can find', () => {
     assert.deepEqual(tools.kinds(), ['slime_chunk']);
     assert.equal(tools.locate('village', { x: 0, z: 0 }, 1000), null);
     assert.equal(tools.locate('slime_chunk', { x: 0, z: 0 }, 1000)?.kind, 'slime_chunk');
+});
+
+test('the way to go, as a player says it: north is towards smaller z, east towards larger x', () => {
+    assert.equal(compass(100, 0), 'east');
+    assert.equal(compass(-100, 0), 'west');
+    assert.equal(compass(0, -100), 'north');
+    assert.equal(compass(0, 100), 'south');
+    assert.equal(compass(100, -100), 'north-east');
+    assert.equal(compass(-100, 100), 'south-west');
+    // The village of the test: from (935, 1713) to (752, 1184), mostly north, a little west.
+    assert.equal(compass(752 - 935, 1184 - 1713), 'north');
+    assert.equal(compass(-183, -300), 'north-west');
 });

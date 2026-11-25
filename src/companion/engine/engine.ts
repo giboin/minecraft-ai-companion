@@ -666,7 +666,7 @@ export class Engine {
             case 'take':
                 return this.takeFrom(task, run);
             case 'locate':
-                return Promise.resolve(this.locate(task));
+                return this.locate(task, run);
             case 'explore':
                 return this.pursue({ kind: 'explored', key: this.entry(), hops: 1 }, run);
             case 'search':
@@ -732,7 +732,7 @@ export class Engine {
      * walks there. How high the ground is there, nobody knows from here: the place is at the
      * height of the bot, and the walk finds the ground as the chunks load.
      */
-    private locate(task: Extract<Task, { type: 'locate' }>): Verdict {
+    private async locate(task: Extract<Task, { type: 'locate' }>, run: Run): Promise<Verdict> {
         const { seed, world, places } = this.deps;
         if (!seed) return blocked('unsupported', task.what);
         const here = world.position();
@@ -741,6 +741,8 @@ export class Engine {
         const place = `nearest_${task.what}`;
         places.set(place, { x: spot.x, y: here.y, z: spot.z }, { dimension: spot.dimension, biome: null }, 'pattern');
         this.deps.emit({ type: 'located', spot, place });
+        // Asked to go there: the walk is a task of its own to the place just made, as a "goto" would be.
+        if (task.go && spot.dimension === world.whereabouts().dimension) return this.pursue({ kind: 'near', to: { pos: { x: spot.x, y: here.y, z: spot.z } }, within: ARRIVAL_DISTANCE }, run, { subject: task.what.replaceAll('_', ' ') });
         return 'done';
     }
 
