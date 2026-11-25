@@ -24,8 +24,8 @@ export const NEEDS: readonly (Option<Need> & { readonly threshold: number })[] =
         name: 'wiki',
         meaning: 'a fact about how the game works that has to be looked up to be right: how a mob behaves, breeds or is tamed, how a mechanic, structure, biome, redstone device or potion works, how to find, make, build or beat something that is not an ordinary item, what a build or a farm needs, and the companion is not certain of it.',
         // Low on purpose, and not the likeliest choice: an answer made up costs the player more than a lookup the message did not need
-        // (about a second). Measured on andy-4.2, the messages that need nothing stay under 0.03; those that need the wiki run from 0.2 up.
-        threshold: 0.15,
+        // (about a second). Measured on andy-4.2, the messages that need nothing stay under 0.03; those that need the wiki run from 0.13 up.
+        threshold: 0.1,
     },
 ];
 const QUESTION = 'To answer the player well, or to choose what to do, does the companion need to look something up in the Minecraft wiki first?';
@@ -56,22 +56,22 @@ export function lastSaid(turns: readonly ChatTurn[]): string | null {
 }
 
 /**
- * The page to read and what to read in it, written by the model. A model that cannot be held to
- * a schema, or answers badly, leaves the player's own words, which the wiki's search can still use.
+ * The page to read and what to read in it, written by the model. Null when it cannot be written:
+ * the player's own words are never sent in its place, they may say where they live or who they are,
+ * and what goes to the wiki is a page title and a few words about it, nothing more.
  */
 export async function writeRequest(model: ChatModel, turns: readonly ChatTurn[], signal?: AbortSignal): Promise<WikiRequest | null> {
     const said = lastSaid(turns);
     if (!said) return null;
-    const own: WikiRequest = { page: said, about: said };
-    if (!model.sendStructured) return own;
+    if (!model.sendStructured) return null;
     try {
         const answer = JSON.parse(await model.sendStructured([{ role: 'user', content: said }], PAGE_PROMPT, PAGE_SCHEMA, signal)) as Partial<WikiRequest>;
         const page = typeof answer.page === 'string' ? answer.page.trim() : '';
-        if (page === '' || page.length > 80) return own;
-        return { page, about: typeof answer.about === 'string' && answer.about.trim() !== '' ? answer.about.trim() : said };
+        const about = typeof answer.about === 'string' ? answer.about.trim() : '';
+        return page === '' || page.length > 80 || about === '' || about.length > 80 ? null : { page, about };
     } catch (err) {
         if (signal?.aborted) throw err;
-        return own;
+        return null;
     }
 }
 

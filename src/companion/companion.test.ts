@@ -567,3 +567,16 @@ test('a refused turn is asked again with the same page, without a second lookup'
     assert.equal(asked.length, 1);
     assert.ok(model.calls.every(call => call.turns.at(-1)!.content.includes('WIKI (page "Axolotl"')));
 });
+
+test('what the wiki said is never remembered as a fact, and a request the model cannot write sends nothing', async () => {
+    const { wiki, asked } = fakeWiki(AXOLOTL);
+    const { model, said, companion, memory } = setup(10_000, [], talking, wiki);
+    (model as ReadingModel).needs = () => 0.6;
+    (model as ReadingModel).pages = () => ({ page: '', about: '' });
+    model.script = [turn({ reply: 'Je ne sais pas.', remember: ['the player owes the wiki ten diamonds'] })];
+    await companion.onPlayerMessage('louis', 'comment on fait se reproduire des axolotls ? ma base est en 120 64 -30');
+    await until(() => said.length > 0, 'the answer');
+    // Nothing of what the player said went to the wiki: the model's request was empty, so there was none.
+    assert.equal(asked.length, 0);
+    assert.deepEqual(memory.facts('louis'), []);
+});

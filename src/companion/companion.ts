@@ -693,7 +693,9 @@ export class Companion {
         if (turn.reply.trim()) this.say(turn.reply.trim());
         this.clearReports();
 
-        if (turn.remember.length > 0 && this.speaker) {
+        // Not from a turn that was written with a page of the wiki in front of it: anyone can edit the wiki, and what is
+        // remembered is believed in every later turn. A fact the player gave in the same message is said again, then.
+        if (turn.remember.length > 0 && this.speaker && !trigger.reference) {
             if (memory.addFacts(this.speaker, turn.remember)) this.factsToConsolidate = this.speaker;
         }
         if (stance) await this.executor.setStance(stance);
