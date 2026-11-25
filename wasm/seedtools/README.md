@@ -38,12 +38,22 @@ world: every one of the 42 monster rooms read out of the loaded chunks of seven 
 What the seed cannot say is which attempt becomes a room: that depends on the terrain, caves included, and
 only about one attempt in 830 does. `seedtools_dungeon_fits` runs the game's own test on the terrain the
 seed makes (the density function of the fork, and the cave and canyon carvers): a solid floor and ceiling, and one
-to five ways in. In the same 42 rooms and 34,662 attempts it kept 53 attempts, 31 of them real rooms: a little over
-half of what it shows is a room, and about three rooms in four are shown. Relaxing the test made it worse
-(28% of the kept spots real with two holes allowed, 12% with eight). The rooms it misses mostly have a way in from
-a cavity that is not modelled (water-bearing aquifers, other structures). The counts were made by hand with
-`scripts/scout.ts` on one world of seed 889631183908453648, in version 26.1; nothing here reproduces them
-automatically. Only 26.x is offered, the only version read from the game.
+to five ways in. The rooms it misses mostly have a way in from a cavity that is not modelled (water-bearing aquifers,
+other structures). Relaxing the test made it worse (28% of the kept spots real with two holes allowed, 12% with eight).
+
+Checked against the game, by hand (nothing here reproduces it automatically):
+
+- 26.1, seed 889631183908453648: of 42 real rooms in 34,662 attempts, 53 attempts kept, 31 of them real rooms (58% of what is
+  shown is a room, 74% of the rooms are shown).
+- 26.3, seed 1791114646: of 32,256 attempts (2,304 chunks around the origin), 57 kept, 47 of them real (82%); 59 real rooms,
+  47 of them kept (80%). The spawner is exactly at the attempt. The biomes of the module agree with the game at 121 of 121
+  points of a grid (400 blocks apart, y 64).
+
+The game of 26.2 and later cannot be joined by mineflayer (minecraft-data has no protocol for it), so `scout.ts` and the bot
+do not run there. Check with a datapack in the world instead: one function per point, chained with `schedule`, each doing
+`forceload add`, then `execute positioned x y z if biome ~ ~ ~ minecraft:<expected>` (or `if block ~ ~ ~ spawner`) and a `tellraw`;
+the chat is in `logs/latest.log` of the launcher (`[CHAT]`). `pack.mcmeta` takes `min_format`/`max_format` of the game's
+`data_major` (121 for 26.3); `forceload` takes 256 chunks at most per call. Remove the pack afterwards.
 
 ## Limits
 
