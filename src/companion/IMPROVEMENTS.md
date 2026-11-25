@@ -53,11 +53,7 @@ a village, a mineshaft and a slime chunk, going down 87 blocks to a stronghold w
 plans, storing into a chest 215 blocks away that the bot remembered, storing into an ender chest chosen over a nearer ordinary
 chest (`store` with `into`), looking into an ender chest by name.
 
-**Not checked, in the order to do it:**
-
-1. Versions: the terrain and biomes in 26.3 (the dungeon figures are 26.1's; needs a 26.3 world).
-2. A seed typed as words rather than a number, in a world created with it (the hash is tested against Java's); the biomes of the
-   fork (only its structures and placements were compared).
+**Not checked:** the terrain and biomes in 26.3 (the dungeon figures are 26.1's; needs a 26.3 world).
 
 The test world carries what the live runs left: a shaft 87 blocks deep at (1185, 14..101, 1649), a few galleries in the village at
 (753, 81, 1189) where two test chests stood (water now runs into one of the cells), and a bot whose inventory and memory were
