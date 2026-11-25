@@ -9,6 +9,7 @@ import { answersRefusal, Companion, type ConversationLog, type ObserverEvent, qu
 import { data, FakeGame } from './fake_game.ts';
 import { Memory } from './memory.ts';
 import type { Turn } from './schema.ts';
+import type { Excerpt, Wiki } from './wiki.ts';
 
 const turn = (partial: Partial<Turn>): Turn => ({ queue: 'keep', tasks: [], stance: 'keep', remember: [], reply: '', ...partial });
 
@@ -58,7 +59,23 @@ class ReadingModel extends ScriptedModel {
         super();
         this.reads = reads;
     }
+    /** The chance the wiki is needed, by message; left out, never. */
+    needs: (message: string) => number = () => 0;
+    /** The page asked for, by message. */
+    pages: (message: string) => { page: string; about: string } = message => ({ page: message, about: message });
+    /** The messages a page was asked for. */
+    lookups: string[] = [];
+    override async sendStructured(turns: ChatTurn[], system: string, schema: object, signal?: AbortSignal): Promise<string> {
+        if (!system.startsWith('The player asks something about Minecraft')) return super.sendStructured(turns, system, schema, signal);
+        this.lookups.push(turns[0]!.content);
+        return JSON.stringify(this.pages(turns[0]!.content));
+    }
     async firstToken(_system: string, user: string): Promise<TokenLogprob[]> {
+        if (user.includes('look something up in the Minecraft wiki')) {
+            const wiki = this.needs(user.match(/The player now says: "(.*)"/)![1]!);
+            // The decider asks in both orders: the letters follow the names.
+            return [...user.matchAll(/^([A-Z])\. (\w+):/gm)].map(match => ({ token: match[1]!, logprob: Math.log(match[2] === 'wiki' ? wiki : 1 - wiki) }));
+        }
         this.asked.push(user);
         const [kind, confidence] = this.reads(user.match(/The player now says: "(.*)"/)![1]!);
         const letters = [...user.matchAll(/^([A-Z])\. (\w+):/gm)].map(match => ({ letter: match[1]!, kind: match[2]! }));
@@ -70,7 +87,7 @@ class ReadingModel extends ScriptedModel {
  * `turns`: the conversation saved by a process that stopped, for the one that starts.
  * `reads`: how the model reads a player's message; left out, it cannot, and there is no decider.
  */
-function setup(reportTimeoutMs = 10_000, turns: ChatTurn[] = [], reads?: (message: string) => readonly [kind: string, confidence: number]) {
+function setup(reportTimeoutMs = 10_000, turns: ChatTurn[] = [], reads?: (message: string) => readonly [kind: string, confidence: number], wiki?: Wiki) {
     const game = new FakeGame();
     const model = reads ? new ReadingModel(reads) : new ScriptedModel();
     const events: ObserverEvent[] = [];
@@ -88,6 +105,7 @@ function setup(reportTimeoutMs = 10_000, turns: ChatTurn[] = [], reads?: (messag
         history,
         model,
         decider: Decider.for(model),
+        ...(wiki ? { wiki } : {}),
         observe: event => events.push(event),
         template: 'You are $NAME. $PERSONA Facts: $FACTS Places: $PLACES Summary: $SUMMARY',
         persona: 'Grumpy but loyal.',
@@ -470,4 +488,82 @@ test('an answer to what a refusal made the bot ask is not read on its own', asyn
     await companion.onPlayerMessage('louis', 'stone');
     await until(() => said.includes('Done.'), 'the report');
     assert.equal(game.inv.stone_pickaxe, 1);
+});
+
+// ---- the wiki ----------------------------------------------------------------------
+
+const AXOLOTL: Excerpt = { page: 'Axolotl', text: '[Intro] An axolotl is a passive aquatic mob.\n[Breeding] They cannot be bred again for 5 minutes.', sections: ['Intro', 'Breeding'], cached: false };
+
+/** A wiki that answers `found`, or fails, and counts what it was asked. */
+function fakeWiki(found: Excerpt | null | Error) {
+    const asked: { page: string; about: string }[] = [];
+    const wiki: Wiki = {
+        async lookup(request) {
+            asked.push(request);
+            if (found instanceof Error) throw found;
+            return found;
+        },
+    };
+    return { wiki, asked };
+}
+const talking = (message: string): readonly [string, number] => (message.length > 0 ? ['talk', 0.95] : ['talk', 0.95]);
+
+test('a message that needs the wiki gets the page in this turn only', async () => {
+    const { wiki, asked } = fakeWiki(AXOLOTL);
+    const { model, said, companion, history, events } = setup(10_000, [], talking, wiki);
+    (model as ReadingModel).needs = () => 0.6;
+    (model as ReadingModel).pages = () => ({ page: 'Axolotl', about: 'breeding' });
+    model.script = [turn({ reply: 'Five minutes between two litters.' })];
+    await companion.onPlayerMessage('louis', 'comment on fait se reproduire des axolotls ?');
+    await until(() => said.length > 0, 'the answer');
+    assert.deepEqual(asked, [{ page: 'Axolotl', about: 'breeding' }]);
+    const state = model.calls[0]!.turns.at(-1)!.content;
+    assert.match(state, /WIKI \(page "Axolotl"/);
+    assert.match(state, /5 minutes/);
+    // For this answer only: neither the conversation nor the memory keeps it.
+    assert.ok(!history.turns.some(t => t.content.includes('WIKI')));
+    assert.ok(model.calls.every(call => !call.system.includes('5 minutes')));
+    const event = events.find(e => e.type === 'wiki');
+    assert.ok(event && event.type === 'wiki' && event.looked && event.page === 'Axolotl' && event.sections?.includes('Breeding'));
+});
+
+test('a message that needs nothing asks nothing of the wiki', async () => {
+    const { wiki, asked } = fakeWiki(AXOLOTL);
+    const { model, said, companion, events } = setup(10_000, [], talking, wiki);
+    (model as ReadingModel).needs = () => 0.02;
+    model.script = [turn({ reply: 'Salut !' })];
+    await companion.onPlayerMessage('louis', 'salut');
+    await until(() => said.length > 0, 'the answer');
+    assert.equal(asked.length, 0);
+    assert.equal((model as ReadingModel).lookups.length, 0);
+    assert.ok(!model.calls[0]!.turns.at(-1)!.content.includes('WIKI'));
+    const event = events.find(e => e.type === 'wiki');
+    assert.ok(event && event.type === 'wiki' && !event.looked);
+});
+
+test('a wiki that cannot be reached is said to the model, and the turn goes on', async () => {
+    const { wiki } = fakeWiki(new Error('offline'));
+    const { model, said, companion, events } = setup(10_000, [], talking, wiki);
+    (model as ReadingModel).needs = () => 0.6;
+    model.script = [turn({ reply: 'Je ne suis pas sûr.' })];
+    await companion.onPlayerMessage('louis', 'comment on bat le dragon ?');
+    await until(() => said.length > 0, 'the answer');
+    assert.match(model.calls[0]!.turns.at(-1)!.content, /could not be reached/);
+    assert.ok(events.some(e => e.type === 'wiki_failed'));
+});
+
+test('a refused turn is asked again with the same page, without a second lookup', async () => {
+    const { wiki, asked } = fakeWiki(AXOLOTL);
+    const { game, model, said, companion } = setup(10_000, [], message => (message.includes('pickaxe') ? ['order', 0.9] : ['talk', 0.9]), wiki);
+    game.visible.add('oak_log').add('stone');
+    (model as ReadingModel).needs = () => 0.6;
+    model.script = [
+        turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'stone_pikaxe', count: 1 }], reply: 'Sure!' }),
+        // An order replaces the queue, even with nothing to put in it.
+        turn({ queue: 'replace', reply: 'Je ne peux pas.' }),
+    ];
+    await companion.onPlayerMessage('louis', 'make me a stone pickaxe');
+    await until(() => said.length > 0, 'the answer');
+    assert.equal(asked.length, 1);
+    assert.ok(model.calls.every(call => call.turns.at(-1)!.content.includes('WIKI (page "Axolotl"')));
 });

@@ -20,6 +20,12 @@ export function describeRecord(event: MonitorRecord): string | null {
             return `says: ${event.text}`;
         case 'decision':
             return `message read as ${event.reading} (${event.confidence.toFixed(2)}; ${Object.entries(event.probabilities).map(([kind, probability]) => `${kind} ${probability.toFixed(2)}`).join(', ')}) in ${event.took} ms`;
+        case 'wiki':
+            return event.looked
+                ? `wiki needed (${event.probability.toFixed(2)}): ${event.page ? `${event.page} [${event.sections?.join(', ')}] for "${event.about}", ${event.chars} chars${event.cached ? ', cached' : ''}` : `nothing found for "${event.about}"`} in ${event.took} ms`
+                : `wiki not needed (${event.probability.toFixed(2)}) in ${event.took} ms`;
+        case 'wiki_failed':
+            return `WIKI FAILED: ${event.error.split('\n')[0]}`;
         case 'task_started':
             return `task started: ${task(event.task)}`;
         case 'step_started':

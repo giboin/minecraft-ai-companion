@@ -92,6 +92,8 @@ export function levelOf(payload: MonitorPayload): Level {
     switch (payload.type) {
         case 'warning':
             return 'warn';
+        case 'wiki_failed':
+            return 'warn';
         case 'error':
         case 'llm_failed':
         case 'rule_failed':

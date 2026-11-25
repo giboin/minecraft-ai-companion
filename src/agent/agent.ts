@@ -8,6 +8,7 @@ import { createGameData } from '../companion/game_data.ts';
 import { DEFAULT_LIBRARY, loadLibrary } from '../companion/patterns/library.ts';
 import type { CompanionBot } from '../companion/compositions.ts';
 import { Memory } from '../companion/memory.ts';
+import { createWiki } from '../companion/wiki.ts';
 import { createSeed, parseSeed } from '../companion/seed.ts';
 import { openWorld, type Structures } from '../companion/seed_wasm.ts';
 import type { Seed } from '../companion/types.ts';
@@ -39,6 +40,8 @@ interface AgentSettings {
     world_seed?: string | number;
     /** False: the bot only takes out of the chests it put down, and those the player opened to it (see companion/chests.ts). */
     bot_takes_from_chests?: boolean;
+    /** False: the companion never looks anything up on the Minecraft wiki (see companion/reference.ts). */
+    wiki?: boolean;
 }
 const settings = rawSettings as AgentSettings;
 
@@ -206,6 +209,8 @@ export class Agent {
             skills: createSkills(handle, { seen: seen => memory.opened(seen), gone: (at, dimension) => memory.gone(at, dimension), may: (container, item) => memory.mayTake(container, item) }),
             memory,
             seed: this.createSeedTools(),
+            // The pages are shared by the bots: what the wiki says does not depend on who asks.
+            wiki: settings.wiki === false ? null : createWiki({ dir: './bots/_wiki' }),
             history: this.history,
             model: this.prompter.chat_model as ChatModel,
             // On unless the profile says no, and only with a model whose first token can be read.

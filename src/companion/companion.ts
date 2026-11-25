@@ -15,8 +15,10 @@ import type { Pattern } from './patterns/schema.ts';
 import { chestContents } from './chests.ts';
 import { compass } from './seed.ts';
 import { narrowTurn, reportSchema, turnSchemaFor } from './schema.ts';
+import { needsWiki, referenceBlock, writeRequest } from './reference.ts';
 import { limitsOf, type MessageKind, type MessageRead, readingLine, readMessage } from './triage.ts';
 import { validateTurn } from './validate.ts';
+import type { Wiki } from './wiki.ts';
 
 /** The conversation window kept by Mindcraft's History class. */
 export interface ConversationLog {
@@ -42,6 +44,11 @@ export interface CompanionOptions {
      * Left out, the turn is not narrowed: the model decides that too, as it writes.
      */
     readonly decider?: Decider | null;
+    /**
+     * The Minecraft wiki, looked up before the turn is written when the message needs a fact about
+     * the game (reference.ts). Left out, or without a decider to ask whether it is needed, nothing is looked up.
+     */
+    readonly wiki?: Wiki | null;
     /** The `companion` prompt template and the persona text of the profile. */
     readonly template: string;
     readonly persona: string;
@@ -65,6 +72,13 @@ export type ObserverEvent =
     | { readonly type: 'rejected'; readonly errors: readonly string[] }
     /** What a player's message was read as before the turn was written; `unclear` when the turn was held to nothing. */
     | { readonly type: 'decision'; readonly reading: string; readonly confidence: number; readonly probabilities: Readonly<Record<string, number>>; readonly took: number }
+    /**
+     * Whether a message needed the wiki (`probability`, against the threshold of reference.ts) and,
+     * when it did, what was read: the page, what was wanted of it, and how much of it went to the prompt.
+     */
+    | { readonly type: 'wiki'; readonly probability: number; readonly looked: boolean; readonly page?: string; readonly about?: string; readonly sections?: readonly string[]; readonly cached?: boolean; readonly chars?: number; readonly took: number }
+    /** The wiki could not be asked or answered: the turn went on without it. */
+    | { readonly type: 'wiki_failed'; readonly error: string }
     | { readonly type: 'said'; readonly text: string }
     /** The LLM call threw (server down, timeout, answer that is not JSON). */
     | { readonly type: 'llm_failed'; readonly error: string }
@@ -73,9 +87,10 @@ export type ObserverEvent =
 
 /**
  * `retries`: how many answers to this trigger were rejected already. `read`: what the player's
- * message was read as, kept across those retries: the message has not changed.
+ * message was read as, kept across those retries: the message has not changed. `reference`: what
+ * the wiki told of it, null when nothing was looked up, kept for the same reason.
  */
-type Trigger = { readonly kind: 'player' | 'report'; readonly retries: number; readonly read?: MessageRead };
+type Trigger = { readonly kind: 'player' | 'report'; readonly retries: number; readonly read?: MessageRead; readonly reference?: string | null };
 
 /** Resources worth mentioning to the model when they are in sight. */
 const NOTABLE_BLOCKS: readonly (readonly [label: string, blocks: readonly string[]])[] = [
@@ -380,9 +395,9 @@ export class Companion {
 
     // ---- LLM access: one call at a time, the latest player message wins -----------------
 
-    private request(kind: Trigger['kind'], retries = 0, read?: MessageRead): void {
+    private request(kind: Trigger['kind'], retries = 0, read?: MessageRead, reference?: string | null): void {
         // A player message outranks a pending report: both are in the history, one answer covers them.
-        if (!this.wanted || kind === 'player' || retries > 0) this.wanted = { kind, retries, ...(read ? { read } : {}) };
+        if (!this.wanted || kind === 'player' || retries > 0) this.wanted = { kind, retries, ...(read ? { read } : {}), ...(reference !== undefined ? { reference } : {}) };
         if (kind === 'player') this.thinking?.abort();
         if (kind === 'report' && !this.reportTimer) {
             this.reportTimer = setTimeout(() => this.onReportTimeout(), this.options.reportTimeoutMs ?? 15_000);
@@ -400,16 +415,23 @@ export class Companion {
                 this.thinking = controller;
                 this.thinkingKind = trigger.kind;
                 try {
-                    const read = trigger.read ?? (await this.readMessage(trigger, controller.signal));
+                    // Both are asked of the same state and do not depend on one another: started together, the wiki costs no wait when it is not needed.
+                    const state = trigger.kind === 'player' ? this.stateText() : '';
+                    const reading = trigger.read ? null : this.readMessage(trigger, controller.signal, state);
+                    const looking = trigger.reference !== undefined ? trigger.reference : this.consult(trigger, controller.signal, state);
+                    const read = trigger.read ?? (await reading);
+                    const looked = looking instanceof Promise ? await looking : looking;
                     if (controller.signal.aborted) continue;
-                    if (read) trigger = { ...trigger, read };
+                    // A message that only stops what is under way has no use for a page of the wiki.
+                    const reference = read?.reading === 'stop' ? null : looked;
+                    trigger = { ...trigger, ...(read ? { read } : {}), reference };
                     const limits = read ? limitsOf(read.reading, this.executor.state().queue.length > 0) : null;
                     // Held to what was read by the schema alone: a model that is not is asked again, never trusted to hold the line.
                     const started = Date.now();
                     const turn =
                         read && limits && read.reading !== 'unclear'
-                            ? await this.brain.think(this.thinkInput(read.reading), controller.signal, narrowTurn(this.brain.turnSchema, limits), false)
-                            : await this.brain.think(this.thinkInput(), controller.signal, this.reportTurn(trigger));
+                            ? await this.brain.think(this.thinkInput(read.reading, reference), controller.signal, narrowTurn(this.brain.turnSchema, limits), false)
+                            : await this.brain.think(this.thinkInput(undefined, reference), controller.signal, this.reportTurn(trigger));
                     // A newer player message arrived while generating: this answer is stale.
                     if (controller.signal.aborted) continue;
                     await this.apply(turn, trigger, Date.now() - started);
@@ -434,12 +456,12 @@ export class Companion {
      * when there is no decider, when the turn answers no player, or when the question failed:
      * the turn is then written whole by the model, and the failure is said.
      */
-    private async readMessage(trigger: Trigger, signal: AbortSignal): Promise<MessageRead | null> {
+    private async readMessage(trigger: Trigger, signal: AbortSignal, state: string): Promise<MessageRead | null> {
         const { decider } = this.options;
         if (!decider || trigger.kind !== 'player') return null;
         if (answersRefusal(this.options.history.getHistory())) return null;
         try {
-            const read = await readMessage(decider, this.stateText(), this.options.history.getHistory(), this.executor.state().queue.length > 0, signal);
+            const read = await readMessage(decider, state, this.options.history.getHistory(), this.executor.state().queue.length > 0, signal);
             if (read) this.options.observe?.({ type: 'decision', reading: read.reading, confidence: read.decision.confidence, probabilities: read.decision.probabilities, took: read.decision.took });
             return read;
         } catch (err) {
@@ -447,6 +469,51 @@ export class Companion {
             console.error('Companion: the message could not be read, the turn is not narrowed:', err);
             this.options.observe?.({ type: 'llm_failed', error: `decision: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}` });
             return null;
+        }
+    }
+
+    /**
+     * What the wiki says of what the player asked, for this turn's prompt: null when the message needs
+     * nothing from it, which is nearly always. The question costs one token; the page is asked for,
+     * and read, only when it is needed, and what goes wrong there leaves the turn as it would have been
+     * (told that the wiki could not be reached, so that it does not answer as if it had checked).
+     */
+    private consult(trigger: Trigger, signal: AbortSignal, state: string): Promise<string | null> | null {
+        const { wiki, decider } = this.options;
+        return wiki && decider && trigger.kind === 'player' ? this.lookUp(wiki, decider, signal, state) : null;
+    }
+
+    private async lookUp(wiki: Wiki, decider: Decider, signal: AbortSignal, state: string): Promise<string | null> {
+        const { model, history } = this.options;
+        const turns = history.getHistory();
+        if (answersRefusal(turns)) return null;
+        const started = Date.now();
+        let probability = 0;
+        try {
+            const need = await needsWiki(decider, state, turns, signal);
+            if (!need) return null;
+            probability = need.probability;
+            if (!need.wanted) {
+                this.options.observe?.({ type: 'wiki', probability, looked: false, took: Date.now() - started });
+                return null;
+            }
+            const request = await writeRequest(model, turns, signal);
+            const found = request ? await wiki.lookup(request, signal) : null;
+            this.options.observe?.({
+                type: 'wiki',
+                probability,
+                looked: true,
+                took: Date.now() - started,
+                ...(request ? { about: request.about } : {}),
+                ...(found ? { page: found.page, sections: found.sections, cached: found.cached, chars: found.text.length } : {}),
+            });
+            return referenceBlock(found);
+        } catch (err) {
+            if (signal.aborted) return null;
+            console.error('Companion: the wiki could not be read, the turn goes without it:', err);
+            this.options.observe?.({ type: 'wiki_failed', error: err instanceof Error ? (err.stack ?? err.message) : String(err) });
+            // Needed and not had: said, rather than let the model answer as if it knew.
+            return probability > 0 ? referenceBlock(null) : null;
         }
     }
 
@@ -499,7 +566,7 @@ export class Companion {
 
     // ---- prompt ------------------------------------------------------------------
 
-    private thinkInput(read?: MessageKind) {
+    private thinkInput(read?: MessageKind, reference?: string | null) {
         const { history, memory } = this.options;
         return {
             turns: history.getHistory(),
@@ -509,7 +576,7 @@ export class Companion {
             patterns: catalogue(this.options.patterns ?? new Map()),
             patternExamples: examples(this.options.patterns ?? new Map()),
             // Said with the state, not in the conversation: it holds for this answer only.
-            state: read ? `${this.stateText()}\n${readingLine(read)}` : this.stateText(),
+            state: [this.stateText(), ...(read ? [readingLine(read)] : []), ...(reference ? [reference] : [])].join('\n'),
         };
     }
 
@@ -593,7 +660,7 @@ export class Companion {
                     ? `REJECTED again, nothing was said or done: ${validation.errors.join(' ')}${keep} Answer one last time; if it still cannot be done, send no task and tell the player in "reply", in a few words of your own, what cannot be done and why.`
                     : `REJECTED, nothing was said or done: ${validation.errors.join(' ')}${keep} Answer again; if it cannot be done, say so in "reply" with no tasks.`,
             );
-            this.request(trigger.kind, trigger.retries + 1, trigger.read);
+            this.request(trigger.kind, trigger.retries + 1, trigger.read, trigger.reference);
             return;
         }
 

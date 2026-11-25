@@ -117,6 +117,11 @@
         "description": "The seed of the world, as /seed shows it: a number, or the words typed when the world was created. Only used when seed_tools is on.",
         "default": ""
     },
+    "wiki": {
+        "type": "boolean",
+        "description": "Whether the companion looks facts of the game up on minecraft.wiki when a message needs them (how a mob breeds, what a structure holds...). Pages are kept for a week in bots/_wiki. Off: it answers from what it knows.",
+        "default": true
+    },
     "bot_takes_from_chests": {
         "type": "boolean",
         "description": "Whether the companion may take items out of the chests it has seen, unless the player forbade it. Off: it only takes from the chests it put down and from those the player opened to it. It puts into any chest either way.",
