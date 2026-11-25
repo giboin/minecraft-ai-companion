@@ -44,6 +44,6 @@ What is left to do, from play sessions.
 
 ## Determinism and AI
 
-- Use tools (can extend memory for chests for example, can call an other llm to code complex patterns, can search for info on wiki or seed explorer, ...) 
+- Use tools (can extend memory for chests for example, can call an other llm to code complex patterns, can search for seed explorer, ... (the wiki is done: `reference.ts`)) 
 - Review where everything is fully deterministic and where AI could make things more natural or
   customisable, without bringing abnormal behaviours.
