@@ -14,6 +14,8 @@ extern "C" {
     fn shim_init(mc: c_int, seed_lo: u32, seed_hi: u32);
     fn shim_slime(seed_lo: u32, seed_hi: u32, chunk_x: c_int, chunk_z: c_int) -> c_int;
     fn shim_dungeon_attempts(chunk_x: c_int, chunk_z: c_int, out: *mut c_int, max: c_int) -> c_int;
+    fn shim_solid(x: c_int, y: c_int, z: c_int) -> c_int;
+    fn shim_dungeon_fits(x: c_int, y: c_int, z: c_int, half_x: c_int, half_z: c_int) -> c_int;
     fn shim_biome(x: c_int, y: c_int, z: c_int) -> c_int;
     fn shim_biome_name(id: c_int) -> *const c_char;
     fn shim_kind_count() -> c_int;
@@ -105,13 +107,25 @@ pub extern "C" fn seedtools_slime_chunk(seed_lo: u32, seed_hi: u32, chunk_x: i32
     unsafe { shim_slime(seed_lo, seed_hi, chunk_x, chunk_z) }
 }
 
-/// The attempts at a monster room in a chunk, four ints each (x, y, z, deep): see `shim_dungeon_attempts`.
+/// The attempts at a monster room in a chunk, six ints each (x, y, z, deep, half sizes): see `shim_dungeon_attempts`.
 ///
 /// # Safety
-/// `out` must point at room for `4 * max` ints.
+/// `out` must point at room for `6 * max` ints.
 #[no_mangle]
 pub unsafe extern "C" fn seedtools_dungeon_attempts(chunk_x: i32, chunk_z: i32, out: *mut i32, max: i32) -> i32 {
     shim_dungeon_attempts(chunk_x, chunk_z, out, max)
+}
+
+/// Is this block solid by the terrain of the seed (before carvers and aquifers)? 1 or 0.
+#[no_mangle]
+pub extern "C" fn seedtools_solid(x: i32, y: i32, z: i32) -> i32 {
+    unsafe { shim_solid(x, y, z) }
+}
+
+/// Would the terrain of the seed take a monster room centred here, with these half sizes? 1 or 0.
+#[no_mangle]
+pub extern "C" fn seedtools_dungeon_fits(x: i32, y: i32, z: i32, half_x: i32, half_z: i32) -> i32 {
+    unsafe { shim_dungeon_fits(x, y, z, half_x, half_z) }
 }
 
 /// The biome of the overworld at a block, as an id of the library.

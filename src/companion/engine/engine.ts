@@ -748,10 +748,11 @@ export class Engine {
         if (!task.go || spot.dimension !== dimension) return 'done';
         const arrived = await this.walkToColumn(spot, subject, run);
         if (arrived !== 'done') return arrived;
-        // What lies underground is entered from the column, at the height the player gave: the walk there is a task like any other, digging included.
-        if (task.y !== null) {
+        // What lies underground is entered from the column, at the height the player gave, or the one the seed knows (a dungeon): the walk there is a task like any other, digging included.
+        const depth = task.y ?? spot.y ?? null;
+        if (depth !== null) {
             const at = world.position();
-            const inside = await this.pursue({ kind: 'near', to: { pos: { x: Math.round(at.x), y: task.y, z: Math.round(at.z) } }, within: ARRIVAL_DISTANCE }, run, { subject });
+            const inside = await this.pursue({ kind: 'near', to: { pos: { x: Math.round(at.x), y: depth, z: Math.round(at.z) } }, within: ARRIVAL_DISTANCE }, run, { subject });
             if (inside !== 'done') return inside;
         }
         places.set(`nearest_${task.what}`, world.position(), world.whereabouts(), 'pattern');

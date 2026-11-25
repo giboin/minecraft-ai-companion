@@ -12,6 +12,11 @@ enum
     FORCE_OCEAN_VARIANTS    = 0x4,
 };
 
+enum
+{
+    SURFACE_COLUMN_FLUID     = 0x1,
+};
+
 STRUCT(Generator)
 {
     int mc;
@@ -21,6 +26,7 @@ STRUCT(Generator)
     uint64_t sha;
 
     union {
+        // overworld
         struct { // MC 1.0 - 1.17
             LayerStack ls;
             Layer xlayer[5]; // buffer for custom entry layers @{1,4,16,64,256}
@@ -33,9 +39,15 @@ STRUCT(Generator)
             BiomeNoiseBeta bnb;
             //SurfaceNoiseBeta snb;
         };
+        // nether
+        struct { // MC 1.16
+            NetherNoise nn;
+        };
+        // end
+        struct { // MC 1.9
+            EndNoise en;
+        };
     };
-    NetherNoise nn; // MC 1.16
-    EndNoise en; // MC 1.9
 };
 
 
@@ -128,12 +140,26 @@ Layer *setupLayer(Layer *l, mapfunc_t *map, int mc,
 int genArea(const Layer *layer, int *out, int areaX, int areaZ, int areaWidth, int areaHeight);
 
 /**
- * Map an approximation of the Overworld surface height.
+ * Map the Overworld surface height. Versions through 1.17 use the legacy
+ * biome-depth approximation; 1.18+ uses the modern sloped-cheese density
+ * inputs and interpolated terrain noise.
  * The horizontal scaling is 1:4. If non-null, the ids are filled with the
- * biomes of the area. The height (written to y) is in blocks.
+ * biomes of the area. The height (written to y[w*h]) is in blocks.
+ * If the Generator's dimension is Overworld and version before Beta 1.8
+ * or after 1.18, SurfaceNoise is not needed.
  */
 int mapApproxHeight(float *y, int *ids, const Generator *g,
     const SurfaceNoise *sn, int x, int z, int w, int h);
+
+/**
+ * Resolves block-scale Overworld base columns. The outputs contain the highest
+ * solid block, highest default-fluid block (INT32_MIN when absent), final base
+ * surface, and SURFACE_COLUMN_* flags. Adjacent samples are 'stride' blocks
+ * apart in both horizontal axes.
+ */
+int mapOverworldSurfaceColumns(int *solidY, int *fluidY, int *surfaceY,
+    int *flags, const Generator *g, const SurfaceNoise *sn,
+    int blockX, int blockZ, int w, int h, int stride);
 
 
 #ifdef __cplusplus
@@ -141,4 +167,3 @@ int mapApproxHeight(float *y, int *ids, const Generator *g,
 #endif
 
 #endif /* GENERATOR_H_ */
-

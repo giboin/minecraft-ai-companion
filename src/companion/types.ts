@@ -565,6 +565,10 @@ export interface SeedSpot {
     readonly z: number;
     /** The dimension it is in, which x and z are the coordinates of. */
     readonly dimension: string;
+    /** How deep or high it is, when that is part of what the seed tells (a dungeon); otherwise nobody knows. */
+    readonly y?: number;
+    /** Set when the spot is an estimate, not what the game will certainly have: why, in one sentence. */
+    readonly estimate?: string;
     /** How far it is from where it was asked from, in blocks of the overworld: a block of the nether is eight. */
     readonly away: number;
 }

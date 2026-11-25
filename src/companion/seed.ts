@@ -109,6 +109,15 @@ const NETHER_SCALE = 8;
 const SLIME = 'slime_chunk';
 
 /**
+ * What is only an estimate, and the words for it. The figures are from one world, 42 monster rooms read out of the
+ * loaded chunks of seven areas, counted by hand (see wasm/seedtools/README.md): of the spots the test of the terrain
+ * keeps, a little more than half had a room, and about three rooms in four were kept.
+ */
+const ESTIMATES: Readonly<Record<string, string>> = {
+    dungeon: 'a monster room is only made where the terrain allows it, and the seed alone cannot tell that for sure: in a test, about 6 spots out of 10 had a room, and about 1 room in 4 was missed',
+};
+
+/**
  * The seed tools: slime chunks, worked out here, and, when the structure rules are given
  * (seed_wasm.ts), every structure of the version of the game. Without them only the slime chunks
  * are told of, and `kinds()` says so.
@@ -127,7 +136,8 @@ export function createSeed(seed: bigint, structures: Structures | null = null): 
             const found = structures.locate(kind, start.x, start.z, Math.max(1, Math.round(radius / scale(dimension))));
             if (!found) return null;
             const away = Math.hypot(found.x - start.x, found.z - start.z) * scale(dimension);
-            return { kind, x: found.x, z: found.z, dimension, away: Math.round(away) };
+            const estimate = ESTIMATES[kind];
+            return { kind, x: found.x, z: found.z, dimension, away: Math.round(away), ...(found.y !== undefined ? { y: found.y } : {}), ...(estimate ? { estimate } : {}) };
         },
     };
 }

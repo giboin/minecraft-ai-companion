@@ -58,3 +58,16 @@ test('what is said along the way: a step says what it is for, a later task of a 
     old.onEvent({ type: 'step_started', step: { kind: 'mine', item: 'raw_iron', count: 2 } });
     assert.deepEqual(plain, ['Je cherche raw iron.']);
 });
+
+test('an estimate is said at once, whatever was said a moment ago', () => {
+    const said: string[] = [];
+    let now = 1_000_000;
+    const progress = new Progress({ say: message => void said.push(message), now: () => now });
+    progress.touch();
+    progress.onEvent({ type: 'located', spot: { kind: 'dungeon', x: 1, z: 2, y: -40, dimension: 'overworld', away: 30, estimate: 'it may not be there' } });
+    assert.deepEqual(said, ['Careful, this one is only an estimate: it may not be there.']);
+    // What is certain is not said anything of.
+    progress.onEvent({ type: 'located', spot: { kind: 'village', x: 1, z: 2, dimension: 'overworld', away: 30 } });
+    assert.equal(said.length, 1);
+    void now;
+});

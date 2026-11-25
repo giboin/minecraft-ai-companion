@@ -22,7 +22,7 @@ STRUCT(Range)
     //
     // Volumes generated with a range are generally indexed as:
     //  out [ i_y*sx*sz + i_z*sx + i_x ]
-    // where i_x, i_y, i_z are indecies in their respective directions.
+    // where i_x, i_y, i_z are indices in their respective directions.
     //
     // EXAMPLES
     // Area at normal biome scale (1:4):
@@ -125,13 +125,59 @@ enum
     NP_WEIRDNESS        = 5,
     NP_MAX
 };
+
+enum
+{
+    TN_SPAGHETTI_3D_RARITY,
+    TN_SPAGHETTI_3D_THICKNESS,
+    TN_SPAGHETTI_3D_1,
+    TN_SPAGHETTI_3D_2,
+    TN_SPAGHETTI_ROUGHNESS,
+    TN_SPAGHETTI_ROUGHNESS_MODULATOR,
+    TN_CAVE_ENTRANCE,
+    TN_NOODLE,
+    TN_NOODLE_THICKNESS,
+    TN_NOODLE_RIDGE_A,
+    TN_NOODLE_RIDGE_B,
+    TN_PILLAR,
+    TN_PILLAR_RARENESS,
+    TN_PILLAR_THICKNESS,
+    TN_SPAGHETTI_2D,
+    TN_SPAGHETTI_2D_ELEVATION,
+    TN_SPAGHETTI_2D_MODULATOR,
+    TN_SPAGHETTI_2D_THICKNESS,
+    TN_CAVE_LAYER,
+    TN_CAVE_CHEESE,
+    TN_MAX,
+};
+enum
+{
+    AN_BARRIER,
+    AN_FLOODEDNESS,
+    AN_SPREAD,
+    AN_LAVA,
+    AN_MAX,
+};
 // Overworld biome generator for 1.18+
 STRUCT(BiomeNoise)
 {
     DoublePerlinNoise climate[NP_MAX];
     PerlinNoise oct[2*23]; // buffer for octaves in double perlin noise
+    DoublePerlinNoise jagged;
+    PerlinNoise jaggedOct[2*16];
+    DoublePerlinNoise terrainNoise[TN_MAX];
+    PerlinNoise terrainNoiseOct[TN_MAX][18];
+    DoublePerlinNoise aquiferNoise[AN_MAX];
+    PerlinNoise aquiferNoiseOct[AN_MAX][2];
+    uint64_t aquiferSeedLo;
+    uint64_t aquiferSeedHi;
+    SurfaceNoise terrain;
     Spline *sp;
+    Spline *factorSp;
+    Spline *jaggedSp;
     SplineStack ss;
+    SplineStack factorSs;
+    SplineStack jaggedSs;
     int nptype;
     int mc;
 };
@@ -153,6 +199,21 @@ STRUCT(BiomeTree)
     uint32_t order;
     uint32_t len;
 };
+
+STRUCT(BlendedNoise)
+{
+    double xzScale, yScale;
+    double xzFactor, yFactor;
+    double xzMultiplier, yMultiplier;
+    double smearScaleMultiplier;
+    double smearedYScale;
+    double factoredSmearedYScale;
+    OctaveNoise octmin;
+    OctaveNoise octmax;
+    OctaveNoise octmain;
+    PerlinNoise oct[16+16+8];
+};
+
 
 #ifdef __cplusplus
 extern "C"
@@ -215,6 +276,17 @@ int genNetherScaled(const NetherNoise *nn, int *out, Range r, int mc, uint64_t s
 void setEndSeed(EndNoise *en, int mc, uint64_t seed);
 int mapEndBiome(const EndNoise *en, int *out, int x, int z, int w, int h);
 int mapEnd(const EndNoise *en, int *out, int x, int z, int w, int h);
+/* Given bordering noise columns and a fractional position between those,
+ * determine the surface block height (i.e. where the interpolated noise > 0).
+ * Note that the noise columns should be of size: ncolxz[ colheight+1 ]
+ */
+int getSurfaceHeight(
+        const double ncol00[], const double ncol01[],
+        const double ncol10[], const double ncol11[],
+        int colymin, int colymax, int blockspercell, double dx, double dz);
+
+void sampleNoiseColumnEnd(double column[], const SurfaceNoise *sn,
+        const EndNoise *en, int x, int z, int colymin, int colymax);
 int getEndSurfaceHeight(int mc, uint64_t seed, int x, int z);
 int mapEndSurfaceHeight(float *y, const EndNoise *en, const SurfaceNoise *sn,
     int x, int z, int w, int h, int scale, int ymin);
@@ -241,11 +313,16 @@ enum {
     SAMPLE_NO_DEPTH = 0x2,  // skip depth sampling for vertical biomes
     SAMPLE_NO_BIOME = 0x4,  // do not apply climate noise to biome mapping
 };
+enum { SP_CONTINENTALNESS, SP_EROSION, SP_RIDGES, SP_WEIRDNESS };
+void addSplineVal(Spline *rsp, float loc, Spline *val, float der);
+Spline *createFixSpline(SplineStack *ss, float val);
+float getSpline(const Spline *sp, const float *vals);
 void initBiomeNoise(BiomeNoise *bn, int mc);
 void setBiomeSeed(BiomeNoise *bn, uint64_t seed, int large);
 void setBetaBiomeSeed(BiomeNoiseBeta *bnb, uint64_t seed);
 int sampleBiomeNoise(const BiomeNoise *bn, int64_t *np, int x, int y, int z,
     uint64_t *dat, uint32_t sample_flags);
+void sampleNoiseParameters(BiomeNoise *bn, int x, int z, float np_param[4]);
 int sampleBiomeNoiseBeta(const BiomeNoiseBeta *bnb, int64_t *np, double *nv,
     int x, int z);
 double approxSurfaceBeta(const BiomeNoiseBeta *bnb, const SurfaceNoiseBeta *snb,
@@ -272,6 +349,31 @@ int climateToBiome(int mc, const uint64_t np[6], uint64_t *dat);
  */
 void setClimateParaSeed(BiomeNoise *bn, uint64_t seed, int large, int nptype, int nmax);
 double sampleClimatePara(const BiomeNoise *bn, int64_t *np, double x, double z);
+
+/**
+ * Maps the 1.18+ Overworld surface using the same offset/factor/jaggedness
+ * splines and terrain noise that feed Vanilla's sloped-cheese density. The
+ * horizontal coordinates are at biome scale (one sample per four blocks).
+ */
+int mapOverworldTerrainHeight(float *y, int *ids, const BiomeNoise *bn,
+    int x, int z, int w, int h);
+
+/** Returns the highest solid terrain block at one block-scale Overworld column. */
+int getOverworldTerrainHeight(const BiomeNoise *bn, int blockX, int blockZ);
+int mapOverworldTerrainHeightBlocks(
+    int *y, const BiomeNoise *bn,
+    int blockX, int blockZ, int w, int h, int stride);
+int mapOverworldSurfaceHeightBlocks(
+    int *solidY, int *fluidY, const BiomeNoise *bn,
+    int blockX, int blockZ, int w, int h, int stride);
+
+/**
+ * Generates a 2D biome map at the predicted surface instead of the cave-level
+ * Y=0 plane. Scale 1 applies Vanilla's 3D Voronoi access; scale 4 returns the
+ * quart-grid biome noise used as its source.
+ */
+int mapOverworldSurfaceBiome(int *out, const BiomeNoise *bn, uint64_t sha,
+    int scale, int x, int z, int w, int h);
 
 /**
  * Currently, in 1.18, we have to generate biomes one chunk at a time to get an
@@ -305,12 +407,28 @@ int getBiomeDepthAndScale(int id, double *depth, double *scale, int *grass);
 // Gets the range in the parent/source layer which may be accessed by voronoi.
 Range getVoronoiSrcRange(Range r);
 
+/**
+ * Initialise a blended noise instance.
+ *
+ * @param bn the blended noise instance
+ * @param ws the world seed
+ * @param dim the dimension
+ */
+void initBlendedNoise(BlendedNoise *bn, uint64_t ws, int dim);
+
+/**
+ * Sample `base_3d_noise` using a blended noise instance.
+ *
+ * @param bn the blended noise instance
+ * @param x the world X-coordinate
+ * @param y the world Y-coordinate
+ * @param z the world Z-coordinate
+ * @return the sampled value
+ */
+double sampleBase3dNoise(BlendedNoise *bn, int x, int y, int z);
 
 #ifdef __cplusplus
 }
 #endif
 
 #endif /* BIOMENOISE_H_ */
-
-
-

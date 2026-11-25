@@ -164,3 +164,24 @@ test('a height is a height of the world, and implies the walk', () => {
     assert.ok(!check({ type: 'locate', what: 'ancient_city', go: true, y: 900 }).ok);
     assert.ok(!check({ type: 'locate', what: 'ancient_city', go: true, y: -200 }).ok);
 });
+
+const dungeonSeed = (): Seed => createSeed(889631183908453648n, openWorld(889631183908453648n, '26.1'));
+
+test('a dungeon comes with its depth and the words that it is an estimate; going there goes down to it', async () => {
+    const { game, events, executor, outcomes } = setup(dungeonSeed());
+    game.here = { x: 663, y: 70, z: 1100 };
+    await executor.submit('replace', [{ type: 'locate', what: 'dungeon', go: true, y: null }]);
+    await executor.settled();
+    assert.deepEqual(outcomes(), ['done']);
+    const located = events.find(event => event.type === 'located');
+    assert.ok(located && located.type === 'located');
+    assert.deepEqual([located.spot.x, located.spot.y, located.spot.z], [661, -46, 1102]);
+    assert.ok(located.spot.estimate, 'told as not certain');
+    assert.equal(game.here.y, -46, 'down to the room, with no height asked for');
+});
+
+test('what is certain is not marked an estimate', () => {
+    const village = dungeonSeed().locate('village', { x: 0, z: 0 }, 6000)!;
+    assert.equal(village.estimate, undefined);
+    assert.equal(village.y, undefined);
+});

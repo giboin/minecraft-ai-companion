@@ -340,7 +340,7 @@ export class Companion {
             const own = spot.dimension === 'overworld' ? '' : ` in ${spot.dimension.replace(/^the_/, 'the ')} (${spot.dimension === 'the_nether' ? `reached from the overworld around x ${spot.x * 8}, z ${spot.z * 8}` : 'reached through the end portal'})`;
             void this.options.history.add(
                 'system',
-                `LOCATED: the nearest ${spot.kind.replaceAll('_', ' ')} is at x ${spot.x}, z ${spot.z}${own}, about ${spot.away} blocks away${way}. The seed gives the spot, not the height of the ground, and it is right only if the seed given in the interface is the world's.`,
+                `LOCATED: the nearest ${spot.kind.replaceAll('_', ' ')} is at x ${spot.x}, z ${spot.z}${own}, about ${spot.away} blocks away${way}${spot.y !== undefined ? `, at y ${spot.y}` : ''}. The seed gives the spot${spot.y === undefined ? ', not the height of the ground,' : ''} and it is right only if the seed given in the interface is the world's.${spot.estimate ? ` NOT CERTAIN: ${spot.estimate}. The player was just told so in a line of its own: say it again in your own words when you tell them.` : ''}`,
             );
         } else if (event.type === 'chest_opened') {
             // What the player pointed the bot at: what is in there, for the reply.

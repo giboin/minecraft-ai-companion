@@ -115,3 +115,17 @@ test('mineshafts: found within a few chunks, and the same every time', () => {
     // Confirmed by the game for eight spots of this world: it answers "0 blocks away" from each.
     assert.deepEqual(found, { x: 944, z: 1824 });
 });
+
+test('a dungeon is found from the terrain of the seed: the real one in reach is the nearest, and only 26.x has them', () => {
+    const tools = world(889631183908453648n, '26.1');
+    assert.equal(tools.kinds.find(kind => kind.name === 'dungeon')?.dimension, 'overworld');
+    assert.ok(!world(889631183908453648n, '1.21.1').kinds.some(kind => kind.name === 'dungeon'));
+    // A real monster room of this world, read out of the game: from beside it, it is the nearest the test of the terrain keeps.
+    assert.deepEqual(tools.locate('dungeon', 663, 1100, 200), { x: 661, y: -46, z: 1102 });
+    // And a place with none near enough answers none, not something far.
+    assert.equal(tools.locate('dungeon', 663, 1100, 1), null);
+    // The search is bounded: it never keeps the bot waiting long.
+    const started = Date.now();
+    tools.locate('dungeon', -20000, 20000, 6000);
+    assert.ok(Date.now() - started < 15_000, `${Date.now() - started} ms`);
+});

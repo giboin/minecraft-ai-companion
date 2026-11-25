@@ -22,6 +22,8 @@ export const DEFAULT_LINES = {
     done: 'Done: {task}.',
     blocked: 'I could not finish ({task}): {reason}.',
     refused: 'I cannot do that.',
+    /** What is said when the seed gave an estimate, not a sure thing: {why} is the reason, in a sentence. */
+    uncertain: 'Careful, this one is only an estimate: {why}.',
 } as const;
 
 export type LineKey = keyof typeof DEFAULT_LINES;
@@ -362,6 +364,13 @@ export class Progress {
             case 'resumed':
                 message = this.line('resumed');
                 break;
+            case 'located':
+                // Never held back by the pace of the other lines: what is not certain is said, whatever was said a moment ago.
+                if (event.spot.estimate) {
+                    this.touch();
+                    this.say(this.line('uncertain', { why: event.spot.estimate }));
+                }
+                return;
             default:
                 return;
         }
