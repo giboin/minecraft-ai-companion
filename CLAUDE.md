@@ -72,7 +72,7 @@ Each layer only knows the one below it. A capability lives in the **lowest layer
   (it blows up) and water (it boils away). Night is the overworld's alone. A mob the game data files under animals but that
   attacks (hoglin) is in `HOSTILE_ANYWAY` (`threats.ts`). A death in another world is not recovered.
   A fireball is struck back at its shooter by a reflex of the body (`compositions/deflect.ts`, on every physics tick, whatever the
-  engine is doing): the server only sends a ball's position every ten ticks, so it is extrapolated from its velocity. Armor that is
+  engine is doing): the server only sends a ball's position every ten ticks, so it is extrapolated from its velocity. A ghast is `deflect` in `threats.ts`: neither fought nor fled while the bot is healthy; hurt, it leaves by a portal. Armor that is
   carried is put on (`armor.ts`, knowledge as a table); in the nether a golden piece goes first and stays on, and then piglins
   (`calmedBy` in `threats.ts`) are no threat.
 - **Caution is a rule, not a plan.** Planners should not ask for what a rule refuses. When they do, the
