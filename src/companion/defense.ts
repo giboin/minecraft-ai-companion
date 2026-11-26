@@ -75,10 +75,15 @@ export function respond(situation: Situation): Response {
     const explosive = around.find(threat => menaceOf(threat.kind).manner === 'keep_away' && threat.distance <= BLAST);
     if (explosive) return { do: 'retreat', distance: BLAST + 5, why: `a ${explosive.kind} is ${Math.round(explosive.distance)} blocks away` };
 
-    if (situation.health < HURT && around.length > 0) return hide(situation, `health is down to ${situation.health} with a ${around[0]?.kind} around`);
+    // Hurt, what shoots from afar counts from further off than what has to come up and hit.
+    const near = real.filter(threat => threat.distance <= (menaceOf(threat.kind).manner === 'deflect' ? HORIZON : ALERT));
+    if (situation.health < HURT && near.length > 0) return hide(situation, `health is down to ${situation.health} with a ${near[0]?.kind} around`);
 
-    const names = [...new Set(coming.map(threat => threat.kind))].join(', ');
-    const load = coming.reduce((sum, threat) => sum + menaceOf(threat.kind).weight, 0);
+    // What the reflex of the body deals with is no business of a fight, a shelter or a flight: only of the one that follows from being hurt.
+    const fightable = coming.filter(threat => menaceOf(threat.kind).manner !== 'deflect');
+    if (fightable.length === 0) return { do: 'nothing' };
+    const names = [...new Set(fightable.map(threat => threat.kind))].join(', ');
+    const load = fightable.reduce((sum, threat) => sum + menaceOf(threat.kind).weight, 0);
     // An armed bot takes on two ordinary monsters; each piece of armor is worth half a monster more.
     const capacity = situation.weapon < ARMED ? 0 : 2 + situation.armor / 2;
     // More than can be handled is hidden from as soon as it is on its way: digging in takes a few

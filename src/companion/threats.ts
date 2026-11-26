@@ -4,8 +4,10 @@
 //   melee        comes up and hits: fought when armed, hidden from otherwise
 //   ranged       shoots from afar: running away from it is no use, it is fought or hidden from
 //   keep_away    not to be stood next to (it blows up, it poisons): distance first
+//   deflect      shoots what can be struck back (a ghast): the reflex of the body deals with it, neither fought nor run from
+//                until the bot is hurt
 //   leave_alone  harmless until it is hit or looked at: neither fought nor run from
-export type Manner = 'melee' | 'ranged' | 'keep_away' | 'leave_alone';
+export type Manner = 'melee' | 'ranged' | 'keep_away' | 'leave_alone' | 'deflect';
 
 export interface Menace {
     readonly manner: Manner;
@@ -37,8 +39,8 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     creeper: { manner: 'keep_away', weight: 3 },
     witch: { manner: 'keep_away', weight: 2 },
     ravager: { manner: 'keep_away', weight: 5 },
-    // Shoots from far above the ground, where no sword reaches and running only gives it more time: whatever the armor, hide.
-    ghast: { manner: 'ranged', weight: 10 },
+    // Its fireballs are struck back by a reflex of the body (compositions/deflect.ts); no sword reaches it, and running only gives it more time.
+    ghast: { manner: 'deflect', weight: 3 },
     // The nether's own: hoglins and their zombie kin charge, a brute hits harder than any piglin, magma cubes are slimes that burn.
     hoglin: { manner: 'melee', weight: 2.5 },
     zoglin: { manner: 'melee', weight: 2.5 },

@@ -125,15 +125,16 @@ test('a path goes round the monsters of the moment, and forgets those that have 
     assert.equal(cost(8, 0), 0);
 });
 
-test('in the nether, a ghast is hidden from by leaving through a portal, never by digging in: netherrack burns', () => {
-    const nether = { world: 'the_nether', threats: [at('ghast', 15)] };
-    assert.equal(decide({ ...nether, portal: 30 }).do, 'withdraw');
-    // No portal to leave by: running, since a hole in burning ground is a grave.
-    assert.equal(decide({ ...nether, portal: null }).do, 'retreat');
-    // The overworld still digs in.
-    assert.equal(decide({ threats: [at('ghast', 15)] }).do, 'shelter');
-    // Hurt, and anything near, is the same.
-    assert.equal(decide({ world: 'the_nether', portal: 12, health: 5, threats: [at('hoglin', 5)] }).do, 'withdraw');
+test('a ghast is left to the reflex that strikes its fireballs back, until the bot is hurt; then leaving beats digging in, in the nether', () => {
+    const ghast = { threats: [at('ghast', 15)] };
+    assert.deepEqual(decide(ghast), { do: 'nothing' });
+    assert.deepEqual(decide({ ...ghast, world: 'the_nether', portal: 30 }), { do: 'nothing' });
+    // Hurt: out through a portal when one is known, else running; never into a hole that burns.
+    assert.equal(decide({ ...ghast, world: 'the_nether', portal: 30, health: 5 }).do, 'withdraw');
+    assert.equal(decide({ ...ghast, world: 'the_nether', portal: null, health: 5 }).do, 'retreat');
+    assert.equal(decide({ ...ghast, health: 5 }).do, 'shelter');
+    // Next to something else, that is what is weighed.
+    assert.equal(decide({ world: 'the_nether', portal: 12, threats: [at('hoglin', 5), at('hoglin', 6), at('ghast', 15)] }).do, 'withdraw');
 });
 
 test('a piglin is a threat to one who wears no gold, and none to one who does', () => {
