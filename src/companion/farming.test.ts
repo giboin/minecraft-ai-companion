@@ -167,7 +167,16 @@ test('what lies where the bot cannot go is said to be out of reach, search or no
     const { game, run, reports } = setup();
     assert.deepEqual(await run(obtain('nether_wart', 1)), ['beyond']);
     assert.equal(game.hops, 0);
-    assert.match(describeReport(reports[0]!, []), /Reason: there is no way for me to get nether wart: it only comes from a fortress in the Nether, and I cannot find my way around the Nether yet\./);
+    assert.match(describeReport(reports[0]!, []), /Reason: there is no way for me to get nether wart: it only comes from a fortress in the Nether, and I am in the overworld, not the Nether, and I only cross a portal when the player asks me to\./);
+});
+
+test('in the nether, what only the nether holds is a long search like any other, and what is of the overworld is out of reach', async () => {
+    const { game, run, reports } = setup();
+    game.dimension = 'the_nether';
+    assert.deepEqual(await run(obtain('nether_wart', 1)), ['scarce']);
+    assert.equal(game.hops, 0);
+    assert.deepEqual(await run(obtain('carrot', 1)), ['scarce', 'beyond']);
+    assert.match(describeReport(reports[1]!, []), /I am in the Nether, not the overworld/);
 });
 
 test('wild sugar cane is looked for by walking around, like anything found in the open', async () => {
@@ -226,18 +235,18 @@ test('the turn: what is far to seek is said before anything is promised, and sea
     assert.match(asked({ type: 'search', item: 'carrot', count: 1 })[0] ?? '', /^The player has not agreed/);
     // Not a way round an ordinary "obtain", nor round what cannot be reached.
     assert.deepEqual(check({ type: 'search', item: 'oak_log', count: 4 }), ['"search" is only for what is not found around here and takes a long search far away. For "oak_log", use {"type":"obtain","item":"oak_log",...}.']);
-    assert.match(check({ type: 'search', item: 'nether_wart', count: 1 })[0] ?? '', /^There is no way to get nether_wart for now: it only comes from a fortress in the Nether/);
+    assert.match(check({ type: 'search', item: 'nether_wart', count: 1 })[0] ?? '', /^There is no way to get nether_wart from here: nether_wart only comes from a fortress in the Nether/);
     // What only another dimension holds is not looked for in this one, nor is what is made of it.
     assert.match(check({ type: 'obtain', item: 'dragon_egg', count: 1 })[0] ?? '', /^There is no way to get dragon_egg for now: dragon_egg only comes from the End, and I cannot get to the End yet\. Send no task/);
-    assert.match(check({ type: 'obtain', item: 'comparator', count: 1 })[0] ?? '', /^There is no way to get comparator \(it takes quartz\) for now: quartz only comes from the Nether/);
-    assert.match(check({ type: 'obtain', item: 'netherite_ingot', count: 1 })[0] ?? '', /only comes from the Nether, and I cannot find my way around the Nether yet/);
+    assert.match(check({ type: 'obtain', item: 'comparator', count: 1 })[0] ?? '', /^There is no way to get comparator \(it takes quartz\) from here: quartz only comes from the Nether/);
+    assert.match(check({ type: 'obtain', item: 'netherite_ingot', count: 1 })[0] ?? '', /only comes from the Nether, and I am in the overworld, not the Nether/);
     // A Nether ore gives gold nuggets too: those of this world are still made.
     assert.deepEqual(check({ type: 'obtain', item: 'gold_nugget', count: 1 }), ['obtain']);
     // What "obtain" would refuse as well is not sent there: the one refusal says it cannot be done.
     assert.match(check({ type: 'search', item: 'trident', count: 1 })[0] ?? '', /^I have no way to obtain "trident".*tell the player it cannot be done\.$/);
     // A word of a longer name is that name before anything spelt alike.
     assert.match(check({ type: 'obtain', item: 'milk', count: 1 })[0] ?? '', /^"milk" is not an item\. Closest names: milk_bucket/);
-    assert.match(check({ type: 'obtain', item: 'nether_wart', count: 1 })[0] ?? '', /^There is no way to get nether_wart for now: nether_wart only comes from a fortress in the Nether, and I cannot find my way around the Nether yet\. Send no task/);
+    assert.match(check({ type: 'obtain', item: 'nether_wart', count: 1 })[0] ?? '', /^There is no way to get nether_wart from here: nether_wart only comes from a fortress in the Nether, and I am in the overworld, not the Nether, and I only cross a portal when the player asks me to\. Send no task/);
 });
 
 const plot = (block: string, width: number, length: number): Task => ({ type: 'build', shape: { kind: 'floor', width, length }, block, where: { kind: 'here' }, direction: 'north', cells: null });

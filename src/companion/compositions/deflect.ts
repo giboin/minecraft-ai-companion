@@ -3,8 +3,9 @@ import { Vec3 } from 'vec3';
 import { trace } from '../bricks/trace.ts';
 import { type CompanionBot, dimensionOf } from './shared.ts';
 
-// A fireball can be struck: hit with anything, it flies off the way the striker looks, and one sent
-// back into a ghast kills it. A reflex of the body, not a decision: it runs on every tick of the
+// A ghast's fireball can be struck: hit with anything, it flies off the way the striker looks, and one sent
+// back into a ghast kills it. A blaze's small fireball cannot (the game does not let it be hit): the
+// blaze is a ranged mob for `threats.ts` to weigh, and swinging at its balls would only waste the swing. A reflex of the body, not a decision: it runs on every tick of the
 // physics, whatever the engine is doing (walking, mining, withdrawing), and does nothing at all
 // while no fireball is in the air.
 
@@ -17,8 +18,8 @@ import { type CompanionBot, dimensionOf } from './shared.ts';
 const STRIKE = 6;
 /** From here the bot faces the one that shot, so that the blow sends the ball back at it. */
 const AIM_FROM = 16;
-/** Who shoots which ball. */
-const SHOOTERS: Readonly<Record<string, string>> = { fireball: 'ghast', small_fireball: 'blaze' };
+/** Who shoots which ball, among those that can be struck. */
+const SHOOTERS: Readonly<Record<string, string>> = { fireball: 'ghast' };
 /** Ticks before the same ball is struck again: a blow that landed has sent it away, one that did not is worth another. */
 const RETRY_TICKS = 4;
 /** The furthest a shooter is looked for. */
@@ -107,7 +108,7 @@ export function watchFireballs(bot: CompanionBot): void {
         if (dimensionOf(bot) !== 'the_nether') return;
         // Read how each shooter drifts, from where it was a little while ago.
         for (const entity of Object.values(bot.entities)) {
-            if (entity.name !== 'ghast' && entity.name !== 'blaze') continue;
+            if (entity.name !== 'ghast') continue;
             const track = drifts.get(entity.id) ?? [];
             const last = track[track.length - 1];
             if (last?.at.equals(entity.position)) continue;

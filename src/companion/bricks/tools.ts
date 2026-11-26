@@ -18,6 +18,16 @@ import type { BrickBot } from './types.ts';
 const TIERS = ['stone', 'iron', 'diamond', 'netherite'];
 const TIERED = /^(\w+?)_(pickaxe|shovel|axe|hoe|sword)$/;
 
+/**
+ * Everything carried that a tool may be taken from. The window's `items()` stops short of the
+ * off-hand slot (45): a pickaxe that landed there (seen in play) was no tool at all, and the
+ * bot dug with whatever was in its hand, a steak. `equip` brings it to the hand all the same.
+ */
+function carried(bot: BrickBot): Item[] {
+    const offHand = bot.inventory.slots?.[45];
+    return offHand ? [...bot.inventory.items(), offHand] : bot.inventory.items();
+}
+
 /** An item that loses durability with each use: a tool, a weapon, shears. */
 const wears = (item: Item | null | undefined): boolean => (item?.maxDurability ?? 0) > 0;
 
@@ -34,7 +44,7 @@ export function toolFor(bot: BrickBot, block: Block): Item | null {
     // Bare hands are the measure where they get the block at all; where they do not, any able tool will do.
     let fastest = block.canHarvest(null) ? digTime(bot, block, null) : Infinity;
     let best: Item | null = null;
-    for (const item of bot.inventory.items()) {
+    for (const item of carried(bot)) {
         if (!block.canHarvest(item.type)) continue;
         const time = digTime(bot, block, item);
         if (time < fastest) {
@@ -47,7 +57,7 @@ export function toolFor(bot: BrickBot, block: Block): Item | null {
     if (!best || !tiered || TIERS.indexOf(tiered[1]!) <= 0) return best;
     const bare = block.canHarvest(null) ? digTime(bot, block, null) : Infinity;
     for (const tier of TIERS.slice(0, TIERS.indexOf(tiered[1]!))) {
-        const humbler = bot.inventory.items().find(item => item.name === `${tier}_${tiered[2]}`);
+        const humbler = carried(bot).find(item => item.name === `${tier}_${tiered[2]}`);
         if (humbler && block.canHarvest(humbler.type) && digTime(bot, block, humbler) < bare) return humbler;
     }
     return best;

@@ -3,7 +3,7 @@ import pathfinder from 'mineflayer-pathfinder';
 import * as bricks from '../bricks/index.ts';
 import * as skills from '../../agent/library/skills.js';
 import type { Position } from '../types.ts';
-import { type CompanionBot, NEIGHBOURS, SCAN_RANGE, blockInRange, entrances, goals, isLiquid, isUnderground, workable } from './shared.ts';
+import { type CompanionBot, dimensionOf, NEIGHBOURS, SCAN_RANGE, blockInRange, entrances, goals, isLiquid, isUnderground, workable } from './shared.ts';
 
 /** How far off the top of the staircase dug down may be and still be the way back up. */
 const ENTRANCE_REACH = 256;
@@ -51,13 +51,23 @@ function spiralCell(index: number): { x: number; z: number } {
 
 const MAX_WATER_SKIPS = 8;
 
-/** True when the ground at this spot is water, as far as the loaded world tells. */
+/** How far above the bot's feet the ground of the nether is looked for: its roof is rock a short way up, and only what is under it matters. */
+const NETHER_LOOK_UP = 3;
+const NETHER_LOOK_DOWN = 48;
+
+/**
+ * True when the ground at this spot is water, or lava in the nether (its lakes and seas are all
+ * there is to walk over for a long way), as far as the loaded world tells. The nether has a roof
+ * over everything: looking down from high above would only meet it, so there the column is read
+ * from just over the bot's own level.
+ */
 function isWater(bot: CompanionBot, spot: { x: number; z: number }): boolean {
-    const top = Math.floor(bot.entity.position.y) + 24;
-    for (let y = top; y > top - 64; y--) {
+    const nether = dimensionOf(bot) === 'the_nether';
+    const top = Math.floor(bot.entity.position.y) + (nether ? NETHER_LOOK_UP : 24);
+    for (let y = top; y > top - (nether ? NETHER_LOOK_DOWN : 64); y--) {
         const block = bot.blockAt(new Vec3Class(Math.floor(spot.x), y, Math.floor(spot.z)));
         if (!block) return false; // not loaded: no reason to rule it out
-        if (block.name === 'water' || block.name === 'seagrass' || block.name === 'kelp') return true;
+        if (block.name === 'water' || block.name === 'seagrass' || block.name === 'kelp' || (nether && block.name === 'lava')) return true;
         if (block.boundingBox === 'block' && !block.name.endsWith('_leaves')) return false;
     }
     return false;
@@ -116,7 +126,10 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
             ? nearestMob(bot, searchFor, HUNT_RANGE)?.name
             // A liquid counts at its source, as the engine sees it: stopping on running water sends it back out.
             : searchFor.find(block => blockInRange(bot, workable(block), SCAN_RANGE));
-    if (isUnderground(bot)) {
+    // The nether is all underground by the look of it, and the way is along its caves: nothing to climb out of (its
+    // roof is bedrock, and a staircase dug up to it ends in the void above the world).
+    const inNether = dimensionOf(bot) === 'the_nether';
+    if (!inNether && isUnderground(bot)) {
         // Back up the staircase it came down by, when it knows where that began: a way all open.
         const entrance = entrances.get(bot);
         if (entrance && bot.entity.position.distanceTo(new Vec3Class(entrance.x, entrance.y, entrance.z)) <= ENTRANCE_REACH) {
@@ -124,7 +137,7 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
             if (bot.interrupt_code || found()) return;
         }
     }
-    if (isUnderground(bot)) {
+    if (!inNether && isUnderground(bot)) {
         // With no pickaxe left the way up is dug by hand: slow, but it beats staying down there.
         if (bot.inventory.items().some(stack => stack.name.endsWith('_pickaxe'))) await skills.goToSurface(bot);
         else await climbOut(bot);
@@ -171,9 +184,11 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
     } catch {
         // The pathfinder rejects when stopped or when there is no way: the next hop goes elsewhere.
     }
-    // Hemmed in (down the pit it has just mined, say): this once, dig or build the way out.
+    // Hemmed in (down the pit it has just mined, say): this once, dig or build the way out. Not in the nether: all of
+    // it is rock to dig, a hop that went nowhere cost a tunnel of hundreds of blocks and the pickaxe (seen in play),
+    // and the next hop starts from elsewhere.
     const stuck = bot.entity.position.distanceTo(from) < STUCK_DISTANCE;
-    if (stuck && !sighted && !bot.interrupt_code && Date.now() - started < HOP_TIMEOUT_MS) {
+    if (stuck && !inNether && !sighted && !bot.interrupt_code && Date.now() - started < HOP_TIMEOUT_MS) {
         try {
             await skills.goToGoal(bot, new goals.GoalXZ(target.x, target.z));
         } catch {

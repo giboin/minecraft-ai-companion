@@ -29,14 +29,14 @@ function blockOf(name: 'stone' | 'dirt') {
     };
 }
 
-function stub(items: Stack[], held: Stack | null, free = 1) {
+function stub(items: Stack[], held: Stack | null, free = 1, offHand: Stack | null = null) {
     const calls: string[] = [];
     const bot = {
         interrupt_code: false,
         output: '',
         entity: { effects: {} },
         heldItem: held,
-        inventory: { items: () => items, emptySlotCount: () => free },
+        inventory: { items: () => items, slots: { 45: offHand }, emptySlotCount: () => free },
         equip: async (item: Stack) => {
             calls.push(`equip ${item.name}`);
             bot.heldItem = item;
@@ -97,4 +97,10 @@ test('every dig goes through the same choice, and the path-finder and the plugin
     await bot.dig(blockOf('dirt'));
     await bot.tool.equipForBlock(as(blockOf('stone')));
     assert.deepEqual(calls, ['equip stone_shovel', 'dig dirt with stone_shovel', 'equip stone_pickaxe']);
+});
+
+test('a pickaxe in the off-hand is a tool all the same: it is brought to the hand, not left for a steak', () => {
+    const steak = stack('cooked_beef', 6);
+    const { bot } = stub([steak], steak, 1, PICKAXE);
+    assert.equal(toolFor(bot, blockOf('stone') as never)?.name, 'stone_pickaxe');
 });

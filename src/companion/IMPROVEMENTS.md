@@ -22,9 +22,6 @@ What is left to do, from play sessions.
 
 ## Gameplay coverage
 
-- The Nether, once there: the trip (a portal in sight or remembered), the retreat from monsters, fireballs struck back and armor worn (gold first) are done. Fireballs are only tested against one ghast at a time; blaze balls use the same reflex, untested. Nothing yet makes the bot fetch gold or armor before going: that is for the player to ask (or a user pattern). Missing: explore
-  there (`explore` aims for y 128, the roof; it should follow the cave), lava lakes and fire underfoot beyond what the walk already avoids, fortress and bastion, and the resources
-  themselves (`scarce.ts` still says "I cannot find my way around the Nether").
 - Going to the End, fight the endermen and the dragon
 - Crops not grown yet: kelp (under water), the fungi and vines of the Nether, chorus (the End),
   torchflower and pitcher plant (their seeds come from a sniffer), and whatever only grows with

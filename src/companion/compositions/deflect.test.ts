@@ -58,3 +58,10 @@ test('nothing is struck in the overworld, nor a ball flying away', () => {
     away.run(30);
     assert.equal(away.bot.struck.length, 0);
 });
+
+test('a blaze\'s small fireball is not struck at: the game lets none be hit', () => {
+    const { bot, ball, run } = stage();
+    ball.name = 'small_fireball';
+    run(30);
+    assert.equal(bot.struck.length, 0);
+});

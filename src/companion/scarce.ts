@@ -5,8 +5,10 @@
 // to be told to go anyway ("search"). What cannot be reached at all is said so.
 //
 // A new rarity is a line here: where it is, and what stands in the way if anything. What the
-// other dimensions alone hold is two lists further down, a name each: without them the bot
-// walks this world over looking for netherrack or a dragon egg.
+// other dimensions alone hold is lists further down, a name each: without them the bot
+// walks this world over looking for netherrack or a dragon egg. A rarity of another world than
+// the bot's is out of reach until the player sends it there; once in that world it is an
+// ordinary scarce thing (searched for when agreed to), the Nether being a place the bot can go to.
 import type { ItemName } from './types.ts';
 
 export interface Scarce {
@@ -16,19 +18,20 @@ export interface Scarce {
     readonly mob?: true;
     /** Where it is found, as said to the player. */
     readonly where: string;
+    /** The dimension it lies in; the overworld when left out. */
+    readonly world?: string;
     /** Set when even a long search will not do: what the bot cannot do yet. */
     readonly beyond?: string;
     /** For a creature: how tough it is. */
     readonly health?: number;
 }
 
-const NO_NETHER = 'I cannot find my way around the Nether yet';
 const NO_END = 'I cannot get to the End yet';
 
 /**
- * The blocks only the Nether has, in its ground and in what is built there (fortresses,
- * bastions). Written with what breaking one gives when that is not the block itself. Left out:
- * what this world has too, even seldom enough (magma, crying obsidian, smooth basalt in geodes).
+ * The blocks only the Nether has, in its ground. Written with what breaking one gives when that
+ * is not the block itself. Left out: what this world has too, even seldom enough (magma, crying
+ * obsidian, smooth basalt in geodes).
  */
 const NETHER_BLOCKS: readonly (string | readonly [kind: string, gives: ItemName])[] = [
     'netherrack',
@@ -38,7 +41,6 @@ const NETHER_BLOCKS: readonly (string | readonly [kind: string, gives: ItemName]
     'soul_soil',
     'basalt',
     'blackstone',
-    'gilded_blackstone',
     ['glowstone', 'glowstone_dust'],
     ['nether_quartz_ore', 'quartz'],
     ['nether_gold_ore', 'gold_nugget'],
@@ -55,14 +57,13 @@ const NETHER_BLOCKS: readonly (string | readonly [kind: string, gives: ItemName]
     'nether_wart_block',
     'warped_wart_block',
     'shroomlight',
-    'nether_bricks',
-    'cracked_nether_bricks',
-    'chiseled_nether_bricks',
-    'nether_brick_fence',
-    'nether_brick_stairs',
-    'polished_blackstone_bricks',
-    'cracked_polished_blackstone_bricks',
 ];
+
+/** What a fortress is built of: it is looked for by walking the Nether until one is in sight. */
+const FORTRESS_BLOCKS: typeof NETHER_BLOCKS = ['nether_bricks', 'cracked_nether_bricks', 'chiseled_nether_bricks', 'nether_brick_fence', 'nether_brick_stairs'];
+
+/** And a bastion (blackstone itself is also the ground of the basalt deltas, so it stays above). */
+const BASTION_BLOCKS: typeof NETHER_BLOCKS = ['gilded_blackstone', 'polished_blackstone_bricks', 'cracked_polished_blackstone_bricks'];
 
 /** Likewise for the End: its ground, what grows on it, and what its cities and ships are made of. */
 const END_BLOCKS: readonly (string | readonly [kind: string, gives: ItemName])[] = [
@@ -79,8 +80,8 @@ const END_BLOCKS: readonly (string | readonly [kind: string, gives: ItemName])[]
     'dragon_head',
 ];
 
-const elsewhere = (blocks: typeof NETHER_BLOCKS, where: string, beyond: string): Scarce[] =>
-    blocks.map(block => (typeof block === 'string' ? { kind: block, item: block, where, beyond } : { kind: block[0], item: block[1], where, beyond }));
+const elsewhere = (blocks: typeof NETHER_BLOCKS, where: string, world: string, beyond?: string): Scarce[] =>
+    blocks.map(block => ({ kind: typeof block === 'string' ? block : block[0], item: typeof block === 'string' ? block : block[1], where, world, ...(beyond ? { beyond } : {}) }));
 
 export const SCARCE: readonly Scarce[] = [
     { kind: 'carrots:ripe', item: 'carrot', where: 'the fields of a village' },
@@ -91,12 +92,29 @@ export const SCARCE: readonly Scarce[] = [
     { kind: 'cave_vines:ripe', item: 'glow_berries', where: 'a lush cave, deep underground' },
     { kind: 'cocoa:ripe', item: 'cocoa_beans', where: 'the trees of a jungle' },
     { kind: 'slime', item: 'slime_ball', mob: true, health: 16, where: 'a swamp at night, or caves deep underground' },
-    { kind: 'nether_wart:ripe', item: 'nether_wart', where: 'a fortress in the Nether', beyond: NO_NETHER },
-    ...elsewhere(NETHER_BLOCKS, 'the Nether', NO_NETHER),
-    ...elsewhere(END_BLOCKS, 'the End', NO_END),
+    { kind: 'nether_wart:ripe', item: 'nether_wart', where: 'a fortress in the Nether', world: 'the_nether' },
+    ...elsewhere(NETHER_BLOCKS, 'the Nether', 'the_nether'),
+    ...elsewhere(FORTRESS_BLOCKS, 'a fortress in the Nether', 'the_nether'),
+    ...elsewhere(BASTION_BLOCKS, 'a bastion in the Nether', 'the_nether'),
+    ...elsewhere(END_BLOCKS, 'the End', 'the_end', NO_END),
 ];
 
 export const scarceKind = (kind: string): Scarce | undefined => SCARCE.find(entry => entry.kind === kind);
 
 /** How many exploration hops a search that was agreed to may take, against a dozen for an ordinary look around. */
 export const FAR_HOPS = 60;
+
+const WORLD_NAMES: Readonly<Record<string, string>> = { overworld: 'the overworld', the_nether: 'the Nether', the_end: 'the End' };
+
+/**
+ * What keeps the bot from getting this where it is, or undefined when a search can be made.
+ * Another world than its own is out of reach until a portal is crossed, and the player is the one
+ * who sends it through.
+ */
+export function whyBeyond(rare: Scarce, dimension: string): string | undefined {
+    if (rare.beyond) return rare.beyond;
+    const lies = rare.world ?? 'overworld';
+    if (lies === dimension) return undefined;
+    const name = (world: string) => WORLD_NAMES[world] ?? world;
+    return `I am in ${name(dimension)}, not ${name(lies)}, and I only cross a portal when the player asks me to`;
+}

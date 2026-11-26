@@ -3,7 +3,7 @@
 // engine reports it once the task is on, the turn check before anything is promised: both
 // ask here, so the player hears the same thing either way.
 import { type Crop, cropSeenAs, CROPS, kindOf } from '../crops.ts';
-import { type Scarce, scarceKind } from '../scarce.ts';
+import { type Scarce, scarceKind, whyBeyond } from '../scarce.ts';
 import type { WorldView } from '../types.ts';
 import { indexOf } from './knowledge.ts';
 import type { Atom, Knowledge } from './model.ts';
@@ -15,8 +15,8 @@ export type Obstacle =
     | { readonly kind: 'not_sown'; readonly crop: Crop }
     /** Only found far from here: a long search, to be agreed to first. */
     | { readonly kind: 'scarce'; readonly rare: Scarce }
-    /** Only found where the bot cannot go yet. */
-    | { readonly kind: 'beyond'; readonly rare: Scarce };
+    /** Only found where the bot is not, or cannot go yet: `why` says what stands in the way. */
+    | { readonly kind: 'beyond'; readonly rare: Scarce; readonly why: string };
 
 /** The kinds of blocks and creatures an item comes from. */
 function sourcesOf(item: string, know: Knowledge): string[] {
@@ -81,6 +81,9 @@ export function obstacleTo(stuck: Atom, world: WorldView, know: Knowledge): Obst
     // With some of it in the bags there is no need to go and find any: it is sown.
     const seeded = crop !== undefined && crop.plot !== null && (world.inventory()[crop.seed] ?? 0) > 0;
     const rare = scarceBehind(names, know);
-    if (rare && !seeded) return { kind: rare.beyond === undefined ? 'scarce' : 'beyond', rare };
+    if (rare && !seeded) {
+        const why = whyBeyond(rare, world.whereabouts().dimension);
+        return why === undefined ? { kind: 'scarce', rare } : { kind: 'beyond', rare, why };
+    }
     return crop ? { kind: 'not_sown', crop } : null;
 }

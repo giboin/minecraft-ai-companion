@@ -14,7 +14,7 @@ export function whyStuck(stuck: Atom, state: State, subject: string | undefined,
     const obstacle = obstacleTo(stuck, world, know);
     if (obstacle?.kind === 'not_ready' || obstacle?.kind === 'not_sown') return blocked(obstacle.kind, grownAs(obstacle.crop));
     if (obstacle?.kind === 'scarce') return blocked('scarce', `${obstacle.rare.item}, which only comes from ${obstacle.rare.where}`);
-    if (obstacle?.kind === 'beyond') return blocked('beyond', `${obstacle.rare.item}: it only comes from ${obstacle.rare.where}, and ${obstacle.rare.beyond}`);
+    if (obstacle?.kind === 'beyond') return blocked('beyond', `${obstacle.rare.item}: it only comes from ${obstacle.rare.where}, and ${obstacle.why}`);
     switch (stuck.kind) {
         case 'has':
             return blocked('unsupported', stuck.items[0] ?? '');

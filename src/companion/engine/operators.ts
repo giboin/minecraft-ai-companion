@@ -3,7 +3,7 @@
 // what it costs, and what it is expected to change. The planner knows nothing else.
 // Giving the bot a new capability means adding an operator here.
 import { cropSeenAs, kindOf } from '../crops.ts';
-import { scarceKind } from '../scarce.ts';
+import { scarceKind, whyBeyond } from '../scarce.ts';
 import { indexOf, sturdyTools } from './knowledge.ts';
 import {
     type Action,
@@ -55,7 +55,7 @@ type Of<K extends Action['op']> = Extract<Action, { op: K }>;
  */
 function soughtOnFoot(kind: string, s: State): boolean {
     const rare = scarceKind(kind);
-    if (rare) return s.far === true && rare.beyond === undefined;
+    if (rare) return s.far === true && whyBeyond(rare, s.dimension) === undefined;
     const crop = cropSeenAs(kind);
     return crop === undefined || (crop.wild && s.visible[kindOf(crop, 'growing')] === undefined);
 }

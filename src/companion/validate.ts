@@ -5,6 +5,7 @@ import { LIVESTOCK, type Livestock, livestockNamed, PEN_REACH } from './livestoc
 import { knowledgeOf } from './engine/knowledge.ts';
 import { type Obstacle, obstacleTo, scarceBehind } from './engine/obstacle.ts';
 import { all, has } from './engine/model.ts';
+import { type Scarce, whyBeyond } from './scarce.ts';
 import { expand, missingParams, type PlainRequest } from './patterns/expand.ts';
 import { isChoice, isScript, type Pattern, rangeOf } from './patterns/schema.ts';
 import { chooseSite, CLEAR_LIMIT, terrainCells } from './site.ts';
@@ -284,6 +285,12 @@ function resolveBuild(request: Extract<TaskRequest, { type: 'build' }>, context:
     return { type: 'build', shape, block, where, direction: request.direction, cells: null };
 }
 
+/** What to say of a rarity that lies where the bot is not (a world it can be sent to) or cannot go at all. */
+function outOfReach(what: string, rare: Scarce, why: string): string {
+    const ending = rare.beyond ? 'it cannot be done yet' : `it has to be fetched there: say so, and that I go when they ask me to travel there, after which they can ask for it again`;
+    return `There is no way to get ${what} ${rare.beyond ? 'for now' : 'from here'}: ${rare.item} only comes from ${rare.where}, and ${why}. Send no task; tell the player ${ending}.`;
+}
+
 /**
  * What cannot be done right now, and what to tell the player instead of promising it: still
  * growing, just sown in this very turn, never sown, a long way off, or out of reach.
@@ -292,7 +299,7 @@ function standsInTheWay(item: ItemName, obstacle: Obstacle, context: ValidationC
     if (obstacle.kind === 'scarce' || obstacle.kind === 'beyond') {
         const { rare } = obstacle;
         const what = item === rare.item ? rare.item : `${item} (it takes ${rare.item})`;
-        if (obstacle.kind === 'beyond') return `There is no way to get ${what} for now: ${rare.item} only comes from ${rare.where}, and ${rare.beyond}. Send no task; tell the player it cannot be done yet.`;
+        if (obstacle.kind === 'beyond') return outOfReach(what, rare, obstacle.why);
         context.searches?.offered(rare.item);
         return `Getting ${what} means a long search: ${rare.item} only comes from ${rare.where}, and none is in sight. I am not good at long searches yet: it can take a long time and find nothing. Send no task. Tell the player so and ask whether to go looking anyway; only if they then say yes, send {"type":"search","item":"${rare.item}","count":...}.`;
     }
@@ -696,7 +703,8 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
                 if (!result.ok && !obstacleTo(result.stuck, world, knowledgeOf(data))) return unobtainable(first, result.stuck.kind === 'has' ? (result.stuck.items[0] ?? first) : first, context);
                 return `"search" is only for what is not found around here and takes a long search far away. For "${first}", use {"type":"obtain","item":"${first}",...}.`;
             }
-            if (rare.beyond) return `There is no way to get ${first} for now: it only comes from ${rare.where}, and ${rare.beyond}. Send no task; tell the player it cannot be done yet.`;
+            const why = whyBeyond(rare, world.whereabouts().dimension);
+            if (why !== undefined) return outOfReach(first, rare, why);
             // Never on the bot's own initiative: the player has to have been told, and to have answered.
             if (context.searches && !context.searches.agreed(rare.item)) {
                 context.searches.offered(rare.item);
