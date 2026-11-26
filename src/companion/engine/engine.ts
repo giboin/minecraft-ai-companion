@@ -8,6 +8,7 @@ import { DARK } from '../bricks/light.ts';
 import { BUILD_LIMITS, darkFloors, type Frame, orderCells, type PlannedCell, shapeCells, spaceCells, torchCells, toWorld } from '../shapes.ts';
 import { PEN_REACH } from '../livestock.ts';
 import { CROPS } from '../crops.ts';
+import { menaceOf } from '../threats.ts';
 import { ALERT, ARMED, HORIZON, respond, type Response, type Situation } from '../defense.ts';
 import { FAR_HOPS } from '../scarce.ts';
 import { chooseSite, CLEAR_LIMIT, terrainCells } from '../site.ts';
@@ -116,9 +117,8 @@ const FLIGHT = 16;
 /** Dug in: how often the bot listens, the least it stays, and how long it waits by day before coming out unarmed. */
 const SHELTER_TICK_MS = 1000;
 const MIN_SHELTER_TICKS = 3;
-/** Health under which the bot stops striking from its hole and shuts the lid, and over which it opens it again. */
+/** Health under which the bot stops striking from its wall and waits to mend: an enderman hits for seven. */
 const STRIKE_FROM_COVER_DOWN_TO = 12;
-const STRIKE_FROM_COVER_UP_TO = 16;
 const MAX_SHELTER_TICKS_BY_DAY = 120;
 const ARMING_PAUSE_MS = 20_000;
 /** How many monsters an armed bot comes out of its hole to. */
@@ -170,7 +170,7 @@ export class Engine {
     /** Set when a station could not be put down where the bot stands (up a tree, on a ledge). */
     private clumsy = false;
     /** Set while the bot is dug in, waiting for the monsters to go. */
-    private dugIn: { ticks: number; few: number; tall?: boolean; open?: boolean } | null = null;
+    private dugIn: { ticks: number; few: number; tall?: boolean } | null = null;
     private lastResponse = '';
     private nextArming = 0;
     private nextDressing = 0;
@@ -389,7 +389,9 @@ export class Engine {
         const { dimension } = world.whereabouts();
         // Only asked when there is something to run from: this is read several times a second.
         const portal = dimension !== 'overworld' && threats.length > 0 ? this.nearestPortal() : null;
-        return { health: world.vitals().health, armor, weapon, threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null };
+        // Looking for a wall is not free: only when there is something that needs one.
+        const niche = threats.some(threat => threat.angry && menaceOf(threat.kind).tall) ? world.nicheNear() : undefined;
+        return { health: world.vitals().health, armor, weapon, threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null, niche };
     }
 
     /** The nearest portal known in this world, to leave by. */
@@ -506,7 +508,7 @@ export class Engine {
             const forged = await this.forge(run);
             if (forged !== 'calm') return forged;
             this.deps.emit({ type: 'sheltering', why: response.why });
-            outcome = await this.gesture(run, () => skills.shelter(), true);
+            outcome = await this.gesture(run, () => (response.tall ? skills.niche() : skills.shelter()), true);
             if (outcome && !outcome.interrupted && !outcome.code) {
                 this.dugIn = { ticks: 0, few: 0, tall: response.tall === true };
             } else if (outcome && outcome.code) {
@@ -609,27 +611,11 @@ export class Engine {
         const leave =
             dugIn.ticks >= MIN_SHELTER_TICKS &&
             ((quiet && (armed || day)) || dugIn.few >= STEADY_TICKS || (day && dugIn.ticks >= MAX_SHELTER_TICKS_BY_DAY));
-        // Hunted by something too tall to come in, and armed: not for ever in a hole. The lid is lifted and what stands at
-        // the mouth is struck, a sword reaching it where it cannot reach the bot; hurt, the lid goes back down.
-        if (dugIn.tall && armed) {
-            // An enderman hits for seven: the lid goes back down well before the bot is one blow from dying, and is not lifted again until it has mended.
-            const { health } = world.vitals();
-            const hurt = dugIn.open ? health < STRIKE_FROM_COVER_DOWN_TO : health < STRIKE_FROM_COVER_UP_TO;
-            if (dugIn.open && hurt) {
-                dugIn.open = false;
-                const outcome = await this.gesture(run, () => skills.recover(), true);
-                return outcome ? 'acted' : 'cancelled';
-            }
-            if (heard > 0 && !hurt) {
-                if (!dugIn.open) {
-                    console.log('[defense] lifting the lid to strike what stands at the mouth');
-                    dugIn.open = true;
-                    const outcome = await this.gesture(run, () => skills.uncover(), true);
-                    return outcome ? 'acted' : 'cancelled';
-                }
-                const outcome = await this.gesture(run, () => skills.strike(STRIKE_FROM_COVER_DOWN_TO), true);
-                return outcome ? 'acted' : 'cancelled';
-            }
+        // Hunted by something too tall to come in, and armed: not for ever in a wall. What stands at the mouth is
+        // struck, a sword reaching it where it cannot reach the bot; hurt, the bot waits and mends.
+        if (dugIn.tall && armed && heard > 0 && world.vitals().health >= STRIKE_FROM_COVER_DOWN_TO) {
+            const outcome = await this.gesture(run, () => skills.strike(STRIKE_FROM_COVER_DOWN_TO), true);
+            return outcome ? 'acted' : 'cancelled';
         }
         // Something got in before the hole was closed: armed, it is struck where it stands, in the shaft.
         const inside = world.threats(INSIDE_REACH).length;
@@ -646,7 +632,7 @@ export class Engine {
             return 'acted';
         }
         console.log(`[defense] coming out after ${dugIn.ticks} checks: ${quiet ? 'all quiet' : `${heard} monster(s) left`}`);
-        const outcome = await this.gesture(run, () => skills.unshelter(), true);
+        const outcome = await this.gesture(run, () => (dugIn.tall ? skills.leaveNiche() : skills.unshelter()), true);
         if (!outcome) return 'cancelled';
         this.dugIn = null;
         this.lastResponse = '';

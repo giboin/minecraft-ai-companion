@@ -155,33 +155,118 @@ export async function unshelter(bot: CompanionBot): Promise<void> {
     skills.log(bot, 'Out of the shelter.');
 }
 
+// ---- niche: cover from what is too tall to follow ------------------------------------------
+
+/** How far the bot will walk to a wall worth digging into. */
+const NICHE_SEARCH = 4;
+/** Blocks that fall when what holds them is dug out: over a niche they come down on whoever is inside. */
+const FALLS = /^(sand|red_sand|gravel|suspicious_sand|suspicious_gravel|anvil|dragon_egg)$|_concrete_powder$/;
+
+export interface Niche {
+    /** Where the bot stands to dig. */
+    readonly stand: { x: number; y: number; z: number };
+    /** The four cells dug out, the nearest first, then the two it ends in. */
+    readonly dig: { x: number; y: number; z: number }[];
+    /** Where it waits: two blocks into the wall. */
+    readonly inside: { x: number; y: number; z: number };
+}
+
+/**
+ * A wall near enough that a player would simply dig into it: a gap one block wide and two high, two blocks
+ * deep, rock all round it (floor, ceiling, both sides, the end). Too narrow for what is three blocks tall,
+ * which can stand at the mouth and no further. Null when there is none within a few steps, and nothing
+ * is worth the digging of more than four blocks.
+ */
+export function findNiche(bot: CompanionBot): Niche | null {
+    const hasPickaxe = bot.inventory.items().some(stack => stack.name.endsWith('_pickaxe'));
+    const at = (x: number, y: number, z: number) => bot.blockAt(new Vec3Class(x, y, z));
+    const solid = (x: number, y: number, z: number) => {
+        const block = at(x, y, z);
+        return block !== null && block.boundingBox === 'block' && block.name !== 'bedrock';
+    };
+    // Held in place, and not something that falls, nor that bare hands cannot break quickly.
+    const sound = (x: number, y: number, z: number) => solid(x, y, z) && !FALLS.test(at(x, y, z)?.name ?? '');
+    const easy = (x: number, y: number, z: number) => sound(x, y, z) && (hasPickaxe || SOFT.has(at(x, y, z)?.name ?? ''));
+    const { x: px, y: py, z: pz } = bot.entity.position.floored();
+    let best: { niche: Niche; cost: number } | null = null;
+    for (let dx = -NICHE_SEARCH; dx <= NICHE_SEARCH; dx++) {
+        for (let dz = -NICHE_SEARCH; dz <= NICHE_SEARCH; dz++) {
+            for (const dy of [0, 1, -1]) {
+                const [x, y, z] = [px + dx, py + dy, pz + dz];
+                if (!solid(x, y - 1, z) || solid(x, y, z) || solid(x, y + 1, z)) continue;
+                const cost = Math.abs(dx) + Math.abs(dz) + Math.abs(dy);
+                if (best && best.cost <= cost) continue;
+                for (const [ex, ez] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+                    const cells = [1, 2].map(depth => ({ x: x + ex * depth, z: z + ez * depth }));
+                    const [a, b] = cells as [typeof cells[0], typeof cells[0]];
+                    const side = (cell: { x: number; z: number }, level: number) => sound(cell.x + ez, y + level, cell.z + ex) && sound(cell.x - ez, y + level, cell.z - ex);
+                    const ok =
+                        easy(a.x, y, a.z) && easy(a.x, y + 1, a.z) && easy(b.x, y, b.z) && easy(b.x, y + 1, b.z) &&
+                        sound(b.x + ex, y, b.z + ez) && sound(b.x + ex, y + 1, b.z + ez) &&
+                        sound(a.x, y + 2, a.z) && sound(b.x, y + 2, b.z) && sound(a.x, y - 1, a.z) && sound(b.x, y - 1, b.z) &&
+                        [0, 1].every(level => side(a, level) && side(b, level));
+                    if (!ok) continue;
+                    best = {
+                        cost,
+                        niche: { stand: { x, y, z }, dig: [{ x: a.x, y: y + 1, z: a.z }, { x: a.x, y, z: a.z }, { x: b.x, y: y + 1, z: b.z }, { x: b.x, y, z: b.z }], inside: { x: b.x, y, z: b.z } },
+                    };
+                    break;
+                }
+            }
+        }
+    }
+    return best?.niche ?? null;
+}
+
+const niches = new WeakMap<object, Niche>();
+
+/** Dig into the wall and wait inside: `unsafe` when there is no wall worth it. */
+export async function niche(bot: CompanionBot): Promise<FailureCode | undefined> {
+    const found = findNiche(bot);
+    if (!found) {
+        skills.log(bot, 'No wall near enough to dig into.');
+        return 'unsafe';
+    }
+    niches.set(bot, found);
+    const { stand, dig, inside } = found;
+    const here = bot.entity.position.floored();
+    if (here.x !== stand.x || here.y !== stand.y || here.z !== stand.z) await bricks.goTo(bot, { cell: stand, within: 0 });
+    for (const cell of dig) {
+        if (bot.interrupt_code) return undefined;
+        const broken = await bricks.breakBlock(bot, cell);
+        if (!broken.ok) {
+            skills.log(bot, `Stopped digging into the wall: ${broken.why} ${broken.detail}`);
+            return 'unsafe';
+        }
+    }
+    await bricks.goTo(bot, { cell: inside, within: 0 });
+    skills.log(bot, 'Dug into the wall.');
+    return undefined;
+}
+
+/** Come out of the wall, back to where the digging began. */
+export async function leaveNiche(bot: CompanionBot): Promise<void> {
+    const found = niches.get(bot);
+    if (found) await bricks.goTo(bot, { cell: found.stand, within: 1 });
+    niches.delete(bot);
+    skills.log(bot, 'Out of the wall.');
+}
+
 // ---- striking from cover ---------------------------------------------------------------
 
-/** How far a sword reaches. */
-export const STRIKE_REACH = 3.2;
+/** How far a blow reaches, from the eyes to the nearest point of the hitbox, as for a player. */
+export const STRIKE_REACH = 3;
 /** Between two blows: the sword needs this long to be as strong as it can be. */
 const BLOW_PAUSE_MS = 650;
 /** How long to wait, with the hole open, for what is hunting the bot to come within reach. */
 const STRIKE_WAIT_MS = 6000;
 
-/** The cell over the bot's head, where the lid of its hole is. */
-function lidCell(bot: CompanionBot) {
-    const { x, y, z } = bot.entity.position;
-    return { x: Math.floor(x), y: Math.floor(y + 0.01) + 2, z: Math.floor(z) };
-}
-
-/** Open the hole overhead, to strike at what stands by its mouth. A tall enemy cannot get in: the shaft is two blocks deep for the bot and shorter than it is tall. */
-export async function uncover(bot: CompanionBot): Promise<void> {
-    const lid = lidCell(bot);
-    if (isDiggable(bot, lid)) await bricks.breakBlock(bot, lid);
-    skills.log(bot, 'Opened the hole overhead.');
-}
-
-/** Close it again. */
-export async function recover(bot: CompanionBot): Promise<void> {
-    const lid = LIDS.find(item => held(bot, item) > 0) ?? bot.inventory.items().find(stack => bot.registry.blocksByName[stack.name]?.boundingBox === 'block')?.name;
-    if (lid) await bricks.placeBlock(bot, lid, lidCell(bot));
-    skills.log(bot, lid ? 'Closed the hole again.' : 'Nothing to close the hole with.');
+/** How far the nearest point of a creature's hitbox is from the eyes: tall things are reached by their legs as well as by their heads. */
+function reachTo(eyes: Vec3Class, entity: { position: Vec3Class; height: number; width?: number }): number {
+    const { position, height } = entity;
+    const above = Math.max(position.y - eyes.y, 0, eyes.y - (position.y + height));
+    const across = Math.max(0, Math.hypot(position.x - eyes.x, position.z - eyes.z) - (entity.width ?? 0.6) / 2);
+    return Math.hypot(across, above);
 }
 
 /**
@@ -197,8 +282,8 @@ export async function strikeFromCover(bot: CompanionBot, isEnemy: (entity: { nam
     while (!bot.interrupt_code && bot.health >= stopBelow && Date.now() - idleSince < STRIKE_WAIT_MS) {
         const eyes = bot.entity.position.offset(0, 1.6, 0);
         const target = Object.values(bot.entities)
-            .filter(entity => entity !== bot.entity && isEnemy(entity) && entity.position.offset(0, entity.height * 0.5, 0).distanceTo(eyes) <= STRIKE_REACH)
-            .sort((a, b) => a.position.distanceTo(eyes) - b.position.distanceTo(eyes))[0];
+            .filter(entity => entity !== bot.entity && isEnemy(entity) && reachTo(eyes, entity) <= STRIKE_REACH)
+            .sort((a, b) => reachTo(eyes, a) - reachTo(eyes, b))[0];
         if (!target) {
             await bricks.wait(bot, 250);
             continue;

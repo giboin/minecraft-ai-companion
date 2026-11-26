@@ -198,6 +198,8 @@ const modes_list = [
         update: async function (agent) {
             // after giving something to a player, do not take it back before they pick it up
             if (Date.now() < (agent.bot.no_pickup_until ?? 0)) return;
+            // with an enemy about, picking up items keeps the body busy when it is needed to defend itself
+            if (world.getNearestEntityWhere(agent.bot, entity => mc.isHostile(entity), 16)) return;
             let item = world.getNearestEntityWhere(agent.bot, entity => entity.name === 'item', 8);
             let empty_inv_slots = agent.bot.inventory.emptySlotCount();
             if (item && item !== this.prev_item && await world.isClearPath(agent.bot, item) && empty_inv_slots > 1) {

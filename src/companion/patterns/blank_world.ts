@@ -20,6 +20,7 @@ export const BLANK_WORLD: WorldView = {
     // "Is there any way at all": there are animals somewhere.
     creatures: () => ({ adults: 2, young: 0 }),
     hostiles: () => 0,
+    nicheNear: () => false,
     threats: () => [],
     chestNearby: () => false,
     containersAround: () => [],

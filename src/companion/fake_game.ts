@@ -473,11 +473,22 @@ export class FakeGame implements Skills, WorldView {
             this.sheltered = false;
         });
     }
-    uncover() {
-        return this.attempt('uncover', () => {});
+    /** Is there a wall to dig into near by? */
+    wall = true;
+    nicheNear() {
+        return this.wall;
     }
-    recover() {
-        return this.attempt('recover', () => {});
+    niche() {
+        return this.attempt('niche', () => {}).then(outcome => {
+            if (outcome.interrupted || this.broken.has('niche')) return outcome;
+            this.sheltered = true;
+            return outcome;
+        });
+    }
+    leaveNiche() {
+        return this.attempt('leaveNiche', () => {
+            this.sheltered = false;
+        });
     }
     strike(_stopBelow?: number) {
         return this.attempt('strike', () => {

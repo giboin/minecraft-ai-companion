@@ -542,7 +542,7 @@ test('the queue is persisted and a new executor resumes it', async () => {
 
 const zombie = (x: number) => ({ id: 1, kind: 'zombie', position: { x, y: 64, z: 0 } });
 
-test('an angry enderman is hidden from, then struck from the hole, and only then is the way out taken', async () => {
+test('an angry enderman is hidden from in a wall, then struck from there, and only then is the way out taken', async () => {
     const { game, executor } = setup();
     game.visible.add('oak_log');
     game.inv = { iron_sword: 1 };
@@ -550,7 +550,18 @@ test('an angry enderman is hidden from, then struck from the hole, and only then
     game.monsters = [{ ...zombie(9), kind: 'enderman', angry: true }];
     await executor.submit('replace', [obtain('oak_log', 1)]);
     await executor.settled();
-    assert.deepEqual(game.calls, ['shelter', 'uncover', 'strike', 'unshelter', 'mine oak_log']);
+    assert.deepEqual(game.calls, ['niche', 'strike', 'leaveNiche', 'mine oak_log']);
+});
+
+test('with no wall to dig into, an armed bot strikes an angry enderman first', async () => {
+    const { game, executor } = setup();
+    game.visible.add('oak_log');
+    game.inv = { iron_sword: 1 };
+    game.wall = false;
+    game.monsters = [{ ...zombie(9), kind: 'enderman', angry: true }];
+    await executor.submit('replace', [obtain('oak_log', 1)]);
+    await executor.settled();
+    assert.deepEqual(game.calls, ['fight', 'mine oak_log']);
 });
 
 test('a monster close by is fought before the task goes on', async () => {

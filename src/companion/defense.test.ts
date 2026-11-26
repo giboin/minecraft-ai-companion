@@ -109,13 +109,16 @@ test('the fight reaches as far as the shooter that set it off', () => {
     assert.equal((decide({ threats: [at('zombie', 3)] }) as { within: number }).within, 8);
 });
 
-test('an angry enderman is hidden from, armed or not; a calm one is not', () => {
+test('an angry enderman: a wall to dig into if there is one, else struck first; a calm one is left alone', () => {
     const angry = { kind: 'enderman', distance: 9, angry: true };
-    assert.deepEqual(decide({ threats: [angry] }), { do: 'shelter', why: 'an angry enderman is 9 blocks away', tall: true });
-    assert.equal(decide({ weapon: 1, threats: [angry] }).do, 'shelter');
+    assert.deepEqual(decide({ niche: true, threats: [angry] }), { do: 'shelter', why: 'an angry enderman is 9 blocks away', tall: true });
+    assert.equal(decide({ niche: true, weapon: 1, threats: [angry] }).do, 'shelter');
+    assert.deepEqual(decide({ niche: false, threats: [angry] }), { do: 'fight', within: 10, why: 'an angry enderman is 9 blocks away, and no wall to dig into: strike first' });
+    // Bare-handed, with nothing to strike with: the general rules, which hide.
+    assert.equal(decide({ niche: false, weapon: 1, threats: [angry] }).do, 'shelter');
     assert.equal(decide({ threats: [{ kind: 'enderman', distance: 3 }] }).do, 'nothing');
     // The nether has no such cover: it is left by the portal, as for anything else.
-    assert.equal(decide({ world: 'the_nether', portal: 20, threats: [angry] }).do, 'withdraw');
+    assert.equal(decide({ world: 'the_nether', portal: 20, niche: true, threats: [angry] }).do, 'withdraw');
 });
 
 test('the scream of an enderman is its anger, for the old skills as well', () => {

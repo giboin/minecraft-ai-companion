@@ -128,8 +128,8 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         cross: portal => act('cross', MINUTES.short, () => gestures.cross(bot, portal)),
         shelter: () => act('shelter', MINUTES.short, () => gestures.shelter(bot)),
         unshelter: () => act('unshelter', MINUTES.short, () => gestures.unshelter(bot)),
-        uncover: () => act('uncover', MINUTES.short, () => gestures.uncover(bot)),
-        recover: () => act('recover', MINUTES.short, () => gestures.recover(bot)),
+        niche: () => act('niche', MINUTES.short, () => gestures.niche(bot)),
+        leaveNiche: () => act('leaveNiche', MINUTES.short, () => gestures.leaveNiche(bot)),
         strike: stopBelow => act('strike', MINUTES.short, () => gestures.strikeFromCover(bot, isHostile, stopBelow)),
         fight: range => act('fight', MINUTES.short, () => skills.defendSelf(bot, range)),
         flee: distance =>
@@ -306,6 +306,7 @@ export function createWorldView(agent: AgentHandle): WorldView {
                     return { id: entity.id, kind: entity.name ?? "", angry: isAngry(entity) || undefined, position: { x: Math.floor(x), y: Math.floor(y + 0.5), z: Math.floor(z) } };
                 });
         },
+        nicheNear: () => gestures.findNiche(bot) !== null,
         chestNearby: () => gestures.containersInRange(bot).length > 0,
         containersAround: (near, radius) => gestures.containersNear(bot, near ? new Vec3(near.x, near.y, near.z) : null, radius),
         facing() {

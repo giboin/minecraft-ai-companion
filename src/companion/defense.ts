@@ -32,6 +32,8 @@ export interface Situation {
     readonly world?: string;
     /** How far the nearest portal known in this world is, null when none is. */
     readonly portal?: number | null;
+    /** A wall near enough to dig into, where something three blocks tall cannot follow. Only asked when one is angry. */
+    readonly niche?: boolean;
 }
 
 export type Response =
@@ -81,12 +83,14 @@ export function respond(situation: Situation): Response {
     const explosive = around.find(threat => menaceOfThreat(threat).manner === 'keep_away' && threat.distance <= BLAST);
     if (explosive) return { do: 'retreat', distance: BLAST + 5, why: `a ${explosive.kind} is ${Math.round(explosive.distance)} blocks away` };
 
-    // An angry enderman cannot be reasoned with, nor fought cheaply (it hits hard and blinks about): it is three blocks tall, so
-    // a hole two deep with a lid is the end of it, as for any player. Better this than a fight, armed or not.
+    // An angry enderman is three blocks tall: a gap two high in a wall, dug as any player would, is out of its reach
+    // and not of the sword's. With no wall to hand it is struck first, before it strikes: it hits for seven.
     const tall = coming.find(threat => menaceOfThreat(threat).tall);
     if (tall) {
-        const response = hide(situation, `an angry ${tall.kind} is ${Math.round(tall.distance)} blocks away`);
-        return response.do === 'shelter' ? { ...response, tall: true } : response;
+        const why = `an angry ${tall.kind} is ${Math.round(tall.distance)} blocks away`;
+        if (situation.world === 'the_nether') return hide(situation, why);
+        if (situation.niche) return { do: 'shelter', why, tall: true };
+        if (situation.weapon >= ARMED && situation.health >= HURT) return { do: 'fight', within: Math.max(FIGHT_REACH, Math.ceil(tall.distance) + 1), why: `${why}, and no wall to dig into: strike first` };
     }
 
     // Hurt, what shoots from afar counts from further off than what has to come up and hit.

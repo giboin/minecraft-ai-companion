@@ -403,10 +403,10 @@ export interface Skills {
     shelter(): Promise<SkillOutcome>;
     /** Come out of the shelter: open it and climb back up. */
     unshelter(): Promise<SkillOutcome>;
-    /** Open the hole over the bot's head from inside, to strike at what stands by its mouth. */
-    uncover(): Promise<SkillOutcome>;
-    /** Close it again. */
-    recover(): Promise<SkillOutcome>;
+    /** Dig into a wall near by, two blocks deep and two high: cover from what is too tall to follow. Fails with `unsafe` when there is none. */
+    niche(): Promise<SkillOutcome>;
+    /** Come out of it. */
+    leaveNiche(): Promise<SkillOutcome>;
     /** Strike what is hostile within a sword's reach without leaving the hole, until health is down to `stopBelow`. */
     strike(stopBelow: number): Promise<SkillOutcome>;
     /** Fight the hostile mobs within this range until none is left. */
@@ -462,6 +462,8 @@ export interface WorldView {
     hostiles(range: number): number;
     /** Hostile mobs within this range. */
     threats(range: number): { readonly id: number; readonly kind: MobName; readonly position: Position; /** A neutral mob that has struck the bot lately. */ readonly angry?: boolean }[];
+    /** Is there a wall near enough to dig into, as cover from what is too tall to follow? */
+    nicheNear(): boolean;
     chestNearby(): boolean;
     /** The containers within `radius` of a position (of the bot when null), nearest first: what a player means by "that chest". */
     containersAround(near: Position | null, radius: number): readonly { readonly block: string; readonly at: Position }[];

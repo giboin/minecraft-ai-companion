@@ -552,6 +552,8 @@ export async function pickupNearbyItems(bot) {
     let nearestItem = getNearestItem(bot);
     let pickedUp = 0;
     while (nearestItem) {
+        // an enemy is no time for picking things up: the defense takes the body back
+        if (bot.interrupt_code || mc.isHostile(bot.nearestEntity(entity => mc.isHostile(entity)))) break;
         let movements = new pf.Movements(bot);
         movements.canDig = false;
         bot.pathfinder.setMovements(movements);
