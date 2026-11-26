@@ -197,3 +197,13 @@ test('a piglin is a threat to one who wears no gold, and none to one who does', 
     // The brute does not care for gold.
     assert.notEqual(decide({ threats: [at('piglin_brute', 3)], worn: ['golden_boots'] }).do, 'nothing');
 });
+
+test('in the nether with no portal known, armed, shooters are struck rather than run from; bare-handed, the retreat stands', () => {
+    const blazes = [at('blaze', 8), at('blaze', 10)];
+    const armed = decide({ world: 'the_nether', portal: null, weapon: 6, threats: blazes });
+    assert.equal(armed.do, 'fight');
+    assert.equal(decide({ world: 'the_nether', portal: null, weapon: 1, threats: blazes }).do, 'retreat');
+    assert.equal(decide({ world: 'the_nether', portal: 20, weapon: 6, threats: blazes }).do, 'withdraw');
+    // Not a ghast (the reflex's business) nor melee mobs: those keep their retreat.
+    assert.equal(decide({ world: 'the_nether', portal: null, weapon: 6, threats: [at('hoglin', 5), at('hoglin', 6), at('hoglin', 7)] }).do, 'retreat');
+});

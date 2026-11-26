@@ -11,6 +11,7 @@ const SMELTING: Readonly<Record<ItemName, readonly ItemName[]>> = {
     smooth_stone: ['stone'],
     brick: ['clay_ball'],
     nether_brick: ['netherrack'],
+    netherite_scrap: ['ancient_debris'],
     charcoal: [
         'oak_log', 'birch_log', 'spruce_log', 'jungle_log', 'acacia_log',
         'dark_oak_log', 'mangrove_log', 'cherry_log',

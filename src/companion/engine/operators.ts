@@ -68,6 +68,9 @@ const TORCHES_FOR_A_GALLERY = 4;
 const FILLERS = ['dirt', 'cobblestone'];
 /** Blocks that only exist where someone left them, or in another dimension. */
 export const LEFT_BY_SOMEONE: ReadonlySet<string> = new Set(['cobblestone', 'cobbled_deepslate', 'blackstone', 'obsidian']);
+/** Of those, what lies about naturally in another world: blackstone is the ground of the basalt deltas, and of the bastions. */
+const NATIVE_TO: Readonly<Record<string, string>> = { blackstone: 'the_nether' };
+const leftBySomeone = (kind: string, s: State): boolean => LEFT_BY_SOMEONE.has(kind) && NATIVE_TO[kind] !== s.dimension;
 export const STATIONS: ReadonlySet<string> = new Set(['crafting_table', 'furnace']);
 const PROVISIONS = 3;
 const SPARE_STICKS = 2;
@@ -298,7 +301,7 @@ const explore: Operator<Of<'explore'>> = {
         // Ore is not found by walking around: that is the prospector's job.
         // Nor are blocks that only exist where someone left them: nobody goes looking for loose cobblestone.
         if (need.kind === 'sees') {
-            const walkable = need.what.some(kind => know.underground[kind] === undefined && !LEFT_BY_SOMEONE.has(kind) && soughtOnFoot(kind, s));
+            const walkable = need.what.some(kind => know.underground[kind] === undefined && !leftBySomeone(kind, s) && soughtOnFoot(kind, s));
             return walkable ? [{ op: 'explore', what: need.what, key: null }] : [];
         }
         if (need.kind === 'explored') return [{ op: 'explore', what: [], key: need.key }];
@@ -313,8 +316,9 @@ const explore: Operator<Of<'explore'>> = {
 };
 
 const prospect: Operator<Of<'prospect'>> = {
-    propose(need, _s, know) {
-        if (need.kind !== 'sees') return [];
+    propose(need, s, know) {
+        // Digging down to the stone and the ores is the overworld's: the nether is all one rock, and its own ores lie in its walls.
+        if (need.kind !== 'sees' || s.dimension !== 'overworld') return [];
         const ore = need.what.find(kind => know.underground[kind] !== undefined);
         return ore === undefined ? [] : [{ op: 'prospect', what: need.what, level: know.underground[ore]! }];
     },

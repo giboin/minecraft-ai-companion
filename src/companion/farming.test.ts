@@ -239,7 +239,7 @@ test('the turn: what is far to seek is said before anything is promised, and sea
     // What only another dimension holds is not looked for in this one, nor is what is made of it.
     assert.match(check({ type: 'obtain', item: 'dragon_egg', count: 1 })[0] ?? '', /^There is no way to get dragon_egg for now: dragon_egg only comes from the End, and I cannot get to the End yet\. Send no task/);
     assert.match(check({ type: 'obtain', item: 'comparator', count: 1 })[0] ?? '', /^There is no way to get comparator \(it takes quartz\) from here: quartz only comes from the Nether/);
-    assert.match(check({ type: 'obtain', item: 'netherite_ingot', count: 1 })[0] ?? '', /only comes from the Nether, and I am in the overworld, not the Nether/);
+    assert.match(check({ type: 'obtain', item: 'netherite_ingot', count: 1 })[0] ?? '', /\(it takes ancient_debris\) from here: ancient_debris only comes from the Nether, and I am in the overworld, not the Nether/);
     // A Nether ore gives gold nuggets too: those of this world are still made.
     assert.deepEqual(check({ type: 'obtain', item: 'gold_nugget', count: 1 }), ['obtain']);
     // What "obtain" would refuse as well is not sent there: the one refusal says it cannot be done.

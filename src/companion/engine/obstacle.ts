@@ -55,13 +55,18 @@ function madeOf(names: readonly string[], know: Knowledge): string[] {
  * something made of one. Only asked of a plan that is already stuck.
  */
 export function scarceBehind(names: readonly string[], know: Knowledge): Scarce | undefined {
+    // What can also be made (a gold nugget from an ingot) is a weaker answer than something nothing makes (ancient debris):
+    // the first is only missing when its makings are, the second is what a plan stuck on the way to it lacks.
+    let madeToo: Scarce | undefined;
     for (const name of madeOf(names, know)) {
         const direct = scarceKind(name);
         if (direct) return direct;
         const rares = sourcesOf(name, know).map(scarceKind);
-        if (rares.length > 0 && rares.every(rare => rare !== undefined)) return rares[0];
+        if (rares.length === 0 || !rares.every(rare => rare !== undefined)) continue;
+        if ((indexOf(know).recipes.get(name) ?? []).length === 0) return rares[0];
+        madeToo ??= rares[0];
     }
-    return undefined;
+    return madeToo;
 }
 
 /** The crop behind a name: the one a kind names, the one that gives the item, or the one something is made of. */

@@ -65,10 +65,16 @@ const FIGHT_REACH = 8;
  * in in the nether is a trap: netherrack keeps a fire going for ever, a ghast's fireball lights it,
  * and the bot burns in its hole.
  */
-function hide(situation: Situation, why: string): Response {
+function hide(situation: Situation, why: string, shooters: readonly { readonly kind: string; readonly distance: number }[] = []): Response {
     if (situation.world !== 'the_nether') return { do: 'shelter', why };
-    return situation.portal != null ? { do: 'withdraw', why } : { do: 'retreat', distance: BLAST + 9, why };
+    if (situation.portal != null) return { do: 'withdraw', why };
+    // No portal to leave by: running from what shoots only gives it a back to shoot at (two blazes killed a bot that
+    // ran, seen in play), and there is no hole to dig. Armed, the bot goes for them, as a player would.
+    if (shooters.length > 0 && situation.weapon >= ARMED) return { do: 'fight', within: Math.max(FIGHT_REACH, ...shooters.map(threat => Math.ceil(threat.distance) + 1)), why: `${why}, and nowhere to hide from what shoots: strike` };
+    return { do: 'retreat', distance: BLAST + 9, why };
 }
+
+const shoots = (threat: { readonly kind: string }): boolean => menaceOf(threat.kind).manner === 'ranged';
 
 export function respond(situation: Situation): Response {
     const calm = (kind: string) => {
@@ -95,7 +101,7 @@ export function respond(situation: Situation): Response {
 
     // Hurt, what shoots from afar counts from further off than what has to come up and hit.
     const near = real.filter(threat => threat.distance <= (menaceOfThreat(threat).manner === 'deflect' ? HORIZON : ALERT));
-    if (situation.health < HURT && near.length > 0) return hide(situation, `health is down to ${situation.health} with a ${near[0]?.kind} around`);
+    if (situation.health < HURT && near.length > 0) return hide(situation, `health is down to ${situation.health} with a ${near[0]?.kind} around`, near.filter(shoots));
 
     // What the reflex of the body deals with is no business of a fight, a shelter or a flight: only of the one that follows from being hurt.
     const fightable = coming.filter(threat => menaceOfThreat(threat).manner !== 'deflect');
@@ -107,7 +113,7 @@ export function respond(situation: Situation): Response {
     // More than can be handled is hidden from as soon as it is on its way: digging in takes a few
     // seconds, which are not there once they have arrived.
     if (load > capacity) {
-        return hide(situation, situation.weapon < ARMED ? `${names} around and no weapon` : `${names} around: ${load} to take on, ${capacity} is what I can handle`);
+        return hide(situation, situation.weapon < ARMED ? `${names} around and no weapon` : `${names} around: ${load} to take on, ${capacity} is what I can handle`, fightable.filter(shoots));
     }
     // What can be handled is left alone until it comes within reach; something that shoots is within reach from further off.
     const close = around.filter(threat => threat.distance <= (menaceOfThreat(threat).manner === 'ranged' ? ALERT : CLOSE));

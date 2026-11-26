@@ -20,6 +20,12 @@ What is left to do, from play sessions.
   nuggets, which this world has, where ancient debris is what is missing. The planner reports the
   branch it got stuck on last.
 
+- Blazes: with fire resistance the bot kills them (a sword, charging them: seen in play); without it two of them
+  burned a bot in iron armor to death in six seconds. Nothing makes the bot brew or ask for a potion, put out the
+  flames or break their line of sight.
+- Exploring the Nether, one death seen once in a lava sea (x 265, y 29, z -196, after a hop that ended on a cliff over it):
+  the cause was not found, and a second run over the same ground went well.
+
 ## Gameplay coverage
 
 - Going to the End, fight the endermen and the dragon

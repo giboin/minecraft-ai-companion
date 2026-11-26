@@ -49,7 +49,7 @@ const settings = rawSettings as AgentSettings;
 /** The mineflayer bot with the plugins and fields Mindcraft adds to it. */
 type MindcraftBot = CompanionBot & {
     modes: { update(): Promise<void>; unPauseAll(): void; flushBehaviorLog(): string };
-    autoEat: { options: object };
+    autoEat: { options: object; disable(): void };
     collectBlock: { cancelTask(): void };
     pvp: { stop(): void };
     lastDamageTime: number;
@@ -294,11 +294,10 @@ export class Agent {
             void this.respondFunc(username, message);
         });
 
-        Object.assign(this.bot.autoEat.options, {
-            priority: 'foodPoints',
-            startAt: 14,
-            bannedFood: ['rotten_flesh', 'spider_eye', 'poisonous_potato', 'pufferfish', 'chicken'],
-        });
+        // The engine keeps the bot fed (its `fed` vital, `eat` through the hands). The plugin ate in the off-hand at the same
+        // time: its deactivateItem cut short the engine's own meal (`Promise timed out`, every three seconds, a bot starving
+        // with food in its bags), and it left a pickaxe in the off-hand for the bricks not to see.
+        this.bot.autoEat.disable();
     }
 
     /** Everything a player says goes to the companion loop; it decides what to answer and do. */
