@@ -840,3 +840,13 @@ test('the end is not reached through a portal of the nether', async () => {
     assert.equal(game.dimension, 'overworld');
     assert.equal(reports()[0]?.outcome, 'blocked');
 });
+
+test('armor that is carried goes on while the bot works, gold first in the nether', async () => {
+    const { game, executor } = setup();
+    game.dimension = 'the_nether';
+    game.inv = { golden_boots: 1, iron_boots: 1, iron_helmet: 1, cooked_beef: 4 };
+    await executor.submit('replace', [{ type: 'obtain', items: ['cooked_beef'], count: 1 }, { type: 'obtain', items: ['cooked_beef'], count: 6 }]);
+    await executor.settled();
+    assert.deepEqual(game.calls.filter(call => call.startsWith('wear')), ['wear golden_boots', 'wear iron_helmet']);
+    assert.deepEqual(Object.keys(game.wearing).sort(), ['golden_boots', 'iron_helmet']);
+});

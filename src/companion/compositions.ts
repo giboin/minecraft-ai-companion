@@ -22,5 +22,6 @@ export * from './compositions/tunnel.ts';
 export * from './compositions/guard_store.ts';
 export * from './compositions/farm.ts';
 export * from './compositions/sail.ts';
+export { watchFireballs } from './compositions/deflect.ts';
 export { cross } from './compositions/portal.ts';
 export { dimensionOf } from './compositions/shared.ts';

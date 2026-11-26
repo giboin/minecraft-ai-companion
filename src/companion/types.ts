@@ -392,6 +392,8 @@ export interface Skills {
     collect(block: BlockName): Promise<SkillOutcome>;
     /** Get the head out of the water. */
     surface(): Promise<SkillOutcome>;
+    /** Put a piece of armor on, in its slot ("head", "torso", "legs", "feet"). */
+    wear(item: ItemName, slot: 'head' | 'torso' | 'legs' | 'feet'): Promise<SkillOutcome>;
     /** Walk into the portal at this position and wait for the other world to load. */
     cross(portal: Position): Promise<SkillOutcome>;
     /**

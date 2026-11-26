@@ -20,6 +20,8 @@ export interface Situation {
     /** Damage of the best weapon carried; 1 with bare hands. */
     readonly weapon: number;
     readonly threats: readonly { readonly kind: string; readonly distance: number }[];
+    /** What armor is worn, by name. */
+    readonly worn?: readonly string[];
     /** The world the bot is in; left out for the overworld. */
     readonly world?: string;
     /** How far the nearest portal known in this world is, null when none is. */
@@ -61,7 +63,11 @@ function hide(situation: Situation, why: string): Response {
 }
 
 export function respond(situation: Situation): Response {
-    const real = situation.threats.filter(threat => menaceOf(threat.kind).manner !== 'leave_alone');
+    const calm = (kind: string) => {
+        const { calmedBy } = menaceOf(kind);
+        return calmedBy !== undefined && (situation.worn ?? []).some(item => item.startsWith(calmedBy));
+    };
+    const real = situation.threats.filter(threat => menaceOf(threat.kind).manner !== 'leave_alone' && !calm(threat.kind));
     const coming = real.filter(threat => threat.distance <= HORIZON);
     const around = real.filter(threat => threat.distance <= ALERT);
     if (coming.length === 0) return { do: 'nothing' };

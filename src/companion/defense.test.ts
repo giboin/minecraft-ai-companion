@@ -135,3 +135,10 @@ test('in the nether, a ghast is hidden from by leaving through a portal, never b
     // Hurt, and anything near, is the same.
     assert.equal(decide({ world: 'the_nether', portal: 12, health: 5, threats: [at('hoglin', 5)] }).do, 'withdraw');
 });
+
+test('a piglin is a threat to one who wears no gold, and none to one who does', () => {
+    assert.equal(decide({ threats: [at('piglin', 3)] }).do, 'fight');
+    assert.equal(decide({ threats: [at('piglin', 3)], worn: ['golden_boots'] }).do, 'nothing');
+    // The brute does not care for gold.
+    assert.notEqual(decide({ threats: [at('piglin_brute', 3)], worn: ['golden_boots'] }).do, 'nothing');
+});

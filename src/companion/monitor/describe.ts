@@ -64,6 +64,8 @@ export function describeRecord(event: MonitorRecord): string | null {
             return `brick ${event.brick} ${event.target}: ${event.ok ? 'ok' : `FAILED ${event.why}${event.detail ? ` ${event.detail}` : ''}`} (${event.took} ms)`;
         case 'path':
             return `path ${event.goal}: ${event.ok ? 'ok' : `FAILED ${event.error ?? ''}`} (${event.took} ms)`;
+        case 'deflect':
+            return `struck a ${event.ball} ${event.distance} blocks away, towards ${event.at}`;
         case 'placed':
             return `placed ${event.item} at ${event.at} (was ${event.was})`;
         case 'dug':

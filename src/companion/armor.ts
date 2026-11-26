@@ -1,0 +1,53 @@
+// What to wear. Armor is put on as soon as it is carried: nothing else makes use of it. One rule
+// of the nether on top: piglins leave alone whoever wears a piece of gold, so a golden piece that
+// is carried goes on (boots first: they give the least up), and then stays on.
+import type { Inventory } from './types.ts';
+
+/** Worst to best. */
+const TIERS = ['leather', 'golden', 'chainmail', 'iron', 'diamond', 'netherite'] as const;
+/** Where each piece goes, in the order a slot is looked at: the piece that gives gold up the least first. */
+export const SLOTS = { boots: 'feet', leggings: 'legs', helmet: 'head', chestplate: 'torso' } as const;
+export type Slot = (typeof SLOTS)[keyof typeof SLOTS];
+
+export interface Piece {
+    readonly item: string;
+    readonly slot: Slot;
+}
+
+const PIECE = /^(leather|golden|chainmail|iron|diamond|netherite)_(helmet|chestplate|leggings|boots)$/;
+
+function parse(item: string): { tier: number; piece: keyof typeof SLOTS } | null {
+    const found = PIECE.exec(item);
+    return found ? { tier: TIERS.indexOf(found[1] as (typeof TIERS)[number]), piece: found[2] as keyof typeof SLOTS } : null;
+}
+
+/**
+ * The next piece to put on, null when the bot is dressed as well as it can be. One at a time: each
+ * is a gesture, and what is worn changes what comes next. `carried` is the bags, `worn` the slots
+ * of armor, `nether` that the piglins matter.
+ */
+export function nextPiece(carried: Inventory, worn: Inventory, nether: boolean): Piece | null {
+    const wearing = Object.keys(worn).flatMap(item => {
+        const found = parse(item);
+        return found ? [{ item, ...found }] : [];
+    });
+    const spare = Object.entries(carried).flatMap(([item, n]) => {
+        const found = parse(item);
+        return found && n > 0 ? [{ item, ...found }] : [];
+    });
+    const golden = (tier: number) => TIERS[tier] === 'golden';
+    // Gold first, when none is worn: it is what the piglins look at.
+    if (nether && !wearing.some(piece => golden(piece.tier))) {
+        const gold = spare.filter(piece => golden(piece.tier)).sort((a, b) => Object.keys(SLOTS).indexOf(a.piece) - Object.keys(SLOTS).indexOf(b.piece))[0];
+        if (gold) return { item: gold.item, slot: SLOTS[gold.piece] };
+    }
+    for (const name of Object.keys(SLOTS) as (keyof typeof SLOTS)[]) {
+        const on = wearing.find(piece => piece.piece === name);
+        // The one piece of gold that keeps the piglins calm is not traded for something better.
+        const kept = nether && on !== undefined && golden(on.tier) && wearing.filter(piece => golden(piece.tier)).length === 1;
+        if (kept) continue;
+        const best = spare.filter(piece => piece.piece === name).sort((a, b) => b.tier - a.tier)[0];
+        if (best && (!on || best.tier > on.tier)) return { item: best.item, slot: SLOTS[name] };
+    }
+    return null;
+}

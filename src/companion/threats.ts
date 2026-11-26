@@ -11,6 +11,8 @@ export interface Menace {
     readonly manner: Manner;
     /** How much of a handful it is, an ordinary zombie being 1: what a fight is weighed with. */
     readonly weight: number;
+    /** Left alone by one who wears a piece of armor whose name starts with this (piglins and gold). */
+    readonly calmedBy?: string;
 }
 
 const ORDINARY: Menace = { manner: 'melee', weight: 1 };
@@ -46,7 +48,7 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     enderman: { manner: 'leave_alone', weight: 3 },
     zombified_piglin: { manner: 'leave_alone', weight: 2 },
     // Neutral only to someone wearing gold, which the bot does not: they charge, and a bastion holds many.
-    piglin: { manner: 'melee', weight: 1.5 },
+    piglin: { manner: 'melee', weight: 1.5, calmedBy: 'golden_' },
 };
 
 /** The game data files these under animals, but they attack on sight: they count as hostile mobs all the same. */

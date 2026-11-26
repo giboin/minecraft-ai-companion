@@ -17,6 +17,8 @@ export type Trace =
     | { readonly type: 'placed'; readonly item: string; readonly at: string; readonly was: string; readonly by: string }
     /** A block broken, whoever asked for it, and what was held for it: a tool worn for nothing shows up here. */
     | { readonly type: 'dug'; readonly block: string; readonly at: string; readonly holding: string }
+    /** A fireball in flight at the bot was struck, towards what shot it: how far it was, and where that is. */
+    | { readonly type: 'deflect'; readonly ball: string; readonly distance: number; readonly at: string }
     /** A walk handed to the path-finder, by a brick or by anything else. */
     | { readonly type: 'path'; readonly goal: string; readonly ok: boolean; readonly took: number; readonly error?: string };
 

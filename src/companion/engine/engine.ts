@@ -40,6 +40,7 @@ import { type Action, AIR, all, type Atom, atoms, type Condition, count, dist, h
 import { actionKey, describeAction, keepCourse, STAYS_PUT, searchFor as lookingFor, stepInfo, subjectOf, waterFirst, withoutChurn } from './actions.ts';
 import { perceive } from './perception.ts';
 import { plan } from './planner.ts';
+import { nextPiece } from '../armor.ts';
 import { freeSpot, hearth, insidePortalFrame, spotBeside } from './spots.ts';
 import { blocked, type Verdict, whyStuck } from './verdict.ts';
 
@@ -169,6 +170,7 @@ export class Engine {
     private dugIn: { ticks: number; few: number } | null = null;
     private lastResponse = '';
     private nextArming = 0;
+    private nextDressing = 0;
     private lastOutline = '';
     /** True while a long search that was agreed to is under way: what is scarce may be gone after. */
     private far = false;
@@ -384,7 +386,7 @@ export class Engine {
         const { dimension } = world.whereabouts();
         // Only asked when there is something to run from: this is read several times a second.
         const portal = dimension !== 'overworld' && threats.length > 0 ? this.nearestPortal() : null;
-        return { health: world.vitals().health, armor, weapon, threats, world: dimension, portal: portal ? dist(portal, here) : null };
+        return { health: world.vitals().health, armor, weapon, threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null };
     }
 
     /** The nearest portal known in this world, to leave by. */
@@ -433,7 +435,8 @@ export class Engine {
     private async survive(run: Run): Promise<'calm' | 'acted' | 'cancelled'> {
         if (!this.endangered()) {
             this.struggles = 0;
-            return this.getArmed(run);
+            const armed = await this.getArmed(run);
+            return armed === 'calm' ? this.dress(run) : armed;
         }
         // Dug in: nothing else happens until it is time to come out.
         if (this.dugIn) return this.waitItOut(run);
@@ -544,6 +547,24 @@ export class Engine {
         const first = planned.actions[0]!;
         const outcome = await this.gesture(run, () => this.perform(first, planned.actions, state), true);
         if (!outcome) return 'cancelled';
+        await this.sleep(STEP_PAUSE_MS);
+        return 'acted';
+    }
+
+    /** With nothing pressing: put on the armor that is carried, one piece at a time (armor.ts). */
+    private async dress(run: Run): Promise<'calm' | 'acted' | 'cancelled'> {
+        if (Date.now() < this.nextDressing) return 'calm';
+        const { world, skills } = this.deps;
+        const nether = () => world.whereabouts().dimension === 'the_nether';
+        const piece = nextPiece(world.inventory(), world.worn(), nether());
+        if (!piece) {
+            this.nextDressing = Date.now() + ARMING_PAUSE_MS;
+            return 'calm';
+        }
+        const outcome = await this.gesture(run, () => skills.wear(piece.item, piece.slot), true);
+        if (!outcome) return 'cancelled';
+        // A piece that did not go on is not tried again at once.
+        if (nextPiece(world.inventory(), world.worn(), nether())?.item === piece.item) this.nextDressing = Date.now() + ARMING_PAUSE_MS;
         await this.sleep(STEP_PAUSE_MS);
         return 'acted';
     }

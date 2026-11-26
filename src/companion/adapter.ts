@@ -57,6 +57,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
     // The rules of caution are in force at that door.
     enforceCaution();
     installHands(bot);
+    gestures.watchFireballs(bot);
     // Whether to fight, hide or run is decided in one place, the engine. Mindcraft's own reflexes
     // keep to the body (fire, lava, drowning); its "run when hurt" stands back (see agent/modes.js).
     (bot as unknown as { companionDefends?: boolean }).companionDefends = true;
@@ -118,6 +119,11 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         consume: item => act('eat', MINUTES.short, () => gestures.consume(bot, item)),
         collect: block => act('collect', MINUTES.short, () => skills.collectBlock(bot, block, 1)),
         surface: () => act('surface', MINUTES.short, () => gestures.surface(bot)),
+        wear: (item, slot) =>
+            act('wear', MINUTES.short, async () => {
+                const put = await bricks.hold(bot, item, slot);
+                if (!put.ok) skills.log(bot, `Could not put ${item} on: ${put.why} ${put.detail}`);
+            }),
         cross: portal => act('cross', MINUTES.short, () => gestures.cross(bot, portal)),
         shelter: () => act('shelter', MINUTES.short, () => gestures.shelter(bot)),
         unshelter: () => act('unshelter', MINUTES.short, () => gestures.unshelter(bot)),
