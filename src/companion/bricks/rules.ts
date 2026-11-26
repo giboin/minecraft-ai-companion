@@ -633,7 +633,8 @@ export const wary: Rule = {
         const previous = steps.findIndex(step => keepingClear.has(step));
         if (previous !== -1) steps.splice(previous, 1);
         if (monsters.length === 0) return;
-        const keepClear = (block: { position: Vec3 }) => (monsters.some(at => at.distanceTo(block.position) <= MONSTER_SPACE) ? MONSTER_DETOUR : 0);
+        // The path-finder also asks about cells with no block there (out of the loaded world): nothing to keep clear of.
+        const keepClear = (block: { position?: Vec3 } | null) => (block?.position && monsters.some(at => at.distanceTo(block.position!) <= MONSTER_SPACE) ? MONSTER_DETOUR : 0);
         keepingClear.add(keepClear);
         steps.push(keepClear);
     },
