@@ -318,6 +318,10 @@ export class Engine {
                 announcedEmpty = true;
                 this.deps.emit({ type: 'queue_empty' });
             }
+            // Nothing left to do: put on what was picked up or handed over on the way (survive() only dresses between steps).
+            const dressed = await this.dress(run);
+            if (dressed === 'cancelled') return;
+            if (dressed === 'acted') continue;
             if (this.stance.kind === 'free') return;
             if (!(await this.waitIdle(run)) || this.queue.length > 0) continue;
             this.inStance = true;
