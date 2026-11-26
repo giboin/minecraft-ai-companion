@@ -16,9 +16,6 @@ What is left to do, from play sessions.
 - A block nobody finds lying around (a skeleton skull, a shulker box) is looked for on foot: the
   game data only says that breaking one gives it, so the plan is to explore until one is in sight.
   `scarce.ts` covers what the Nether and the End alone hold, not what is only ever crafted or dropped.
-- Asked for a netherite ingot, the refusal is right (the Nether) and names the wrong thing: gold
-  nuggets, which this world has, where ancient debris is what is missing. The planner reports the
-  branch it got stuck on last.
 
 
 ## Gameplay coverage
@@ -29,7 +26,6 @@ What is left to do, from play sessions.
   bone meal (flowers, moss): the bot has no use of bone meal at all.
 - Taking logs from the houses of a village: seen in a play session, nothing forbids it. A rule of
   caution, or expected?
-- Chests only show their content once opened: the bot knows a chest it never opened is there (when it built it), not what it holds. The player can point it at one (`take`). Whether it should look into the chests it passes, with the player's leave, is open.
 
 ## World knowledge
 
