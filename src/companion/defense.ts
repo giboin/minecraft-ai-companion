@@ -7,6 +7,7 @@
 //   withdraw  where digging in is no cover (the nether): leave by the portal, when one is known
 //   shelter   hurt, bare-handed or outnumbered: dig in, close the hole, wait; decided while
 //             they are still on their way, since digging in takes a few seconds
+//   cover     what shoots fire is about and the bot is not proof against it: behind a block, striking what comes round
 //   nothing   nothing close enough to matter
 //
 // Running away is not on the list: on foot, at night, it only leads to the next monster.
@@ -32,6 +33,10 @@ export interface Situation {
     readonly world?: string;
     /** How far the nearest portal known in this world is, null when none is. */
     readonly portal?: number | null;
+    /** The effect of fire resistance is on: fire is no harm, and the shooters of it are fought like any other. */
+    readonly fireproof?: boolean;
+    /** A cell hidden from the shooters of fire is near. Only asked when there are some. */
+    readonly cover?: boolean;
     /** A wall near enough to dig into, where something three blocks tall cannot follow. Only asked when one is angry. */
     readonly niche?: boolean;
 }
@@ -41,7 +46,8 @@ export type Response =
     | { readonly do: 'fight'; readonly within: number; readonly why: string }
     | { readonly do: 'retreat'; readonly distance: number; readonly why: string }
     | { readonly do: 'shelter'; readonly why: string; /** Hiding from something too tall to follow into a gap two blocks high, not from a crowd. */ readonly tall?: true }
-    | { readonly do: 'withdraw'; readonly why: string };
+    | { readonly do: 'withdraw'; readonly why: string }
+    | { readonly do: 'cover'; readonly why: string };
 
 /** Past this, a monster is not yet the bot's business. */
 export const ALERT = 12;
@@ -59,6 +65,8 @@ export const HURT = 8;
 /** The least a weapon does: a wooden sword. Bare hands and tools do not count. */
 export const ARMED = 4;
 const FIGHT_REACH = 8;
+/** A burning shooter this close is struck rather than hidden from. */
+export const FIERY_STRIKE = 4;
 
 /**
  * Out of what cannot be fought: dig in, or where that is no cover leave by a portal, or run. Digging
@@ -88,6 +96,15 @@ export function respond(situation: Situation): Response {
 
     const explosive = around.find(threat => menaceOfThreat(threat).manner === 'keep_away' && threat.distance <= BLAST);
     if (explosive) return { do: 'retreat', distance: BLAST + 5, why: `a ${explosive.kind} is ${Math.round(explosive.distance)} blocks away` };
+
+    // What burns the bot is not charged in the open: a player behind a block waits for the blaze to come round. Fire resistance
+    // makes it an ordinary fight; no cover to be had, the rules below stand (strike, or run).
+    const fiery = coming.filter(threat => menaceOfThreat(threat).fiery);
+    if (fiery.length > 0 && !situation.fireproof && situation.cover) {
+        const first = fiery[0]!;
+        // Close enough to strike: out of cover, a blaze next to the bot is the one thing a sword is for.
+        if (!(situation.weapon >= ARMED && fiery.some(threat => threat.distance <= FIERY_STRIKE))) return { do: 'cover', why: `a ${first.kind} is ${Math.round(first.distance)} blocks away and burns` };
+    }
 
     // An angry enderman is three blocks tall: a gap two high in a wall, dug as any player would, is out of its reach
     // and not of the sword's. With no wall to hand it is struck first, before it strikes: it hits for seven.

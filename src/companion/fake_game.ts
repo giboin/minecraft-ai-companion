@@ -495,6 +495,23 @@ export class FakeGame implements Skills, WorldView {
             this.monsters = [];
         });
     }
+    /** Fire resistance, and a place hidden from the fire. */
+    fire: 'active' | 'carried' | 'none' = 'none';
+    covered = false;
+    fireResistance() {
+        return this.fire;
+    }
+    coverNear() {
+        return this.covered;
+    }
+    takeCover() {
+        return this.attempt('cover', () => {}).then(outcome => (outcome.interrupted || this.broken.has('cover') ? outcome : this.covered ? { ...outcome, hidden: true } : { ...outcome, code: 'unsafe' as const }));
+    }
+    drinkFireResistance() {
+        return this.attempt('drink', () => {
+            this.fire = 'active';
+        });
+    }
     fight() {
         return this.attempt('fight', () => {
             this.monsters = [];

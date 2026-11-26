@@ -7,7 +7,7 @@ import type { Inventory } from './types.ts';
 const TIERS = ['leather', 'golden', 'chainmail', 'iron', 'diamond', 'netherite'] as const;
 /** Where each piece goes, in the order a slot is looked at: the piece that gives gold up the least first. */
 export const SLOTS = { boots: 'feet', leggings: 'legs', helmet: 'head', chestplate: 'torso' } as const;
-export type Slot = (typeof SLOTS)[keyof typeof SLOTS];
+export type Slot = (typeof SLOTS)[keyof typeof SLOTS] | 'off-hand';
 
 export interface Piece {
     readonly item: string;
@@ -35,6 +35,8 @@ export function nextPiece(carried: Inventory, worn: Inventory, nether: boolean):
         const found = parse(item);
         return found && n > 0 ? [{ item, ...found }] : [];
     });
+    // A shield in the off-hand, for the fire of the nether and the arrows of the overworld (compositions/shield.ts raises it).
+    if ((carried.shield ?? 0) > 0 && !(worn.shield ?? 0)) return { item: 'shield', slot: 'off-hand' };
     const golden = (tier: number) => TIERS[tier] === 'golden';
     // Gold first, when none is worn: it is what the piglins look at.
     if (nether && !wearing.some(piece => golden(piece.tier))) {

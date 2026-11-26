@@ -393,7 +393,7 @@ export interface Skills {
     /** Get the head out of the water. */
     surface(): Promise<SkillOutcome>;
     /** Put a piece of armor on, in its slot ("head", "torso", "legs", "feet"). */
-    wear(item: ItemName, slot: 'head' | 'torso' | 'legs' | 'feet'): Promise<SkillOutcome>;
+    wear(item: ItemName, slot: 'head' | 'torso' | 'legs' | 'feet' | 'off-hand'): Promise<SkillOutcome>;
     /** Walk into the portal at this position and wait for the other world to load. */
     cross(portal: Position): Promise<SkillOutcome>;
     /**
@@ -409,6 +409,10 @@ export interface Skills {
     leaveNiche(): Promise<SkillOutcome>;
     /** Strike what is hostile within a sword's reach without leaving the hole, until health is down to `stopBelow`. */
     strike(stopBelow: number): Promise<SkillOutcome>;
+    /** Get behind a block that hides the bot from the shooters of fire in view, and wait there for one to come near. Fails with `unsafe` when there is none. */
+    takeCover(): Promise<SkillOutcome>;
+    /** Drink a potion of fire resistance that is carried. */
+    drinkFireResistance(): Promise<SkillOutcome>;
     /** Fight the hostile mobs within this range until none is left. */
     fight(range: number): Promise<SkillOutcome>;
     /** Get this far away from where the bot stands. */
@@ -461,6 +465,10 @@ export interface WorldView {
     /** How many hostile mobs are within this range, seen or not: what is heard through a wall. */
     hostiles(range: number): number;
     /** Hostile mobs within this range. */
+    /** Whether fire resistance is working, or a potion of it is carried. */
+    fireResistance(): 'active' | 'carried' | 'none';
+    /** Is there a cell near that is hidden from the shooters of fire in view? */
+    coverNear(): boolean;
     threats(range: number): { readonly id: number; readonly kind: MobName; readonly position: Position; /** A neutral mob that has struck the bot lately. */ readonly angry?: boolean }[];
     /** Is there a wall near enough to dig into, as cover from what is too tall to follow? */
     nicheNear(): boolean;

@@ -70,6 +70,8 @@ export function describeRecord(event: MonitorRecord): string | null {
             return `a ${event.shooter} died ${event.after} ticks after a ball was sent back at it`;
         case 'ball':
             return `${event.ball} gone: came within ${event.closest}, ${event.blows} blow(s), ${event.lost} health lost`;
+        case 'shield':
+            return `shield raised against a ${event.missile} ${event.distance} blocks away`;
         case 'placed':
             return `placed ${event.item} at ${event.at} (was ${event.was})`;
         case 'dug':

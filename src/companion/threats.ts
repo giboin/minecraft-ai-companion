@@ -15,6 +15,8 @@ export interface Menace {
     readonly weight: number;
     /** Left alone by one who wears a piece of armor whose name starts with this (piglins and gold). */
     readonly calmedBy?: string;
+    /** Its attack sets the bot on fire: worth a place to hide from, and a potion of fire resistance. */
+    readonly fiery?: true;
     /** Too tall (three blocks) to follow into a gap two blocks high: once angry, the bot hides from it in one, whatever it carries. */
     readonly tall?: boolean;
 }
@@ -36,7 +38,7 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     stray: { manner: 'ranged', weight: 1.5 },
     bogged: { manner: 'ranged', weight: 1.5 },
     pillager: { manner: 'ranged', weight: 1.5 },
-    blaze: { manner: 'ranged', weight: 2 },
+    blaze: { manner: 'ranged', weight: 2, fiery: true },
     phantom: { manner: 'ranged', weight: 1.5 },
     creeper: { manner: 'keep_away', weight: 3 },
     witch: { manner: 'keep_away', weight: 2 },
@@ -77,3 +79,6 @@ export const menaceOf = (kind: string): Menace => MENACES[kind] ?? ORDINARY;
 
 /** Is this one neither a threat nor a target? What is only angry when it is hit must not be hit first. */
 export const isLeftAlone = (kind: string): boolean => menaceOf(kind).manner === 'leave_alone';
+
+/** The mobs whose attacks burn: what cover and fire resistance are for. */
+export const FIERY: ReadonlySet<string> = new Set(Object.entries(MENACES).filter(([, menace]) => menace.fiery).map(([kind]) => kind));

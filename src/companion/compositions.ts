@@ -24,4 +24,7 @@ export * from './compositions/farm.ts';
 export * from './compositions/sail.ts';
 export { watchFireballs } from './compositions/deflect.ts';
 export { cross } from './compositions/portal.ts';
+export { findCover, takeCover } from './compositions/cover.ts';
+export { watchMissiles } from './compositions/shield.ts';
+export { drinkFireResistance, fireResistance } from './compositions/potion.ts';
 export { dimensionOf } from './compositions/shared.ts';

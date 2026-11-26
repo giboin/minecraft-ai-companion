@@ -137,6 +137,8 @@ const LIGHT_ROUNDS = 2;
 const WATCH_MS = 700;
 /** After this many attempts in a row that did not restore safety, the task goes on for a while. */
 const MAX_STRUGGLES = 4;
+/** How long a search for cover from fire is believed. */
+const COVER_MEMORY_MS = 1500;
 const STRUGGLE_COOLDOWN_MS = 15_000;
 
 /** Marks one run of the loop; cancelling it makes every await point bail out. */
@@ -391,8 +393,22 @@ export class Engine {
         const portal = dimension !== 'overworld' && threats.length > 0 ? this.nearestPortal() : null;
         // Looking for a wall is not free: only when there is something that needs one.
         const niche = threats.some(threat => threat.angry && menaceOf(threat.kind).tall) ? world.nicheNear() : undefined;
-        return { health: world.vitals().health, armor, weapon, threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null, niche };
+        // Fire is the nether's: the effect, and a place to hide from the shooters of it, asked only with one in view.
+        const fiery = dimension === 'the_nether' && threats.some(threat => menaceOf(threat.kind).fiery);
+        const fireproof = fiery ? world.fireResistance() === 'active' : undefined;
+        const cover = fiery && !fireproof ? this.coverNear() : undefined;
+        return { health: world.vitals().health, armor, weapon, threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null, niche, ...(fireproof !== undefined ? { fireproof } : {}), ...(cover !== undefined ? { cover } : {}) };
     }
+
+    /** Whether a cell hidden from the shooters of fire is near: a search of the cells around, so it is remembered for a moment. */
+    private coverNear(): boolean {
+        if (Date.now() < this.coverUntil) return this.coverFound;
+        this.coverFound = this.deps.world.coverNear();
+        this.coverUntil = Date.now() + COVER_MEMORY_MS;
+        return this.coverFound;
+    }
+    private coverUntil = 0;
+    private coverFound = false;
 
     /** The nearest portal known in this world, to leave by. */
     private nearestPortal(): Pos | null {
@@ -483,7 +499,23 @@ export class Engine {
             console.log(`[defense] ${response.do}: ${response.why} (health ${this.deps.world.vitals().health})`);
         }
         let outcome: SkillOutcome | null;
-        if (response.do === 'fight') {
+        // What burns: a potion of fire resistance first, when one is carried; it turns the rest into an ordinary fight.
+        if (this.deps.world.whereabouts().dimension === 'the_nether' && this.deps.world.fireResistance() === 'carried' && this.deps.world.threats(HORIZON).some(threat => menaceOf(threat.kind).fiery)) {
+            console.log('[defense] drinking fire resistance');
+            const drunk = await this.gesture(run, () => skills.drinkFireResistance(), true);
+            if (!drunk) return 'cancelled';
+            return 'acted';
+        }
+        if (response.do === 'cover') {
+            outcome = await this.gesture(run, () => skills.takeCover(), true);
+            if (outcome && outcome.code) {
+                // No cover to be had after all: armed, strike what is there; bare-handed, run.
+                const armed = this.situation().weapon >= ARMED;
+                console.log(`[defense] no cover from the fire, ${armed ? 'fighting' : 'running'}`);
+                outcome = await this.gesture(run, () => (armed ? skills.fight(ALERT) : skills.flee(FLIGHT)), true);
+            }
+        }
+        else if (response.do === 'fight') {
             // A fight is not seen through whatever happens: hurt, or with more of them coming, the
             // decision changes, and the blows stop there.
             const watch = setInterval(() => {

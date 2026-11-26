@@ -207,3 +207,15 @@ test('in the nether with no portal known, armed, shooters are struck rather than
     // Not a ghast (the reflex's business) nor melee mobs: those keep their retreat.
     assert.equal(decide({ world: 'the_nether', portal: null, weapon: 6, threats: [at('hoglin', 5), at('hoglin', 6), at('hoglin', 7)] }).do, 'retreat');
 });
+
+test('a blaze: hidden from when there is cover and no fire resistance, struck when it is close, fought like any mob when fireproof', () => {
+    const base = { world: 'the_nether', portal: null, weapon: 6, threats: [at('blaze', 10)] };
+    assert.equal(decide({ ...base, cover: true }).do, 'cover');
+    // Next to the bot, the sword is what is for.
+    assert.equal(decide({ ...base, cover: true, threats: [at('blaze', 3)] }).do, 'fight');
+    // Fireproof: the cover is not asked for.
+    assert.equal(decide({ ...base, cover: true, fireproof: true }).do, 'fight');
+    // No cover to be had: the earlier rules stand.
+    assert.equal(decide({ ...base, cover: false }).do, 'fight');
+    assert.equal(decide({ ...base, cover: false, weapon: 1 }).do, 'retreat');
+});

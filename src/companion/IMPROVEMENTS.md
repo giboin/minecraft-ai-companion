@@ -20,9 +20,9 @@ What is left to do, from play sessions.
   nuggets, which this world has, where ancient debris is what is missing. The planner reports the
   branch it got stuck on last.
 
-- Blazes: with fire resistance the bot kills them (a sword, charging them: seen in play); without it two of them
-  burned a bot in iron armor to death in six seconds. Nothing makes the bot brew or ask for a potion, put out the
-  flames or break their line of sight.
+- Blazes: the bot hides behind a block from them, drinks a potion of fire resistance it carries, raises a shield it wears
+  and strikes the ones that come close (seen in play, two blazes, health 19 of 20). It does not brew the potion, craft a
+  shield or fetch either: the player hands them over. With neither, it still dies to two of them in the open.
 - Exploring the Nether, one death seen once in a lava sea (x 265, y 29, z -196, after a hop that ended on a cliff over it):
   the cause was not found, and a second run over the same ground went well.
 

@@ -23,3 +23,8 @@ test('the gold that is worn stays on: it is not traded for iron in its slot', ()
     assert.deepEqual(nextPiece({ iron_boots: 1, iron_helmet: 1 }, { golden_boots: 1 }, true), { item: 'iron_helmet', slot: 'head' });
     assert.deepEqual(nextPiece({ iron_boots: 1 }, { golden_boots: 1 }, false), { item: 'iron_boots', slot: 'feet' });
 });
+
+test('a shield carried goes to the off-hand, once', () => {
+    assert.deepEqual(nextPiece({ shield: 1 }, {}, false), { item: 'shield', slot: 'off-hand' });
+    assert.equal(nextPiece({ shield: 1 }, { shield: 1 }, false), null);
+});

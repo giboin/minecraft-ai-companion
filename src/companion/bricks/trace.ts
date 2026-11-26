@@ -22,6 +22,8 @@ export type Trace =
     /** What became of a fireball that came near: how close it was predicted to get, the blows it took, and the health the bot lost while it was around. */
     | { readonly type: 'kill'; readonly shooter: string; readonly after: number }
     | { readonly type: 'ball'; readonly ball: string; readonly closest: number; readonly blows: number; readonly lost: number }
+    /** The shield was raised against a ball or an arrow flying at the bot. */
+    | { readonly type: 'shield'; readonly missile: string; readonly distance: number }
     /** A walk handed to the path-finder, by a brick or by anything else. */
     | { readonly type: 'path'; readonly goal: string; readonly ok: boolean; readonly took: number; readonly error?: string };
 

@@ -58,6 +58,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
     enforceCaution();
     installHands(bot);
     gestures.watchFireballs(bot);
+    gestures.watchMissiles(bot);
     watchAnger(bot);
     // Whether to fight, hide or run is decided in one place, the engine. Mindcraft's own reflexes
     // keep to the body (fire, lava, drowning); its "run when hurt" stands back (see agent/modes.js).
@@ -131,6 +132,8 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         niche: () => act('niche', MINUTES.short, () => gestures.niche(bot)),
         leaveNiche: () => act('leaveNiche', MINUTES.short, () => gestures.leaveNiche(bot)),
         strike: stopBelow => act('strike', MINUTES.short, () => gestures.strikeFromCover(bot, isHostile, stopBelow)),
+        takeCover: () => act('cover', MINUTES.short, async () => ((await gestures.takeCover(bot)) ? undefined : 'unsafe')),
+        drinkFireResistance: () => act('drink', MINUTES.short, async () => ((await gestures.drinkFireResistance(bot)) ? undefined : 'unsafe')),
         fight: range => act('fight', MINUTES.short, () => skills.defendSelf(bot, range)),
         flee: distance =>
             act('flee', MINUTES.short, async () => {
@@ -295,6 +298,8 @@ export function createWorldView(agent: AgentHandle): WorldView {
             const here = bot.entity.position;
             return Object.values(bot.entities).filter(entity => entity !== bot.entity && isHostile(entity) && entity.position.distanceTo(here) <= range).length;
         },
+        fireResistance: () => gestures.fireResistance(bot),
+        coverNear: () => gestures.findCover(bot) !== null,
         threats(range) {
             const here = bot.entity.position;
             return Object.values(bot.entities)
