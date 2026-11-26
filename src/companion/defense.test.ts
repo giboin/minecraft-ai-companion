@@ -9,6 +9,7 @@ import type { BrickBot } from './bricks/types.ts';
 import { DEATHS_TOO_MANY, DEATHS_WINDOW_MS, recentDeaths } from './companion.ts';
 import { respond, type Situation } from './defense.ts';
 import { menaceOf } from './threats.ts';
+import { isHostile } from '../utils/mcdata.js';
 
 enforceCaution();
 
@@ -72,6 +73,17 @@ test('what shoots is dealt with from further off than what has to walk up', () =
 test('what is harmless until provoked is neither fought nor run from', () => {
     assert.deepEqual(decide({ weapon: 1, health: 4, threats: [at('enderman', 2), at('zombified_piglin', 3)] }), { do: 'nothing' });
     assert.equal(menaceOf('some_new_monster').manner, 'melee');
+});
+
+test('what is only angry when hit is not an enemy for the old skills either', () => {
+    for (const kind of ['enderman', 'zombified_piglin', 'allay']) assert.equal(isHostile({ name: kind, type: kind === 'allay' ? 'mob' : 'hostile' }), false, kind);
+    for (const kind of ['zombie', 'guardian', 'evoker']) assert.equal(isHostile({ name: kind, type: 'hostile' }), true, kind);
+});
+
+test('the hostile mobs the table was missing are weighed, not taken for ordinary ones', () => {
+    assert.equal(decide({ threats: [at('evoker', 5)] }).do, 'retreat');
+    assert.equal(decide({ threats: [at('guardian', 8)] }).do, 'fight');
+    assert.equal(decide({ threats: [at('elder_guardian', 8)] }).do, 'shelter');
 });
 
 test('dying twice in a few minutes trips the breaker; an old death does not count', () => {

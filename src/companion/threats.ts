@@ -47,8 +47,23 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     piglin_brute: { manner: 'melee', weight: 3 },
     magma_cube: ORDINARY,
     warden: { manner: 'keep_away', weight: 10 },
+    // Water: a guardian's beam reaches from afar and a drowned has no such reach, so the fight is to be had close or not at all.
+    guardian: { manner: 'ranged', weight: 2 },
+    elder_guardian: { manner: 'ranged', weight: 5 },
+    // Fangs from the ground and vexes through the walls: not a fight for a sword alone, and no use running.
+    evoker: { manner: 'keep_away', weight: 3 },
+    vex: { manner: 'melee', weight: 1.5 },
+    illusioner: { manner: 'ranged', weight: 2.5 },
+    breeze: { manner: 'ranged', weight: 2.5 },
+    endermite: { manner: 'melee', weight: 0.5 },
+    shulker: { manner: 'ranged', weight: 2 },
+    wither: { manner: 'keep_away', weight: 12 },
+    ender_dragon: { manner: 'keep_away', weight: 20 },
+    // Neutral: they only turn on whoever strikes them (or, for an enderman, meets their eyes). The bot never starts it.
     enderman: { manner: 'leave_alone', weight: 3 },
     zombified_piglin: { manner: 'leave_alone', weight: 2 },
+    // The game data files it under mobs; it follows a player about and is never an enemy.
+    allay: { manner: 'leave_alone', weight: 0 },
     // Neutral only to someone wearing gold, which the bot does not: they charge, and a bastion holds many.
     piglin: { manner: 'melee', weight: 1.5, calmedBy: 'golden_' },
 };
@@ -57,3 +72,6 @@ export const MENACES: Readonly<Record<string, Menace>> = {
 export const HOSTILE_ANYWAY: ReadonlySet<string> = new Set(['hoglin']);
 
 export const menaceOf = (kind: string): Menace => MENACES[kind] ?? ORDINARY;
+
+/** Is this one neither a threat nor a target? What is only angry when it is hit must not be hit first. */
+export const isLeftAlone = (kind: string): boolean => menaceOf(kind).manner === 'leave_alone';
