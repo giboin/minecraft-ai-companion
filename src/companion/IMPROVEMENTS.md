@@ -22,7 +22,9 @@ What is left to do, from play sessions.
 
 ## Gameplay coverage
 
-- Going to the Nether.
+- The Nether, once there: the trip (a portal in sight or remembered), the retreat from monsters, fireballs struck back and armor worn (gold first) are done. Fireballs are only tested against one ghast at a time; blaze balls use the same reflex, untested. Nothing yet makes the bot fetch gold or armor before going: that is for the player to ask (or a user pattern). Missing: explore
+  there (`explore` aims for y 128, the roof; it should follow the cave), lava lakes and fire underfoot beyond what the walk already avoids, fortress and bastion, and the resources
+  themselves (`scarce.ts` still says "I cannot find my way around the Nether").
 - Going to the End, fight the endermen and the dragon
 - Crops not grown yet: kelp (under water), the fungi and vines of the Nether, chorus (the End),
   torchflower and pitcher plant (their seeds come from a sniffer), and whatever only grows with
@@ -33,11 +35,6 @@ What is left to do, from play sessions.
 
 ## World knowledge
 
-- [need tools]Option to make web requests. To be switched on and off from the interface (the seed explorer already is).
-- The biomes of the seed engine (the Conflux fork of cubiomes) were not compared with the game; `CC-Odin/cubiomes` claims such a
-  check against the 26.3 server and found Conflux's base off in 0.8% of cells. To compare if a structure that needs a biome is wrong.
-- Dungeons: the figures and what is not modelled are in `wasm/seedtools/README.md`. Only the overworld of 26.x: the order of the
-  features was read from the game of that version only.
 - Knowledge, available on request, of where a resource is most likely to be found: slime in a
   swamp at full moon, or in a slime chunk if a seed reader is available; emeralds in mountains,
   or by trading; diamonds, redstone and lava from a given layer down; and so on.

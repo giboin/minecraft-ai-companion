@@ -103,6 +103,7 @@ export function levelOf(payload: MonitorPayload): Level {
         case 'path':
             return payload.ok ? 'debug' : 'info';
         case 'placed':
+        case 'ball':
         case 'dug':
         case 'plan':
             return 'debug';

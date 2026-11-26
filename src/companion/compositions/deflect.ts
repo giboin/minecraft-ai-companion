@@ -8,8 +8,13 @@ import { type CompanionBot, dimensionOf } from './shared.ts';
 // physics, whatever the engine is doing (walking, mining, withdrawing), and does nothing at all
 // while no fireball is in the air.
 
-/** A player's arm reaches three blocks in survival, measured to the box of what is struck: the centre of a ball may be half a block further. */
-const STRIKE = 3.4;
+/**
+ * A player's arm reaches three blocks in survival, measured to the box of what is struck. The server
+ * ignores a blow that is out of reach, at no cost, and where a ball is is only an estimate (it speeds
+ * up between two reports of the server): striking from further off is how the ones that pass at the
+ * edge of the reach are not missed. Seen in play: at 3.4 one ball in six went by unstruck.
+ */
+const STRIKE = 6;
 /** From here the bot faces the one that shot, so that the blow sends the ball back at it. */
 const AIM_FROM = 16;
 /** Who shoots which ball. */
@@ -49,6 +54,11 @@ interface Flight {
     from: Vec3;
     updated: number;
     seen: number;
+    /** What became of it, for the record: the closest it was predicted to be, the blows dealt, and the health the bot had when it first saw it. */
+    closest: number;
+    blows: number;
+    health: number;
+    name: string;
 }
 
 /** Strike the fireballs that fly at the bot, back at whoever shot them. Once per bot; only in the nether, where they are. */
@@ -64,7 +74,7 @@ export function watchFireballs(bot: CompanionBot): void {
         for (const ball of Object.values(bot.entities)) {
             if (!ball.name || SHOOTERS[ball.name] === undefined) continue;
             let flight = flights.get(ball.id);
-            if (!flight) flights.set(ball.id, (flight = { from: ball.position.clone(), updated: tick, seen: tick }));
+            if (!flight) flights.set(ball.id, (flight = { from: ball.position.clone(), updated: tick, seen: tick, closest: Infinity, blows: 0, health: bot.health, name: ball.name }));
             flight.seen = tick;
             if (!flight.from.equals(ball.position)) [flight.from, flight.updated] = [ball.position.clone(), tick];
             const heading = ball.velocity;
@@ -73,14 +83,20 @@ export function watchFireballs(bot: CompanionBot): void {
             // Flying at the bot: it gets closer.
             if (heading.dot(away) >= 0) continue;
             const distance = away.norm();
+            flight.closest = Math.min(flight.closest, distance);
             if (distance > AIM_FROM) continue;
             const shooter = shooterOf(bot, ball, heading);
             if (shooter) void bot.lookAt(shooter.position.offset(0, (shooter.height ?? 4) / 2, 0), true);
             if (distance > STRIKE) continue;
             bot.attack(ball);
+            flight.blows++;
             trace(bot, { type: 'deflect', ball: ball.name, distance: Math.round(distance * 10) / 10, at: shooter ? `${shooter.name}@${Math.floor(shooter.position.x)},${Math.floor(shooter.position.y)},${Math.floor(shooter.position.z)}` : 'nobody' });
         }
-        // Forget the balls that are gone.
-        if (tick % 40 === 0) for (const [id, flight] of flights) if (tick - flight.seen > 40) flights.delete(id);
+        // A ball that is gone has landed, been struck away or burst: say how it went, once, when it came near.
+        for (const [id, flight] of flights) {
+            if (tick - flight.seen < 3) continue;
+            flights.delete(id);
+            if (flight.closest <= AIM_FROM) trace(bot, { type: 'ball', ball: flight.name, closest: Math.round(flight.closest * 10) / 10, blows: flight.blows, lost: Math.round((flight.health - bot.health) * 10) / 10 });
+        }
     });
 }
