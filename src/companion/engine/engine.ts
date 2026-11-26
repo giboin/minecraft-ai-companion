@@ -1436,8 +1436,9 @@ export class Engine {
                 emit({ type: 'plan', outline, steps: actions.length });
             }
 
-            // Digging in the dark: a torch first, once per spot (a spot that cannot hold one is not tried again).
-            if (first.op === 'dig' || first.op === 'mine' || first.op === 'prospect') {
+            // Digging in the dark: a torch first, once per spot (a spot that cannot hold one is not tried again). The overworld's
+            // rule: nothing spawns in the nether for want of light.
+            if ((first.op === 'dig' || first.op === 'mine' || first.op === 'prospect') && this.deps.world.whereabouts().dimension === 'overworld') {
                 const spot = `${state.at.x},${state.at.y},${state.at.z}`;
                 const dark = this.perceive([LIT]);
                 const torch = spot !== litAt && !holds(LIT, dark, this.know) ? plan(LIT, dark, this.know) : null;
