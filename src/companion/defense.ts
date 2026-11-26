@@ -11,7 +11,13 @@
 //
 // Running away is not on the list: on foot, at night, it only leads to the next monster.
 // It is what is left when there is no way to dig in.
-import { menaceOf } from './threats.ts';
+import { menaceOf, type Menace } from './threats.ts';
+
+/** What a threat is to be taken for: a neutral one that turned angry hits like an ordinary monster. */
+const menaceOfThreat = (threat: { readonly kind: string; readonly angry?: boolean }): Menace => {
+    const menace = menaceOf(threat.kind);
+    return menace.manner === 'leave_alone' && threat.angry ? { manner: 'melee', weight: menace.weight } : menace;
+};
 
 export interface Situation {
     readonly health: number;
@@ -19,7 +25,7 @@ export interface Situation {
     readonly armor: number;
     /** Damage of the best weapon carried; 1 with bare hands. */
     readonly weapon: number;
-    readonly threats: readonly { readonly kind: string; readonly distance: number }[];
+    readonly threats: readonly { readonly kind: string; readonly distance: number; /** A neutral mob that has been provoked: it is then a melee enemy like any other. */ readonly angry?: boolean }[];
     /** What armor is worn, by name. */
     readonly worn?: readonly string[];
     /** The world the bot is in; left out for the overworld. */
@@ -67,23 +73,23 @@ export function respond(situation: Situation): Response {
         const { calmedBy } = menaceOf(kind);
         return calmedBy !== undefined && (situation.worn ?? []).some(item => item.startsWith(calmedBy));
     };
-    const real = situation.threats.filter(threat => menaceOf(threat.kind).manner !== 'leave_alone' && !calm(threat.kind));
+    const real = situation.threats.filter(threat => menaceOfThreat(threat).manner !== 'leave_alone' && !calm(threat.kind));
     const coming = real.filter(threat => threat.distance <= HORIZON);
     const around = real.filter(threat => threat.distance <= ALERT);
     if (coming.length === 0) return { do: 'nothing' };
 
-    const explosive = around.find(threat => menaceOf(threat.kind).manner === 'keep_away' && threat.distance <= BLAST);
+    const explosive = around.find(threat => menaceOfThreat(threat).manner === 'keep_away' && threat.distance <= BLAST);
     if (explosive) return { do: 'retreat', distance: BLAST + 5, why: `a ${explosive.kind} is ${Math.round(explosive.distance)} blocks away` };
 
     // Hurt, what shoots from afar counts from further off than what has to come up and hit.
-    const near = real.filter(threat => threat.distance <= (menaceOf(threat.kind).manner === 'deflect' ? HORIZON : ALERT));
+    const near = real.filter(threat => threat.distance <= (menaceOfThreat(threat).manner === 'deflect' ? HORIZON : ALERT));
     if (situation.health < HURT && near.length > 0) return hide(situation, `health is down to ${situation.health} with a ${near[0]?.kind} around`);
 
     // What the reflex of the body deals with is no business of a fight, a shelter or a flight: only of the one that follows from being hurt.
-    const fightable = coming.filter(threat => menaceOf(threat.kind).manner !== 'deflect');
+    const fightable = coming.filter(threat => menaceOfThreat(threat).manner !== 'deflect');
     if (fightable.length === 0) return { do: 'nothing' };
     const names = [...new Set(fightable.map(threat => threat.kind))].join(', ');
-    const load = fightable.reduce((sum, threat) => sum + menaceOf(threat.kind).weight, 0);
+    const load = fightable.reduce((sum, threat) => sum + menaceOfThreat(threat).weight, 0);
     // An armed bot takes on two ordinary monsters; each piece of armor is worth half a monster more.
     const capacity = situation.weapon < ARMED ? 0 : 2 + situation.armor / 2;
     // More than can be handled is hidden from as soon as it is on its way: digging in takes a few
@@ -92,7 +98,9 @@ export function respond(situation: Situation): Response {
         return hide(situation, situation.weapon < ARMED ? `${names} around and no weapon` : `${names} around: ${load} to take on, ${capacity} is what I can handle`);
     }
     // What can be handled is left alone until it comes within reach; something that shoots is within reach from further off.
-    const close = around.filter(threat => threat.distance <= (menaceOf(threat.kind).manner === 'ranged' ? ALERT : CLOSE));
+    const close = around.filter(threat => threat.distance <= (menaceOfThreat(threat).manner === 'ranged' ? ALERT : CLOSE));
     if (close.length === 0) return { do: 'nothing' };
-    return { do: 'fight', within: FIGHT_REACH, why: `${names} within reach, armed` };
+    // The fight looks as far as what set it off: a shooter at ten blocks is no one to be found within eight.
+    const reach = Math.max(FIGHT_REACH, ...close.map(threat => Math.ceil(threat.distance) + 1));
+    return { do: 'fight', within: reach, why: `${names} within reach, armed` };
 }

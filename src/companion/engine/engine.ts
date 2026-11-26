@@ -382,7 +382,7 @@ export class Engine {
         const worn = world.worn();
         const weapon = Object.entries(this.know.weapons).reduce((best, [item, damage]) => ((carried[item] ?? 0) + (worn[item] ?? 0) > 0 ? Math.max(best, damage) : best), 1);
         const armor = Object.keys(worn).filter(item => /_(helmet|chestplate|leggings|boots)$/.test(item)).length;
-        const threats = world.threats(HORIZON).map(threat => ({ kind: threat.kind, distance: Math.hypot(threat.position.x - here.x, threat.position.y - here.y, threat.position.z - here.z) }));
+        const threats = world.threats(HORIZON).map(threat => ({ kind: threat.kind, angry: threat.angry, distance: Math.hypot(threat.position.x - here.x, threat.position.y - here.y, threat.position.z - here.z) }));
         const { dimension } = world.whereabouts();
         // Only asked when there is something to run from: this is read several times a second.
         const portal = dimension !== 'overworld' && threats.length > 0 ? this.nearestPortal() : null;
@@ -507,9 +507,10 @@ export class Engine {
             if (outcome && !outcome.interrupted && !outcome.code) {
                 this.dugIn = { ticks: 0, few: 0 };
             } else if (outcome && outcome.code) {
-                // No digging in here: running is what is left.
-                console.log('[defense] no shelter to be had here, running');
-                outcome = await this.gesture(run, () => skills.flee(FLIGHT), true);
+                // No digging in here: an armed bot stands and fights, since what is on its heels is not shaken off by running; bare-handed, running is what is left.
+                const armed = this.situation().weapon >= ARMED;
+                console.log(`[defense] no shelter to be had here, ${armed ? 'fighting' : 'running'}`);
+                outcome = await this.gesture(run, () => (armed ? skills.fight(ALERT) : skills.flee(FLIGHT)), true);
             }
         }
         if (!outcome) return 'cancelled';

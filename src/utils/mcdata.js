@@ -1,5 +1,5 @@
 import minecraftData from 'minecraft-data';
-import { isLeftAlone } from '../companion/threats.ts';
+import { HOSTILE_ANYWAY, isLeftAlone } from '../companion/threats.ts';
 import settings from '../agent/settings.js';
 import { createBot } from 'mineflayer';
 import prismarine_items from 'prismarine-item';
@@ -150,8 +150,10 @@ export function isHuntable(mob) {
 
 export function isHostile(mob) {
     if (!mob || !mob.name) return false;
-    // What is only angry once it is hit (enderman, zombified piglin...) is not an enemy: the companion's threat table says which.
-    return (mob.type === 'mob' || mob.type === 'hostile') && mob.name !== 'iron_golem' && mob.name !== 'snow_golem' && !isLeftAlone(mob.name);
+    // What is only angry once it is hit (enderman, zombified piglin...) is not an enemy until it has struck (bricks/anger.ts).
+    // Some animals of the game data attack on sight (hoglin): the table of threats names them.
+    if (HOSTILE_ANYWAY.has(mob.name)) return true;
+    return (mob.type === 'mob' || mob.type === 'hostile') && mob.name !== 'iron_golem' && mob.name !== 'snow_golem' && (!isLeftAlone(mob.name) || (mob.angryUntil ?? 0) > Date.now());
 }
 
 // blocks that don't work with collectBlock, need to be manually collected

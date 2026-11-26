@@ -4,7 +4,7 @@ import { Vec3 } from 'vec3';
 import * as skills from '../agent/library/skills.js';
 import * as world from '../agent/library/world.js';
 import { isHostile as isHostileByData } from '../utils/mcdata.js';
-import { HOSTILE_ANYWAY } from './threats.ts';
+import { isAngry, watchAnger } from './bricks/anger.ts';
 import { runBrick } from './bricks/console.ts';
 import * as bricks from './bricks/index.ts';
 import { airToSpare, CLEARING, enforceCaution, HAZARD, installHands, lightAround, permitted } from './bricks/index.ts';
@@ -42,7 +42,7 @@ export interface AgentHandle {
     isIdle(): boolean;
 }
 
-const isHostile = (entity: Parameters<typeof isHostileByData>[0]): boolean => isHostileByData(entity) || HOSTILE_ANYWAY.has(entity?.name ?? '');
+const isHostile = isHostileByData;
 
 const NO_PICKUP_AFTER_GIVE_MS = 60_000;
 const MINUTES = { short: 3, long: 10, dig: 30, endless: -1 } as const;
@@ -58,6 +58,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
     enforceCaution();
     installHands(bot);
     gestures.watchFireballs(bot);
+    watchAnger(bot);
     // Whether to fight, hide or run is decided in one place, the engine. Mindcraft's own reflexes
     // keep to the body (fire, lava, drowning); its "run when hurt" stands back (see agent/modes.js).
     (bot as unknown as { companionDefends?: boolean }).companionDefends = true;
@@ -299,7 +300,7 @@ export function createWorldView(agent: AgentHandle): WorldView {
                 .filter(entity => gestures.inLineOfSight(bot, entity.position))
                 .map(entity => {
                     const { x, y, z } = entity.position;
-                    return { id: entity.id, kind: entity.name ?? "", position: { x: Math.floor(x), y: Math.floor(y + 0.5), z: Math.floor(z) } };
+                    return { id: entity.id, kind: entity.name ?? "", angry: isAngry(entity) || undefined, position: { x: Math.floor(x), y: Math.floor(y + 0.5), z: Math.floor(z) } };
                 });
         },
         chestNearby: () => gestures.containersInRange(bot).length > 0,

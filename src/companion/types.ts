@@ -455,7 +455,7 @@ export interface WorldView {
     /** How many hostile mobs are within this range, seen or not: what is heard through a wall. */
     hostiles(range: number): number;
     /** Hostile mobs within this range. */
-    threats(range: number): { readonly id: number; readonly kind: MobName; readonly position: Position }[];
+    threats(range: number): { readonly id: number; readonly kind: MobName; readonly position: Position; /** A neutral mob that has struck the bot lately. */ readonly angry?: boolean }[];
     chestNearby(): boolean;
     /** The containers within `radius` of a position (of the bot when null), nearest first: what a player means by "that chest". */
     containersAround(near: Position | null, radius: number): readonly { readonly block: string; readonly at: Position }[];

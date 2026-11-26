@@ -9,6 +9,7 @@ import type { BrickBot } from './bricks/types.ts';
 import { DEATHS_TOO_MANY, DEATHS_WINDOW_MS, recentDeaths } from './companion.ts';
 import { respond, type Situation } from './defense.ts';
 import { menaceOf } from './threats.ts';
+import { isAngry, provokedBy } from './bricks/anger.ts';
 import { isHostile } from '../utils/mcdata.js';
 
 enforceCaution();
@@ -84,6 +85,28 @@ test('the hostile mobs the table was missing are weighed, not taken for ordinary
     assert.equal(decide({ threats: [at('evoker', 5)] }).do, 'retreat');
     assert.equal(decide({ threats: [at('guardian', 8)] }).do, 'fight');
     assert.equal(decide({ threats: [at('elder_guardian', 8)] }).do, 'shelter');
+});
+
+test('a neutral mob that has struck is fought like any other, and weighed as it is', () => {
+    assert.equal(decide({ threats: [{ kind: 'zombified_piglin', distance: 2, angry: true }] }).do, 'fight');
+    assert.equal(decide({ weapon: 1, threats: [{ kind: 'zombified_piglin', distance: 2, angry: true }] }).do, 'shelter');
+    assert.equal(decide({ threats: [{ kind: 'zombified_piglin', distance: 2 }] }).do, 'nothing');
+});
+
+test('the neutral mobs beside the bot when it is hurt turn angry, unless an ordinary monster stands there too', () => {
+    const at = (x: number, name: string, type = 'hostile') => ({ name, type, position: new Vec3(x, 64, 0) });
+    const bot = { entity: { position: new Vec3(0, 64, 0) }, entities: { 1: at(2, 'zombified_piglin'), 2: at(20, 'enderman'), 3: at(1, 'allay', 'mob') } };
+    assert.deepEqual(provokedBy(bot as never), ['zombified_piglin']);
+    assert.equal(isAngry(bot.entities[1]), true);
+    assert.equal(isAngry(bot.entities[2]), false);
+    assert.equal(isHostile(bot.entities[1] as never), true);
+    const crowded = { entity: bot.entity, entities: { 1: at(2, 'zombified_piglin'), 2: at(3, 'zombie') } };
+    assert.deepEqual(provokedBy(crowded as never), []);
+});
+
+test('the fight reaches as far as the shooter that set it off', () => {
+    assert.deepEqual(decide({ threats: [at('skeleton', 11)] }), { do: 'fight', within: 12, why: 'skeleton within reach, armed' });
+    assert.equal((decide({ threats: [at('zombie', 3)] }) as { within: number }).within, 8);
 });
 
 test('dying twice in a few minutes trips the breaker; an old death does not count', () => {
