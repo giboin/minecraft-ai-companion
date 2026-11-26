@@ -542,6 +542,17 @@ test('the queue is persisted and a new executor resumes it', async () => {
 
 const zombie = (x: number) => ({ id: 1, kind: 'zombie', position: { x, y: 64, z: 0 } });
 
+test('an angry enderman is hidden from, then struck from the hole, and only then is the way out taken', async () => {
+    const { game, executor } = setup();
+    game.visible.add('oak_log');
+    game.inv = { iron_sword: 1 };
+    game.monstersLeaveAfter = 1000;
+    game.monsters = [{ ...zombie(9), kind: 'enderman', angry: true }];
+    await executor.submit('replace', [obtain('oak_log', 1)]);
+    await executor.settled();
+    assert.deepEqual(game.calls, ['shelter', 'uncover', 'strike', 'unshelter', 'mine oak_log']);
+});
+
 test('a monster close by is fought before the task goes on', async () => {
     const { game, executor, reports } = setup();
     game.inv = { stone_sword: 1 };

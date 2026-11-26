@@ -109,6 +109,22 @@ test('the fight reaches as far as the shooter that set it off', () => {
     assert.equal((decide({ threats: [at('zombie', 3)] }) as { within: number }).within, 8);
 });
 
+test('an angry enderman is hidden from, armed or not; a calm one is not', () => {
+    const angry = { kind: 'enderman', distance: 9, angry: true };
+    assert.deepEqual(decide({ threats: [angry] }), { do: 'shelter', why: 'an angry enderman is 9 blocks away', tall: true });
+    assert.equal(decide({ weapon: 1, threats: [angry] }).do, 'shelter');
+    assert.equal(decide({ threats: [{ kind: 'enderman', distance: 3 }] }).do, 'nothing');
+    // The nether has no such cover: it is left by the portal, as for anything else.
+    assert.equal(decide({ world: 'the_nether', portal: 20, threats: [angry] }).do, 'withdraw');
+});
+
+test('the scream of an enderman is its anger, for the old skills as well', () => {
+    const calm = { name: 'enderman', type: 'hostile', metadata: [] as unknown[] };
+    const screaming = { name: 'enderman', type: 'hostile', metadata: [...Array(17).fill(null), true] as unknown[] };
+    assert.equal(isHostile(calm as never), false);
+    assert.equal(isHostile(screaming as never), true);
+});
+
 test('dying twice in a few minutes trips the breaker; an old death does not count', () => {
     const now = 1_000_000_000;
     assert.equal(recentDeaths([], now).length, 1);

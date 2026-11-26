@@ -403,6 +403,12 @@ export interface Skills {
     shelter(): Promise<SkillOutcome>;
     /** Come out of the shelter: open it and climb back up. */
     unshelter(): Promise<SkillOutcome>;
+    /** Open the hole over the bot's head from inside, to strike at what stands by its mouth. */
+    uncover(): Promise<SkillOutcome>;
+    /** Close it again. */
+    recover(): Promise<SkillOutcome>;
+    /** Strike what is hostile within a sword's reach without leaving the hole, until health is down to `stopBelow`. */
+    strike(stopBelow: number): Promise<SkillOutcome>;
     /** Fight the hostile mobs within this range until none is left. */
     fight(range: number): Promise<SkillOutcome>;
     /** Get this far away from where the bot stands. */

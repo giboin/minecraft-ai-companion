@@ -116,6 +116,9 @@ const FLIGHT = 16;
 /** Dug in: how often the bot listens, the least it stays, and how long it waits by day before coming out unarmed. */
 const SHELTER_TICK_MS = 1000;
 const MIN_SHELTER_TICKS = 3;
+/** Health under which the bot stops striking from its hole and shuts the lid, and over which it opens it again. */
+const STRIKE_FROM_COVER_DOWN_TO = 12;
+const STRIKE_FROM_COVER_UP_TO = 16;
 const MAX_SHELTER_TICKS_BY_DAY = 120;
 const ARMING_PAUSE_MS = 20_000;
 /** How many monsters an armed bot comes out of its hole to. */
@@ -167,7 +170,7 @@ export class Engine {
     /** Set when a station could not be put down where the bot stands (up a tree, on a ledge). */
     private clumsy = false;
     /** Set while the bot is dug in, waiting for the monsters to go. */
-    private dugIn: { ticks: number; few: number } | null = null;
+    private dugIn: { ticks: number; few: number; tall?: boolean; open?: boolean } | null = null;
     private lastResponse = '';
     private nextArming = 0;
     private nextDressing = 0;
@@ -505,7 +508,7 @@ export class Engine {
             this.deps.emit({ type: 'sheltering', why: response.why });
             outcome = await this.gesture(run, () => skills.shelter(), true);
             if (outcome && !outcome.interrupted && !outcome.code) {
-                this.dugIn = { ticks: 0, few: 0 };
+                this.dugIn = { ticks: 0, few: 0, tall: response.tall === true };
             } else if (outcome && outcome.code) {
                 // No digging in here: an armed bot stands and fights, since what is on its heels is not shaken off by running; bare-handed, running is what is left.
                 const armed = this.situation().weapon >= ARMED;
@@ -601,15 +604,39 @@ export class Engine {
         // the next monster, so the bot stays put till morning. Armed, it also comes out to no more
         // than it can take on. And nobody waits for ever: by day, after long enough, out it comes.
         // A count heard through the ground comes and goes: few enough has to last before it is believed.
-        dugIn.few = armed && heard <= TAKEN_ON ? dugIn.few + 1 : 0;
+        // An angry enderman is not one to take on, however few: it is waited out.
+        dugIn.few = armed && !dugIn.tall && heard <= TAKEN_ON ? dugIn.few + 1 : 0;
         const leave =
             dugIn.ticks >= MIN_SHELTER_TICKS &&
             ((quiet && (armed || day)) || dugIn.few >= STEADY_TICKS || (day && dugIn.ticks >= MAX_SHELTER_TICKS_BY_DAY));
+        // Hunted by something too tall to come in, and armed: not for ever in a hole. The lid is lifted and what stands at
+        // the mouth is struck, a sword reaching it where it cannot reach the bot; hurt, the lid goes back down.
+        if (dugIn.tall && armed) {
+            // An enderman hits for seven: the lid goes back down well before the bot is one blow from dying, and is not lifted again until it has mended.
+            const { health } = world.vitals();
+            const hurt = dugIn.open ? health < STRIKE_FROM_COVER_DOWN_TO : health < STRIKE_FROM_COVER_UP_TO;
+            if (dugIn.open && hurt) {
+                dugIn.open = false;
+                const outcome = await this.gesture(run, () => skills.recover(), true);
+                return outcome ? 'acted' : 'cancelled';
+            }
+            if (heard > 0 && !hurt) {
+                if (!dugIn.open) {
+                    console.log('[defense] lifting the lid to strike what stands at the mouth');
+                    dugIn.open = true;
+                    const outcome = await this.gesture(run, () => skills.uncover(), true);
+                    return outcome ? 'acted' : 'cancelled';
+                }
+                const outcome = await this.gesture(run, () => skills.strike(STRIKE_FROM_COVER_DOWN_TO), true);
+                return outcome ? 'acted' : 'cancelled';
+            }
+        }
         // Something got in before the hole was closed: armed, it is struck where it stands, in the shaft.
         const inside = world.threats(INSIDE_REACH).length;
         if (inside > 0 && armed) {
             console.log('[defense] something got into the shelter: striking it');
-            const outcome = await this.gesture(run, () => skills.fight(INSIDE_REACH), true);
+            // From where it stands: a fight walks, and the way out of the hole leads to what is too tall to be reasoned with.
+            const outcome = await this.gesture(run, () => (dugIn.tall ? skills.strike(STRIKE_FROM_COVER_DOWN_TO) : skills.fight(INSIDE_REACH)), true);
             if (!outcome) return 'cancelled';
             return 'acted';
         }

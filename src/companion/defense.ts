@@ -16,7 +16,7 @@ import { menaceOf, type Menace } from './threats.ts';
 /** What a threat is to be taken for: a neutral one that turned angry hits like an ordinary monster. */
 const menaceOfThreat = (threat: { readonly kind: string; readonly angry?: boolean }): Menace => {
     const menace = menaceOf(threat.kind);
-    return menace.manner === 'leave_alone' && threat.angry ? { manner: 'melee', weight: menace.weight } : menace;
+    return menace.manner === 'leave_alone' && threat.angry ? { ...menace, manner: 'melee' } : menace;
 };
 
 export interface Situation {
@@ -38,7 +38,7 @@ export type Response =
     | { readonly do: 'nothing' }
     | { readonly do: 'fight'; readonly within: number; readonly why: string }
     | { readonly do: 'retreat'; readonly distance: number; readonly why: string }
-    | { readonly do: 'shelter'; readonly why: string }
+    | { readonly do: 'shelter'; readonly why: string; /** Hiding from something too tall to follow into a gap two blocks high, not from a crowd. */ readonly tall?: true }
     | { readonly do: 'withdraw'; readonly why: string };
 
 /** Past this, a monster is not yet the bot's business. */
@@ -80,6 +80,14 @@ export function respond(situation: Situation): Response {
 
     const explosive = around.find(threat => menaceOfThreat(threat).manner === 'keep_away' && threat.distance <= BLAST);
     if (explosive) return { do: 'retreat', distance: BLAST + 5, why: `a ${explosive.kind} is ${Math.round(explosive.distance)} blocks away` };
+
+    // An angry enderman cannot be reasoned with, nor fought cheaply (it hits hard and blinks about): it is three blocks tall, so
+    // a hole two deep with a lid is the end of it, as for any player. Better this than a fight, armed or not.
+    const tall = coming.find(threat => menaceOfThreat(threat).tall);
+    if (tall) {
+        const response = hide(situation, `an angry ${tall.kind} is ${Math.round(tall.distance)} blocks away`);
+        return response.do === 'shelter' ? { ...response, tall: true } : response;
+    }
 
     // Hurt, what shoots from afar counts from further off than what has to come up and hit.
     const near = real.filter(threat => threat.distance <= (menaceOfThreat(threat).manner === 'deflect' ? HORIZON : ALERT));

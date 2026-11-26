@@ -128,6 +128,9 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         cross: portal => act('cross', MINUTES.short, () => gestures.cross(bot, portal)),
         shelter: () => act('shelter', MINUTES.short, () => gestures.shelter(bot)),
         unshelter: () => act('unshelter', MINUTES.short, () => gestures.unshelter(bot)),
+        uncover: () => act('uncover', MINUTES.short, () => gestures.uncover(bot)),
+        recover: () => act('recover', MINUTES.short, () => gestures.recover(bot)),
+        strike: stopBelow => act('strike', MINUTES.short, () => gestures.strikeFromCover(bot, isHostile, stopBelow)),
         fight: range => act('fight', MINUTES.short, () => skills.defendSelf(bot, range)),
         flee: distance =>
             act('flee', MINUTES.short, async () => {

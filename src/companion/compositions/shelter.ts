@@ -154,3 +154,58 @@ export async function unshelter(bot: CompanionBot): Promise<void> {
     }
     skills.log(bot, 'Out of the shelter.');
 }
+
+// ---- striking from cover ---------------------------------------------------------------
+
+/** How far a sword reaches. */
+export const STRIKE_REACH = 3.2;
+/** Between two blows: the sword needs this long to be as strong as it can be. */
+const BLOW_PAUSE_MS = 650;
+/** How long to wait, with the hole open, for what is hunting the bot to come within reach. */
+const STRIKE_WAIT_MS = 6000;
+
+/** The cell over the bot's head, where the lid of its hole is. */
+function lidCell(bot: CompanionBot) {
+    const { x, y, z } = bot.entity.position;
+    return { x: Math.floor(x), y: Math.floor(y + 0.01) + 2, z: Math.floor(z) };
+}
+
+/** Open the hole overhead, to strike at what stands by its mouth. A tall enemy cannot get in: the shaft is two blocks deep for the bot and shorter than it is tall. */
+export async function uncover(bot: CompanionBot): Promise<void> {
+    const lid = lidCell(bot);
+    if (isDiggable(bot, lid)) await bricks.breakBlock(bot, lid);
+    skills.log(bot, 'Opened the hole overhead.');
+}
+
+/** Close it again. */
+export async function recover(bot: CompanionBot): Promise<void> {
+    const lid = LIDS.find(item => held(bot, item) > 0) ?? bot.inventory.items().find(stack => bot.registry.blocksByName[stack.name]?.boundingBox === 'block')?.name;
+    if (lid) await bricks.placeBlock(bot, lid, lidCell(bot));
+    skills.log(bot, lid ? 'Closed the hole again.' : 'Nothing to close the hole with.');
+}
+
+/**
+ * Strike what is hostile within reach without leaving the hole: what hunts the bot stands at the
+ * mouth, too tall to come in and too far to reach down, while a sword reaches it. Ends when there is
+ * nothing left to strike, or when nothing has come within reach for a few seconds.
+ */
+export async function strikeFromCover(bot: CompanionBot, isEnemy: (entity: { name?: string }) => boolean, stopBelow = 0): Promise<void> {
+    const sword = bot.inventory.items().filter(stack => stack.name.endsWith('_sword')).sort((a, b) => a.name.localeCompare(b.name)).pop();
+    if (sword) await bricks.hold(bot, sword.name);
+    let idleSince = Date.now();
+    let struck = 0;
+    while (!bot.interrupt_code && bot.health >= stopBelow && Date.now() - idleSince < STRIKE_WAIT_MS) {
+        const eyes = bot.entity.position.offset(0, 1.6, 0);
+        const target = Object.values(bot.entities)
+            .filter(entity => entity !== bot.entity && isEnemy(entity) && entity.position.offset(0, entity.height * 0.5, 0).distanceTo(eyes) <= STRIKE_REACH)
+            .sort((a, b) => a.position.distanceTo(eyes) - b.position.distanceTo(eyes))[0];
+        if (!target) {
+            await bricks.wait(bot, 250);
+            continue;
+        }
+        idleSince = Date.now();
+        if ((await bricks.attack(bot, target)).ok) struck++;
+        await bricks.wait(bot, BLOW_PAUSE_MS);
+    }
+    skills.log(bot, `Struck ${struck} time(s) from the hole.`);
+}

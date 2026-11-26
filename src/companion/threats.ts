@@ -15,6 +15,8 @@ export interface Menace {
     readonly weight: number;
     /** Left alone by one who wears a piece of armor whose name starts with this (piglins and gold). */
     readonly calmedBy?: string;
+    /** Too tall (three blocks) to follow into a gap two blocks high: once angry, the bot hides from it in one, whatever it carries. */
+    readonly tall?: boolean;
 }
 
 const ORDINARY: Menace = { manner: 'melee', weight: 1 };
@@ -60,7 +62,7 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     wither: { manner: 'keep_away', weight: 12 },
     ender_dragon: { manner: 'keep_away', weight: 20 },
     // Neutral: they only turn on whoever strikes them (or, for an enderman, meets their eyes). The bot never starts it.
-    enderman: { manner: 'leave_alone', weight: 3 },
+    enderman: { manner: 'leave_alone', weight: 3, tall: true },
     zombified_piglin: { manner: 'leave_alone', weight: 2 },
     // The game data files it under mobs; it follows a player about and is never an enemy.
     allay: { manner: 'leave_alone', weight: 0 },

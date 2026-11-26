@@ -20,7 +20,13 @@ interface Watched {
 
 const installed = new WeakSet<object>();
 
-export const isAngry = (entity: object, now = Date.now()): boolean => ((entity as Angry).angryUntil ?? 0) > now;
+/** The game's own flag of an enderman that has been looked at or hit: it screams. */
+const SCREAMING = 17;
+
+export const isAngry = (entity: object, now = Date.now()): boolean => {
+    const mob = entity as Angry;
+    return (mob.angryUntil ?? 0) > now || (mob.name === 'enderman' && (mob.metadata as unknown[] | undefined)?.[SCREAMING] === true);
+};
 
 /** The neutral mobs within reach of the one who was just hurt are the ones taken to have done it. */
 export function provokedBy(bot: Pick<Watched, 'entity' | 'entities'>, now = Date.now()): string[] {

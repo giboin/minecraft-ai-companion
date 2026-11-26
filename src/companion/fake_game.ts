@@ -443,7 +443,7 @@ export class FakeGame implements Skills, WorldView {
         });
     }
     /** Hostile mobs around; fighting or fleeing gets rid of them. */
-    monsters: { id: number; kind: string; position: Position }[] = [];
+    monsters: { id: number; kind: string; position: Position; angry?: boolean }[] = [];
     threats() {
         // Dug in, the bot sees nothing; it still hears them.
         return this.sheltered ? [] : this.monsters;
@@ -471,6 +471,17 @@ export class FakeGame implements Skills, WorldView {
     unshelter() {
         return this.attempt('unshelter', () => {
             this.sheltered = false;
+        });
+    }
+    uncover() {
+        return this.attempt('uncover', () => {});
+    }
+    recover() {
+        return this.attempt('recover', () => {});
+    }
+    strike(_stopBelow?: number) {
+        return this.attempt('strike', () => {
+            this.monsters = [];
         });
     }
     fight() {
