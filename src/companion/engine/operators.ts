@@ -317,9 +317,10 @@ const explore: Operator<Of<'explore'>> = {
 
 const prospect: Operator<Of<'prospect'>> = {
     propose(need, s, know) {
-        // Digging down to the stone and the ores is the overworld's: the nether is all one rock, and its own ores lie in its walls.
-        if (need.kind !== 'sees' || s.dimension !== 'overworld') return [];
-        const ore = need.what.find(kind => know.underground[kind] !== undefined);
+        if (need.kind !== 'sees') return [];
+        // Digging down is for what lies in the world the bot is in: stone and the ores in the overworld, ancient debris in the nether
+        // (the nether is all one rock, and the rest of its ores lie in its walls, in sight of whoever walks about).
+        const ore = need.what.find(kind => know.underground[kind] !== undefined && (scarceKind(kind)?.world ?? 'overworld') === s.dimension);
         return ore === undefined ? [] : [{ op: 'prospect', what: need.what, level: know.underground[ore]! }];
     },
     // A gallery is lit as it is dug. Torches are made first when coal is at hand; going back up
@@ -331,11 +332,13 @@ const prospect: Operator<Of<'prospect'>> = {
         // A stone pickaxe for the rock (the digging spares the better ones, see breakBlockAt): an
         // iron one wears out in a single descent to the diamonds, and costs a trip for ore.
         const sturdy = action.what.includes('stone') ? [] : sturdyTools(indexOf(know).tools.get('stone') ?? []);
-        const tools = sturdy.includes('stone_pickaxe') ? ['stone_pickaxe'] : sturdy;
+        // The nether has no rock to make a stone pickaxe of: one that is carried, or one of the others, is what serves.
+        const tools = s.dimension !== 'overworld' ? sturdy.filter(tool => !remadeFromRock(tool, know)) : sturdy.includes('stone_pickaxe') ? ['stone_pickaxe'] : sturdy;
         requires.push(...toolKit(s, tools, know));
         // Nothing to eat down there either: a few meals go along.
         if (tools.length > 0) requires.push(has(Object.keys(know.foods), PROVISIONS));
-        if (count(s, 'torch') < TORCHES_FOR_A_GALLERY && count(s, 'coal') + count(s, 'charcoal') > 0) requires.push(has(['torch'], TORCHES_FOR_A_GALLERY));
+        // Not in the nether: no monster spawns there for want of light, and a torch asks for wood, which that world has none of.
+        if (s.dimension === 'overworld' && count(s, 'torch') < TORCHES_FOR_A_GALLERY && count(s, 'coal') + count(s, 'charcoal') > 0) requires.push(has(['torch'], TORCHES_FOR_A_GALLERY));
         return { requires, consumes: {} };
     },
     // The deeper it lies, the longer the way down: stone under the grass rather than deepslate.

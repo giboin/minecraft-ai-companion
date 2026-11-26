@@ -641,8 +641,8 @@ export const wary: Rule = {
 };
 
 /**
- * Digging in the dark with torches in the bags, one is put down: underground only (no sky
- * light), on the floor at the feet, when that spot is free and has something to stand on.
+ * Digging in the dark with torches in the bags, one is put down: in the overworld only (nothing spawns
+ * in the nether for want of light), underground only (no sky light), on the floor at the feet, when that spot is free and has something to stand on.
  * Not while a build lays out its cells: a torch left in the inside of a portal frame keeps the
  * portal from forming, and the build takes it for empty space. Not for a torch taken up, nor for
  * a dig overhead: whoever does either wants the cell of the feet (to pillar up from it), and a
@@ -652,6 +652,7 @@ export const torch: Rule = {
     name: 'torch',
     async after(bot, act) {
         if (act.kind !== 'dig' || !bot.entity.onGround || hasPermit(bot, CLEARING)) return;
+        if (String(bot.game?.dimension ?? 'overworld').replace(/^minecraft:/, '') !== 'overworld') return;
         const feet = feetOf(bot);
         if (act.block.name.includes('torch') || act.block.position.y > feet.y + 1) return;
         const here = bot.blockAt(feet);

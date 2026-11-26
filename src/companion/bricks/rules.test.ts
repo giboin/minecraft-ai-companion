@@ -354,6 +354,14 @@ test('torch: digging in the dark underground puts one down at the feet, and give
     await none.dig(2, 64, 0);
     assert.deepEqual([night.calls, lit.calls, none.calls], [['dig stone'], ['dig stone'], ['dig stone']]);
 
+    // The nether: nothing spawns there for want of light, so no torch.
+    const nether = world({ '2,64,0': 'stone' });
+    nether.light.sky = 0;
+    nether.items.push({ name: 'torch', count: 5 });
+    (nether.bot as unknown as { game: { dimension: string } }).game = { dimension: 'the_nether' };
+    await nether.dig(2, 64, 0);
+    assert.deepEqual(nether.calls, ['dig stone']);
+
     // A torch taken up, or rock dug overhead to climb: the cell of the feet is wanted, no torch goes back in it.
     const climbing = world({ '0,64,0': 'torch', '0,66,0': 'stone' });
     climbing.light.sky = 0;

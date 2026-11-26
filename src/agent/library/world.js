@@ -405,6 +405,8 @@ export async function isClearPath(bot, target) {
 
 export function shouldPlaceTorch(bot) {
     if (!bot.modes.isOn('torch_placing') || bot.interrupt_code) return false;
+    // Torches keep monsters from spawning in the dark: that is the overworld's matter (the nether spawns them whatever the light).
+    if (String(bot.game?.dimension ?? 'overworld').replace(/^minecraft:/, '') !== 'overworld') return false;
     const pos = getPosition(bot);
     // TODO: check light level instead of nearby torches, block.light is broken
     let nearest_torch = getNearestBlock(bot, 'torch', 6);

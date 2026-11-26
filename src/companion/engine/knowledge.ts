@@ -27,7 +27,8 @@ const FUELS: readonly { readonly match: (item: string) => boolean; readonly smel
 // Rock itself is on the list: under grass and dirt it is reached by going down, not by walking around.
 // Lava is there too: it lies in lakes at the bottom of the world, and is what obsidian is made from.
 // Its level is the bottom itself: the gallery runs a few blocks above it (LEVEL_SLACK), where the lakes are.
-const DIG_LEVELS: Readonly<Record<string, number>> = { stone: 40, deepslate: -10, lava: -60 };
+// Ancient debris is the nether's: it lies at the height where it is most often found there (the prospector only goes for it in that world).
+const DIG_LEVELS: Readonly<Record<string, number>> = { stone: 40, deepslate: -10, lava: -60, ancient_debris: 15 };
 
 // Drops the game data leaves out because they are a matter of luck.
 const CHANCE_DROPS: readonly { readonly block: string; readonly item: string }[] = [

@@ -3,7 +3,7 @@ import * as skills from '../../agent/library/skills.js';
 import type { PlannedCell } from '../shapes.ts';
 import * as bricks from '../bricks/index.ts';
 import type { BlockName, FailureCode, Position } from '../types.ts';
-import { type CompanionBot, entrances, held, isLiquid, isUnderground, nearestInSight, wait, workable } from './shared.ts';
+import { type CompanionBot, dimensionOf, entrances, held, isLiquid, isUnderground, nearestInSight, wait, workable } from './shared.ts';
 import { isDiggable } from './dig.ts';
 import { build } from './build.ts';
 import { SPIRAL_RESET_MS } from './explore.ts';
@@ -178,9 +178,10 @@ export async function tunnel(bot: CompanionBot, searchFor: readonly BlockName[],
         if (!bottom || landing.y <= bottom.cell.y || Math.hypot(landing.x - bottom.cell.x, landing.z - bottom.cell.z) > BOTTOM_REACH) {
             bottoms.set(bot, { cell: landing, forward: gallery.forward });
         }
-        // A torch whenever it gets dark, as long as there are some: a dark gallery fills with monsters.
+        // A torch whenever it gets dark, as long as there are some: a dark gallery fills with monsters. In the overworld only:
+        // nothing spawns in the nether for want of light, and a torch there lights nothing that matters.
         const light = bricks.lightAround(bot, landing);
-        const dark = light !== null && light < bricks.DARK;
+        const dark = dimensionOf(bot) === 'overworld' && light !== null && light < bricks.DARK;
         if (++gallery.sinceTorch >= MIN_TORCH_SPACING && dark && held(bot, 'torch') > 0) {
             try {
                 if (await skills.placeBlock(bot, 'torch', landing.x, landing.y, landing.z, 'bottom')) gallery.sinceTorch = 0;

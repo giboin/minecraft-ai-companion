@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { data, FakeGame } from './fake_game.ts';
+import { dryRun } from './engine/dry_run.ts';
+import { has } from './engine/model.ts';
 import type { Turn } from './schema.ts';
 import type { Task } from './types.ts';
 import { validateTurn } from './validate.ts';
@@ -33,4 +35,16 @@ test('already there: nothing to do, and the model is told', () => {
     game.dimension = 'the_nether';
     const result = check(game, 'the nether');
     assert.match(!result.ok ? result.error : '', /already in the nether/);
+});
+
+test('ancient debris is dug for at its height in the nether, with the pickaxe carried; from the overworld it is out of reach', () => {
+    const nether = new FakeGame();
+    nether.dimension = 'the_nether';
+    nether.inv = { diamond_pickaxe: 1, cooked_beef: 10 } as never;
+    const plan = dryRun(has(['ancient_debris'], 1), nether, data, false).result;
+    assert.ok(plan.ok);
+    assert.deepEqual(plan.ok && plan.actions.map(action => action.op), ['prospect', 'mine']);
+    const overworld = new FakeGame();
+    overworld.inv = { diamond_pickaxe: 1, cooked_beef: 10 } as never;
+    assert.equal(dryRun(has(['ancient_debris'], 1), overworld, data, false).result.ok, false);
 });
