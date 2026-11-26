@@ -105,6 +105,8 @@ export interface PerceptionDeps {
     readonly far?: boolean;
     /** The containers the bot knows, and what it may take from them. */
     readonly containers?: Containers;
+    /** The portals remembered in a world (see Places.known). */
+    readonly portals?: (dimension: string) => readonly Pos[];
     /**
      * False to leave out what is seen around (blocks and animals to gather, stations): looking
      * for them is most of the cost of a perception, and a plan worked out of the bags alone does
@@ -228,7 +230,18 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         }
     }
 
+    // Another world is reached through a portal: the one in sight, else those remembered.
+    const dimension = world.whereabouts().dimension;
+    const portals: Pos[] = [];
+    if (all.some(atom => atom.kind === 'in')) {
+        const seen = sight ? world.nearestBlock(['nether_portal']) : null;
+        if (seen) portals.push(seen);
+        for (const known of [...(deps.portals?.(dimension) ?? [])].sort((a, b) => dist(a, at) - dist(b, at))) if (!portals.some(p => dist(p, known) <= 4)) portals.push(known);
+    }
+
     return {
+        dimension,
+        portals,
         at,
         wanted,
         health: world.vitals().health,

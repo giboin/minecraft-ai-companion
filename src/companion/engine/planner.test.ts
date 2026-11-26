@@ -34,6 +34,8 @@ function state(partial: Partial<State> = {}): State {
         herds: {},
         animals: {},
         wanted: {},
+        dimension: 'overworld',
+        portals: [],
         ...partial,
     };
 }

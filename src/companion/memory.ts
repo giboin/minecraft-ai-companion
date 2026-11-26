@@ -192,6 +192,11 @@ export class Memory implements Places, Rooms, Containers {
         this.write();
     }
 
+    /** Where the landmarks of a kind are, in a world. */
+    known(kind: string, dimension: string): readonly Position[] {
+        return this.data.landmarks.filter(landmark => landmark.kind === kind && landmark.dimension === dimension).map(landmark => landmark.at);
+    }
+
     /** Every name that leads to a place, for the checks that want an exact one. */
     placeNames(): readonly string[] {
         const names = new Set<string>();

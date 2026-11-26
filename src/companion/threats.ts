@@ -35,11 +35,21 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     creeper: { manner: 'keep_away', weight: 3 },
     witch: { manner: 'keep_away', weight: 2 },
     ravager: { manner: 'keep_away', weight: 5 },
-    ghast: { manner: 'keep_away', weight: 3 },
+    // Shoots from far above the ground, where no sword reaches and running only gives it more time: whatever the armor, hide.
+    ghast: { manner: 'ranged', weight: 10 },
+    // The nether's own: hoglins and their zombie kin charge, a brute hits harder than any piglin, magma cubes are slimes that burn.
+    hoglin: { manner: 'melee', weight: 2.5 },
+    zoglin: { manner: 'melee', weight: 2.5 },
+    piglin_brute: { manner: 'melee', weight: 3 },
+    magma_cube: ORDINARY,
     warden: { manner: 'keep_away', weight: 10 },
     enderman: { manner: 'leave_alone', weight: 3 },
     zombified_piglin: { manner: 'leave_alone', weight: 2 },
-    piglin: { manner: 'leave_alone', weight: 2 },
+    // Neutral only to someone wearing gold, which the bot does not: they charge, and a bastion holds many.
+    piglin: { manner: 'melee', weight: 1.5 },
 };
+
+/** The game data files these under animals, but they attack on sight: they count as hostile mobs all the same. */
+export const HOSTILE_ANYWAY: ReadonlySet<string> = new Set(['hoglin']);
 
 export const menaceOf = (kind: string): Menace => MENACES[kind] ?? ORDINARY;

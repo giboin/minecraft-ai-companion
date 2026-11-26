@@ -467,6 +467,30 @@ const move: Operator<Of<'move'>> = {
     },
 };
 
+/** How many blocks of one world a block of each is worth in the other: a block of the nether is eight of the overworld. */
+const SCALE: Readonly<Record<string, number>> = { overworld: 1, the_nether: 8 };
+/** Close enough to a portal to walk into it. */
+const PORTAL_REACH = 3;
+
+const cross: Operator<Of<'cross'>> = {
+    // A nether portal links the overworld and the nether, and nothing else: the End is not reached through one.
+    propose(need, s) {
+        const [portal] = s.portals;
+        if (need.kind !== 'in' || need.dimension === s.dimension || !portal) return [];
+        if (SCALE[need.dimension] === undefined || SCALE[s.dimension] === undefined) return [];
+        return [{ op: 'cross', portal, dimension: need.dimension }];
+    },
+    needs: action => ({ requires: [{ kind: 'near', to: { pos: action.portal }, within: PORTAL_REACH }], consumes: {} }),
+    cost: () => 3,
+    apply(action, s) {
+        const scale = (SCALE[s.dimension] ?? 1) / (SCALE[action.dimension] ?? 1);
+        s.at = round({ x: s.at.x * scale, y: s.at.y, z: s.at.z * scale });
+        s.dimension = action.dimension;
+        // The portals known were those of the world left behind.
+        s.portals = [];
+    },
+};
+
 const give: Operator<Of<'give'>> = {
     propose(need, s) {
         if (need.kind !== 'delivered' || need.to === 'chest' || !s.players[need.to.player]) return [];
@@ -776,6 +800,7 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     useOnEntity,
     consume,
     surface,
+    cross,
     fight,
     flee,
     herd,

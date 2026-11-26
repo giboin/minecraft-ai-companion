@@ -36,7 +36,7 @@ import type {
     WorldView,
 } from '../types.ts';
 import { indexOf, knowledgeOf } from './knowledge.ts';
-import { type Action, AIR, all, type Atom, atoms, type Condition, count, dist, has, held, holds, key, type Knowledge, neighbours, type State, unmet } from './model.ts';
+import { type Action, AIR, all, type Atom, atoms, type Condition, count, dist, has, held, holds, key, type Knowledge, neighbours, type Pos, type State, unmet } from './model.ts';
 import { actionKey, describeAction, keepCourse, STAYS_PUT, searchFor as lookingFor, stepInfo, subjectOf, waterFirst, withoutChurn } from './actions.ts';
 import { perceive } from './perception.ts';
 import { plan } from './planner.ts';
@@ -380,12 +380,19 @@ export class Engine {
         const worn = world.worn();
         const weapon = Object.entries(this.know.weapons).reduce((best, [item, damage]) => ((carried[item] ?? 0) + (worn[item] ?? 0) > 0 ? Math.max(best, damage) : best), 1);
         const armor = Object.keys(worn).filter(item => /_(helmet|chestplate|leggings|boots)$/.test(item)).length;
-        return {
-            health: world.vitals().health,
-            armor,
-            weapon,
-            threats: world.threats(HORIZON).map(threat => ({ kind: threat.kind, distance: Math.hypot(threat.position.x - here.x, threat.position.y - here.y, threat.position.z - here.z) })),
-        };
+        const threats = world.threats(HORIZON).map(threat => ({ kind: threat.kind, distance: Math.hypot(threat.position.x - here.x, threat.position.y - here.y, threat.position.z - here.z) }));
+        const { dimension } = world.whereabouts();
+        // Only asked when there is something to run from: this is read several times a second.
+        const portal = dimension !== 'overworld' && threats.length > 0 ? this.nearestPortal() : null;
+        return { health: world.vitals().health, armor, weapon, threats, world: dimension, portal: portal ? dist(portal, here) : null };
+    }
+
+    /** The nearest portal known in this world, to leave by. */
+    private nearestPortal(): Pos | null {
+        const { world, places } = this.deps;
+        const here = world.position();
+        const known = places.known?.('nether_portal', world.whereabouts().dimension) ?? [];
+        return [...known].sort((a, b) => dist(a, here) - dist(b, here))[0] ?? null;
     }
 
     /** What is broken right now (a standing goal, a monster), null when nothing is. Cheap: it is asked several times a second. */
@@ -481,6 +488,13 @@ export class Engine {
             }
         }
         else if (response.do === 'retreat') outcome = await this.gesture(run, () => skills.flee(response.distance), true);
+        else if (response.do === 'withdraw') {
+            const portal = this.nearestPortal();
+            if (!portal) return this.giveItARest();
+            this.deps.emit({ type: 'withdrawing', why: response.why });
+            // Back where the portal leads: the overworld, the only world a portal of the nether goes to from there.
+            outcome = await this.gesture(run, () => this.cross({ op: 'cross', portal, dimension: 'overworld' }), true);
+        }
         else {
             // No weapon, but the makings of one in the bags: a sword now beats a hole in the ground.
             const forged = await this.forge(run);
@@ -498,6 +512,22 @@ export class Engine {
         if (!outcome) return 'cancelled';
         await this.sleep(STEP_PAUSE_MS);
         return 'acted';
+    }
+
+    /**
+     * Walk into a portal, and remember it on both sides: the one the bot used here, and the one it came out of there, so that the way back is known.
+     */
+    private async cross(action: Extract<Action, { op: 'cross' }>): Promise<SkillOutcome> {
+        const { world, places, skills } = this.deps;
+        const from = world.whereabouts().dimension;
+        places.note?.('nether_portal', action.portal, world.whereabouts(action.portal));
+        const outcome = await skills.cross(action.portal);
+        const there = world.whereabouts();
+        if (there.dimension !== from) {
+            const arrival = world.nearestBlock(['nether_portal']);
+            if (arrival) places.note?.('nether_portal', arrival, world.whereabouts(arrival));
+        }
+        return outcome;
     }
 
     /**
@@ -579,7 +609,7 @@ export class Engine {
     // ---- tasks: what was asked, as a condition -----------------------------------
 
     private perceive(conditions: readonly Condition[], sight = true): State {
-        return perceive(conditions, { world: this.deps.world, know: this.know, containers: this.deps.containers, ledger: this.ledger, placed: this.stations.map(station => station.block), stationsFromBags: this.clumsy, far: this.far, sight });
+        return perceive(conditions, { world: this.deps.world, know: this.know, containers: this.deps.containers, portals: dimension => this.deps.places.known?.('nether_portal', dimension) ?? [], ledger: this.ledger, placed: this.stations.map(station => station.block), stationsFromBags: this.clumsy, far: this.far, sight });
     }
 
     /**
@@ -658,6 +688,8 @@ export class Engine {
                 return this.hand(task.items, task.count, 'chest', run);
             case 'come':
                 return this.pursue({ kind: 'near', to: { player: task.player }, within: ARRIVAL_DISTANCE }, run);
+            case 'travel':
+                return this.pursue({ kind: 'in', dimension: task.dimension }, run, { subject: task.dimension.replaceAll('_', ' ') });
             case 'goto': {
                 const target = places.get(task.place);
                 if (!target) return Promise.resolve(blocked('unknown_place', task.place));
@@ -1542,6 +1574,8 @@ export class Engine {
                 return skills.consume(action.item);
             case 'surface':
                 return skills.surface();
+            case 'cross':
+                return this.cross(action);
             case 'fight':
                 return skills.fight(action.within);
             case 'flee':

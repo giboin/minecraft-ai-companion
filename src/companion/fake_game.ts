@@ -428,6 +428,13 @@ export class FakeGame implements Skills, WorldView {
             this.air = 20;
         });
     }
+    /** The world on the other side of the portal, and the one a portal leads to. */
+    crossesTo: Record<string, string> = { overworld: 'the_nether', the_nether: 'overworld' };
+    cross(_portal: Position) {
+        return this.attempt('cross', () => {
+            this.dimension = this.crossesTo[this.dimension] ?? this.dimension;
+        });
+    }
     /** Hostile mobs around; fighting or fleeing gets rid of them. */
     monsters: { id: number; kind: string; position: Position }[] = [];
     threats() {

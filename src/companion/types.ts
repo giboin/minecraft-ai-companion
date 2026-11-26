@@ -124,6 +124,8 @@ type Work =
     | { readonly type: 'store'; readonly items: readonly ItemName[] | 'all'; readonly count: number | null; readonly into: string | null; readonly player: string | null }
     | { readonly type: 'come'; readonly player: string }
     | { readonly type: 'goto'; readonly place: string }
+    /** Go to another world (the nether, the overworld) through a portal. */
+    | { readonly type: 'travel'; readonly dimension: string }
     | { readonly type: 'mark'; readonly place: string }
     /**
      * A rule on what may be taken out of chests (see chests.ts): an item anywhere, the chests around
@@ -337,6 +339,8 @@ export type ExecutorEvent =
     | { readonly type: 'filling'; readonly remaining: number }
     /** Monsters the bot cannot take on: it is digging in until they are gone. */
     | { readonly type: 'sheltering'; readonly why: string }
+    /** Monsters the bot cannot take on, where digging in is no cover: it is leaving by a portal. */
+    | { readonly type: 'withdrawing'; readonly why: string }
     /** `why` is what the engine saw when it cut the gesture short; absent when the stop came from elsewhere (a reflex of Mindcraft, a new order). */
     | { readonly type: 'interrupted'; readonly why?: string }
     | { readonly type: 'resumed' }
@@ -388,6 +392,8 @@ export interface Skills {
     collect(block: BlockName): Promise<SkillOutcome>;
     /** Get the head out of the water. */
     surface(): Promise<SkillOutcome>;
+    /** Walk into the portal at this position and wait for the other world to load. */
+    cross(portal: Position): Promise<SkillOutcome>;
     /**
      * Take cover from what cannot be fought: dig in where the bot stands and close the hole
      * over its head. Fails with `unsafe` when the ground will not do.
@@ -601,4 +607,6 @@ export interface Places {
     set(name: string, position: Position, where?: Whereabouts, source?: Landmark['source']): void;
     /** Something meaningful was built here (a bed, a chest, a field...). */
     note?(kind: string, position: Position, where: Whereabouts, detail?: string): void;
+    /** Where the landmarks of a kind are, in a world (the portals known, to go through one). */
+    known?(kind: string, dimension: string): readonly Position[];
 }

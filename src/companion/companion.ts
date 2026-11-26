@@ -310,6 +310,8 @@ export class Companion {
         }
         const { queue } = this.executor.state();
         const again = queue[0]?.type === 'recover';
+        // The world it died in, read while the bot still lies there: it comes back to life in another one when it died in the nether.
+        const diedIn = this.options.world.whereabouts().dimension;
         // Nothing to go back for when the bags were empty, or when the place is a journey away.
         // Measured from where the bot comes back to life: the death is told before the respawn,
         // with the bot still lying where it died.
@@ -318,7 +320,8 @@ export class Companion {
             if (Math.hypot(now.x - at.x, now.y - at.y, now.z - at.z) > 2) break;
         }
         const here = this.options.world.position();
-        const far = Math.hypot(here.x - at.x, here.z - at.z) > MAX_RECOVERY_DISTANCE;
+        // What lies in another world is a portal away, in a world that just killed the bot: it stays there.
+        const far = this.options.world.whereabouts().dimension !== diedIn || Math.hypot(here.x - at.x, here.z - at.z) > MAX_RECOVERY_DISTANCE;
         const worthIt = this.carriedBeforeDeath > 0 && !far;
         this.carriedBeforeDeath = 0;
         if (!worthIt && !again) {

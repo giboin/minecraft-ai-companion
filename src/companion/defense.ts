@@ -4,6 +4,7 @@
 //
 //   fight     armed, in good health, and not outnumbered
 //   retreat   something not to be stood next to is close: distance first
+//   withdraw  where digging in is no cover (the nether): leave by the portal, when one is known
 //   shelter   hurt, bare-handed or outnumbered: dig in, close the hole, wait; decided while
 //             they are still on their way, since digging in takes a few seconds
 //   nothing   nothing close enough to matter
@@ -19,13 +20,18 @@ export interface Situation {
     /** Damage of the best weapon carried; 1 with bare hands. */
     readonly weapon: number;
     readonly threats: readonly { readonly kind: string; readonly distance: number }[];
+    /** The world the bot is in; left out for the overworld. */
+    readonly world?: string;
+    /** How far the nearest portal known in this world is, null when none is. */
+    readonly portal?: number | null;
 }
 
 export type Response =
     | { readonly do: 'nothing' }
     | { readonly do: 'fight'; readonly within: number; readonly why: string }
     | { readonly do: 'retreat'; readonly distance: number; readonly why: string }
-    | { readonly do: 'shelter'; readonly why: string };
+    | { readonly do: 'shelter'; readonly why: string }
+    | { readonly do: 'withdraw'; readonly why: string };
 
 /** Past this, a monster is not yet the bot's business. */
 export const ALERT = 12;
@@ -44,6 +50,16 @@ export const HURT = 8;
 export const ARMED = 4;
 const FIGHT_REACH = 8;
 
+/**
+ * Out of what cannot be fought: dig in, or where that is no cover leave by a portal, or run. Digging
+ * in in the nether is a trap: netherrack keeps a fire going for ever, a ghast's fireball lights it,
+ * and the bot burns in its hole.
+ */
+function hide(situation: Situation, why: string): Response {
+    if (situation.world !== 'the_nether') return { do: 'shelter', why };
+    return situation.portal != null ? { do: 'withdraw', why } : { do: 'retreat', distance: BLAST + 9, why };
+}
+
 export function respond(situation: Situation): Response {
     const real = situation.threats.filter(threat => menaceOf(threat.kind).manner !== 'leave_alone');
     const coming = real.filter(threat => threat.distance <= HORIZON);
@@ -53,7 +69,7 @@ export function respond(situation: Situation): Response {
     const explosive = around.find(threat => menaceOf(threat.kind).manner === 'keep_away' && threat.distance <= BLAST);
     if (explosive) return { do: 'retreat', distance: BLAST + 5, why: `a ${explosive.kind} is ${Math.round(explosive.distance)} blocks away` };
 
-    if (situation.health < HURT && around.length > 0) return { do: 'shelter', why: `health is down to ${situation.health} with a ${around[0]?.kind} around` };
+    if (situation.health < HURT && around.length > 0) return hide(situation, `health is down to ${situation.health} with a ${around[0]?.kind} around`);
 
     const names = [...new Set(coming.map(threat => threat.kind))].join(', ');
     const load = coming.reduce((sum, threat) => sum + menaceOf(threat.kind).weight, 0);
@@ -62,7 +78,7 @@ export function respond(situation: Situation): Response {
     // More than can be handled is hidden from as soon as it is on its way: digging in takes a few
     // seconds, which are not there once they have arrived.
     if (load > capacity) {
-        return { do: 'shelter', why: situation.weapon < ARMED ? `${names} around and no weapon` : `${names} around: ${load} to take on, ${capacity} is what I can handle` };
+        return hide(situation, situation.weapon < ARMED ? `${names} around and no weapon` : `${names} around: ${load} to take on, ${capacity} is what I can handle`);
     }
     // What can be handled is left alone until it comes within reach; something that shoots is within reach from further off.
     const close = around.filter(threat => threat.distance <= (menaceOf(threat.kind).manner === 'ranged' ? ALERT : CLOSE));

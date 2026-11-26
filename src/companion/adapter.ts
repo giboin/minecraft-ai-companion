@@ -3,7 +3,8 @@
 import { Vec3 } from 'vec3';
 import * as skills from '../agent/library/skills.js';
 import * as world from '../agent/library/world.js';
-import { isHostile } from '../utils/mcdata.js';
+import { isHostile as isHostileByData } from '../utils/mcdata.js';
+import { HOSTILE_ANYWAY } from './threats.ts';
 import { runBrick } from './bricks/console.ts';
 import * as bricks from './bricks/index.ts';
 import { airToSpare, CLEARING, enforceCaution, HAZARD, installHands, lightAround, permitted } from './bricks/index.ts';
@@ -40,6 +41,8 @@ export interface AgentHandle {
     };
     isIdle(): boolean;
 }
+
+const isHostile = (entity: Parameters<typeof isHostileByData>[0]): boolean => isHostileByData(entity) || HOSTILE_ANYWAY.has(entity?.name ?? '');
 
 const NO_PICKUP_AFTER_GIVE_MS = 60_000;
 const MINUTES = { short: 3, long: 10, dig: 30, endless: -1 } as const;
@@ -115,6 +118,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         consume: item => act('eat', MINUTES.short, () => gestures.consume(bot, item)),
         collect: block => act('collect', MINUTES.short, () => skills.collectBlock(bot, block, 1)),
         surface: () => act('surface', MINUTES.short, () => gestures.surface(bot)),
+        cross: portal => act('cross', MINUTES.short, () => gestures.cross(bot, portal)),
         shelter: () => act('shelter', MINUTES.short, () => gestures.shelter(bot)),
         unshelter: () => act('unshelter', MINUTES.short, () => gestures.unshelter(bot)),
         fight: range => act('fight', MINUTES.short, () => skills.defendSelf(bot, range)),
@@ -307,8 +311,7 @@ export function createWorldView(agent: AgentHandle): WorldView {
         lightAt: position => lightAround(bot, position),
         whereabouts: position => {
             const at = position ? new Vec3(position.x, position.y, position.z) : bot.entity.position;
-            // Older servers say "minecraft:overworld", newer ones "overworld": one spelling for both.
-            const dimension = String(bot.game?.dimension ?? 'overworld').replace(/^minecraft:/, '');
+            const dimension = gestures.dimensionOf(bot);
             const biome = bot.blockAt(at)?.biome?.name;
             return { dimension, biome: biome && biome.length > 0 ? biome : null };
         },
@@ -316,7 +319,8 @@ export function createWorldView(agent: AgentHandle): WorldView {
             health: Math.round(bot.health),
             food: Math.round(bot.food),
             air: airToSpare(bot),
-            night: bot.time.timeOfDay >= 13000,
+            // Night is the overworld's: the other worlds have no day to wait for.
+            night: gestures.dimensionOf(bot) === 'overworld' && bot.time.timeOfDay >= 13000,
         }),
     };
 }

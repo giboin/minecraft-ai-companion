@@ -135,6 +135,8 @@ export function describeAction(action: Action, know: Knowledge): string {
         }
         case 'consume':
             return `eat ${action.item}`;
+        case 'cross':
+            return `cross a portal to ${action.dimension.replaceAll('_', ' ')}`;
         case 'give':
         case 'store':
             return `${action.op} ${action.item} x${action.count}`;

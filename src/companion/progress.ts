@@ -18,6 +18,7 @@ export const DEFAULT_LINES = {
     filling: 'Filling in, {count} blocks to go.',
     interrupted: 'Hold on, something came up.',
     sheltering: 'Monsters I cannot take on: I am digging in until they are gone.',
+    withdrawing: 'Monsters I cannot take on, and nowhere to dig in here: I am leaving through the portal.',
     resumed: 'Back to it.',
     done: 'Done: {task}.',
     blocked: 'I could not finish ({task}): {reason}.',
@@ -88,6 +89,8 @@ export function describeTask(task: Task): string {
             return `come to ${task.player}`;
         case 'goto':
             return `go to ${task.place}`;
+        case 'travel':
+            return `go to ${task.dimension.replaceAll('_', ' ')} through a portal`;
         case 'mark':
             return `remember this place as ${task.place}`;
         case 'locate':
@@ -232,6 +235,8 @@ export function activityAfter(activity: Activity | null, event: ExecutorEvent, n
             return { ...activity, doing: `${event.type}, ${event.remaining} blocks to go` };
         case 'sheltering':
             return { ...activity, held: 'dug in until the monsters around are gone' };
+        case 'withdrawing':
+            return { ...activity, held: 'leaving through the portal, away from monsters' };
         case 'interrupted':
             return { ...activity, held: 'dealing with something that came up' };
         case 'resumed': {
@@ -360,6 +365,9 @@ export class Progress {
                 break;
             case 'sheltering':
                 message = this.line('sheltering');
+                break;
+            case 'withdrawing':
+                message = this.line('withdrawing');
                 break;
             case 'resumed':
                 message = this.line('resumed');

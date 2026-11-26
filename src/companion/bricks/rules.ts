@@ -283,6 +283,21 @@ export const hazard: Rule = {
     },
 };
 
+/**
+ * What does not work, or kills, in the other worlds: a bed blows up where there is no night to sleep
+ * through (the nether and the end), and water poured in the nether only boils away, bucket wasted.
+ */
+export const elsewhere: Rule = {
+    name: 'elsewhere',
+    before(bot, act) {
+        const dimension = String(bot.game?.dimension ?? 'overworld').replace(/^minecraft:/, '');
+        if (dimension === 'overworld') return null;
+        if (act.kind === 'activate' && act.block.name.endsWith('_bed')) return `a bed blows up in ${dimension.replaceAll('_', ' ')}`;
+        const poured = (act.kind === 'place' || act.kind === 'activate' || act.kind === 'use') && bot.heldItem?.name === 'water_bucket';
+        return poured && dimension === 'the_nether' ? 'water boils away in the nether' : null;
+    },
+};
+
 // ---- farming -------------------------------------------------------------------------
 
 /** Clearing the ground where something was asked for: the plants in the way go with it. */
@@ -503,7 +518,7 @@ export const trample: Rule = {
 
 /** How far the bot lets itself fall, from the cell of its feet to the block it lands on. Three blocks do no harm. */
 export const MAX_DROP = 3;
-const AVOIDED = ['magma_block', 'cactus', 'sweet_berry_bush', 'campfire', 'soul_campfire', 'powder_snow', 'wither_rose'];
+const AVOIDED = ['magma_block', 'cactus', 'sweet_berry_bush', 'campfire', 'soul_campfire', 'powder_snow', 'wither_rose', 'fire', 'soul_fire'];
 
 /** Walk like someone who minds the fall: no long drop, no leap of faith into water, no jump over a gap, nothing that burns or stings underfoot. */
 export const carefulWalk: Rule = {
@@ -655,7 +670,7 @@ export const torch: Rule = {
 };
 
 /** The rules of caution, in the order they are asked. */
-export const CAUTION: readonly Rule[] = [reach, footing, flood, caveIn, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, breeders, hazard, carefulWalk, thrift, afloat, trample, wary, torch, replant];
+export const CAUTION: readonly Rule[] = [reach, footing, flood, caveIn, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, breeders, hazard, elsewhere, carefulWalk, thrift, afloat, trample, wary, torch, replant];
 
 let enforced = false;
 

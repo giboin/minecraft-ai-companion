@@ -71,6 +71,10 @@ export interface State {
     animals: Record<string, number>;
     /** True when a long search far from here was agreed to: what is scarce may then be gone after. */
     far?: boolean;
+    /** The world the bot is in: "overworld", "the_nether", "the_end". */
+    dimension: string;
+    /** Portals known in this world, nearest first: the ones in sight and the ones remembered. Only looked up for a goal that asks for another world. */
+    portals: Pos[];
 }
 
 /** A container the bot may take from: where it is, and what it held the last time it was opened. */
@@ -105,6 +109,8 @@ export type Atom =
     | { readonly kind: 'fed'; readonly min: number }
     /** Enough breath left. */
     | { readonly kind: 'breath'; readonly min: number }
+    /** The bot is in this world. */
+    | { readonly kind: 'in'; readonly dimension: string }
     /** Healthy enough, or out of reach of any hostile mob. */
     | { readonly kind: 'safe'; readonly health: number; readonly within: number }
     /** `count` of `item` handed to a player or put in a chest, counted in the ledger under `key`. */
@@ -162,6 +168,8 @@ export type Action =
     /** Brick 9, use what is in hand: eat. */
     | { readonly op: 'consume'; readonly item: string; readonly times: number }
     | { readonly op: 'surface' }
+    /** Walk into the portal at `portal` and come out in `dimension`. */
+    | { readonly op: 'cross'; readonly portal: Pos; readonly dimension: string }
     | { readonly op: 'fight'; readonly within: number }
     | { readonly op: 'flee'; readonly distance: number }
     /** Lead grown animals of a kind to a spot, their food in hand, until `total` of them stand there. */
@@ -331,6 +339,8 @@ export function holds(c: Condition, s: State, know: Knowledge): boolean {
             return s.food >= hungerTarget(c.min, s);
         case 'breath':
             return s.air >= c.min;
+        case 'in':
+            return s.dimension === c.dimension;
         case 'safe':
             return s.health >= c.health || threatsWithin(s, c.within).length === 0;
         case 'delivered':

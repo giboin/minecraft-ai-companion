@@ -800,3 +800,43 @@ test('a crafting table that is both workbench and furniture is not picked up and
     assert.ok([...game.placed.values()].includes('furnace') && [...game.placed.values()].includes('crafting_table'));
     void spot;
 });
+
+test('a portal in sight takes the bot to the nether, and the way back is remembered', async () => {
+    const { game, executor, reports, noted } = setup();
+    game.visible.add('nether_portal');
+    await executor.submit('replace', [{ type: 'travel', dimension: 'the_nether' }]);
+    await executor.settled();
+    assert.equal(game.dimension, 'the_nether');
+    assert.deepEqual(game.calls.filter(call => call === 'cross' || call === 'goTo'), ['goTo', 'cross']);
+    assert.deepEqual(reports().map(r => r.outcome), ['done']);
+    // The portal it used, and the one it came out of: both are places to come back to.
+    assert.equal(noted.filter(entry => entry.kind === 'nether_portal').length, 2);
+});
+
+test('a portal remembered, out of sight, is walked to first, and used again to come back', async () => {
+    const { game, executor, reports, places } = setup();
+    const portal = { x: 40, y: 64, z: 40 };
+    Object.assign(places, { known: (kind: string, dimension: string) => (kind === 'nether_portal' && dimension === 'overworld' ? [portal] : kind === 'nether_portal' ? [{ x: 5, y: 64, z: 5 }] : []) });
+    await executor.submit('replace', [{ type: 'travel', dimension: 'the_nether' }, { type: 'travel', dimension: 'overworld' }]);
+    await executor.settled();
+    assert.equal(game.dimension, 'overworld');
+    assert.deepEqual(game.calls.filter(call => call === 'cross' || call === 'goTo'), ['goTo', 'cross', 'goTo', 'cross']);
+    assert.deepEqual(reports().map(r => r.outcome), ['done', 'done']);
+});
+
+test('no portal known nor in sight: the trip is blocked, not guessed', async () => {
+    const { game, executor, reports } = setup();
+    await executor.submit('replace', [{ type: 'travel', dimension: 'the_nether' }]);
+    await executor.settled();
+    assert.equal(game.dimension, 'overworld');
+    assert.equal(reports()[0]?.outcome, 'blocked');
+});
+
+test('the end is not reached through a portal of the nether', async () => {
+    const { game, executor, reports } = setup();
+    game.visible.add('nether_portal');
+    await executor.submit('replace', [{ type: 'travel', dimension: 'the_end' }]);
+    await executor.settled();
+    assert.equal(game.dimension, 'overworld');
+    assert.equal(reports()[0]?.outcome, 'blocked');
+});

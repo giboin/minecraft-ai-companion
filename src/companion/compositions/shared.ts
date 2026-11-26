@@ -11,6 +11,9 @@ export type CompanionBot = BrickBot;
 export const { goals } = pathfinder;
 export const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
+/** The world the bot is in. Older servers say "minecraft:overworld", newer ones "overworld": one spelling for both. */
+export const dimensionOf = (bot: CompanionBot): string => String(bot.game?.dimension ?? 'overworld').replace(/^minecraft:/, '');
+
 export const SCAN_RANGE = 64;
 /** How far the crafting and smelting gestures look for their table or furnace (`craftingTableRange` in skills.js): perception asks with the same range. */
 export const STATION_RANGE = 16;

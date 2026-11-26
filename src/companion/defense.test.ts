@@ -124,3 +124,14 @@ test('a path goes round the monsters of the moment, and forgets those that have 
     bot.pathfinder.setMovements(movements as never);
     assert.equal(cost(8, 0), 0);
 });
+
+test('in the nether, a ghast is hidden from by leaving through a portal, never by digging in: netherrack burns', () => {
+    const nether = { world: 'the_nether', threats: [at('ghast', 15)] };
+    assert.equal(decide({ ...nether, portal: 30 }).do, 'withdraw');
+    // No portal to leave by: running, since a hole in burning ground is a grave.
+    assert.equal(decide({ ...nether, portal: null }).do, 'retreat');
+    // The overworld still digs in.
+    assert.equal(decide({ threats: [at('ghast', 15)] }).do, 'shelter');
+    // Hurt, and anything near, is the same.
+    assert.equal(decide({ world: 'the_nether', portal: 12, health: 5, threats: [at('hoglin', 5)] }).do, 'withdraw');
+});

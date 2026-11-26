@@ -22,7 +22,7 @@ export interface ValidationContext {
     /** Names that lead to a place as they are written: those known, and those the turn makes up to here. */
     readonly knownPlaces: readonly string[];
     /** The places as a player names them: "home" for the one base. Left out, only exact names are known. */
-    readonly places?: { find(name: string, position: Position, where: Whereabouts): PlaceFound };
+    readonly places?: { find(name: string, position: Position, where: Whereabouts): PlaceFound; known?(kind: string, dimension: string): readonly Position[] };
     /** True once the bot has dug a room it can light or fill. */
     readonly hasRoom: boolean;
     /** The patterns the bot was taught, by name. */
@@ -69,6 +69,9 @@ const unknownItem = (name: string, suggestions: readonly string[]): string =>
         ? `"${name}" is not an item. Closest names: ${suggestions.join(', ')}.`
         : `"${name}" is not an item. Use the English Minecraft item id, like "stone_pickaxe".`;
 
+/** The worlds a portal leads to, by the names a player gives them. */
+const WORLDS: Readonly<Record<string, string>> = { nether: 'the_nether', the_nether: 'the_nether', le_nether: 'the_nether', overworld: 'overworld', the_overworld: 'overworld', l_overworld: 'overworld' };
+
 const HERE = new Set(['', 'here', 'ici', 'la', 'there']);
 const AT_PLAYER = new Set(['player', 'me', 'moi', 'you', 'toi', 'your_feet', 'my_feet']);
 
@@ -87,7 +90,8 @@ function resolvePlace(name: string, context: ValidationContext): PlaceResolution
     const found: PlaceFound = context.places?.find(name, world.position(), where) ?? { kind: 'none', known: context.knownPlaces };
     if (found.kind === 'one') {
         if (found.dimension !== where.dimension) {
-            return { ok: false, unknown: false, error: `"${name}" is in ${found.dimension.replaceAll('_', ' ')} and I am in ${where.dimension.replaceAll('_', ' ')}: I cannot travel between dimensions yet. Send no task for it and tell the player so.` };
+            const there = found.dimension.replaceAll('_', ' ');
+            return { ok: false, unknown: false, error: `"${name}" is in ${there} and I am in ${where.dimension.replaceAll('_', ' ')}. Go there first with {"type":"goto","place":"${there}"} (through a portal), and only then to "${name}": send the second goto in a later answer, once I am there.` };
         }
         return { ok: true, place: found.key };
     }
@@ -564,6 +568,14 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
         case 'come':
             return player ? { type: 'come', player } : 'come needs a player to go to, and nobody is talking to me.';
         case 'goto': {
+            const world = WORLDS[placeKey(request.place)];
+            if (world !== undefined) {
+                const name = world.replaceAll('_', ' ');
+                if (context.world.whereabouts().dimension === world) return `I am already in ${name}. Send no task and say so.`;
+                const { result } = dryRun({ kind: 'in', dimension: world }, context.world, context.data, false, context.containers, context.places);
+                if (!result.ok) return `I know of no portal to ${name} that I can walk to from here (none in sight, none remembered in this world). Send no task: tell the player, and offer to build one if you were taught a pattern for it, or to be shown the way.`;
+                return { type: 'travel', dimension: world };
+            }
             const place = resolvePlace(request.place, context);
             return place.ok ? { type: 'goto', place: place.place } : place.error;
         }
