@@ -66,6 +66,8 @@ export function describeRecord(event: MonitorRecord): string | null {
             return `path ${event.goal}: ${event.ok ? 'ok' : `FAILED ${event.error ?? ''}`} (${event.took} ms)`;
         case 'deflect':
             return `struck a ${event.ball} ${event.distance} blocks away, towards ${event.at}`;
+        case 'kill':
+            return `a ${event.shooter} died ${event.after} ticks after a ball was sent back at it`;
         case 'ball':
             return `${event.ball} gone: came within ${event.closest}, ${event.blows} blow(s), ${event.lost} health lost`;
         case 'placed':

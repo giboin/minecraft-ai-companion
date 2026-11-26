@@ -1,5 +1,5 @@
 import type { Entity } from 'prismarine-entity';
-import type { Vec3 } from 'vec3';
+import { Vec3 } from 'vec3';
 import { trace } from '../bricks/trace.ts';
 import { type CompanionBot, dimensionOf } from './shared.ts';
 
@@ -23,6 +23,13 @@ const SHOOTERS: Readonly<Record<string, string>> = { fireball: 'ghast', small_fi
 const RETRY_TICKS = 4;
 /** The furthest a shooter is looked for. */
 const SHOOTER_RANGE = 100;
+/**
+ * Blocks a tick that a ball sent back flies at: it leaves at one and speeds up as it goes. Only used to
+ * guess how far ahead of a drifting shooter to aim.
+ */
+const RETURN_SPEED = 1.3;
+/** Ticks after a blow in which the death of the one aimed at is put down to it. */
+const KILL_WINDOW = 120;
 
 const installed = new WeakSet<object>();
 
@@ -61,15 +68,54 @@ interface Flight {
     name: string;
 }
 
+/** Where a shooter was, at which tick: its drift is read from two of these, the server gives no velocity for a walk. */
+interface Sample {
+    at: Vec3;
+    tick: number;
+    /** Blocks a tick, from the oldest sample still kept. */
+    drift: Vec3;
+}
+
 /** Strike the fireballs that fly at the bot, back at whoever shot them. Once per bot; only in the nether, where they are. */
 export function watchFireballs(bot: CompanionBot): void {
     if (installed.has(bot)) return;
     installed.add(bot);
     const flights = new Map<number, Flight>();
+    const drifts = new Map<number, Sample[]>();
+    /** The shooter last aimed at by a blow, and when: if it dies soon after, the blow killed it. */
+    let aimedAt: { id: number; name: string; tick: number } | null = null;
     let tick = 0;
+    bot.on('entityGone', (entity: Entity) => {
+        drifts.delete(entity.id);
+        if (aimedAt?.id === entity.id && tick - aimedAt.tick <= KILL_WINDOW) {
+            trace(bot, { type: 'kill', shooter: aimedAt.name, after: tick - aimedAt.tick });
+            aimedAt = null;
+        }
+    });
+    /** Where a shooter will be when a ball sent from `from` gets there: its drift, over the flight. */
+    const leadOf = (shooter: Entity, from: Vec3): Vec3 => {
+        const centre = shooter.position.offset(0, (shooter.height ?? 4) / 2, 0);
+        const track = drifts.get(shooter.id);
+        const sample = track?.[track.length - 1];
+        if (!sample) return centre;
+        return centre.plus(sample.drift.scaled(centre.distanceTo(from) / RETURN_SPEED));
+    };
     bot.on('physicsTick', () => {
         tick++;
         if (dimensionOf(bot) !== 'the_nether') return;
+        // Read how each shooter drifts, from where it was a little while ago.
+        for (const entity of Object.values(bot.entities)) {
+            if (entity.name !== 'ghast' && entity.name !== 'blaze') continue;
+            const track = drifts.get(entity.id) ?? [];
+            const last = track[track.length - 1];
+            if (last?.at.equals(entity.position)) continue;
+            const old = track[0];
+            const drift = old && tick > old.tick ? entity.position.minus(old.at).scaled(1 / (tick - old.tick)) : new Vec3(0, 0, 0);
+            track.push({ at: entity.position.clone(), tick, drift });
+            // About two seconds of history: enough to read a drift, short enough to follow a turn.
+            while (track.length > 1 && tick - (track[0]?.tick ?? tick) > 40) track.shift();
+            drifts.set(entity.id, track);
+        }
         const eye = bot.entity.position.offset(0, 1.62, 0);
         for (const ball of Object.values(bot.entities)) {
             if (!ball.name || SHOOTERS[ball.name] === undefined) continue;
@@ -86,10 +132,17 @@ export function watchFireballs(bot: CompanionBot): void {
             flight.closest = Math.min(flight.closest, distance);
             if (distance > AIM_FROM) continue;
             const shooter = shooterOf(bot, ball, heading);
-            if (shooter) void bot.lookAt(shooter.position.offset(0, (shooter.height ?? 4) / 2, 0), true);
+            if (shooter) {
+                // A ball goes the way the bot looks, but from where it is struck, not from the eyes: aim along
+                // the line from the ball to where the shooter will be, and look that way from here. Seen from
+                // thirty blocks off, the three blocks between eye and ball are a miss.
+                const target = leadOf(shooter, now);
+                void bot.lookAt(eye.plus(target.minus(now)), true);
+            }
             if (distance > STRIKE) continue;
             bot.attack(ball);
             flight.blows++;
+            if (shooter) aimedAt = { id: shooter.id, name: shooter.name ?? '', tick };
             trace(bot, { type: 'deflect', ball: ball.name, distance: Math.round(distance * 10) / 10, at: shooter ? `${shooter.name}@${Math.floor(shooter.position.x)},${Math.floor(shooter.position.y)},${Math.floor(shooter.position.z)}` : 'nobody' });
         }
         // A ball that is gone has landed, been struck away or burst: say how it went, once, when it came near.

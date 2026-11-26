@@ -46,7 +46,7 @@ test('a ball flying at the bot is struck when it comes within reach, the bot fac
     assert.ok(bot.struck.length >= 1, 'the ball was struck');
     // Struck while still in front of the bot, not after it had gone through.
     assert.ok(bot.struck.every(({ tick }) => tick >= 19 && tick <= 26), `struck at ticks ${bot.struck.map(s => s.tick)}`);
-    assert.ok(bot.aimed.length > 0 && bot.aimed.every(at => at.z > 30), 'faces the ghast');
+    assert.ok(bot.aimed.length > 0 && bot.aimed.every(at => at.z > 0 && at.y > 65 && Math.abs(at.x) < 1e-6), 'faces the ghast, along the line from the ball to it');
 });
 
 test('nothing is struck in the overworld, nor a ball flying away', () => {
