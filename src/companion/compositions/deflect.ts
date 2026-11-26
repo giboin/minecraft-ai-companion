@@ -28,6 +28,8 @@ const SHOOTER_RANGE = 100;
  * guess how far ahead of a drifting shooter to aim.
  */
 const RETURN_SPEED = 1.3;
+/** Ticks of a shooter's past its drift is read from. */
+const DRIFT_TICKS = 20;
 /** Ticks after a blow in which the death of the one aimed at is put down to it. */
 const KILL_WINDOW = 120;
 
@@ -112,8 +114,8 @@ export function watchFireballs(bot: CompanionBot): void {
             const old = track[0];
             const drift = old && tick > old.tick ? entity.position.minus(old.at).scaled(1 / (tick - old.tick)) : new Vec3(0, 0, 0);
             track.push({ at: entity.position.clone(), tick, drift });
-            // About two seconds of history: enough to read a drift, short enough to follow a turn.
-            while (track.length > 1 && tick - (track[0]?.tick ?? tick) > 40) track.shift();
+            // A second of history: enough to read a drift, short enough to follow a turn.
+            while (track.length > 1 && tick - (track[0]?.tick ?? tick) > DRIFT_TICKS) track.shift();
             drifts.set(entity.id, track);
         }
         const eye = bot.entity.position.offset(0, 1.62, 0);
