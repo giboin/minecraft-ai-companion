@@ -27,6 +27,14 @@ What is left to do, from play sessions.
   torchflower and pitcher plant (their seeds come from a sniffer), and whatever only grows with
   bone meal (flowers, moss): the bot has no use of bone meal at all.
 
+## World knowledge
+
+- Habitats (`scarce.ts`) still missing: the slime chunk for slimes (with the seed: go there, then dig
+  below y 40, which is `tunnel`'s job), emeralds by trading with a villager (no brick for trading),
+  and the biomes of the Nether, which the seed does not read (`shim_biome` is the overworld's only).
+- Without the seed, a search only sees the biomes of the loaded chunks (about 160 blocks): not tried
+  in a live game yet.
+
 ## Determinism and AI
 
 - Review where everything is fully deterministic and where AI could make things more natural or
