@@ -2,6 +2,7 @@ import { type Vec3, Vec3 as Vec3Class } from 'vec3';
 import pathfinder from 'mineflayer-pathfinder';
 import * as bricks from '../bricks/index.ts';
 import * as skills from '../../agent/library/skills.js';
+import { BIOME_HEIGHTS, inBiome } from '../scarce.ts';
 import type { Position } from '../types.ts';
 import { type CompanionBot, dimensionOf, NEIGHBOURS, SCAN_RANGE, blockInRange, entrances, goals, isLiquid, isUnderground, workable } from './shared.ts';
 
@@ -117,6 +118,35 @@ async function climbOut(bot: CompanionBot): Promise<void> {
         }
     }
     skills.log(bot, `Climbed ${climbed} step(s) by hand.`);
+}
+
+/** How far round the bot the biomes of the loaded chunks are sampled, and how far apart: a biome is wider than the step. */
+const BIOME_SCAN = 160;
+const BIOME_GRID = 16;
+
+/** The nearest spot of the loaded chunks whose biome's name holds one of the words, or null. The game tells a biome much further than a block is seen. */
+export function biomeNear(bot: CompanionBot, words: readonly string[]): Position | null {
+    const { x, z } = bot.entity.position;
+    let best: { at: Position; away: number } | null = null;
+    for (let dx = -BIOME_SCAN; dx <= BIOME_SCAN; dx += BIOME_GRID) {
+        for (let dz = -BIOME_SCAN; dz <= BIOME_SCAN; dz += BIOME_GRID) {
+            const away = Math.hypot(dx, dz);
+            if (best && away >= best.away) continue;
+            for (const y of BIOME_HEIGHTS) {
+                const biome = bot.blockAt(new Vec3Class(Math.floor(x + dx), y, Math.floor(z + dz)))?.biome?.name ?? null;
+                if (inBiome(biome, words)) {
+                    best = { at: { x: Math.floor(x + dx), y, z: Math.floor(z + dz) }, away };
+                    break;
+                }
+            }
+        }
+    }
+    return best?.at ?? null;
+}
+
+/** A deliberate walk starts the search afresh: the spiral goes on from where the bot stands, not from where it was. */
+export function restartSpiral(bot: CompanionBot): void {
+    spirals.delete(bot);
 }
 
 /** One hop of an outward spiral, cut short as soon as one of the blocks or animals is in range. */

@@ -360,6 +360,8 @@ export class Companion {
                 'system',
                 `LOCATED: the nearest ${spot.kind.replaceAll('_', ' ')} is at x ${spot.x}, z ${spot.z}${own}, about ${spot.away} blocks away${way}${spot.y !== undefined ? `, at y ${spot.y} (going down to it is digging: only when the player asks, with "y")` : ''}. The seed gives the spot${spot.y === undefined ? ', not the height of the ground,' : ''} and it is right only if the seed given in the interface is the world's.${spot.estimate ? ` NOT CERTAIN: ${spot.estimate}. The player was just told so in a line of its own: say it again in your own words when you tell them.` : ''}`,
             );
+        } else if (event.type === 'heading') {
+            void this.options.history.add('system', `HEADING: what is searched for lives in the nearest ${event.what.replaceAll('_', ' ')}, about ${event.away} blocks away to the ${event.way}${event.source === 'seed' ? ' (from the seed)' : ' (seen in the loaded land)'}. The bot is walking there to search from there; the player was told it is far.`);
         } else if (event.type === 'chest_opened') {
             // What the player pointed the bot at: what is in there, for the reply.
             void this.options.history.add('system', `CHEST: the ${event.block.replaceAll('_', ' ')} holds: ${chestContents(event.items)}.`);

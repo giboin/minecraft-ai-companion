@@ -24,6 +24,19 @@ export interface Scarce {
     readonly beyond?: string;
     /** For a creature: how tough it is. */
     readonly health?: number;
+    /** Where to head for when nothing of it is in sight: the engine's own reading of `where`, which is only words. */
+    readonly habitat?: Habitat;
+}
+
+/**
+ * What a far search heads for before it spirals. Either may be left out; both are hints, never promises:
+ * a search that finds neither goes on as a blind spiral.
+ */
+export interface Habitat {
+    /** Words each found in a biome's name ("jungle" is also sparse_jungle and bamboo_jungle): the nearest biome with one is headed for. */
+    readonly biomes?: readonly string[];
+    /** A structure the seed tools know (village, nether_fortress...), headed for only when the seed is known. */
+    readonly structure?: string;
 }
 
 const NO_END = 'I cannot get to the End yet';
@@ -80,24 +93,42 @@ const END_BLOCKS: readonly (string | readonly [kind: string, gives: ItemName])[]
     'dragon_head',
 ];
 
-const elsewhere = (blocks: typeof NETHER_BLOCKS, where: string, world: string, beyond?: string): Scarce[] =>
-    blocks.map(block => ({ kind: typeof block === 'string' ? block : block[0], item: typeof block === 'string' ? block : block[1], where, world, ...(beyond ? { beyond } : {}) }));
+const elsewhere = (blocks: typeof NETHER_BLOCKS, where: string, world: string, beyond?: string, habitat?: Habitat): Scarce[] =>
+    blocks.map(block => ({ kind: typeof block === 'string' ? block : block[0], item: typeof block === 'string' ? block : block[1], where, world, ...(beyond ? { beyond } : {}), ...(habitat ? { habitat } : {}) }));
+
+const VILLAGE: Habitat = { structure: 'village' };
+const JUNGLE: Habitat = { biomes: ['jungle'] };
+const FORTRESS: Habitat = { structure: 'nether_fortress' };
 
 export const SCARCE: readonly Scarce[] = [
-    { kind: 'carrots:ripe', item: 'carrot', where: 'the fields of a village' },
-    { kind: 'potatoes:ripe', item: 'potato', where: 'the fields of a village' },
-    { kind: 'beetroots:ripe', item: 'beetroot', where: 'the fields of a village' },
-    { kind: 'melon', item: 'melon_slice', where: 'a jungle' },
-    { kind: 'bamboo:ripe', item: 'bamboo', where: 'a jungle' },
+    { kind: 'carrots:ripe', item: 'carrot', where: 'the fields of a village', habitat: VILLAGE },
+    { kind: 'potatoes:ripe', item: 'potato', where: 'the fields of a village', habitat: VILLAGE },
+    { kind: 'beetroots:ripe', item: 'beetroot', where: 'the fields of a village', habitat: VILLAGE },
+    { kind: 'melon', item: 'melon_slice', where: 'a jungle', habitat: JUNGLE },
+    { kind: 'bamboo:ripe', item: 'bamboo', where: 'a jungle', habitat: JUNGLE },
     { kind: 'cave_vines:ripe', item: 'glow_berries', where: 'a lush cave, deep underground' },
-    { kind: 'cocoa:ripe', item: 'cocoa_beans', where: 'the trees of a jungle' },
-    { kind: 'slime', item: 'slime_ball', mob: true, health: 16, where: 'a swamp at night, or caves deep underground' },
-    { kind: 'nether_wart:ripe', item: 'nether_wart', where: 'a fortress in the Nether', world: 'the_nether' },
+    { kind: 'cocoa:ripe', item: 'cocoa_beans', where: 'the trees of a jungle', habitat: JUNGLE },
+    // The mountains' stone shows it high up, on the surface; it is not dug for.
+    { kind: 'emerald_ore', item: 'emerald', where: 'the mountains, high up', habitat: { biomes: ['windswept', 'peaks', 'slopes', 'meadow', 'grove', 'mountains', 'extreme_hills'] } },
+    { kind: 'slime', item: 'slime_ball', mob: true, health: 16, where: 'a swamp at night, or caves deep underground', habitat: { biomes: ['swamp'] } },
+    { kind: 'nether_wart:ripe', item: 'nether_wart', where: 'a fortress in the Nether', world: 'the_nether', habitat: FORTRESS },
     ...elsewhere(NETHER_BLOCKS, 'the Nether', 'the_nether'),
-    ...elsewhere(FORTRESS_BLOCKS, 'a fortress in the Nether', 'the_nether'),
-    ...elsewhere(BASTION_BLOCKS, 'a bastion in the Nether', 'the_nether'),
+    ...elsewhere(FORTRESS_BLOCKS, 'a fortress in the Nether', 'the_nether', undefined, FORTRESS),
+    ...elsewhere(BASTION_BLOCKS, 'a bastion in the Nether', 'the_nether', undefined, { structure: 'bastion_remnant' }),
     ...elsewhere(END_BLOCKS, 'the End', 'the_end', NO_END),
 ];
+
+/**
+ * The heights a biome is read at, by the seed and by the loaded chunks alike. The terrain is part of the climate since 1.18, so
+ * a peak is only a peak high up and the other biomes are read at the ground: the first of the two to match is the answer.
+ */
+export const BIOME_HEIGHTS = [64, 140] as const;
+
+/** The habitat of what a search looks for: the first of the kinds that has one. */
+export const habitatOf = (kinds: readonly string[]): Habitat | undefined => kinds.map(kind => scarceKind(kind)?.habitat).find(habitat => habitat !== undefined);
+
+/** Does a biome name hold one of the words of a habitat ("minecraft:" and capitals ignored)? */
+export const inBiome = (biome: string | null, words: readonly string[]): boolean => biome !== null && words.some(word => biome.toLowerCase().includes(word));
 
 export const scarceKind = (kind: string): Scarce | undefined => SCARCE.find(entry => entry.kind === kind);
 

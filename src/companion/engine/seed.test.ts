@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createSeed } from '../seed.ts';
+import { SCARCE } from '../scarce.ts';
 import { openWorld } from '../seed_wasm.ts';
 import { data, FakeContainers, FakeGame } from '../fake_game.ts';
 import type { Turn } from '../schema.ts';
@@ -195,4 +196,96 @@ test('what is certain is not marked an estimate', () => {
     const village = dungeonSeed().locate('village', { x: 0, z: 0 }, 6000)!;
     assert.equal(village.estimate, undefined);
     assert.equal(village.y, undefined);
+});
+
+// ---- a far search heads for where what it looks for lives ----
+
+const searchFor = (items: string[]): Extract<Turn['tasks'][number], { type: 'search' }> | never => ({ type: 'search', items, count: 1 }) as never;
+
+test('with the seed, a search for a slime goes straight to the nearest swamp, and says how far it is', async () => {
+    const seed = seedOf();
+    const { game, events, executor, outcomes } = setup(seed);
+    game.inv = { wooden_sword: 1 };
+    game.hiddenMobs.set('slime', 3);
+    const swamp = seed.biome(['swamp'], { x: 0, z: 0 }, 3000);
+    assert.ok(swamp, 'a swamp within 3000 blocks of the origin for seed 42');
+    await executor.submit('replace', [searchFor(['slime_ball']) as never]);
+    await executor.settled();
+    const heading = events.find(event => event.type === 'heading');
+    assert.ok(heading && heading.type === 'heading');
+    assert.equal(heading.source, 'seed');
+    assert.equal(heading.away, swamp.away);
+    assert.ok(game.calls.includes('goToColumn'));
+    // Walked to it, then looked around from there.
+    assert.ok(Math.hypot(game.here.x - swamp.x, game.here.z - swamp.z) <= 8);
+    assert.deepEqual(outcomes(), ['done']);
+});
+
+test('with the seed, a search for a carrot heads for the nearest village', async () => {
+    const { game, events, executor } = setup(seedOf());
+    game.hidden.set('carrots:ripe', 3);
+    await executor.submit('replace', [searchFor(['carrot']) as never]);
+    await executor.settled();
+    const heading = events.find(event => event.type === 'heading');
+    assert.ok(heading && heading.type === 'heading');
+    assert.equal(heading.what, 'village');
+});
+
+test('without the seed, a search heads for a biome the loaded land shows, and only then', async () => {
+    const { game, events, executor, outcomes } = setup(null);
+    game.hidden.set('melon', 3);
+    await executor.submit('replace', [searchFor(['melon_slice']) as never]);
+    await executor.settled();
+    // Nothing loaded shows a jungle: the blind spiral, no heading.
+    assert.ok(!events.some(event => event.type === 'heading'));
+    assert.ok(game.hops >= 3);
+    assert.deepEqual(outcomes(), ['done']);
+
+    const loaded = setup(null);
+    loaded.game.hidden.set('melon', 3);
+    loaded.game.biomes = [{ name: 'sparse_jungle', at: { x: 300, y: 70, z: 0 } }];
+    await loaded.executor.submit('replace', [searchFor(['melon_slice']) as never]);
+    await loaded.executor.settled();
+    const heading = loaded.events.find(event => event.type === 'heading');
+    assert.ok(heading && heading.type === 'heading');
+    assert.equal(heading.source, 'chunks');
+    assert.ok(loaded.game.calls.includes('goToColumn'));
+});
+
+test('a biome that is already around the bot is no heading: the search starts where it stands', async () => {
+    const { game, events, executor } = setup(null);
+    game.hidden.set('melon', 3);
+    game.biome = 'jungle';
+    await executor.submit('replace', [searchFor(['melon_slice']) as never]);
+    await executor.settled();
+    assert.ok(!events.some(event => event.type === 'heading'));
+});
+
+test('the nearest biome of the seed is one, at the spot it gives', () => {
+    const tools = openWorld(42n, '1.21.1')!;
+    const seed = createSeed(42n, tools);
+    for (const word of ['swamp', 'jungle', 'desert']) {
+        const spot = seed.biome([word], { x: 0, z: 0 }, 3000);
+        assert.ok(spot, word);
+        assert.ok(spot.kind.includes(word), spot.kind);
+        assert.ok([64, 140].some(y => tools.biomeAt(spot.x, y, spot.z)?.includes(word)));
+    }
+    // A radius too small for any: none, not a far one.
+    assert.equal(seed.biome(['mushroom'], { x: 0, z: 0 }, 100), null);
+});
+
+test('every biome word of a habitat is part of the name of some biome of the game', () => {
+    const tools = openWorld(42n, '1.21.1')!;
+    // Every biome the library knows, found by sampling a wide grid of the world: a word that matches none is a typo.
+    const names = new Set<string>();
+    for (let x = -6000; x <= 6000; x += 250) for (let z = -6000; z <= 6000; z += 250) for (const y of [64, 140]) names.add(tools.biomeAt(x, y, z) ?? '');
+    for (const rare of SCARCE) {
+        for (const word of rare.habitat?.biomes ?? []) {
+            // Old names (mountains, extreme_hills) are for versions before 1.18: they match nothing in the newer ones, and are there on purpose.
+            if (['mountains', 'extreme_hills'].includes(word)) continue;
+            assert.ok([...names].some(name => name.includes(word)), `${rare.kind}: no biome called like "${word}" (saw ${[...names].join(', ')})`);
+        }
+        const structure = rare.habitat?.structure;
+        if (structure) assert.ok(tools.kinds.some(kind => kind.name === structure), `${rare.kind}: no structure "${structure}"`);
+    }
 });

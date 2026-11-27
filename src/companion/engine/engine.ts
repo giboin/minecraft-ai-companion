@@ -10,11 +10,11 @@ import { PEN_REACH } from '../livestock.ts';
 import { CROPS } from '../crops.ts';
 import { menaceOf } from '../threats.ts';
 import { ALERT, ARMED, HORIZON, respond, type Response, type Situation } from '../defense.ts';
-import { FAR_HOPS } from '../scarce.ts';
+import { FAR_HOPS, habitatOf, inBiome } from '../scarce.ts';
 import { chooseSite, CLEAR_LIMIT, terrainCells } from '../site.ts';
 import { INSIDE, OUTSIDE } from '../types.ts';
 import { CONTAINER_BLOCKS, PLACE_RADIUS, PLAYER_RADIUS } from '../chests.ts';
-import { LOCATE_RADIUS } from '../seed.ts';
+import { BIOME_RADIUS, compass, LOCATE_RADIUS } from '../seed.ts';
 import type {
     AccessRule,
     BuildLocation,
@@ -97,6 +97,10 @@ const MAX_TUNNEL_STRETCHES = 48;
 /** Stretches in a row that could not enter a single cell: one per way to turn, then the rock wins. */
 const MAX_STUCK_STRETCHES = 4;
 const ARRIVAL_DISTANCE = 4;
+/** Nearer than this, a habitat is just where the search spirals to: no walk of its own, nothing to announce. */
+const HEADING_MIN = 60;
+/** How many times a search heads for its habitat: a spot that is not quite in the biome is not walked to for ever. */
+const MAX_HEADINGS = 3;
 /** What digging leaves in the bags and that fills a hole without falling or flowing. */
 const FILLERS = /^(cobblestone|dirt|stone|deepslate|cobbled_deepslate|granite|diorite|andesite|tuff|netherrack)$/;
 
@@ -865,6 +869,42 @@ export class Engine {
     }
 
     /**
+     * Before a far search spirals, head for where what it looks for lives (its habitat, a line of scarce.ts): a structure or a
+     * biome of the seed when it is known, else a biome in the loaded chunks, which the game tells further than a block is seen.
+     * 'none' when there is nowhere to head for (already there, no habitat, nothing in the loaded land): the spiral goes on, and looks
+     * again at the next hop. 'nowhere' when the seed itself found nothing: asking it costs seconds, and the answer does not change.
+     */
+    private async headForHabitat(kinds: readonly string[], subject: string, run: Run): Promise<Verdict | 'none' | 'nowhere' | 'went'> {
+        const habitat = habitatOf(kinds);
+        if (!habitat) return 'none';
+        const { seed, world } = this.deps;
+        const here = world.position();
+        const { dimension, biome } = world.whereabouts();
+        if (inBiome(biome, habitat.biomes ?? [])) return 'none';
+        let found: { what: string; x: number; z: number; source: 'seed' | 'chunks' } | null = null;
+        if (seed && habitat.structure) {
+            const spot = seed.locate(habitat.structure, here, LOCATE_RADIUS, dimension);
+            if (spot && spot.dimension === dimension) found = { what: spot.kind, x: spot.x, z: spot.z, source: 'seed' };
+        }
+        // The biomes the seed reads are the overworld's.
+        if (!found && habitat.biomes && dimension === 'overworld') {
+            const spot = seed?.biome(habitat.biomes, here, BIOME_RADIUS);
+            if (spot) found = { what: spot.kind, x: spot.x, z: spot.z, source: 'seed' };
+            else if (!seed) {
+                const at = world.biomeNear(habitat.biomes);
+                if (at) found = { what: habitat.biomes.join(' or '), x: at.x, z: at.z, source: 'chunks' };
+            }
+        }
+        if (!found) return seed ? 'nowhere' : 'none';
+        const away = Math.round(Math.hypot(found.x - here.x, found.z - here.z));
+        // Close enough to be walked to as part of the search itself: nothing to announce.
+        if (away <= HEADING_MIN) return 'none';
+        this.deps.emit({ type: 'heading', what: found.what, x: found.x, z: found.z, away, way: compass(found.x - here.x, found.z - here.z), source: found.source });
+        const arrived = await this.walkToColumn(found, subject, run);
+        return arrived === 'done' ? 'went' : arrived;
+    }
+
+    /**
      * A long walk to a spot known by x and z: legs, each as far as the loaded world lets the
      * path-finder see. Given up when three legs in a row gain next to nothing.
      */
@@ -1398,6 +1438,7 @@ export class Engine {
         const failures = new Map<string, number>();
         let hops = 0;
         let stuckStretches = 0;
+        let headings = 0;
         let litAt = '';
         /** The order the bot is working in: kept from one gesture to the next (see keepCourse). */
         let course: readonly Action[] = [];
@@ -1473,6 +1514,17 @@ export class Engine {
                 const subject = sought ?? (wanted && 'item' in wanted ? wanted.item : (options.subject ?? 'it'));
                 const scouting = first.op === 'explore' && first.key !== null;
                 const searchFor = lookingFor(first, goal, state, this.know);
+                // A far search goes where what it looks for lives before it spirals (see headForHabitat).
+                if (this.far && searchFor.level === null && headings < MAX_HEADINGS) {
+                    const headed = await this.headForHabitat(searchFor.kinds, subject, run);
+                    if (headed === 'went') {
+                        headings++;
+                        await this.sleep(STEP_PAUSE_MS);
+                        continue;
+                    }
+                    if (headed === 'nowhere') headings = MAX_HEADINGS;
+                    else if (headed !== 'none') return headed;
+                }
                 // Going down to the right level takes several stretches before the search proper begins.
                 const stretches = searchFor.level === null ? (this.far ? FAR_HOPS : MAX_EXPLORE_HOPS) : MAX_TUNNEL_STRETCHES;
                 if (!scouting && hops >= stretches) return blocked('not_found', subject);

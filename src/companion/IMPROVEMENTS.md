@@ -16,6 +16,8 @@ What is left to do, from play sessions.
 - A block nobody finds lying around (a skeleton skull, a shulker box) is looked for on foot: the
   game data only says that breaking one gives it, so the plan is to explore until one is in sight.
   `scarce.ts` covers what the Nether and the End alone hold, not what is only ever crafted or dropped.
+- Taking logs from the houses of a village: seen in a play session, nothing forbids it. A rule of
+  caution, or expected?
 
 
 ## Gameplay coverage
@@ -24,17 +26,8 @@ What is left to do, from play sessions.
 - Crops not grown yet: kelp (under water), the fungi and vines of the Nether, chorus (the End),
   torchflower and pitcher plant (their seeds come from a sniffer), and whatever only grows with
   bone meal (flowers, moss): the bot has no use of bone meal at all.
-- Taking logs from the houses of a village: seen in a play session, nothing forbids it. A rule of
-  caution, or expected?
-
-## World knowledge
-
-- Knowledge, available on request, of where a resource is most likely to be found: slime in a
-  swamp at full moon, or in a slime chunk if a seed reader is available; emeralds in mountains,
-  or by trading; diamonds, redstone and lava from a given layer down; and so on.
 
 ## Determinism and AI
 
-- Use tools (can extend memory for chests for example, can call an other llm to code complex patterns, can search for seed explorer, ... (the wiki is done: `reference.ts`)) 
 - Review where everything is fully deterministic and where AI could make things more natural or
   customisable, without bringing abnormal behaviours.

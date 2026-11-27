@@ -176,6 +176,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
                 const from = bot.entity.position.clone();
                 await gestures.walk(bot, { column: { x, z }, within }, bricks.LIGHT_FOOTED);
                 if (!bot.interrupt_code && bot.entity.position.distanceTo(from) < LEG_PROGRESS) await gestures.walk(bot, { column: { x, z }, within }, bricks.DETERMINED);
+                gestures.restartSpiral(bot);
             }),
         follow: player =>
             act('follow', MINUTES.endless, async () => {
@@ -331,6 +332,7 @@ export function createWorldView(agent: AgentHandle): WorldView {
             const biome = bot.blockAt(at)?.biome?.name;
             return { dimension, biome: biome && biome.length > 0 ? biome : null };
         },
+        biomeNear: words => gestures.biomeNear(bot, words),
         vitals: () => ({
             health: Math.round(bot.health),
             food: Math.round(bot.food),

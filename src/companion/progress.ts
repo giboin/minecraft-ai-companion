@@ -20,6 +20,7 @@ export const DEFAULT_LINES = {
     sheltering: 'Monsters I cannot take on: I am digging in until they are gone.',
     withdrawing: 'Monsters I cannot take on, and nowhere to dig in here: I am leaving through the portal.',
     resumed: 'Back to it.',
+    heading: 'The nearest {place} is about {away} blocks {way}: a long way, but that is where to look, so I am going.',
     done: 'Done: {task}.',
     blocked: 'I could not finish ({task}): {reason}.',
     refused: 'I cannot do that.',
@@ -243,6 +244,8 @@ export function activityAfter(activity: Activity | null, event: ExecutorEvent, n
             const { held: _held, ...rest } = activity;
             return rest;
         }
+        case 'heading':
+            return { ...activity, doing: `walking to the nearest ${readable(event.what)}, to search there` };
         case 'chest_opened':
         case 'located':
             return activity;
@@ -354,6 +357,11 @@ export class Progress {
             case 'exploring':
                 message = this.line('exploring');
                 break;
+            case 'heading':
+                // Said whatever was said a moment ago: it is the warning that this is a long way.
+                this.touch();
+                this.say(this.line('heading', { place: readable(event.what), away: String(event.away), way: `to the ${event.way}` }));
+                return;
             case 'digging':
             case 'building':
             case 'lighting':

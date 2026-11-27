@@ -5,6 +5,7 @@
 // Slime chunks are worked out here, exactly, as the game does. The structures (villages,
 // fortresses...) need the biomes, which only the world generator of the game can tell: they come
 // from a module of their own (see the Seed port in types.ts) that plugs into the same port.
+import { BIOME_HEIGHTS } from './scarce.ts';
 import type { Structures } from './seed_wasm.ts';
 import type { Seed, SeedSpot } from './types.ts';
 
@@ -104,6 +105,44 @@ export function nearestSlimeChunk(seed: bigint, near: { readonly x: number; read
     return best;
 }
 
+/** Between two samples of the biomes: a biome is far wider than this, a ring of samples cannot step over one. */
+const BIOME_STEP = 48;
+/** How far a biome is looked for: each sample costs the world generator some noise, and rings of them add up. */
+export const BIOME_RADIUS = 3000;
+/**
+ * The nearest biome whose name holds one of the words, looked for ring by ring round a spot on a grid of `BIOME_STEP`
+ * blocks, up to `radius`. A ring is looked at whole, so the spot given is the nearest of its ring, and the next
+ * rings are not looked at.
+ */
+export function nearestBiome(biomeAt: (x: number, y: number, z: number) => string | null, words: readonly string[], near: { readonly x: number; readonly z: number }, radius: number): SeedSpot | null {
+    const wanted = words.map(word => word.toLowerCase());
+    const matches = (x: number, z: number): string | null => {
+        for (const y of BIOME_HEIGHTS) {
+            const name = biomeAt(x, y, z);
+            if (name !== null && wanted.some(word => name.toLowerCase().includes(word))) return name;
+        }
+        return null;
+    };
+    const rings = Math.ceil(radius / BIOME_STEP);
+    const home = { x: Math.round(near.x / BIOME_STEP) * BIOME_STEP, z: Math.round(near.z / BIOME_STEP) * BIOME_STEP };
+    for (let ring = 0; ring <= rings; ring++) {
+        let best: SeedSpot | null = null;
+        for (let dx = -ring; dx <= ring; dx++) {
+            for (let dz = -ring; dz <= ring; dz++) {
+                if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
+                const x = home.x + dx * BIOME_STEP;
+                const z = home.z + dz * BIOME_STEP;
+                const away = Math.hypot(x - near.x, z - near.z);
+                if (away > radius || (best && away >= best.away)) continue;
+                const name = matches(x, z);
+                if (name !== null) best = { kind: name, x, z, dimension: 'overworld', away: Math.round(away) };
+            }
+        }
+        if (best) return best;
+    }
+    return null;
+}
+
 /** Nether blocks to a block of the overworld. */
 const NETHER_SCALE = 8;
 const SLIME = 'slime_chunk';
@@ -146,5 +185,7 @@ export function createSeed(seed: bigint, structures: Structures | null = null): 
             const estimate = ESTIMATES[kind];
             return { kind, x: found.x, z: found.z, dimension, away: Math.round(away), ...(found.y !== undefined ? { y: found.y } : {}), ...(estimate ? { estimate } : {}) };
         },
+        // The biomes are the overworld's: the nether and the end have their own, which the library does not read.
+        biome: (words, near, radius) => (structures ? nearestBiome((x, y, z) => structures.biomeAt(x, y, z), words, near, radius) : null),
     };
 }

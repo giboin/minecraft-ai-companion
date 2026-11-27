@@ -325,6 +325,8 @@ export type TaskReport =
 export type ExecutorEvent =
     /** The seed told where the nearest of a kind is: for the player to be told. */
     | { readonly type: 'located'; readonly spot: SeedSpot }
+    /** A far search heads for where what it looks for lives, before it looks: `what` is the biome or structure, `source` how it was found. */
+    | { readonly type: 'heading'; readonly what: string; readonly x: number; readonly z: number; readonly away: number; readonly way: string; readonly source: 'seed' | 'chunks' }
     /** A chest the player pointed at was opened: what it holds now, for the player to be told. */
     | { readonly type: 'chest_opened'; readonly block: string; readonly items: Readonly<Record<string, number>> }
     | { readonly type: 'task_started'; readonly task: Task }
@@ -490,6 +492,11 @@ export interface WorldView {
     lightAt(position: Position): number | null;
     /** The dimension and the biome of a position (of the bot when left out). */
     whereabouts(position?: Position): Whereabouts;
+    /**
+     * The nearest spot, in the loaded chunks, whose biome's name holds one of these words; null when none is loaded.
+     * The game tells a biome far beyond the distance at which a block is seen: it is what a search heads for.
+     */
+    biomeNear(words: readonly string[]): Position | null;
 }
 
 export interface Vitals {
@@ -615,6 +622,12 @@ export interface Seed {
      * another dimension is looked for around the same place, a nether block being eight of the overworld.
      */
     locate(kind: string, near: { readonly x: number; readonly z: number }, radius: number, from?: string): SeedSpot | null;
+    /**
+     * The nearest biome of the overworld whose name holds one of these words, within `radius` blocks of a spot; null when there
+     * is none, or when the seed tools cannot read biomes. Worked out from the seed, so it needs no loaded chunk. The spot is
+     * the first one found of that biome, near enough to head for: biomes are hundreds of blocks wide.
+     */
+    biome(words: readonly string[], near: { readonly x: number; readonly z: number }, radius: number): SeedSpot | null;
 }
 
 /** Where the places the engine names (`mark`, the marks of a pattern) are kept. */

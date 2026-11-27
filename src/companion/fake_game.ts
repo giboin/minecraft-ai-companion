@@ -1,6 +1,7 @@
 // Test double for the game: no Minecraft server, just the state the companion observes.
 import { knowledgeOf } from './engine/knowledge.ts';
 import { cropKind } from './crops.ts';
+import { inBiome } from './scarce.ts';
 import { createGameData } from './game_data.ts';
 import type { PlannedCell } from './shapes.ts';
 import { itemsOf, mayTake, withOpened, withPlaced } from './chests.ts';
@@ -570,7 +571,14 @@ export class FakeGame implements Skills, WorldView {
     dimension = 'overworld';
     biome: string | null = 'plains';
     whereabouts() {
-        return { dimension: this.dimension, biome: this.biome };
+        // Standing within a few blocks of a spot of `biomes` is being in that biome.
+        const inside = this.biomes.find(spot => Math.hypot(spot.at.x - this.here.x, spot.at.z - this.here.z) <= 24);
+        return { dimension: this.dimension, biome: inside?.name ?? this.biome };
+    }
+    /** Where the loaded chunks hold a biome, by name, set by a test of a search that heads for one. */
+    biomes: { readonly name: string; readonly at: Position }[] = [];
+    biomeNear(words: readonly string[]): Position | null {
+        return this.biomes.find(spot => inBiome(spot.name, words))?.at ?? null;
     }
     vitals() {
         return { health: this.health, food: this.hunger, air: this.air, night: this.night };
