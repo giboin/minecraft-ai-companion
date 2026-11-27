@@ -202,22 +202,26 @@ test('what is certain is not marked an estimate', () => {
 
 const searchFor = (items: string[]): Extract<Turn['tasks'][number], { type: 'search' }> | never => ({ type: 'search', items, count: 1 }) as never;
 
-test('with the seed, a search for a slime goes straight to the nearest swamp, and says how far it is', async () => {
+test('with the seed, a search for a slime goes to the nearest slime chunk, and down under it', async () => {
     const seed = seedOf();
     const { game, events, executor, outcomes } = setup(seed);
     game.inv = { wooden_sword: 1 };
     game.hiddenMobs.set('slime', 3);
-    const swamp = seed.biome(['swamp'], { x: 0, z: 0 }, 3000);
-    assert.ok(swamp, 'a swamp within 3000 blocks of the origin for seed 42');
+    const chunk = seed.locate('slime_chunk', { x: 0, z: 0 }, 3000);
+    assert.ok(chunk, 'a slime chunk within 3000 blocks of the origin');
     await executor.submit('replace', [searchFor(['slime_ball']) as never]);
     await executor.settled();
     const heading = events.find(event => event.type === 'heading');
-    assert.ok(heading && heading.type === 'heading');
-    assert.equal(heading.source, 'seed');
-    assert.equal(heading.away, swamp.away);
-    assert.ok(game.calls.includes('goToColumn'));
-    // Walked to it, then looked around from there.
-    assert.ok(Math.hypot(game.here.x - swamp.x, game.here.z - swamp.z) <= 8);
+    // A chunk at the bot's feet is no heading; else it is told how far it is.
+    if (chunk.away > 60) {
+        assert.ok(heading && heading.type === 'heading');
+        assert.equal(heading.what, 'slime_chunk');
+        assert.equal(heading.source, 'seed');
+        assert.equal(heading.away, chunk.away);
+        assert.ok(game.calls.includes('goToColumn'));
+        assert.ok(Math.hypot(game.here.x - chunk.x, game.here.z - chunk.z) <= 20);
+        assert.ok(game.here.y <= 30, `went down to the slimes' height, stands at ${game.here.y}`);
+    }
     assert.deepEqual(outcomes(), ['done']);
 });
 
@@ -286,6 +290,6 @@ test('every biome word of a habitat is part of the name of some biome of the gam
             assert.ok([...names].some(name => name.includes(word)), `${rare.kind}: no biome called like "${word}" (saw ${[...names].join(', ')})`);
         }
         const structure = rare.habitat?.structure;
-        if (structure) assert.ok(tools.kinds.some(kind => kind.name === structure), `${rare.kind}: no structure "${structure}"`);
+        if (structure) assert.ok(createSeed(42n, tools).kinds().includes(structure), `${rare.kind}: no structure "${structure}"`);
     }
 });

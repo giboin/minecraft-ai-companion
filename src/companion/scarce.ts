@@ -37,6 +37,8 @@ export interface Habitat {
     readonly biomes?: readonly string[];
     /** A structure the seed tools know (village, nether_fortress...), headed for only when the seed is known. */
     readonly structure?: string;
+    /** A height to go down to once at the structure's column, for what only lives underground (a slime chunk's slimes, below 40). */
+    readonly below?: number;
 }
 
 const NO_END = 'I cannot get to the End yet';
@@ -110,7 +112,7 @@ export const SCARCE: readonly Scarce[] = [
     { kind: 'cocoa:ripe', item: 'cocoa_beans', where: 'the trees of a jungle', habitat: JUNGLE },
     // The mountains' stone shows it high up, on the surface; it is not dug for.
     { kind: 'emerald_ore', item: 'emerald', where: 'the mountains, high up', habitat: { biomes: ['windswept', 'peaks', 'slopes', 'meadow', 'grove', 'mountains', 'extreme_hills'] } },
-    { kind: 'slime', item: 'slime_ball', mob: true, health: 16, where: 'a swamp at night, or caves deep underground', habitat: { biomes: ['swamp'] } },
+    { kind: 'slime', item: 'slime_ball', mob: true, health: 16, where: 'a swamp at night, or caves deep underground', habitat: { structure: 'slime_chunk', below: 30, biomes: ['swamp'] } },
     { kind: 'nether_wart:ripe', item: 'nether_wart', where: 'a fortress in the Nether', world: 'the_nether', habitat: FORTRESS },
     ...elsewhere(NETHER_BLOCKS, 'the Nether', 'the_nether'),
     ...elsewhere(FORTRESS_BLOCKS, 'a fortress in the Nether', 'the_nether', undefined, FORTRESS),

@@ -901,7 +901,14 @@ export class Engine {
         if (away <= HEADING_MIN) return 'none';
         this.deps.emit({ type: 'heading', what: found.what, x: found.x, z: found.z, away, way: compass(found.x - here.x, found.z - here.z), source: found.source });
         const arrived = await this.walkToColumn(found, subject, run);
-        return arrived === 'done' ? 'went' : arrived;
+        if (arrived !== 'done') return arrived;
+        // What only lives underground (slimes of a slime chunk): the way down is dug from the column, as `locate` does when told a height.
+        if (habitat.below !== undefined && found.what === habitat.structure && world.position().y > habitat.below) {
+            const at = world.position();
+            const inside = await this.pursue({ kind: 'near', to: { pos: { x: Math.round(at.x), y: habitat.below, z: Math.round(at.z) } }, within: ARRIVAL_DISTANCE }, run, { subject });
+            if (inside !== 'done') return inside;
+        }
+        return 'went';
     }
 
     /**
