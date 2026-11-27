@@ -74,6 +74,22 @@ describe('watchdog', () => {
         assert.deepEqual(warned, [...Array<string>(5).fill('long_walk'), 'no_progress']);
     });
 
+    it('does not call a long walk to a known place no progress while it comes closer to it', () => {
+        const dog = new Watchdog();
+        dog.observe({ type: 'task_started', task }, 0);
+        dog.observe({ type: 'heading', what: 'jungle', x: 1000, z: 0, away: 1000, way: 'east', source: 'seed' }, 0);
+        let warned: string[] = [];
+        for (let t = 0; t <= 400_000; t += 10_000) warned = [...warned, ...codes(dog.sample(sample(t, t / 1000, { walking: true })))];
+        assert.ok(!warned.includes('no_progress'));
+        // And one that goes round in circles is still caught.
+        const lost = new Watchdog();
+        lost.observe({ type: 'task_started', task }, 0);
+        lost.observe({ type: 'heading', what: 'jungle', x: 1000, z: 0, away: 1000, way: 'east', source: 'seed' }, 0);
+        warned = [];
+        for (let t = 0; t <= 400_000; t += 10_000) warned = [...warned, ...codes(lost.sample(sample(t, 0, { walking: true })))];
+        assert.ok(warned.includes('no_progress'));
+    });
+
     it('does not call it no progress while the bags fill up, however long the gesture', () => {
         const dog = new Watchdog();
         dog.observe({ type: 'task_started', task }, 0);

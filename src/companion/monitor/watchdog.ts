@@ -104,6 +104,9 @@ interface Repeats {
     warnedAt: number;
 }
 
+/** How much closer to where it is heading counts as getting somewhere. */
+const HEADING_GAIN = 20;
+
 const far = (a: Position, b: Position) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const where = (at: Position) => `${at.x},${at.y},${at.z}`;
 
@@ -113,6 +116,8 @@ export class Watchdog {
     private anchor: Position | null = null;
     private lastAdvance = 0;
     private lastProgress = 0;
+    /** Where a far search announced it is walking to, and how far it was the last time it came closer: a walk is progress while it shortens. */
+    private heading: { readonly x: number; readonly z: number; left: number } | null = null;
     private carried: number | null = null;
     private stuckWarned = false;
     private noProgressWarned = false;
@@ -153,6 +158,7 @@ export class Watchdog {
         }
         switch (event.type) {
             case 'task_started':
+                this.heading = null;
                 this.restart(now);
                 break;
             case 'task_finished': {
@@ -165,6 +171,9 @@ export class Watchdog {
             }
             case 'step_started':
                 this.advanced(now);
+                break;
+            case 'heading':
+                this.heading = { x: event.x, z: event.z, left: event.away };
                 break;
             case 'progress':
             case 'building':
@@ -236,6 +245,14 @@ export class Watchdog {
         if (sample.carried !== undefined) {
             if (this.carried !== null && sample.carried > this.carried) this.gained(now);
             this.carried = sample.carried;
+        }
+        if (this.busy && this.heading) {
+            // The goal is known, so a walk to it says how far it has come: every stretch gained counts, however long the walk.
+            const left = Math.hypot(this.heading.x - sample.at.x, this.heading.z - sample.at.z);
+            if (this.heading.left - left >= HEADING_GAIN) {
+                this.heading.left = left;
+                this.gained(now);
+            }
         }
         if (this.busy) {
             // Where it stood when the last gesture was heard: the first sample after it.
