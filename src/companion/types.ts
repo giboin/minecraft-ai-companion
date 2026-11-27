@@ -623,11 +623,11 @@ export interface Seed {
      */
     locate(kind: string, near: { readonly x: number; readonly z: number }, radius: number, from?: string): SeedSpot | null;
     /**
-     * The nearest biome of the overworld whose name holds one of these words, within `radius` blocks of a spot; null when there
+     * The nearest biome of a dimension (the overworld's when left out) whose name holds one of these words, within `radius` blocks of a spot; null when there
      * is none, or when the seed tools cannot read biomes. Worked out from the seed, so it needs no loaded chunk. The spot is
      * the first one found of that biome, near enough to head for: biomes are hundreds of blocks wide.
      */
-    biome(words: readonly string[], near: { readonly x: number; readonly z: number }, radius: number): SeedSpot | null;
+    biome(words: readonly string[], near: { readonly x: number; readonly z: number }, radius: number, dimension?: string): SeedSpot | null;
 }
 
 /** Where the places the engine names (`mark`, the marks of a pattern) are kept. */

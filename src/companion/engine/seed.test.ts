@@ -283,8 +283,14 @@ test('every biome word of a habitat is part of the name of some biome of the gam
     // Every biome the library knows, found by sampling a wide grid of the world: a word that matches none is a typo.
     const names = new Set<string>();
     for (let x = -6000; x <= 6000; x += 250) for (let z = -6000; z <= 6000; z += 250) for (const y of [64, 140]) names.add(tools.biomeAt(x, y, z) ?? '');
+    const nether = new Set<string>();
+    for (let x = -3000; x <= 3000; x += 100) for (let z = -3000; z <= 3000; z += 100) nether.add(tools.biomeAt(x, 64, z, 'the_nether') ?? '');
     for (const rare of SCARCE) {
         for (const word of rare.habitat?.biomes ?? []) {
+            if (rare.world === 'the_nether') {
+                assert.ok([...nether].some(name => name.includes(word)), `${rare.kind}: no biome of the Nether called like "${word}" (saw ${[...nether].join(', ')})`);
+                continue;
+            }
             // Old names (mountains, extreme_hills) are for versions before 1.18: they match nothing in the newer ones, and are there on purpose.
             if (['mountains', 'extreme_hills'].includes(word)) continue;
             assert.ok([...names].some(name => name.includes(word)), `${rare.kind}: no biome called like "${word}" (saw ${[...names].join(', ')})`);
@@ -292,4 +298,19 @@ test('every biome word of a habitat is part of the name of some biome of the gam
         const structure = rare.habitat?.structure;
         if (structure) assert.ok(createSeed(42n, tools).kinds().includes(structure), `${rare.kind}: no structure "${structure}"`);
     }
+});
+
+test('the nether has biomes of its own, read at its own coordinates, and a nether block lives in one of them', () => {
+    const tools = openWorld(42n, '1.21.1')!;
+    const seed = createSeed(42n, tools);
+    for (const word of ['crimson', 'warped', 'soul_sand', 'basalt']) {
+        const spot = seed.biome([word], { x: 0, z: 0 }, 3000, 'the_nether');
+        assert.ok(spot, word);
+        assert.equal(spot.dimension, 'the_nether');
+        assert.ok(tools.biomeAt(spot.x, 64, spot.z, 'the_nether')?.includes(word), spot.kind);
+    }
+    // The overworld has none of them.
+    assert.equal(seed.biome(['crimson'], { x: 0, z: 0 }, 500), null);
+    const rare = SCARCE.find(entry => entry.kind === 'crimson_nylium')!;
+    assert.deepEqual(rare.habitat?.biomes, ['crimson']);
 });

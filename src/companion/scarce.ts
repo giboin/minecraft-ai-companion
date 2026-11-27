@@ -95,8 +95,35 @@ const END_BLOCKS: readonly (string | readonly [kind: string, gives: ItemName])[]
     'dragon_head',
 ];
 
+/** The biome of the Nether each of its blocks is found in, by a word of the biome's name; what is left out is everywhere there (netherrack, glowstone, ores). */
+const NETHER_BIOMES: Readonly<Record<string, string | readonly string[]>> = {
+    crimson_nylium: 'crimson',
+    crimson_stem: 'crimson',
+    crimson_fungus: 'crimson',
+    crimson_roots: 'crimson',
+    weeping_vines: 'crimson',
+    nether_wart_block: 'crimson',
+    warped_nylium: 'warped',
+    warped_stem: 'warped',
+    warped_fungus: 'warped',
+    warped_roots: 'warped',
+    nether_sprouts: 'warped',
+    twisting_vines: 'warped',
+    warped_wart_block: 'warped',
+    soul_soil: 'soul_sand_valley',
+    soul_sand: 'soul_sand_valley',
+    basalt: 'basalt_deltas',
+    blackstone: 'basalt_deltas',
+    shroomlight: ['crimson', 'warped'],
+};
+
 const elsewhere = (blocks: typeof NETHER_BLOCKS, where: string, world: string, beyond?: string, habitat?: Habitat): Scarce[] =>
-    blocks.map(block => ({ kind: typeof block === 'string' ? block : block[0], item: typeof block === 'string' ? block : block[1], where, world, ...(beyond ? { beyond } : {}), ...(habitat ? { habitat } : {}) }));
+    blocks.map(block => {
+        const kind = typeof block === 'string' ? block : block[0];
+        const biome = world === 'the_nether' ? NETHER_BIOMES[kind] : undefined;
+        const lives = habitat ?? (biome ? { biomes: typeof biome === 'string' ? [biome] : biome } : undefined);
+        return { kind, item: typeof block === 'string' ? block : block[1], where, world, ...(beyond ? { beyond } : {}), ...(lives ? { habitat: lives } : {}) };
+    });
 
 const VILLAGE: Habitat = { structure: 'village' };
 const JUNGLE: Habitat = { biomes: ['jungle'] };
@@ -125,6 +152,8 @@ export const SCARCE: readonly Scarce[] = [
  * a peak is only a peak high up and the other biomes are read at the ground: the first of the two to match is the answer.
  */
 export const BIOME_HEIGHTS = [64, 140] as const;
+/** The nether's biomes do not change with the height the way the overworld's do: one reading is enough. */
+export const NETHER_HEIGHTS = [64] as const;
 
 /** The habitat of what a search looks for: the first of the kinds that has one. */
 export const habitatOf = (kinds: readonly string[]): Habitat | undefined => kinds.map(kind => scarceKind(kind)?.habitat).find(habitat => habitat !== undefined);

@@ -5,7 +5,7 @@
 // Slime chunks are worked out here, exactly, as the game does. The structures (villages,
 // fortresses...) need the biomes, which only the world generator of the game can tell: they come
 // from a module of their own (see the Seed port in types.ts) that plugs into the same port.
-import { BIOME_HEIGHTS } from './scarce.ts';
+import { BIOME_HEIGHTS, NETHER_HEIGHTS } from './scarce.ts';
 import type { Structures } from './seed_wasm.ts';
 import type { Seed, SeedSpot } from './types.ts';
 
@@ -114,10 +114,10 @@ export const BIOME_RADIUS = 3000;
  * blocks, up to `radius`. A ring is looked at whole, so the spot given is the nearest of its ring, and the next
  * rings are not looked at.
  */
-export function nearestBiome(biomeAt: (x: number, y: number, z: number) => string | null, words: readonly string[], near: { readonly x: number; readonly z: number }, radius: number): SeedSpot | null {
+export function nearestBiome(biomeAt: (x: number, y: number, z: number) => string | null, words: readonly string[], near: { readonly x: number; readonly z: number }, radius: number, dimension = 'overworld'): SeedSpot | null {
     const wanted = words.map(word => word.toLowerCase());
     const matches = (x: number, z: number): string | null => {
-        for (const y of BIOME_HEIGHTS) {
+        for (const y of dimension === 'overworld' ? BIOME_HEIGHTS : NETHER_HEIGHTS) {
             const name = biomeAt(x, y, z);
             if (name !== null && wanted.some(word => name.toLowerCase().includes(word))) return name;
         }
@@ -135,7 +135,7 @@ export function nearestBiome(biomeAt: (x: number, y: number, z: number) => strin
                 const away = Math.hypot(x - near.x, z - near.z);
                 if (away > radius || (best && away >= best.away)) continue;
                 const name = matches(x, z);
-                if (name !== null) best = { kind: name, x, z, dimension: 'overworld', away: Math.round(away) };
+                if (name !== null) best = { kind: name, x, z, dimension, away: Math.round(away) };
             }
         }
         if (best) return best;
@@ -185,7 +185,7 @@ export function createSeed(seed: bigint, structures: Structures | null = null): 
             const estimate = ESTIMATES[kind];
             return { kind, x: found.x, z: found.z, dimension, away: Math.round(away), ...(found.y !== undefined ? { y: found.y } : {}), ...(estimate ? { estimate } : {}) };
         },
-        // The biomes are the overworld's: the nether and the end have their own, which the library does not read.
-        biome: (words, near, radius) => (structures ? nearestBiome((x, y, z) => structures.biomeAt(x, y, z), words, near, radius) : null),
+        // The biomes of the dimension the bot is in, at its own coordinates; the end has its own, which no habitat asks for.
+        biome: (words, near, radius, dimension = 'overworld') => (structures ? nearestBiome((x, y, z) => structures.biomeAt(x, y, z, dimension), words, near, radius, dimension) : null),
     };
 }

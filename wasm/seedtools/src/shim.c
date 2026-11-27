@@ -321,10 +321,10 @@ int shim_dungeon_fits(int x, int y, int z, int half_x, int half_z)
 /* Is this block solid by the terrain of the seed? For checking the terrain against the game. */
 int shim_solid(int x, int y, int z) { return solid_at(x, y, z); }
 
-/* The biome of the overworld at a block, and its name: for checking the generator against the game. */
-int shim_biome(int x, int y, int z)
+/* The biome of a dimension (0 overworld, -1 nether, 1 end) at a block, and its name: what a search heads for, and a check of the generator against the game. */
+int shim_biome(int dim, int x, int y, int z)
 {
-    use_dim(DIM_OVERWORLD);
+    use_dim(dim);
     return getBiomeAt(&g, 1, x, y, z);
 }
 

@@ -886,9 +886,8 @@ export class Engine {
             const spot = seed.locate(habitat.structure, here, LOCATE_RADIUS, dimension);
             if (spot && spot.dimension === dimension) found = { what: spot.kind, x: spot.x, z: spot.z, source: 'seed' };
         }
-        // The biomes the seed reads are the overworld's.
-        if (!found && habitat.biomes && dimension === 'overworld') {
-            const spot = seed?.biome(habitat.biomes, here, BIOME_RADIUS);
+        if (!found && habitat.biomes) {
+            const spot = seed?.biome(habitat.biomes, here, BIOME_RADIUS, dimension);
             if (spot) found = { what: spot.kind, x: spot.x, z: spot.z, source: 'seed' };
             else if (!seed) {
                 const at = world.biomeNear(habitat.biomes);

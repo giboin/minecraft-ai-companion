@@ -16,7 +16,7 @@ extern "C" {
     fn shim_dungeon_attempts(chunk_x: c_int, chunk_z: c_int, out: *mut c_int, max: c_int) -> c_int;
     fn shim_solid(x: c_int, y: c_int, z: c_int) -> c_int;
     fn shim_dungeon_fits(x: c_int, y: c_int, z: c_int, half_x: c_int, half_z: c_int) -> c_int;
-    fn shim_biome(x: c_int, y: c_int, z: c_int) -> c_int;
+    fn shim_biome(dim: c_int, x: c_int, y: c_int, z: c_int) -> c_int;
     fn shim_biome_name(id: c_int) -> *const c_char;
     fn shim_kind_count() -> c_int;
     fn shim_kind_is_stronghold(index: c_int) -> c_int;
@@ -129,10 +129,10 @@ pub extern "C" fn seedtools_dungeon_fits(x: i32, y: i32, z: i32, half_x: i32, ha
     unsafe { shim_dungeon_fits(x, y, z, half_x, half_z) }
 }
 
-/// The biome of the overworld at a block, as an id of the library.
+/// The biome of a dimension (0 the overworld, -1 the nether, 1 the end) at a block, as an id of the library.
 #[no_mangle]
-pub extern "C" fn seedtools_biome_at(x: i32, y: i32, z: i32) -> i32 {
-    unsafe { shim_biome(x, y, z) }
+pub extern "C" fn seedtools_biome_at(dim: i32, x: i32, y: i32, z: i32) -> i32 {
+    unsafe { shim_biome(dim, x, y, z) }
 }
 
 /// The name of a biome id, a C string that lives as long as the module.

@@ -29,8 +29,7 @@ What is left to do, from play sessions.
 
 ## World knowledge
 
-- Habitats (`scarce.ts`) still missing: emeralds by trading with a villager (no brick for trading),
-  and the biomes of the Nether, which the seed does not read (`shim_biome` is the overworld's only).
+- Habitats (`scarce.ts`) still missing: emeralds by trading with a villager (no brick for trading).
 - Without the seed, a search only sees the biomes of the loaded chunks (about 160 blocks): not tried
   in a live game yet.
 

@@ -16,7 +16,7 @@ interface SeedtoolsExports {
     seedtools_locate(kind: number, x: number, z: number, radius: number, out: number): number;
     seedtools_dungeon_attempts(chunkX: number, chunkZ: number, out: number, max: number): number;
     seedtools_dungeon_fits(x: number, y: number, z: number, halfX: number, halfZ: number): number;
-    seedtools_biome_at(x: number, y: number, z: number): number;
+    seedtools_biome_at(dim: number, x: number, y: number, z: number): number;
     seedtools_biome_name(id: number): number;
 }
 
@@ -49,8 +49,8 @@ export interface Structures {
      * are not in it, so this is an estimate, not what the game will do.
      */
     dungeonFits(attempt: DungeonAttempt): boolean;
-    /** The name of the biome of the overworld at a block ("swamp", "windswept_hills"...), null when the library has none there. */
-    biomeAt(x: number, y: number, z: number): string | null;
+    /** The name of the biome of a dimension (the overworld's when left out) at a block ("swamp", "crimson_forest"...), null when the library has none there. */
+    biomeAt(x: number, y: number, z: number, dimension?: string): string | null;
 }
 
 /** Where the game tries a monster room: its centre, and the half sizes of the room it would make. */
@@ -64,6 +64,7 @@ export interface DungeonAttempt {
 }
 
 const DIMENSIONS: Readonly<Record<number, string>> = { [-1]: 'the_nether', 0: 'overworld', 1: 'the_end' };
+const DIMENSION_IDS: Readonly<Record<string, number>> = { the_nether: -1, overworld: 0, the_end: 1 };
 /** The kind that is worked out from the terrain, not from a table of structures. */
 export const DUNGEON = 'dungeon';
 /**
@@ -150,8 +151,8 @@ export function openWorld(seed: bigint, version: string): Structures | null {
         slime: (chunkX, chunkZ) => tools.seedtools_slime_chunk(low, high, chunkX, chunkZ) !== 0,
         dungeonAttempts: (chunkX, chunkZ) => (roomsKnown ? attemptsOf(chunkX, chunkZ) : null),
         dungeonFits: attempt => roomsKnown && fitsOf(attempt),
-        biomeAt(x, y, z) {
-            const id = tools.seedtools_biome_at(Math.round(x), y, Math.round(z));
+        biomeAt(x, y, z, dimension = 'overworld') {
+            const id = tools.seedtools_biome_at(DIMENSION_IDS[dimension] ?? 0, Math.round(x), y, Math.round(z));
             if (id < 0) return null;
             const pointer = tools.seedtools_biome_name(id);
             return pointer === 0 ? null : text(pointer);
