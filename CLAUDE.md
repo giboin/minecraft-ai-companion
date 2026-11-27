@@ -77,7 +77,7 @@ Each layer only knows the one below it. A capability lives in the **lowest layer
   (`calmedBy` in `threats.ts`) are no threat.
 - **A far search heads for the habitat, then spirals.** `scarce.ts` gives each rarity a `habitat` (biome words, or a structure the seed
   knows): the engine's own reading of its `where` sentence, which the wiki cannot be (the engine never reads it). `headForHabitat`
-  (engine) goes there first: with the seed, the nearest such biome or structure whatever the distance (`Seed.biome`, `seed.ts`), else
+  (engine) goes there first: with the seed, the nearest such biome (of the dimension the bot is in) or structure whatever the distance (`Seed.biome`, `seed.ts`), else
   a biome of the loaded chunks (`WorldView.biomeNear`). The player is told how far it is (`heading` event) and the search still has to be
   agreed to. Nothing found: the blind spiral, as before. Layers of ores are not habitats: they are `underground` in `knowledge.ts`.
 - **Caution is a rule, not a plan.** Planners should not ask for what a rule refuses. When they do, the
