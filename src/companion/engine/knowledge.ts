@@ -137,7 +137,11 @@ function build(data: GameData): Knowledge {
         { tools: ['shears'], on: 'sheep', takes: {}, gives: { white_wool: 1 } },
         { tools: ['bucket'], on: 'cow', takes: { bucket: 1 }, gives: { milk_bucket: 1 } },
     ];
-    const entityUses = everyEntityUse.filter(entry => entry.tools.some(tool => data.hasItem(tool)));
+    // What villagers pay an emerald for, at the usual price of the first trade of the profession that buys it (a farmer buys crops, a
+    // librarian paper...). The villager in front of the bot has the last word: the brick reads its offers, and says when it has none.
+    const emeraldFor: Readonly<Record<string, number>> = { wheat: 20, potato: 26, carrot: 22, beetroot: 15, paper: 24, coal: 15, rotten_flesh: 32, stick: 32, string: 20 };
+    const sold: EntityUse[] = Object.entries(emeraldFor).map(([item, many]) => ({ tools: [item], on: 'villager', takes: { [item]: many }, gives: { emerald: 1 }, trade: true }));
+    const entityUses = [...everyEntityUse, ...sold].filter(entry => entry.tools.some(tool => data.hasItem(tool)) && Object.keys(entry.gives).every(item => data.hasItem(item)));
     const placedWith = Object.fromEntries(grown.map(crop => [crop.block, crop.seed]));
     const growsOn = Object.fromEntries(grown.filter(crop => crop.ground.length > 0).map(crop => [crop.block, crop.ground]));
     const hangsOn = Object.fromEntries(grown.flatMap(crop => (crop.beside ? [[crop.block, crop.beside.filter(block => data.isBlock(block))] as const] : [])));

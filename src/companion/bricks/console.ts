@@ -1,7 +1,7 @@
 // Calling a brick by hand, from the chat: `!brick break 10 64 -3`. For trying bricks out one
 // by one in the game; nothing else goes through here.
 import { activateBlock, breakBlock, placeBlock, useOnBlock } from './blocks.ts';
-import { attack, useOnEntity } from './entities.ts';
+import { attack, trade, useOnEntity } from './entities.ts';
 import { hold, moveItems, pickUp, toss, transform, useItem, type Wear } from './items.ts';
 import { lightOf } from './light.ts';
 import { goTo } from './move.ts';
@@ -11,7 +11,7 @@ import type { BrickBot, Cell, Done } from './types.ts';
 
 export const BRICK_USAGE =
     'goto x y z [within] | away distance | row x z | break x y z | place item x y z | use item x y z | activate x y z | attack kind | ' +
-    'useon item|hand kind | hold item [where] | eat | press [ms] | craft item [times] [x y z] | put item count x y z [slot] | ' +
+    'useon item|hand kind | trade give get [times] | hold item [where] | eat | press [ms] | craft item [times] [x y z] | put item count x y z [slot] | ' +
     'take item count x y z [slot] | toss item [count] | pickup | wait ms | look | light x y z | block x y z | creatures kind [range] | say text | write x y z text';
 
 const report = (result: Done): string => (result.ok ? 'ok' : `failed (${result.why})${result.detail ? `: ${result.detail}` : ''}`);
@@ -61,6 +61,10 @@ export async function runBrick(bot: BrickBot, words: readonly string[]): Promise
             const target = nearest(args[1] ?? '');
             if (!args[0] || !target) return target ? missing : `no ${args[1]} within 32 blocks`;
             return report(await useOnEntity(bot, args[0] === 'hand' ? null : args[0], target));
+        }
+        case 'trade': {
+            const target = nearest('villager');
+            return args[0] && args[1] && target ? report(await trade(bot, target, args[0], args[1], number(2, 1))) : target ? missing : 'no villager within 32 blocks';
         }
         case 'hold':
             return args[0] ? report(await hold(bot, args[0], (args[1] as Wear | undefined) ?? 'hand')) : missing;

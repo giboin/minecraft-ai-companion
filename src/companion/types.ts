@@ -383,6 +383,8 @@ export interface Skills {
     useOnBlock(tool: ItemName, target: { readonly at: Position } | { readonly kinds: readonly BlockName[] }, leftToRun?: boolean): Promise<SkillOutcome>;
     /** Use an item on creatures of a kind until `count` more of `item` is held. */
     useOnEntity(tool: ItemName, kind: MobName, item: ItemName, count: number): Promise<SkillOutcome>;
+    /** Pay villagers `give` for `get`, each at its own offer, until `count` more of `get` is held. */
+    trade(kind: MobName, give: ItemName, get: ItemName, count: number): Promise<SkillOutcome>;
     /** Feed adults of a kind, two by two, with whichever of these foods is carried. */
     /** Feed grown animals two by two, mates close to each other; those on the ground of `near` when given (see groundOf). */
     breed(mob: MobName, foods: readonly ItemName[], pairs: number, near?: { readonly at: Position; readonly within: number }): Promise<SkillOutcome>;

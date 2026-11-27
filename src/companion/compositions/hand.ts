@@ -79,6 +79,26 @@ export async function useOnEntity(bot: CompanionBot, tool: ItemName, kind: MobNa
     skills.log(bot, `Used ${tool} on ${tried.size} ${kind}, got ${held(bot, item) - start} ${item}.`);
 }
 
+/**
+ * Pay villagers `give` for `get`, one after the other (the nearest first), until `count` more of `get` is held. Each has its own
+ * offers: one that has none of this kind is left, and the next is tried.
+ */
+export async function trade(bot: CompanionBot, kind: MobName, give: ItemName, get: ItemName, count: number): Promise<void> {
+    const start = held(bot, get);
+    const tried = new Set<number>();
+    let why = 'none in sight';
+    while (held(bot, get) - start < count && !bot.interrupt_code) {
+        const target = nearestMob(bot, [kind], HUNT_RANGE, tried);
+        if (!target) break;
+        tried.add(target.id);
+        const walked = await walk(bot, { entity: target, within: 2 });
+        if (!walked.ok) continue;
+        const paid = await bricks.trade(bot, target, give, get, count - (held(bot, get) - start));
+        if (!paid.ok) why = `${paid.why} ${paid.detail}`.trim();
+    }
+    skills.log(bot, `Traded ${give} with ${tried.size} ${kind}, got ${held(bot, get) - start} ${get}${held(bot, get) > start ? '' : ` (${why})`}.`);
+}
+
 /** Eat or drink one of an item, wherever it is kept. */
 export async function consume(bot: CompanionBot, item: ItemName): Promise<void> {
     const taken = await bricks.hold(bot, item);

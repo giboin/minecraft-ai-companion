@@ -1697,6 +1697,7 @@ export class Engine {
             case 'useOnEntity': {
                 const entry = this.know.entityUses[action.use];
                 if (!entry) return Promise.resolve({ interrupted: false, log: '' });
+                if (entry.trade) return skills.trade(entry.on, Object.keys(entry.takes)[0] ?? '', action.item, action.count);
                 const tool = entry.tools.find(item => count(state, item) > 0) ?? entry.tools[0] ?? '';
                 return skills.useOnEntity(tool, entry.on, action.item, action.count);
             }

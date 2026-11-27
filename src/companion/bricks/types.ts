@@ -44,6 +44,8 @@ export type Failure =
     | 'hidden'
     /** No path to the destination. */
     | 'no_way'
+    /** A villager does not offer this trade (or has sold all of it for now). */
+    | 'no_offer'
     /** The game did not let it happen. */
     | 'refused'
     | 'interrupted';

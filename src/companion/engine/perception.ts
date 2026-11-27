@@ -80,6 +80,12 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
             for (const block of use.on) blocks.add(block);
             queue.push(...use.on);
         }
+        // What an item used on a creature gives (milk from a cow, an emerald from a villager): the creature is looked at, the item carried.
+        for (const use of know.entityUses) {
+            if ((use.gives[item] ?? 0) === 0) continue;
+            mobs.add(use.on);
+            queue.push(...use.tools);
+        }
         // A crop is put down as its seed: the grass the seeds come from is worth looking at.
         const seed = know.placedWith[item];
         if (seed) queue.push(seed);

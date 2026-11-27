@@ -427,3 +427,7 @@ test('the course already taken is kept: a table put down is used, not taken back
     const fresher = [hunt, furnace];
     assert.deepEqual(keepCourse([{ op: 'explore', what: ['rabbit'], key: null }, furnace, hunt], fresher, withFurnace, know), fresher);
 });
+
+test('an emerald is bought with what a villager pays for: the crop in the bags is traded, the villager in sight', () => {
+    assert.deepEqual(steps(has(['emerald'], 2), state({ inventory: { wheat: 40 }, visible: { villager: 0 } })), ['trade wheat with a villager']);
+});

@@ -116,6 +116,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         build: cells => act('build', MINUTES.dig, () => gestures.build(bot, cells)),
         useOnBlock: (tool, target, leftToRun) => act('use', MINUTES.short, () => gestures.useOnBlock(bot, tool, target, leftToRun)),
         useOnEntity: (tool, kind, item, count) => act('use on', MINUTES.short, () => gestures.useOnEntity(bot, tool, kind, item, count)),
+        trade: (kind, give, get, count) => act('trade', MINUTES.short, () => gestures.trade(bot, kind, give, get, count)),
         breed: (mob, foods, pairs, near) => act('breed', MINUTES.short, () => gestures.breed(bot, mob, foods, pairs, near)),
         herd: (mob, foods, count, to) => act('herd', MINUTES.long, () => gestures.herd(bot, mob, foods, count, to)),
         consume: item => act('eat', MINUTES.short, () => gestures.consume(bot, item)),

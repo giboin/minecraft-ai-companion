@@ -131,7 +131,7 @@ export function describeAction(action: Action, know: Knowledge): string {
         }
         case 'useOnEntity': {
             const entry = know.entityUses[action.use];
-            return `use ${entry?.tools[0] ?? '?'} on ${entry?.on ?? '?'}`;
+            return entry?.trade ? `trade ${Object.keys(entry.takes)[0] ?? '?'} with a ${entry.on}` : `use ${entry?.tools[0] ?? '?'} on ${entry?.on ?? '?'}`;
         }
         case 'consume':
             return `eat ${action.item}`;
@@ -216,7 +216,8 @@ export function searchFor(
         return { kinds: [...new Set([...named, ...alike])], what: 'blocks', level: know.underground[ore] ?? 0 };
     }
     const relevant = relevantKinds([goal], know);
-    const mobs = named.some(kind => know.mobs[kind] !== undefined);
+    // A villager is no animal to hunt, but it is looked for as a creature all the same: it is what the trade is made with.
+    const mobs = named.some(kind => know.mobs[kind] !== undefined || know.entityUses.some(use => use.on === kind));
     // Any wood will do when the plan says "cherry": stop on whatever useful comes in sight,
     // the next plan takes the cheapest way with it.
     // For animals, only those that give the thing being hunted: a cow is no help to someone after wool.

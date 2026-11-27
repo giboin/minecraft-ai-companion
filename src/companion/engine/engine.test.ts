@@ -872,3 +872,14 @@ test('armor that is carried goes on while the bot works, gold first in the nethe
     assert.deepEqual(game.calls.filter(call => call.startsWith('wear')), ['wear golden_boots', 'wear iron_helmet']);
     assert.deepEqual(Object.keys(game.wearing).sort(), ['golden_boots', 'iron_helmet']);
 });
+
+test('an emerald is bought from a villager with the crop it pays for', async () => {
+    const { game, executor, reports } = setup();
+    game.inv = { wheat: 45 };
+    game.hiddenMobs.set('villager', 2);
+    await executor.submit('replace', [{ type: 'obtain', items: ['emerald'], count: 2 }]);
+    await executor.settled();
+    assert.equal(game.inv.emerald, 2);
+    assert.equal(game.inv.wheat, 5);
+    assert.deepEqual(reports().map(r => r.outcome), ['done']);
+});

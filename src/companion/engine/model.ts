@@ -232,6 +232,8 @@ export interface EntityUse {
     /** Used up each time: a bucket becomes a bucket of milk. */
     readonly takes: Readonly<Record<string, number>>;
     readonly gives: Readonly<Record<string, number>>;
+    /** A villager's offer instead of a tool: what is taken is paid for what is given, at the villager's own price (these figures are the usual ones, the villager has the last word). */
+    readonly trade?: true;
 }
 
 export interface Knowledge {
