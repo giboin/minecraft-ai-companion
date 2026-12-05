@@ -126,3 +126,10 @@ if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")
   install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
     COMPONENT Runtime)
 endif()
+
+# llama-server, which the app starts to serve the model. Fetch it first with
+# `dart run tool/fetch_llama_server.dart`.
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/llama"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}"
+  USE_SOURCE_PERMISSIONS
+  COMPONENT Runtime)

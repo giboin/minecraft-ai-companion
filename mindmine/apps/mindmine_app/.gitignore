@@ -116,3 +116,7 @@ app.*.map.json
 
 # Generated l10n files
 lib/l10n/gen/
+# llama-server, fetched by tool/fetch_llama_server.dart
+/macos/llama/
+/linux/llama/
+/windows/llama/

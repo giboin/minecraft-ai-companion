@@ -10,6 +10,13 @@ when you read or change a file that they cover.
 - **launch** To launch the app, run `flutter run -d macos` in
   `apps/mindmine_app`. The app shows agents only when a MindServer runs on
   `http://localhost:8080`: `node main.js` at the root of the repo starts it.
+- **model** The app serves the model of the bot: it starts `llama-server`
+  (llama.cpp) on `http://localhost:1234`, the address of a profile with the
+  `lmstudio` api. Stop the server of LM Studio first: it uses the same port.
+  The models are the GGUF files of the data folder of the app and of
+  `~/.lmstudio/models`. The first macOS build fetches `llama-server`
+  (`tool/fetch_llama_server.dart`, which holds its version). For a test on
+  another port, build with `--dart-define=MODEL_SERVER_PORT=<port>`.
 - **checks** Run `melos run check` in this folder. The `npm` scripts of the
   repo do not see this folder.
 

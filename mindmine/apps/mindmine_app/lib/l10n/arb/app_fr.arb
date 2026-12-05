@@ -332,5 +332,96 @@
     "agentCreationRefused": "Le MindServer n'a pas créé l'agent.",
     "@agentCreationRefused": {
         "description": "Error when the server refuses a new agent with no reason"
+    },
+    "modelSetupTitle": "Modèle local",
+    "@modelSetupTitle": {
+        "description": "Title of the screen shown when the app has no model"
+    },
+    "modelSetupHint": "MindMine n'a pas de modèle pour les agents. Téléchargez le modèle recommandé ou choisissez un fichier GGUF.",
+    "@modelSetupHint": {
+        "description": "Hint of the model setup screen"
+    },
+    "modelDownloadRecommended": "Télécharger {name} ({gigabytes} Go)",
+    "@modelDownloadRecommended": {
+        "description": "Button that downloads the recommended model",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "gigabytes": {
+                "type": "double",
+                "format": "decimalPatternDigits",
+                "optionalParameters": {
+                    "decimalDigits": 1
+                }
+            }
+        }
+    },
+    "modelPickFile": "Choisir un fichier",
+    "@modelPickFile": {
+        "description": "Button that opens the file dialog for a model"
+    },
+    "modelDownloadProgress": "Téléchargement : {percent} %",
+    "@modelDownloadProgress": {
+        "description": "Progress of the model download",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
+    "modelImportProgress": "Copie du modèle…",
+    "@modelImportProgress": {
+        "description": "Progress of the copy of a model file"
+    },
+    "modelDownloadFailed": "Le téléchargement s'est arrêté. Relancez-le pour continuer.",
+    "@modelDownloadFailed": {
+        "description": "Error of the model download"
+    },
+    "modelImportFailed": "MindMine ne peut pas copier ce fichier.",
+    "@modelImportFailed": {
+        "description": "Error of the copy of a model file"
+    },
+    "modelReady": "Modèle {name} : prêt",
+    "@modelReady": {
+        "description": "Status of the model server",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "modelStarting": "Modèle {name} : démarrage…",
+    "@modelStarting": {
+        "description": "Status of the model server",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "modelFailed": "Modèle {name} : arrêté. {reason}",
+    "@modelFailed": {
+        "description": "Status of the model server with the last line of its log",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "reason": {
+                "type": "String"
+            }
+        }
+    },
+    "modelStopped": "Aucun modèle",
+    "@modelStopped": {
+        "description": "Status of the model server with no model"
+    },
+    "modelSelect": "Modèle",
+    "@modelSelect": {
+        "description": "Hint of the list of models"
+    },
+    "modelAdd": "Ajouter un modèle",
+    "@modelAdd": {
+        "description": "Button that opens the file dialog for one more model"
     }
 }

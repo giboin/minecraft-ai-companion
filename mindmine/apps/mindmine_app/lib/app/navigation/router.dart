@@ -6,6 +6,7 @@ import 'package:mindmine/app/navigation/routes.dart';
 import 'package:mindmine/modules/agents/view/agents_screen.dart';
 import 'package:mindmine/modules/cheatcodes/view/cheatcodes_screen.dart';
 import 'package:mindmine/modules/hello_world/view/hello_world_screen.dart';
+import 'package:mindmine/modules/local_model/view/local_model_gate.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'router.g.dart';
@@ -36,7 +37,8 @@ RoutingConfig routingConfig(Ref ref) {
       _goRoute(path: Routes.initial, redirect: (_, _) => Routes.home.location),
       _goRoute(
         path: Routes.home.path,
-        builder: (context, state) => const AgentsScreen(),
+        builder: (context, state) =>
+            const LocalModelGate(child: AgentsScreen()),
         routes: [
           _goRoute(
             path: Routes.cheatCodes.path,

@@ -62,5 +62,96 @@
     "applyAndRestart": "Apply & Restart",
     "settingsLoadError": "The MindServer did not give the settings.",
     "profileWithoutName": "no name",
-    "agentCreationRefused": "The MindServer did not create the agent."
+    "agentCreationRefused": "The MindServer did not create the agent.",
+    "modelSetupTitle": "Local model",
+    "@modelSetupTitle": {
+        "description": "Title of the screen shown when the app has no model"
+    },
+    "modelSetupHint": "MindMine has no model for the agents. Download the recommended model or select a GGUF file.",
+    "@modelSetupHint": {
+        "description": "Hint of the model setup screen"
+    },
+    "modelDownloadRecommended": "Download {name} ({gigabytes} GB)",
+    "@modelDownloadRecommended": {
+        "description": "Button that downloads the recommended model",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "gigabytes": {
+                "type": "double",
+                "format": "decimalPatternDigits",
+                "optionalParameters": {
+                    "decimalDigits": 1
+                }
+            }
+        }
+    },
+    "modelPickFile": "Select a file",
+    "@modelPickFile": {
+        "description": "Button that opens the file dialog for a model"
+    },
+    "modelDownloadProgress": "Download: {percent} %",
+    "@modelDownloadProgress": {
+        "description": "Progress of the model download",
+        "placeholders": {
+            "percent": {
+                "type": "int"
+            }
+        }
+    },
+    "modelImportProgress": "Copy of the model…",
+    "@modelImportProgress": {
+        "description": "Progress of the copy of a model file"
+    },
+    "modelDownloadFailed": "The download stopped. Start it again to continue.",
+    "@modelDownloadFailed": {
+        "description": "Error of the model download"
+    },
+    "modelImportFailed": "MindMine cannot copy this file.",
+    "@modelImportFailed": {
+        "description": "Error of the copy of a model file"
+    },
+    "modelReady": "Model {name}: ready",
+    "@modelReady": {
+        "description": "Status of the model server",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "modelStarting": "Model {name}: start…",
+    "@modelStarting": {
+        "description": "Status of the model server",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "modelFailed": "Model {name}: stopped. {reason}",
+    "@modelFailed": {
+        "description": "Status of the model server with the last line of its log",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "reason": {
+                "type": "String"
+            }
+        }
+    },
+    "modelStopped": "No model",
+    "@modelStopped": {
+        "description": "Status of the model server with no model"
+    },
+    "modelSelect": "Model",
+    "@modelSelect": {
+        "description": "Hint of the list of models"
+    },
+    "modelAdd": "Add a model",
+    "@modelAdd": {
+        "description": "Button that opens the file dialog for one more model"
+    }
 }

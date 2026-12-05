@@ -20,6 +20,8 @@ MockLocalStorageService buildMockLocalStorageService({int helloCount = 0}) {
   final mock = MockLocalStorageService();
   when(mock.readHelloCount).thenReturn(helloCount);
   when(() => mock.writeHelloCount(any())).thenReturn(null);
+  when(mock.readSelectedModelName).thenReturn(null);
+  when(() => mock.writeSelectedModelName(any())).thenReturn(null);
   when(mock.clear).thenReturn(null);
 
   return mock;
