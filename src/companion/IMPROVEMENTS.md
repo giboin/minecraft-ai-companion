@@ -31,3 +31,9 @@ What is left to do, from play sessions.
 
 - Review where everything is fully deterministic and where AI could make things more natural or
   customisable, without bringing abnormal behaviours.
+
+## Desktop app (`mindmine/`)
+
+- Go over every button and option of the UI again: does it work, is it understood at first sight,
+  is it of any use, and is it where a player would look for it? Seen in a play session: the
+  "Stay Still" button does nothing.
