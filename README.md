@@ -6,6 +6,7 @@
 </p>
 
 <p align="center">
+  <a href="#what-you-need">What you need</a> |
   <a href="#download">Download</a> |
   <a href="#play">Play</a> |
   <a href="#why-this-fork">Why this fork</a> |
@@ -16,6 +17,14 @@
 Ask it in the chat, in your own words, for an iron pickaxe, a fenced pen of 7 by 5, a wheat field, a nether portal or
 to follow you into the Nether: the bot answers, plans the whole chain (wood, table, stone, furnace, ore...) and does it
 beside you in your survival world. No API key, no account, nothing leaves your computer.
+
+## What you need
+
+- **Minecraft Java Edition 26.1.** For now it is the only version the bot plays: a world of another version is refused.
+- **A machine with 16 GB of memory**, about 8 GB of them for the model. On a PC the model has to fit in the memory of
+  the graphics card to answer in a couple of seconds. With 32 GB or more, a larger model understands more requests:
+  [MODELS.md](MODELS.md) compares them.
+- **6 GB of disk** for the recommended model, downloaded at the first start.
 
 ## Download
 
@@ -35,9 +44,6 @@ All versions are on the [releases page](https://github.com/giboin/minecraft-ai-c
 - **Linux:** untar and start `./mindmine/mindmine`. The model runs on the graphics card through Vulkan.
 
 ## Play
-
-You need [Minecraft Java Edition](https://www.minecraft.net/) **26.1 or newer** and a machine with 16 GB of memory
-([which model for which machine](MODELS.md)).
 
 1. Start MindMine. At the first start it offers to download the recommended model (`andy-4.2`, 5.6 GB), or takes a
    GGUF file you already have (those of LM Studio are found by themselves).
@@ -76,8 +82,7 @@ npm install        # Node 26: the bot imports its TypeScript files as they are
 node main.js       # joins the LAN world on the port of settings.js
 ```
 
-The model is served by [LM Studio](https://lmstudio.ai/) (or MindMine) on `localhost:1234`; the profile is
-`andy.json`. `npm run check` and `npm test` check the bot; the desktop app lives in `mindmine/` (Flutter) and is
+The profile is `andy.json`. `npm run check` and `npm test` check the bot; the desktop app lives in `mindmine/` (Flutter) and is
 released by `.github/workflows/release.yml` when a tag `v*` is pushed.
 
 ## Fine tuning
@@ -116,8 +121,7 @@ This project stands on the work of others, and would not exist without it:
   `mineflayer-pvp`, `mineflayer-collectblock`, `mineflayer-auto-eat`, `mineflayer-armor-manager` beside it.
 - **[Andy-4.2](https://huggingface.co/Mindcraft-CE/Andy-4.2-GGUF)** by Sweaterdog and Mindcraft-CE: the small model
   tuned for Minecraft that the bot is tested with.
-- **[llama.cpp](https://github.com/ggml-org/llama.cpp)** serves the model inside the app, and
-  [LM Studio](https://lmstudio.ai/) during development.
+- **[llama.cpp](https://github.com/ggml-org/llama.cpp)** serves the model inside the app.
 - **[Flutter](https://flutter.dev/)** for the desktop app, **[Node.js](https://nodejs.org/)** inside it.
 - **[minecraft.wiki](https://minecraft.wiki/)** for the pages the bot reads when a question needs them.
 
