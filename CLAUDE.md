@@ -120,6 +120,13 @@ Each layer only knows the one below it. A capability lives in the **lowest layer
   kept in `patches/mineflayer+4.39.0.patch`; `prismarine-physics` carries the fast swim (sprint in water, pitch-driven
   dive and climb) in `patches/prismarine-physics+1.11.1.patch`. After changing a file there, run `npx patch-package mineflayer`
   at once, or the change is lost at the next `npm install`.
+- **Eyes** (`allow_vision`, `src/agent/vision/`): kept apart from everything above. A player's `!look [grounded]` is caught by `agent.ts`
+  before the companion loop and handled by `vision/look.ts`, loaded only then: the companion, the engine and the prompt know nothing of
+  it. `Camera` draws the bot's view off screen with prismarine-viewer, `Vision` asks the chat model (or `vision_model` of the profile)
+  what is in it. It needs the native module `gl`, which does not build on Node 26 (its ANGLE is pre-C++20): run the agent on Node 22.
+  prismarine-viewer stops at 1.21.4: `patches/prismarine-viewer` lists 26.1, and the textures of a version are made by another process
+  the first time the bot looks (`scripts/viewer-assets.mjs`). The eyes are **not wired to the LLM's turns** (chests and beds are not drawn,
+  the facts make a list sound like sight): `VISION.md` says what was measured and what would reopen it.
 - Style: comments in English prose that say *why*, in the voice of the existing code. Commit messages
   on one line, conventional commits.
 - **Branch:** the work is done and committed on `main` by default; a branch only when the user asks for one.
