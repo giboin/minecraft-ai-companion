@@ -11,3 +11,29 @@ index 8945452..dab25be 100644
  
      this.mesh = new THREE.Object3D()
      for (const [name, jsonModel] of Object.entries(e.geometry)) {
+diff --git a/node_modules/prismarine-viewer/viewer/lib/modelsBuilder.js b/node_modules/prismarine-viewer/viewer/lib/modelsBuilder.js
+index a7736c6..8a7a22c 100644
+--- a/node_modules/prismarine-viewer/viewer/lib/modelsBuilder.js
++++ b/node_modules/prismarine-viewer/viewer/lib/modelsBuilder.js
+@@ -34,6 +34,11 @@ function getModel (name, blocksModels) {
+ }
+ 
+ function prepareModel (model, texturesJson) {
++  // since 26.1 a texture may be { sprite, force_translucent } instead of a name
++  for (const tex in model.textures) {
++    const value = model.textures[tex]
++    if (value && typeof value === 'object') model.textures[tex] = value.sprite
++  }
+   // resolve texture names eg west: #all -> blocks/stone
+   for (const tex in model.textures) {
+     let root = model.textures[tex]
+diff --git a/node_modules/prismarine-viewer/viewer/lib/version.js b/node_modules/prismarine-viewer/viewer/lib/version.js
+index 39e3ad8..d5006a0 100644
+--- a/node_modules/prismarine-viewer/viewer/lib/version.js
++++ b/node_modules/prismarine-viewer/viewer/lib/version.js
+@@ -1,4 +1,4 @@
+-const supportedVersions = ['1.8.8', '1.9.4', '1.10.2', '1.11.2', '1.12.2', '1.13.2', '1.14.4', '1.15.2', '1.16.1', '1.16.4', '1.17.1', '1.18.1', '1.19', '1.20.1', '1.21.1', '1.21.4']
++const supportedVersions = ['1.8.8', '1.9.4', '1.10.2', '1.11.2', '1.12.2', '1.13.2', '1.14.4', '1.15.2', '1.16.1', '1.16.4', '1.17.1', '1.18.1', '1.19', '1.20.1', '1.21.1', '1.21.4', '26.1']
+ 
+ const lastOfMajor = {}
+ for (const version of supportedVersions) {

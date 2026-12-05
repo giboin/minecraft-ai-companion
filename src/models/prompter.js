@@ -55,6 +55,17 @@ export class Prompter {
         writeFileSync(`./bots/${name}/last_profile.json`, JSON.stringify(this.profile, null, 4));
     }
 
+    /**
+     * One screenshot and a question about it, in the vision model's hands only: nothing here is kept in the conversation.
+     * The model is the `vision_model` entry of the profile, else the chat model if it can read images; it is made on first use.
+     */
+    async promptVision(question, imageBuffer) {
+        this.vision_model ??= this.profile.vision_model ? createModel(selectAPI(this.profile.vision_model)) : this.chat_model;
+        if (!this.vision_model.sendVisionRequest) throw new Error('The vision model cannot read images.');
+        await this.checkCooldown();
+        return await this.vision_model.sendVisionRequest([], question, imageBuffer);
+    }
+
     getName() {
         return this.profile.name;
     }

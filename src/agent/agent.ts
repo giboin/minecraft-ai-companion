@@ -33,6 +33,8 @@ interface AgentSettings {
     profile: unknown;
     spawn_timeout: number;
     render_bot_view: boolean;
+    /** True: a player may type `!look` and see what the bot sees (see vision/look.ts, VISION.md). */
+    allow_vision?: boolean;
     only_chat_with: string[];
     speak: boolean;
     chat_ingame: boolean;
@@ -300,9 +302,24 @@ export class Agent {
         this.bot.autoEat.disable();
     }
 
+    /** The eyes are not part of the companion loop: loaded only when someone asks, and heard by the monitor like a companion's answer. */
+    private async look(text: string): Promise<void> {
+        const { look } = await import('./vision/look.ts');
+        const say = (message: string) => {
+            this.monitor?.observe({ type: 'said', text: message });
+            void this.openChat(message);
+        };
+        await look({ bot: this.bot, folder: `./bots/${this.name}/screenshots/`, ask: (question, image) => this.prompter.promptVision(question, image) as Promise<string>, say }, text);
+        this.monitor?.observe({ type: 'settled' });
+    }
+
     /** Everything a player says goes to the companion loop; it decides what to answer and do. */
     async handleMessage(source: string, message: string): Promise<void> {
         if (!this.companion || !source || !message) return;
+        if (settings.allow_vision && /^!look\b/i.test(message.trim())) {
+            await this.look(message.trim());
+            return;
+        }
         // Debug commands (!obtain…) carry item ids: they must not go through the translator.
         const text = message.trim().startsWith('!') ? message : await handleEnglishTranslation(message);
         await this.companion.onPlayerMessage(source, text);
