@@ -7,8 +7,6 @@ paths:
   - src/agent/history.js
   - src/agent/agent.ts
   - profiles/defaults/_default.json
-  - companion-rs/crates/companion/src/memory.rs
-  - companion-rs/crates/companion/src/companion.rs
 ---
 
 # The bot's memory
@@ -26,9 +24,6 @@ Two families, two owners: the **conversation** (what was said, kept by Mindcraft
 **companion memory** (what is known and decided, kept by `Memory`). The engine reaches `Memory` only
 through ports (`Places`, `Rooms`, `persist`); the caution rules reach `own` through the `OwnStore`
 handed to `keepOwnBlocks`.
-
-The Rust bot (`companion-rs/`) reads and writes the same two files: a field added or reshaped here is
-added or reshaped in `crates/companion/src/memory.rs` in the same change, with the same JSON.
 
 ## Places
 
