@@ -1,10 +1,13 @@
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:path/path.dart' as path;
+
 const _release = 'b13004';
 const _releasesUrl = 'https://github.com/ggml-org/llama.cpp/releases/download';
-const _keptFilePattern =
-    r'^(llama-server(\.exe)?|LICENSE.*|.*\.dylib|.*\.dll|.*\.so(\..*)?)$';
+final _keptFilePattern = RegExp(
+  r'^(llama-server(\.exe)?|LICENSE.*|.*\.dylib|.*\.dll|.*\.so(\..*)?)$',
+);
 
 String? _archiveOf(Abi abi) => switch (abi) {
   Abi.macosArm64 => 'llama-$_release-bin-macos-arm64.tar.gz',
@@ -16,12 +19,55 @@ String? _archiveOf(Abi abi) => switch (abi) {
   _ => null,
 };
 
-Future<void> _run(String executable, Iterable<String> arguments) async {
+Future<String> _run(String executable, Iterable<String> arguments) async {
   final argumentList = arguments.toList();
   final result = await Process.run(executable, argumentList);
   if (result.exitCode != 0) {
     throw ProcessException(executable, argumentList, '${result.stderr}');
   }
+
+  return '${result.stdout}';
+}
+
+Future<void> _download(String archive, String archivePath) => _run('curl', [
+  '--fail',
+  '--location',
+  '--silent',
+  '--show-error',
+  '--output',
+  archivePath,
+  '$_releasesUrl/$_release/$archive',
+]);
+
+Future<bool> _hasOneTopFolder(String archivePath) async {
+  final listing = await _run('tar', ['-tf', archivePath]);
+  final topNames = listing
+      .split('\n')
+      .map((entry) => entry.replaceFirst(RegExp(r'^\./'), ''))
+      .where((entry) => entry.isNotEmpty)
+      .map((entry) => path.posix.split(entry).firstOrNull)
+      .toSet();
+
+  return topNames.length == 1;
+}
+
+// ignore: mindmine_lints/avoid_comments, a workaround
+// Some archives hold one folder with the files, and some hold the files.
+Future<void> _extract(String archivePath, Directory target) async {
+  await _run('tar', [
+    '-xf',
+    archivePath,
+    '-C',
+    target.path,
+    if (await _hasOneTopFolder(archivePath)) '--strip-components=1',
+  ]);
+}
+
+void _deleteOtherFiles(Directory target) {
+  target
+      .listSync(followLinks: false)
+      .where((entity) => !_keptFilePattern.hasMatch(path.basename(entity.path)))
+      .forEach((entity) => entity.deleteSync(recursive: true));
 }
 
 Future<void> main() async {
@@ -33,46 +79,16 @@ Future<void> main() async {
     return;
   }
 
-  final separator = Platform.pathSeparator;
-  final target = Directory('${Platform.operatingSystem}${separator}llama')
+  final target = Directory(path.join(Platform.operatingSystem, 'llama'))
       .absolute;
   if (target.existsSync()) await target.delete(recursive: true);
   await target.create(recursive: true);
-  final archivePath = '${target.path}$separator$archive';
+  final archivePath = path.join(target.path, archive);
 
   stdout.writeln('Download of $archive');
-  await _run('curl', [
-    '--fail',
-    '--location',
-    '--silent',
-    '--show-error',
-    '--output',
-    archivePath,
-    '$_releasesUrl/$_release/$archive',
-  ]);
-  // ignore: mindmine_lints/avoid_comments, a workaround
-  // Some archives hold one folder with the files, and some hold the files.
-  final listing = await Process.run('tar', ['-tf', archivePath]);
-  final topNames = '${listing.stdout}'
-      .split('\n')
-      .where((entry) => entry.trim().isNotEmpty)
-      .map((entry) => entry.replaceFirst(RegExp(r'^\./'), '').split('/').first)
-      .toSet();
-  await _run('tar', [
-    '-xf',
-    archivePath,
-    '-C',
-    target.path,
-    if (topNames.length == 1) '--strip-components=1',
-  ]);
+  await _download(archive, archivePath);
+  await _extract(archivePath, target);
   await File(archivePath).delete();
-
-  final keptFile = RegExp(_keptFilePattern);
-  for (final entity in target.listSync(followLinks: false)) {
-    final name = entity.uri.pathSegments.lastWhere(
-      (segment) => segment.isNotEmpty,
-    );
-    if (!keptFile.hasMatch(name)) entity.deleteSync(recursive: true);
-  }
+  _deleteOtherFiles(target);
   stdout.writeln('llama-server $_release is in ${target.path}');
 }

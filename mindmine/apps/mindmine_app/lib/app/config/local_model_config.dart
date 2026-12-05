@@ -5,7 +5,7 @@ const modelServerPort = int.fromEnvironment(
 
 const modelContextSize = 8192;
 
-const recommendedModelName = 'Andy 4.2';
+const recommendedModelLabel = 'Andy 4.2';
 
 const recommendedModelFileName = 'andy-4.2.q4_k_m.gguf';
 

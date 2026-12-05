@@ -1,0 +1,91 @@
+import 'package:fast_immutable_collections/fast_immutable_collections.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mindmine/modules/local_model/domain/models/local_model.dart';
+import 'package:mindmine/modules/local_model/infra/local_model_providers.dart';
+import 'package:mindmine/modules/local_model/infra/mutations/model_mutations.dart';
+
+import '../../../../helpers/local_model_fakes.dart';
+
+const _gemma = LocalModel(name: 'gemma', path: '/models/gemma.gguf');
+
+void main() {
+  group('runDownloadRecommendedModel', () {
+    test('adds the recommended model and selects it', () async {
+      final container = buildLocalModelContainer(models: const [_gemma].lock);
+      container.listen(selectedModelProvider, (_, _) {});
+
+      await runDownloadRecommendedModel(container);
+
+      expect(
+        await container.read(selectedModelProvider.future),
+        equals(testLocalModel),
+      );
+      expect(container.read(modelDownloadProgressProvider), isNull);
+    });
+  });
+
+  group('runImportModel', () {
+    test('adds the file that the player selects and selects it', () async {
+      final container = buildLocalModelContainer(
+        overrides: [
+          modelFilePickerProvider.overrideWithValue(
+            () async => '/downloads/gemma.gguf',
+          ),
+        ],
+      );
+      container.listen(selectedModelProvider, (_, _) {});
+
+      await runImportModel(container);
+
+      expect(
+        await container.read(selectedModelProvider.future),
+        equals(_gemma),
+      );
+    });
+
+    test('changes nothing when the player selects no file', () async {
+      final container = buildLocalModelContainer(
+        overrides: [
+          modelFilePickerProvider.overrideWithValue(() async => null),
+        ],
+      );
+      container.listen(selectedModelProvider, (_, _) {});
+
+      await runImportModel(container);
+
+      expect(
+        await container.read(localModelsProvider.future),
+        equals(const [testLocalModel].lock),
+      );
+    });
+  });
+
+  group('runRestartModelServer', () {
+    test('starts the server again', () async {
+      final server = FakeModelServerService();
+      final container = buildLocalModelContainer(modelServerService: server);
+      container.listen(modelServerProvider, (_, _) {});
+      await pumpEventQueue();
+
+      await runRestartModelServer(container);
+      await pumpEventQueue();
+
+      expect(
+        server.startedModelPaths,
+        equals([testLocalModel.path, testLocalModel.path]),
+      );
+    });
+  });
+
+  group('runStopModelServer', () {
+    test('stops the server', () async {
+      final server = FakeModelServerService();
+
+      await runStopModelServer(
+        buildLocalModelContainer(modelServerService: server),
+      );
+
+      expect(server.stopCount, equals(1));
+    });
+  });
+}

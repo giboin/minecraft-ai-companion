@@ -56,7 +56,7 @@ class ModelSetupScreen extends ConsumerWidget {
                       : () => unawaited(runDownloadRecommendedModel(ref)),
                   child: Text(
                     l10n.modelDownloadRecommended(
-                      recommendedModelName,
+                      recommendedModelLabel,
                       recommendedModelBytes / _bytesPerGigabyte,
                     ),
                   ),
@@ -90,13 +90,17 @@ class _ModelSetupProgress extends ConsumerWidget {
     final import = ref.watch(importModelMutation);
     final fraction = ref.watch(modelDownloadProgressProvider)?.fraction;
 
-    final (message, isFailure, shownFraction) = switch ((download, import)) {
+    final (message, isFailure, progressLabel) = switch ((download, import)) {
       (MutationPending(), _) => (
         l10n.modelDownloadProgress(((fraction ?? 0) * _percentScale).floor()),
         false,
-        fraction,
+        l10n.modelDownloadLabel,
       ),
-      (_, MutationPending()) => (l10n.modelImportProgress, false, null),
+      (_, MutationPending()) => (
+        l10n.modelImportProgress,
+        false,
+        l10n.modelImportProgress,
+      ),
       (MutationError(), _) => (l10n.modelDownloadFailed, true, null),
       (_, MutationError()) => (l10n.modelImportFailed, true, null),
       _ => (null, false, null),
@@ -106,20 +110,25 @@ class _ModelSetupProgress extends ConsumerWidget {
     return Column(
       crossAxisAlignment: .stretch,
       children: [
-        if (!isFailure)
+        if (progressLabel != null)
           LinearProgressIndicator(
-            value: shownFraction,
-            semanticsLabel: message,
+            value: fraction,
+            semanticsLabel: progressLabel,
           ),
         const AppGap.g2(),
-        Text(
-          message,
-          style: theme.textStyles.caption(
-            color: isFailure
-                ? theme.colors.destructive
-                : theme.colors.mutedForeground,
+        Semantics(
+          liveRegion: isFailure,
+          excludeSemantics: !isFailure,
+          label: isFailure ? message : null,
+          child: Text(
+            message,
+            style: theme.textStyles.caption(
+              color: isFailure
+                  ? theme.colors.destructive
+                  : theme.colors.mutedForeground,
+            ),
+            textAlign: .center,
           ),
-          textAlign: .center,
         ),
       ],
     );

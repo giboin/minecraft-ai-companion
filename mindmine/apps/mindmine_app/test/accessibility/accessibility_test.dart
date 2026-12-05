@@ -1,9 +1,15 @@
+import 'package:fast_immutable_collections/fast_immutable_collections.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/agent_settings_dialog.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/create_agent_dialog.dart';
+import 'package:mindmine/modules/local_model/infra/local_model_providers.dart';
+import 'package:mindmine/modules/local_model/infra/model_files_service.dart';
+import 'package:mindmine/modules/local_model/infra/model_server_service.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 
 import '../helpers/agent_fixtures.dart';
+import '../helpers/local_model_fakes.dart';
 import '../helpers/pump_app.dart';
 import '../helpers/tester_localizations.dart';
 
@@ -60,6 +66,46 @@ final _screenStates = <String, Future<void> Function(WidgetTester tester)>{
   },
   'agent settings dialog': (tester) async {
     await tester.pumpApp(const AgentSettingsDialog(agentName: 'andy'));
+    await tester.pumpAndSettle();
+  },
+  'model setup screen': (tester) async {
+    await tester.pumpWholeApp(
+      overrides: [
+        modelFilesServiceProvider.overrideWithValue(
+          FakeModelFilesService(models: const IList.empty()),
+        ),
+      ],
+    );
+    await tester.pumpAndSettle();
+  },
+  'model setup screen with a failed download': (tester) async {
+    await tester.pumpWholeApp(
+      overrides: [
+        modelFilesServiceProvider.overrideWithValue(
+          FakeModelFilesService(
+            models: const IList.empty(),
+            downloadFailure: const ModelDownloadException(503),
+          ),
+        ),
+      ],
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+  },
+  'agents screen with a failed model server': (tester) async {
+    await tester.pumpWholeApp(
+      overrides: [
+        modelFilesServiceProvider.overrideWithValue(
+          FakeModelFilesService(models: testLocalModels),
+        ),
+        modelServerServiceProvider.overrideWithValue(
+          FakeModelServerService(
+            startFailure: const ModelServerException(testServerFailure),
+          ),
+        ),
+      ],
+    );
     await tester.pumpAndSettle();
   },
 };

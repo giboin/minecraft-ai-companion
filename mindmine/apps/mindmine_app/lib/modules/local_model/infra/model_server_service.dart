@@ -6,19 +6,23 @@ import 'package:http/http.dart' as http;
 
 const _healthPollInterval = Duration(milliseconds: 500);
 const _healthRequestTimeout = Duration(seconds: 2);
-const _stopTimeout = Duration(seconds: 5);
+const _stopTimeout = Duration(seconds: 10);
 const _noLogLine = '';
 const _shell = '/bin/sh';
 
 // ignore: mindmine_lints/avoid_comments, a workaround
-// An app that stops with no exit request leaves its server on the port, and
-// the macOS sandbox lets no later run stop it. The shell stops the server when
-// its standard input closes: the system closes it when the app stops.
+// The shell stops the server when the app closes its standard input, because
+// the macOS sandbox lets no later run stop a server that an app left.
 const _stopAtInputEndScript = r'''
 "$@" &
 server=$!
 exec 3<&0
-{ read -r _ <&3; kill "$server" 2>/dev/null; } &
+{
+  read -r _ <&3
+  kill "$server" 2>/dev/null
+  sleep 5
+  kill -9 "$server" 2>/dev/null
+} &
 wait "$server"
 status=$?
 kill $! 2>/dev/null
@@ -51,6 +55,7 @@ class ModelServerService {
   final http.Client _client;
 
   Process? _process;
+  Future<void> _lastStop = Future.value();
   String _lastLogLine = _noLogLine;
 
   Uri get _baseUri => Uri(scheme: 'http', host: '127.0.0.1', port: port);
@@ -58,31 +63,13 @@ class ModelServerService {
   Future<void> start(String modelPath) async {
     await stop();
     await _stopServerOfLastRun();
+    _lastLogLine = _noLogLine;
     if (!executable.existsSync()) {
       throw ModelServerException('${executable.path} is missing');
     }
 
-    final arguments = [
-      '--model',
-      modelPath,
-      '--host',
-      _baseUri.host,
-      '--port',
-      '$port',
-      '--ctx-size',
-      '$contextSize',
-    ];
-    final process = Platform.isWindows
-        ? await Process.start(executable.path, arguments)
-        : await Process.start(_shell, [
-            '-c',
-            _stopAtInputEndScript,
-            _shell,
-            executable.path,
-            ...arguments,
-          ]);
+    final process = await _startProcess(modelPath);
     _process = process;
-    if (Platform.isWindows) await processIdFile.writeAsString('${process.pid}');
     _keepLastLogLine(process.stdout.transform(_logDecoder));
     _keepLastLogLine(process.stderr.transform(_logDecoder));
 
@@ -94,10 +81,47 @@ class ModelServerService {
     if (process != null) await _failAtExit(process);
   }
 
-  Future<void> stop() async {
+  Future<void> stop() {
     final process = _process;
-    if (process == null) return;
+    if (process == null) return _lastStop;
     _process = null;
+    final stop = _stop(process);
+    _lastStop = stop;
+
+    return stop;
+  }
+
+  Future<Process> _startProcess(String modelPath) async {
+    final arguments = [
+      '--model',
+      modelPath,
+      '--host',
+      _baseUri.host,
+      '--port',
+      '$port',
+      '--ctx-size',
+      '$contextSize',
+    ];
+    try {
+      if (!Platform.isWindows) {
+        return await Process.start(_shell, [
+          '-c',
+          _stopAtInputEndScript,
+          _shell,
+          executable.path,
+          ...arguments,
+        ]);
+      }
+      final process = await Process.start(executable.path, arguments);
+      await processIdFile.writeAsString('${process.pid}');
+
+      return process;
+    } on IOException catch (exception, stackTrace) {
+      Error.throwWithStackTrace(ModelServerException('$exception'), stackTrace);
+    }
+  }
+
+  Future<void> _stop(Process process) async {
     if (Platform.isWindows) {
       process.kill();
     } else {
@@ -148,15 +172,13 @@ class ModelServerService {
     }
   }
 
-  // ignore: mindmine_lints/avoid_comments, a workaround
-  // Windows has no shell to stop the server with the app: the next run stops
-  // it. The `/props` route tells that the port holds a llama-server, so that
-  // the process id of the file is not the one of another program.
   Future<void> _stopServerOfLastRun() async {
     if (!processIdFile.existsSync()) return;
     final processId = int.tryParse(await processIdFile.readAsString());
     await processIdFile.delete();
     if (processId == null || !await _isLlamaServerOnPort()) return;
+    // ignore: mindmine_lints/avoid_comments, a workaround
+    // Windows has no shell that stops the server of an app that stopped.
     Process.killPid(processId, .sigkill);
     await Future<void>.delayed(_healthPollInterval);
   }

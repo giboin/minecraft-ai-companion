@@ -9,7 +9,10 @@ import 'package:mindmine/modules/local_model/domain/models/local_model.dart';
 import 'package:mindmine/modules/local_model/domain/models/model_server_state.dart';
 import 'package:mindmine/modules/local_model/infra/local_model_providers.dart';
 import 'package:mindmine/modules/local_model/infra/mutations/model_mutations.dart';
+import 'package:mindmine/modules/local_model/view/model_picker.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
+
+const _statusDotSize = 8.0;
 
 class ModelStatusBar extends ConsumerWidget {
   const ModelStatusBar({required this.models, super.key});
@@ -20,25 +23,35 @@ class ModelStatusBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final l10n = context.l10n;
-    final server$ = ref.watch(modelServerProvider);
-    final selectedModel = ref.watch(selectedModelProvider).value;
-    final isImporting = ref.watch(importModelMutation) is MutationPending;
+    final server = ref.watch(modelServerProvider).value;
+    final import = ref.watch(importModelMutation);
 
-    final (status, statusColor) = switch (server$.value) {
+    final (status, statusColor, textColor) = switch (server) {
       ModelServerReady(:final model) => (
         l10n.modelReady(model.name),
         theme.colors.success,
+        theme.colors.foreground,
       ),
       ModelServerFailed(:final model, :final reason) => (
         l10n.modelFailed(model.name, reason),
         theme.colors.destructive,
+        theme.colors.destructive,
       ),
       ModelServerStarting(:final model) => (
         l10n.modelStarting(model.name),
-        theme.colors.mutedForeground,
+        theme.colors.warning,
+        theme.colors.foreground,
       ),
-      ModelServerStopped() ||
-      null => (l10n.modelStopped, theme.colors.mutedForeground),
+      ModelServerStopped() || null => (
+        l10n.modelStopped,
+        theme.colors.mutedForeground,
+        theme.colors.foreground,
+      ),
+    };
+    final (isImporting, hasImportFailed) = switch (import) {
+      MutationPending() => (true, false),
+      MutationError() => (false, true),
+      MutationIdle() || MutationSuccess() => (false, false),
     };
 
     return Material(
@@ -54,9 +67,28 @@ class ModelStatusBar extends ConsumerWidget {
           children: [
             Semantics(
               liveRegion: true,
-              child: Text(
-                status,
-                style: theme.textStyles.caption(color: statusColor),
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    WidgetSpan(
+                      alignment: .middle,
+                      child: Padding(
+                        padding: .only(right: theme.spacing.s2),
+                        child: Icon(
+                          Icons.circle,
+                          size: _statusDotSize,
+                          color: statusColor,
+                        ),
+                      ),
+                    ),
+                    TextSpan(text: status),
+                    if (hasImportFailed)
+                      TextSpan(text: ' ${l10n.modelImportFailed}'),
+                  ],
+                ),
+                style: theme.textStyles.caption(
+                  color: hasImportFailed ? theme.colors.destructive : textColor,
+                ),
               ),
             ),
             Wrap(
@@ -64,17 +96,11 @@ class ModelStatusBar extends ConsumerWidget {
               spacing: theme.spacing.s3,
               runSpacing: theme.spacing.s2,
               children: [
-                if (models.length > 1)
-                  DropdownButton<LocalModel>(
-                    value: selectedModel,
-                    hint: Text(l10n.modelSelect),
-                    onChanged: (model) {
-                      if (model != null) unawaited(runSelectModel(ref, model));
-                    },
-                    items: [
-                      for (final model in models)
-                        DropdownMenuItem(value: model, child: Text(model.name)),
-                    ],
+                if (models.length > 1) ModelPicker(models: models),
+                if (server is ModelServerFailed)
+                  TextButton(
+                    onPressed: () => unawaited(runRestartModelServer(ref)),
+                    child: Text(l10n.modelRestart),
                   ),
                 TextButton(
                   onPressed: isImporting

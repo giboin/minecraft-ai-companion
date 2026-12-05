@@ -144,7 +144,7 @@ final class ModelFilePickerProvider
   }
 }
 
-String _$modelFilePickerHash() => r'6f56b15dcd3c86fdb136f55fe577be262f9512fc';
+String _$modelFilePickerHash() => r'9b7e50aee37765e8f6fa716e2785b3ba4de45455';
 
 @ProviderFor(LocalModels)
 final localModelsProvider = LocalModelsProvider._();
@@ -280,7 +280,7 @@ final class SelectedModelProvider
   }
 }
 
-String _$selectedModelHash() => r'a59552c5c89d39883532e6ff858862ce1d5735f2';
+String _$selectedModelHash() => r'cfbd370cbd00a03f7b5a829d92ae680abf2d8b88';
 
 @ProviderFor(ModelDownloadProgress)
 final modelDownloadProgressProvider = ModelDownloadProgressProvider._();
@@ -335,6 +335,59 @@ abstract class _$ModelDownloadProgress extends $Notifier<ModelDownload?> {
   }
 }
 
+@ProviderFor(ModelServerRestarts)
+final modelServerRestartsProvider = ModelServerRestartsProvider._();
+
+final class ModelServerRestartsProvider
+    extends $NotifierProvider<ModelServerRestarts, int> {
+  ModelServerRestartsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'modelServerRestartsProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$modelServerRestartsHash();
+
+  @$internal
+  @override
+  ModelServerRestarts create() => ModelServerRestarts();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(int value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<int>(value),
+    );
+  }
+}
+
+String _$modelServerRestartsHash() =>
+    r'5bc7e6e706517d5ac617ea06418fd6e40f8952f6';
+
+abstract class _$ModelServerRestarts extends $Notifier<int> {
+  int build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<int, int>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<int, int>,
+              int,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
+
 @ProviderFor(modelServer)
 final modelServerProvider = ModelServerProvider._();
 
@@ -372,4 +425,4 @@ final class ModelServerProvider
   }
 }
 
-String _$modelServerHash() => r'144997102c13c1db52292f101c4ae4fa9ebd1d06';
+String _$modelServerHash() => r'c80012250f5a705848521b2a46d19620379d3f44';

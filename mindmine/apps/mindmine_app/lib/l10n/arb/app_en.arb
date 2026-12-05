@@ -153,5 +153,17 @@
     "modelAdd": "Add a model",
     "@modelAdd": {
         "description": "Button that opens the file dialog for one more model"
+    },
+    "modelDownloadLabel": "Download of the model",
+    "@modelDownloadLabel": {
+        "description": "Accessibility label of the progress bar of the model download"
+    },
+    "modelsLoading": "Search of the models…",
+    "@modelsLoading": {
+        "description": "Accessibility label of the progress indicator while the app lists the models"
+    },
+    "modelRestart": "Start again",
+    "@modelRestart": {
+        "description": "Button that starts the model server again after a failure"
     }
 }
