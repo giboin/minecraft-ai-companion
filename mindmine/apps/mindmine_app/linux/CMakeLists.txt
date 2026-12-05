@@ -133,3 +133,19 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/llama"
   DESTINATION "${CMAKE_INSTALL_PREFIX}"
   USE_SOURCE_PERMISSIONS
   COMPONENT Runtime)
+
+# Node and the bot, which the app starts as its MindServer. Fetch Node first
+# with `dart run tool/fetch_node.dart`. The bot tells what it needs to run, and
+# its copy is made again at every build, as on macOS.
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/node"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}"
+  USE_SOURCE_PERMISSIONS
+  COMPONENT Runtime)
+install(CODE "
+  execute_process(
+    COMMAND \"${CMAKE_COMMAND}\" -E env
+      \"NODE=${CMAKE_CURRENT_SOURCE_DIR}/node/node\"
+      sh \"${CMAKE_CURRENT_SOURCE_DIR}/../../../../scripts/bundle-bot.sh\"
+      \"${CMAKE_INSTALL_PREFIX}/bot\"
+    COMMAND_ERROR_IS_FATAL ANY)
+  " COMPONENT Runtime)

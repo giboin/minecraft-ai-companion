@@ -1,0 +1,110 @@
+# Builds the desktop app (the bot, Node and llama-server inside) for the three systems when a tag
+# `v*` is pushed, and attaches the archives to a GitHub release. The README links to
+# `releases/latest/download/<name>`: the names of the archives below must not change.
+# Started by hand (workflow_dispatch) it only builds, to try a change without a release.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: "3.47.7"
+  NODE_VERSION: "26"
+  APP: mindmine/apps/mindmine_app
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      # No install script: the only native packages (gl, canvas) are left out of the bundle.
+      - run: npm install --ignore-scripts && npx patch-package
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - run: flutter build macos --release
+        working-directory: ${{ env.APP }}
+      - run: ditto -c -k --keepParent "$APP/build/macos/Build/Products/Release/mindmine.app" mindmine-macos-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: mindmine-macos-arm64.zip
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev rsync
+      - run: npm install --ignore-scripts && npx patch-package
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - run: |
+          dart run tool/fetch_node.dart
+          dart run tool/fetch_llama_server.dart
+          flutter build linux --release
+        working-directory: ${{ env.APP }}
+      - run: |
+          tar -czf mindmine-linux-x64.tar.gz -C "$APP/build/linux/x64/release" --transform 's/^bundle/mindmine/' bundle
+          tar -czf bot.tar.gz -C "$APP/build/linux/x64/release/bundle" bot
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: mindmine-linux-x64.tar.gz
+      # The bot has no native package: Windows, which cannot run the bundle script, takes this copy.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bot
+          path: bot.tar.gz
+
+  windows:
+    needs: linux
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bot
+      - run: tar -xzf bot.tar.gz -C "$env:APP/windows"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+      - run: |
+          dart run tool/fetch_node.dart
+          dart run tool/fetch_llama_server.dart
+          flutter build windows --release
+        working-directory: ${{ env.APP }}
+      - run: |
+          Rename-Item "$env:APP/build/windows/x64/runner/Release" mindmine
+          Compress-Archive -Path "$env:APP/build/windows/x64/runner/mindmine" -DestinationPath mindmine-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: mindmine-windows-x64.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [macos, linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/macos/mindmine-macos-arm64.zip
+            dist/linux/mindmine-linux-x64.tar.gz
+            dist/windows/mindmine-windows-x64.zip

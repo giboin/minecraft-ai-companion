@@ -113,3 +113,15 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/llama"
   DESTINATION "${CMAKE_INSTALL_PREFIX}"
   USE_SOURCE_PERMISSIONS
   COMPONENT Runtime)
+
+# Node and the bot, which the app starts as its MindServer. Fetch Node first
+# with `dart run tool/fetch_node.dart`. The script that bundles the bot
+# (`scripts/bundle-bot.sh` of the repo) needs sh and rsync, which Windows does
+# not have: its output, made on another system or under WSL, goes in the `bot`
+# folder beside this file. The bot has no native package, so the same bundle
+# runs everywhere.
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/node"
+    "${CMAKE_CURRENT_SOURCE_DIR}/bot"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}"
+  USE_SOURCE_PERMISSIONS
+  COMPONENT Runtime)

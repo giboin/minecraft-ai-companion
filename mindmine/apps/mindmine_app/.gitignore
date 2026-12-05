@@ -124,3 +124,7 @@ lib/l10n/gen/
 # Node, fetched by tool/fetch_node.dart
 /macos/node/
 /linux/node/
+/windows/node/
+
+# The bot, bundled by scripts/bundle-bot.sh of the repo
+/windows/bot/

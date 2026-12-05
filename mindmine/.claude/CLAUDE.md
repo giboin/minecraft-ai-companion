@@ -16,6 +16,14 @@ when you read or change a file that they cover.
   free port, and the bot writes `bots/` in the data folder of the app. To
   use a known port (`scripts/ask.ts --port`), build with
   `--dart-define=MIND_SERVER_PORT=<port>`.
+- **other systems** The Linux and Windows builds take Node and
+  `llama-server` from the folder of the platform: run both `tool/fetch_*`
+  scripts first. Linux bundles the bot at each build, as macOS. Windows
+  cannot run the bundle script: it copies `windows/bot`, a bundle made on
+  another system.
+- **release** A tag `v*` starts `.github/workflows/release.yml` of the repo,
+  which builds the three archives. The README of the repo links to their
+  names: do not change them.
 - **model** The app serves the model of the bot: it starts `llama-server`
   (llama.cpp) on `http://localhost:1234`, the address of a profile with the
   `lmstudio` api. Stop the server of LM Studio first: it uses the same port.

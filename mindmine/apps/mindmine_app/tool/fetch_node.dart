@@ -8,13 +8,17 @@ import 'package:path/path.dart' as path;
 // as they are, which an older Node refuses.
 const _version = 'v26.13.0';
 const _distUrl = 'https://nodejs.org/dist';
-const _keptFiles = ['bin/node', 'LICENSE'];
+const _licenseFile = 'LICENSE';
+const _unixNodeFile = 'bin/node';
+const _windowsNodeFile = 'node.exe';
 
 String? _platformOf(Abi abi) => switch (abi) {
   Abi.macosArm64 => 'darwin-arm64',
   Abi.macosX64 => 'darwin-x64',
   Abi.linuxX64 => 'linux-x64',
   Abi.linuxArm64 => 'linux-arm64',
+  Abi.windowsX64 => 'win-x64',
+  Abi.windowsArm64 => 'win-arm64',
   _ => null,
 };
 
@@ -35,8 +39,13 @@ Future<void> main() async {
     return;
   }
 
+  // ignore: mindmine_lints/avoid_comments, a workaround
+  // The Windows archive is a zip with node.exe at its root, the others hold
+  // bin/node.
+  final isWindows = Platform.isWindows;
   final folder = 'node-$_version-$platform';
-  final archive = '$folder.tar.gz';
+  final archive = isWindows ? '$folder.zip' : '$folder.tar.gz';
+  final nodeFile = isWindows ? _windowsNodeFile : _unixNodeFile;
   final target = Directory(path.join(Platform.operatingSystem, 'node'))
       .absolute;
   if (target.existsSync()) await target.delete(recursive: true);
@@ -59,11 +68,13 @@ Future<void> main() async {
     '-C',
     target.path,
     '--strip-components=1',
-    for (final file in _keptFiles) '$folder/$file',
+    for (final file in [nodeFile, _licenseFile]) '$folder/$file',
   ]);
   await File(archivePath).delete();
-  await File(path.join(target.path, 'bin', 'node'))
-      .rename(path.join(target.path, 'node'));
-  await Directory(path.join(target.path, 'bin')).delete();
+  if (!isWindows) {
+    await File(path.join(target.path, 'bin', 'node'))
+        .rename(path.join(target.path, 'node'));
+    await Directory(path.join(target.path, 'bin')).delete();
+  }
   stdout.writeln('Node $_version is in ${target.path}');
 }
