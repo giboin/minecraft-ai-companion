@@ -1,6 +1,6 @@
 import { createMindServer, registerAgent, numStateListeners } from './mindserver.js';
 import { AgentProcess } from '../process/agent_process.js';
-import { getServer } from './mcserver.js';
+import { getServer, UNPLAYED_VERSION } from './mcserver.js';
 import open from 'open';
 
 let mindserver;
@@ -50,6 +50,8 @@ export async function createAgent(settings) {
             settings.port = server.port;
             settings.minecraft_version = server.version;
         } catch (error) {
+            // a world too old is refused: joining anyway would only crash on game data the bot does not have
+            if (error.code === UNPLAYED_VERSION) throw error;
             console.warn(`Error getting server:`, error);
             if (settings.minecraft_version === "auto") {
                 settings.minecraft_version = null;

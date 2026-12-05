@@ -1,5 +1,24 @@
 import net from 'net';
 import mc from 'minecraft-protocol';
+import minecraftData from 'minecraft-data';
+import { readFileSync } from 'fs';
+
+// The oldest version of the game the bot plays. The libraries know far older ones, but the companion is only
+// tested from here (some gestures are wrong before: the way out of a boat, for one), and a bundle of the bot
+// only carries the data of these versions (scripts/bundle-versions.mjs reads the same file).
+/** The code of the error for a world too old: it is a refusal, where any other failure to ask a world is only a warning. */
+export const UNPLAYED_VERSION = 'UNPLAYED_VERSION';
+
+export const OLDEST_VERSION = JSON.parse(readFileSync(new URL('./game_versions.json', import.meta.url), 'utf8')).oldest;
+
+/**
+ * Whether the bot plays this version of the game: one the game data knows, and not older than the oldest.
+ * Read from the list of versions, never from the tables of the version: a bundle does not carry those of an old one.
+ */
+export function isPlayed(version) {
+    const known = minecraftData.versionsByMinecraftVersion.pc;
+    return known[version]?.dataVersion >= known[OLDEST_VERSION].dataVersion;
+}
 
 /**
  * Scans the IP address for Minecraft LAN servers and collects their info.
@@ -146,6 +165,8 @@ export async function getServer(host, port, version) {
     ); // Checks version or parent version (e.g. if 1.7 is supported then 1.7.2 will be allowed)
      if (!isSupported)
         throw new Error(`MC server was found ${serverString}, but version is unsupported. Supported versions are: ${mc.supportedVersions.join(", ")}.`);
+    else if (!isPlayed(serverVersion))
+        throw Object.assign(new Error(`This world is in Minecraft ${serverVersion}: the companion plays Minecraft ${OLDEST_VERSION} or newer.`), { code: UNPLAYED_VERSION });
     else if (version !== "auto" && server.version !== version)
         throw new Error(`MC server was found ${serverString}, but version is incorrect. Expected ${version}, but found ${server.version}. Check the server version in settings.js.`);
     else

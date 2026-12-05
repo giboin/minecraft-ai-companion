@@ -26,8 +26,15 @@ mkdir -p "$DESTINATION"
 #   native modules that draw off screen. They need a build of `gl` that a bundle cannot count on, so
 #   they stay a feature of a bot run from the repo;
 # - the textures the MindServer never serves: it gives icons of items and blocks, not mobs or menus;
+# - the game data and the textures of the versions the bot does not play (scripts/bundle-versions.mjs);
 # - the packages mineflayer-utils was built with, which its code never loads.
+NODE="${NODE:-node}"
+VERSION_EXCLUDES="$(mktemp)"
+trap 'rm -f "$VERSION_EXCLUDES"' EXIT
+"$NODE" "$SOURCE/scripts/bundle-versions.mjs" excludes > "$VERSION_EXCLUDES"
+
 rsync -a --delete --delete-excluded \
+  --exclude-from "$VERSION_EXCLUDES" \
   --exclude "/node_modules/.bin" \
   --exclude "/node_modules/.cache" \
   --exclude "/node_modules/typescript" \
@@ -53,9 +60,11 @@ rsync -a --delete --delete-excluded \
   "$SOURCE/src" "$SOURCE/profiles" "$SOURCE/node_modules" \
   "$DESTINATION/"
 
+"$NODE" "$SOURCE/scripts/bundle-versions.mjs" stubs "$DESTINATION"
+
 # A bundle with a package missing fails here, at the build, not in a player's hands: everything the
 # MindServer and an agent load before they join a game is loaded once from the copy.
-"${NODE:-node}" --input-type=module -e "
+"$NODE" --input-type=module -e "
 await import('$DESTINATION/src/mindcraft/mindserver.js');
 await import('$DESTINATION/src/agent/agent.ts');
 process.exit(0);

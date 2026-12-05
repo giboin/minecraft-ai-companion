@@ -4,7 +4,7 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import * as mindcraft from './mindcraft.js';
-import { findServers, getServer as findWorld } from './mcserver.js';
+import { findServers, getServer as findWorld, OLDEST_VERSION } from './mcserver.js';
 import { readFileSync } from 'fs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -75,7 +75,7 @@ export function createMindServer(host_public = false, port = 8080) {
             const preferred = conn?.settings?.minecraft_version;
             const candidates = [];
             if (preferred && preferred !== 'auto') candidates.push(preferred);
-            candidates.push('1.21.8');
+            candidates.push(OLDEST_VERSION);
 
             // Lazy import to avoid ESM/CJS conflicts
             const mod = await import('minecraft-assets');

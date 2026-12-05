@@ -50,6 +50,8 @@ own project: its own `.claude/`, its own checks with `melos run check`, nothing 
   the same machine: what it needs from them goes through the contract. The desktop app starts the bot and the
   model itself, as separate processes, and still talks to them through the MindServer. What a client ships of the bot
   is decided by the bot: `scripts/bundle-bot.sh` copies what it needs to run, and checks that the copy loads.
+- **One oldest version of the game.** `src/mindcraft/game_versions.json` names it (26.1, the one the bot is tested on).
+  A world older than that is refused when it is asked (`mcserver.js`), and a bundle leaves the data of older versions out.
 - **Working on the app:** start the session in `mindmine/`, where its rules, skills and reviewers load; from the
   root they only load once a file of `mindmine/` is read, and the reviewers not at all.
 
