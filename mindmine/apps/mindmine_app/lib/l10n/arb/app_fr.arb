@@ -243,7 +243,7 @@
             }
         }
     },
-    "newAgent": "Nouvel agent",
+    "newAgent": "Créer un agent personnalisé…",
     "@newAgent": {
         "description": "Button that opens the agent creation dialog"
     },
@@ -529,5 +529,9 @@
                 "example": "1234"
             }
         }
+    },
+    "settingsMenu": "Paramètres",
+    "@settingsMenu": {
+        "description": "Tooltip of the menu with the advanced actions on the agents and the server"
     }
 }

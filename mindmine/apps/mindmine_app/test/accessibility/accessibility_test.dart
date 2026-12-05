@@ -48,8 +48,16 @@ final _screenStates = <String, Future<void> Function(WidgetTester tester)>{
     await tester.tap(find.text(tester.l10n.inventoryTitle).first);
     await tester.pumpAndSettle();
   },
+  'settings menu': (tester) async {
+    await tester.pumpWholeApp();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip(tester.l10n.settingsMenu));
+    await tester.pumpAndSettle();
+  },
   'shutdown confirmation': (tester) async {
     await tester.pumpWholeApp();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip(tester.l10n.settingsMenu));
     await tester.pumpAndSettle();
     await tester.tap(find.text(tester.l10n.fullShutdown));
     await tester.pumpAndSettle();

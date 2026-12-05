@@ -6,6 +6,7 @@ import 'package:mindmine/modules/agents/domain/models/agent.dart';
 import 'package:mindmine/modules/agents/infra/agents_providers.dart';
 import 'package:mindmine/modules/agents/view/agent_card/agent_card.dart';
 import 'package:mindmine/modules/agents/view/agents_footer.dart';
+import 'package:mindmine/modules/agents/view/agents_menu.dart';
 import 'package:mindmine/modules/agents/view/server_status_badge.dart';
 import 'package:mindmine/modules/cheatcodes/view/double_tap_open_cheatcodes.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
@@ -21,14 +22,12 @@ class AgentsScreen extends ConsumerWidget {
     final agents = agents$.value ?? const IList<Agent>.empty();
 
     return Scaffold(
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(kToolbarHeight),
-        child: DoubleTapOpenCheatcodes(
-          child: AppBar(
-            title: Text(l10n.homeTitle),
-            actions: const [ServerStatusBadge(), AppGap.g4()],
-          ),
-        ),
+      appBar: AppBar(
+        // ignore: mindmine_lints/avoid_comments, a workaround
+        // A double tap detector delays each tap under it: it covers the
+        // title only, not the menu.
+        title: DoubleTapOpenCheatcodes(child: Text(l10n.homeTitle)),
+        actions: const [ServerStatusBadge(), AgentsMenu(), AppGap.g4()],
       ),
       body: agents.isEmpty
           ? Center(

@@ -113,6 +113,8 @@ void main() {
       final server = await tester.pumpAgentsScreen(variant);
       server.emittedEvents.clear();
 
+      await tester.tap(find.byTooltip(tester.l10n.settingsMenu));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(tester.l10n.fullShutdown));
       await tester.pumpAndSettle();
       expect(server.emittedEvents, isEmpty);

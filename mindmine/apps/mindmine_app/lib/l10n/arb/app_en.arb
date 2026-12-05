@@ -43,7 +43,7 @@
     "disconnectOf": "Disconnect {name}",
     "remove": "Remove",
     "removeOf": "Remove {name}",
-    "newAgent": "New Agent",
+    "newAgent": "Create a custom agent…",
     "disconnectAllAgents": "Disconnect All Agents",
     "fullShutdown": "Full Shutdown",
     "shutdownConfirmMessage": "Do you want to shut down the MindServer? All the agents stop and the server closes.",
@@ -259,5 +259,9 @@
                 "example": "1234"
             }
         }
+    },
+    "settingsMenu": "Settings",
+    "@settingsMenu": {
+        "description": "Tooltip of the menu with the advanced actions on the agents and the server"
     }
 }
