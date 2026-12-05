@@ -30,6 +30,28 @@ Each layer only knows the one below it. A capability lives in the **lowest layer
 | 7 | Brain and companion loop | `brain.ts`, `decider.ts`, `triage.ts`, `companion.ts`, `profiles/defaults/_default.json` (`companion` prompt) | One schema-constrained LLM call per player message and per finished queue. Before a player's message is answered, its kind (talk, order, addition, stop) is asked as a closed question read through the model's first token, among the kinds the state allows; when the model is sure, the turn's schema is narrowed to it. Reports, deaths and debug commands (`!obtain`, `!do`, `!brick`...) come in here. `reference.ts` and `wiki.ts`: a second closed question (does the message need the Minecraft wiki?) is read beside the first; when it does, the model names the page, an excerpt goes into this turn's `[STATE]` only (`embeddings.ts` ranks its sections). | Tell the engine *how*. The LLM picks tasks, never gestures. |
 | 8 | Adapter | `adapter.ts` | The only place that touches Mindcraft's JavaScript: typed ports (`WorldView`, `Skills`) over the mineflayer bot. | Hold logic. |
 
+## The clients are outside the bot
+
+The bot is everything under `src/`: it runs headless, and nothing in it knows which client is watching. Two clients
+exist: the web page of `src/mindcraft/web_client/` (one static file) and the desktop app of `mindmine/` (Flutter, its
+own project: its own `.claude/`, its own checks with `melos run check`, nothing of it is seen by `npm test`).
+
+- **One contract, owned by the bot.** A client only knows the MindServer (`src/mindcraft/mindserver.js`): its socket
+  events and its HTTP routes (`/settings_spec.json`, `/assets/item/...`). `scripts/ask.ts` goes through the same door.
+  What a client may send or read is decided there, and described by data the server serves (`settings_spec.json`),
+  never by a copy kept in a client.
+- **A client is a remote control.** It shows what the server sends and sends the player's commands back. No game
+  knowledge, no decision, no validation of a task lives in a client: when one needs a value or a command the server
+  does not give, the fix is an event or a route of the MindServer, fed by the layer that owns the fact.
+- **The bot never bends to a client.** No file of `src/` imports from, reads or assumes `mindmine/` or `web_client/`,
+  and no behaviour of the companion depends on a client being connected. A change asked "for the app" that would move
+  a layer of the table above is the wrong change.
+- **No shared files.** A client does not read or write `bots/`, the profiles or `settings.js`, even when it runs on
+  the same machine: what it needs from them goes through the contract. When the desktop app comes to start the bot
+  and the model itself, it starts them as separate processes and still talks to them through the MindServer.
+- **Working on the app:** start the session in `mindmine/`, where its rules, skills and reviewers load; from the
+  root they only load once a file of `mindmine/` is read, and the reviewers not at all.
+
 ## Design rules
 
 - **Knowledge is data.** A new use of an item on a block is one line in the `uses` table of

@@ -11,13 +11,16 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // - central hub for communication between all agent processes
 // - api to control from other languages and remote users 
 // - host for webapp
+//
+// The clients (the web page of web_client/, the desktop app of mindmine/) only know this file:
+// its socket events and its two HTTP routes. Nothing here may depend on what is in web_client/.
 
 let io;
 let server;
 const agent_connections = {};
 const agent_listeners = [];
 
-const settings_spec = JSON.parse(readFileSync(path.join(__dirname, 'public/settings_spec.json'), 'utf8'));
+const settings_spec = JSON.parse(readFileSync(path.join(__dirname, 'settings_spec.json'), 'utf8'));
 
 class AgentConnection {
     constructor(settings, viewer_port) {
@@ -50,9 +53,12 @@ export function createMindServer(host_public = false, port = 8080) {
     server = http.createServer(app);
     io = new Server(server);
 
-    // Serve static files
+    // the web client, a static page
     const __dirname = path.dirname(fileURLToPath(import.meta.url));
-    app.use(express.static(path.join(__dirname, 'public')));
+    app.use(express.static(path.join(__dirname, 'web_client')));
+
+    // the settings a client may give to an agent: every client builds its form from it
+    app.get('/settings_spec.json', (req, res) => res.json(settings_spec));
 
     // Texture proxy: resolve item/block textures using minecraft-assets with version fallback
     app.get('/assets/item/:agent/:name.png', async (req, res) => {
@@ -186,10 +192,13 @@ export function createMindServer(host_public = false, port = 8080) {
         });
 
         socket.on('disconnect', () => {
-            if (agent_connections[curAgentName]) {
-                console.log(`Agent ${curAgentName} disconnected`);
-                agent_connections[curAgentName].in_game = false;
-                agent_connections[curAgentName].socket = null;
+            // An agent process that dies before it logs in (no game to join) owns this
+            // socket too: it is found by its socket, not by its login.
+            for (const [name, agent] of Object.entries(agent_connections)) {
+                if (agent.socket !== socket) continue;
+                console.log(`Agent ${name} disconnected`);
+                agent.in_game = false;
+                agent.socket = null;
                 agentsStatusUpdate();
             }
             if (agent_listeners.includes(socket)) {
@@ -210,13 +219,14 @@ export function createMindServer(host_public = false, port = 8080) {
             const agent = agent_connections[agentName];
             if (agent) {
                 agent.setSettings(settings);
-                agent.socket.emit('restart-agent');
+                // A stopped agent has no socket: it reads its settings when it starts.
+                agent.socket?.emit('restart-agent');
             }
         });
 
         socket.on('restart-agent', (agentName) => {
             console.log(`Restarting agent: ${agentName}`);
-            agent_connections[agentName].socket.emit('restart-agent');
+            agent_connections[agentName]?.socket?.emit('restart-agent');
         });
 
         socket.on('stop-agent', (agentName) => {
