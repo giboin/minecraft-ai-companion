@@ -1,17 +1,8 @@
-# mindmine
+# MindMine
 
-A new Flutter project.
+The desktop app (macOS, Windows, Linux) of the [Minecraft AI Companion](../../../README.md): it starts the bot and
+its local model, lists the worlds open on the machine, and shows what each agent does.
 
-## Getting Started
-
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+- Players download it from the [releases](https://github.com/giboin/minecraft-ai-companion/releases/latest).
+- Run it from the sources with `flutter run -d macos` in this folder, check it with `melos run check` in `mindmine/`.
+- `mindmine/.claude/CLAUDE.md` says how it is built and where its limit with the bot is.

@@ -1,5 +1,21 @@
 {
     "name": "mindcraft",
+    "description": "A Minecraft companion bot driven by a local LLM: the model picks tasks, a deterministic engine carries them out. A fork of Mindcraft.",
+    "keywords": [
+        "minecraft",
+        "minecraft-bot",
+        "mineflayer",
+        "mindcraft",
+        "llm",
+        "local-llm",
+        "ai-agent",
+        "companion"
+    ],
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/giboin/minecraft-ai-companion.git"
+    },
+    "license": "MIT",
     "type": "module",
     "dependencies": {
         "@anthropic-ai/sdk": "^0.17.1",
