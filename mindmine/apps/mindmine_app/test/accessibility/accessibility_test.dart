@@ -27,6 +27,15 @@ Future<void> _pumpAgents(WidgetTester tester) async {
   await tester.receiveAgents(server);
 }
 
+const _narrowWindowSize = Size(600, 700);
+
+Future<void> _openDrawerIfClosed(WidgetTester tester) async {
+  final drawerButton = find.byIcon(Icons.menu);
+  if (drawerButton.evaluate().isEmpty) return;
+  await tester.tap(drawerButton);
+  await tester.pumpAndSettle();
+}
+
 final _screenStates = <String, Future<void> Function(WidgetTester tester)>{
   'agents screen with no agent': (tester) async {
     await tester.pumpWholeApp();
@@ -43,20 +52,24 @@ final _screenStates = <String, Future<void> Function(WidgetTester tester)>{
     await tester.pumpAndSettle();
   },
   'agents screen': _pumpAgents,
-  'agents screen with an open inventory': (tester) async {
+  'agents drawer on a narrow window': (tester) async {
+    tester.view.physicalSize = _narrowWindowSize;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await _pumpAgents(tester);
-    await tester.tap(find.text(tester.l10n.inventoryTitle).first);
-    await tester.pumpAndSettle();
+    await _openDrawerIfClosed(tester);
   },
   'settings menu': (tester) async {
     await tester.pumpWholeApp();
     await tester.pumpAndSettle();
+    await _openDrawerIfClosed(tester);
     await tester.tap(find.byTooltip(tester.l10n.settingsMenu));
     await tester.pumpAndSettle();
   },
   'shutdown confirmation': (tester) async {
     await tester.pumpWholeApp();
     await tester.pumpAndSettle();
+    await _openDrawerIfClosed(tester);
     await tester.tap(find.byTooltip(tester.l10n.settingsMenu));
     await tester.pumpAndSettle();
     await tester.tap(find.text(tester.l10n.fullShutdown));

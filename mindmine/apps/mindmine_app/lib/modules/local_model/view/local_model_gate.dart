@@ -7,11 +7,12 @@ import 'package:mindmine/modules/local_model/infra/mutations/model_mutations.dar
 import 'package:mindmine/modules/local_model/view/model_setup_screen.dart';
 import 'package:mindmine/modules/local_model/view/model_status_bar.dart';
 import 'package:mindmine/shared/view/stop_at_exit.dart';
+import 'package:mindmine_theme/mindmine_theme.dart';
 
 class LocalModelGate extends ConsumerWidget {
-  const LocalModelGate({required this.child, super.key});
+  const LocalModelGate({required this.builder, super.key});
 
-  final Widget child;
+  final Widget Function(Widget modelStatus) builder;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -23,19 +24,16 @@ class LocalModelGate extends ConsumerWidget {
       onExit: () => runStopModelServer(ref),
       child: switch ((models, models$.hasError)) {
         (null, false) => Scaffold(
-          body: Center(
-            child: CircularProgressIndicator(
-              semanticsLabel: l10n.modelsLoading,
+          body: AppBackdrop(
+            child: Center(
+              child: CircularProgressIndicator(
+                semanticsLabel: l10n.modelsLoading,
+              ),
             ),
           ),
         ),
         (null, true) || (IList(isEmpty: true), _) => const ModelSetupScreen(),
-        (final foundModels?, _) => Column(
-          children: [
-            Expanded(child: child),
-            ModelStatusBar(models: foundModels),
-          ],
-        ),
+        (final foundModels?, _) => builder(ModelStatusBar(models: foundModels)),
       },
     );
   }

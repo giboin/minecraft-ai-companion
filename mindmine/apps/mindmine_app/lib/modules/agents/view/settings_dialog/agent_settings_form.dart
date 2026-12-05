@@ -48,11 +48,15 @@ class _AgentSettingsFormState extends ConsumerState<AgentSettingsForm> {
     final l10n = context.l10n;
     final savedInputs = buildSettingInputs(widget.specs, widget.settings);
     final inputs = _editedInputs ?? savedInputs;
-    final hasChanges = inputs != savedInputs;
+    final changedCount = inputs.entries
+        .where((input) => savedInputs[input.key] != input.value)
+        .length;
+    final hasChanges = changedCount > 0;
 
     return SettingsDialogFrame(
       title: l10n.agentSettingsTitle(widget.agentName),
       hint: l10n.agentSettingsHint,
+      footnote: hasChanges ? l10n.settingsChangedCount(changedCount) : null,
       actions: [
         OutlinedButton(
           onPressed: hasChanges
@@ -68,6 +72,7 @@ class _AgentSettingsFormState extends ConsumerState<AgentSettingsForm> {
       body: SettingsForm(
         specs: widget.specs,
         inputs: inputs,
+        savedInputs: savedInputs,
         onInputChanged: (settingKey, input) =>
             setState(() => _editedInputs = inputs.add(settingKey, input)),
       ),

@@ -3,13 +3,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mindmine/modules/agents/infra/agents_providers.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
-const itemIconSize = 32.0;
-
 class ItemIcon extends ConsumerWidget {
-  const ItemIcon({required this.agentName, required this.itemName, super.key});
+  const ItemIcon({
+    required this.agentName,
+    required this.itemName,
+    required this.size,
+    super.key,
+  });
 
   final String agentName;
   final String itemName;
+  final double size;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -19,25 +23,27 @@ class ItemIcon extends ConsumerWidget {
 
     return Image(
       image: icon,
-      width: itemIconSize,
-      height: itemIconSize,
+      width: size,
+      height: size,
       fit: .contain,
       filterQuality: .none,
       excludeFromSemantics: true,
-      errorBuilder: (_, _, _) => const _MissingItemIcon(),
+      errorBuilder: (_, _, _) => _MissingItemIcon(size: size),
     );
   }
 }
 
 class _MissingItemIcon extends StatelessWidget {
-  const _MissingItemIcon();
+  const _MissingItemIcon({required this.size});
+
+  final double size;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
     return SizedBox.square(
-      dimension: itemIconSize,
+      dimension: size,
       child: ColoredBox(
         color: theme.colors.input,
         child: Center(

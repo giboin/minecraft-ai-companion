@@ -47,6 +47,7 @@ const agentStatesJson = <String, dynamic>{
       'counts': {'sand': 12, 'oak_log': 3},
       'stacksUsed': 2,
       'totalSlots': 46,
+      'storageSlots': 36,
       'equipment': {
         'helmet': 'iron_helmet',
         'chestplate': null,

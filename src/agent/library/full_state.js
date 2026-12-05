@@ -37,6 +37,7 @@ export function getFullState(agent) {
     const chestplate = bot.inventory.slots[6];
     const leggings = bot.inventory.slots[7];
     const boots = bot.inventory.slots[8];
+    const offHand = bot.inventory.slots[45];
 
     const activity = agent.isIdle()
         ? { current: 'Idle', kind: 'idle' }
@@ -72,12 +73,14 @@ export function getFullState(agent) {
             counts: getInventoryCounts(bot),
             stacksUsed: bot.inventory.items().length,
             totalSlots: bot.inventory.slots.length,
+            storageSlots: bot.inventory.inventoryEnd - bot.inventory.inventoryStart,
             equipment: {
                 helmet: helmet ? helmet.name : null,
                 chestplate: chestplate ? chestplate.name : null,
                 leggings: leggings ? leggings.name : null,
                 boots: boots ? boots.name : null,
-                mainHand: bot.heldItem ? bot.heldItem.name : null
+                mainHand: bot.heldItem ? bot.heldItem.name : null,
+                offHand: offHand ? offHand.name : null
             }
         },
         nearby: {

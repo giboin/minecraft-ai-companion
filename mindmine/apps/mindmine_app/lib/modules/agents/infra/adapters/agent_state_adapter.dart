@@ -71,12 +71,14 @@ AgentInventory? _adaptInventory(Object? json) {
     ),
     usedSlots: _asInt(json['stacksUsed']) ?? 0,
     totalSlots: _asInt(json['totalSlots']) ?? 0,
+    storageSlots: _asInt(json['storageSlots']),
     equipment: AgentEquipment(
       helmet: _asText(equipment['helmet']),
       chestplate: _asText(equipment['chestplate']),
       leggings: _asText(equipment['leggings']),
       boots: _asText(equipment['boots']),
       mainHand: _asText(equipment['mainHand']),
+      offHand: _asText(equipment['offHand']),
     ),
   );
 }

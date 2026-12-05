@@ -82,6 +82,8 @@ void main() {
       await tester.receiveAgents(server);
       server.emittedEvents.clear();
 
+      await tester.tap(find.text('carl'));
+      await tester.pump();
       await tester.tap(find.text(tester.l10n.connect));
       await tester.pump();
 

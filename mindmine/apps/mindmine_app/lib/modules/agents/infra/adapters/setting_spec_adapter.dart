@@ -20,6 +20,7 @@ IList<SettingSpec> adaptSettingSpecs(String text) {
 SettingSpec _adaptSettingSpec(String key, Object? json) {
   final spec = json is Map<String, dynamic> ? json : const <String, dynamic>{};
   final description = spec['description'];
+  final options = spec['options'];
 
   return SettingSpec(
     key: key,
@@ -32,5 +33,8 @@ SettingSpec _adaptSettingSpec(String key, Object? json) {
     },
     description: description is String ? description : _noDescription,
     defaultValue: spec['default'],
+    options: options is List
+        ? options.whereType<String>().toIList()
+        : const IList.empty(),
   );
 }

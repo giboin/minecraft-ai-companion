@@ -9,8 +9,6 @@
     "agentJoining": "joining…",
     "agentSettingsOf": "Settings of {name}",
     "inventoryTitle": "Inventory",
-    "inventoryOf": "Inventory of {name}",
-    "inventoryEmpty": "(empty)",
     "itemCount": "{item} × {count}",
     "equipmentSlot": "{slot}: {item}",
     "equipmentNone": "none",
@@ -26,7 +24,6 @@
     "statPosition": "position",
     "statBiome": "biome",
     "statInventorySlots": "inventory slots",
-    "lastMessage": "Last message: {message}",
     "messageHint": "Message to {name}",
     "send": "Send",
     "sendTo": "Send to {name}",
@@ -263,5 +260,24 @@
     "settingsMenu": "Settings",
     "@settingsMenu": {
         "description": "Tooltip of the menu with the advanced actions on the agents and the server"
-    }
+    },
+    "agentsTitle": "Agents",
+    "agentSettings": "Settings",
+    "equipmentOffHand": "off hand",
+    "lastMessageLabel": "Last message",
+    "settingsSearch": "Search a setting",
+    "settingsSearchEmpty": "No setting matches.",
+    "settingChanged": "changed",
+    "settingsChangedCount": "{count, plural, =1{1 changed setting} other{{count} changed settings}}",
+    "@settingsChangedCount": {
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "welcomeTitle": "Welcome to MindMine",
+    "welcomeHint": "Three things to prepare before your agent joins the game.",
+    "setupStepBot": "Bot",
+    "setupStepBotHint": "The bot starts by itself when the model is ready."
 }

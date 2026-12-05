@@ -6,14 +6,28 @@ import 'package:mindmine/modules/agents/domain/usecases/parse_setting_inputs.dar
 
 const _specs = IListConst([
   SettingSpec(
+    options: IListConst([]),
     key: 'load_memory',
     type: .boolean,
     description: '',
     defaultValue: null,
   ),
-  SettingSpec(key: 'port', type: .number, description: '', defaultValue: 55916),
-  SettingSpec(key: 'host', type: .string, description: '', defaultValue: null),
   SettingSpec(
+    options: IListConst([]),
+    key: 'port',
+    type: .number,
+    description: '',
+    defaultValue: 55916,
+  ),
+  SettingSpec(
+    options: IListConst([]),
+    key: 'host',
+    type: .string,
+    description: '',
+    defaultValue: null,
+  ),
+  SettingSpec(
+    options: IListConst([]),
     key: 'only_chat_with',
     type: .array,
     description: '',

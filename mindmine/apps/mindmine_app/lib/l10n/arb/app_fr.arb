@@ -41,19 +41,6 @@
     "@inventoryTitle": {
         "description": "Title of the inventory and label of its button"
     },
-    "inventoryOf": "Inventaire de {name}",
-    "@inventoryOf": {
-        "description": "Accessibility label of the inventory button of an agent",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "inventoryEmpty": "(vide)",
-    "@inventoryEmpty": {
-        "description": "Text of an inventory with no item"
-    },
     "itemCount": "{item} × {count}",
     "@itemCount": {
         "description": "An item of the inventory with its count",
@@ -129,15 +116,6 @@
     "statInventorySlots": "cases d'inventaire",
     "@statInventorySlots": {
         "description": "Label of a statistic of an agent"
-    },
-    "lastMessage": "Dernier message : {message}",
-    "@lastMessage": {
-        "description": "Last output of an agent",
-        "placeholders": {
-            "message": {
-                "type": "String"
-            }
-        }
     },
     "messageHint": "Message pour {name}",
     "@messageHint": {
@@ -533,5 +511,24 @@
     "settingsMenu": "Paramètres",
     "@settingsMenu": {
         "description": "Tooltip of the menu with the advanced actions on the agents and the server"
-    }
+    },
+    "agentsTitle": "Agents",
+    "agentSettings": "Réglages",
+    "equipmentOffHand": "main gauche",
+    "lastMessageLabel": "Dernier message",
+    "settingsSearch": "Chercher un réglage",
+    "settingsSearchEmpty": "Aucun réglage ne correspond.",
+    "settingChanged": "modifié",
+    "settingsChangedCount": "{count, plural, =1{1 réglage modifié} other{{count} réglages modifiés}}",
+    "@settingsChangedCount": {
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "welcomeTitle": "Bienvenue dans MindMine",
+    "welcomeHint": "Trois choses à préparer avant que votre agent entre en jeu.",
+    "setupStepBot": "Bot",
+    "setupStepBotHint": "Le bot démarre tout seul quand le modèle est prêt."
 }

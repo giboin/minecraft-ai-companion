@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
-const _dialogSizeFactor = 0.8;
+const _dialogMaximumWidth = 720.0;
 
 class SettingsDialogFrame extends StatelessWidget {
   const SettingsDialogFrame({
@@ -11,6 +11,7 @@ class SettingsDialogFrame extends StatelessWidget {
     required this.body,
     required this.hint,
     required this.actions,
+    this.footnote,
     super.key,
   });
 
@@ -18,25 +19,43 @@ class SettingsDialogFrame extends StatelessWidget {
   final Widget body;
   final String hint;
   final IList<Widget> actions;
+  final String? footnote;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = context.l10n;
+    final footnote = this.footnote;
 
-    return FractionallySizedBox(
-      widthFactor: _dialogSizeFactor,
-      heightFactor: _dialogSizeFactor,
+    return DialogBlur(
       child: Dialog(
-        insetPadding: .zero,
-        child: Padding(
-          padding: theme.edgeInsets.p4,
-          child: Column(
-            crossAxisAlignment: .stretch,
-            children: [
-              Row(
+        insetPadding: theme.edgeInsets.p5,
+        constraints: const BoxConstraints(maxWidth: _dialogMaximumWidth),
+        child: Column(
+          crossAxisAlignment: .stretch,
+          children: [
+            Padding(
+              padding: theme.edgeInsets.p5.copyWith(bottom: theme.spacing.s3),
+              child: Row(
+                crossAxisAlignment: .start,
+                spacing: theme.spacing.s3,
                 children: [
-                  Expanded(child: Text(title, style: theme.textStyles.title())),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: .start,
+                      spacing: theme.spacing.s1,
+                      children: [
+                        Text(title, style: theme.textStyles.title()),
+                        if (hint.isNotEmpty)
+                          Text(
+                            hint,
+                            style: theme.textStyles.hint(
+                              color: theme.colors.mutedForeground,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
                     tooltip: l10n.close,
@@ -44,30 +63,51 @@ class SettingsDialogFrame extends StatelessWidget {
                   ),
                 ],
               ),
-              const AppGap.g3(),
-              Expanded(child: body),
-              const AppGap.g3(),
-              Wrap(
-                alignment: .spaceBetween,
-                crossAxisAlignment: .center,
-                spacing: theme.spacing.s3,
-                runSpacing: theme.spacing.s2,
-                children: [
-                  Text(
-                    hint,
-                    style: theme.textStyles.hint(
-                      color: theme.colors.mutedForeground,
+            ),
+            const Divider(),
+            Expanded(
+              child: Padding(
+                padding: .symmetric(
+                  horizontal: theme.spacing.s5,
+                  vertical: theme.spacing.s3,
+                ),
+                child: body,
+              ),
+            ),
+            if (actions.isNotEmpty || footnote != null) ...[
+              const Divider(),
+              Padding(
+                padding: .symmetric(
+                  horizontal: theme.spacing.s5,
+                  vertical: theme.spacing.s3,
+                ),
+                child: Wrap(
+                  alignment: .spaceBetween,
+                  crossAxisAlignment: .center,
+                  spacing: theme.spacing.s3,
+                  runSpacing: theme.spacing.s2,
+                  children: [
+                    Semantics(
+                      liveRegion: true,
+                      child: footnote == null
+                          ? const SizedBox.shrink()
+                          : Text(
+                              footnote,
+                              style: theme.textStyles.caption(
+                                color: theme.colors.mutedForeground,
+                              ),
+                            ),
                     ),
-                  ),
-                  Wrap(
-                    spacing: theme.spacing.s2,
-                    runSpacing: theme.spacing.s2,
-                    children: actions.unlockView,
-                  ),
-                ],
+                    Wrap(
+                      spacing: theme.spacing.s2,
+                      runSpacing: theme.spacing.s2,
+                      children: actions.unlockView,
+                    ),
+                  ],
+                ),
               ),
             ],
-          ),
+          ],
         ),
       ),
     );

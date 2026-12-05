@@ -1,72 +1,116 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/agents/domain/models/setting_input.dart';
 import 'package:mindmine/modules/agents/domain/models/setting_spec.dart';
+import 'package:mindmine/modules/agents/view/settings_dialog/setting_control.dart';
+import 'package:mindmine_theme/mindmine_theme.dart';
 
-final _numberCharacters = RegExp('[-0-9.]');
+const _twoColumnsMinimumWidth = 520.0;
+const _controlWidth = 220.0;
+const _badgeAlpha = 0.22;
 
-class SettingField extends StatefulWidget {
+class SettingField extends StatelessWidget {
   const SettingField({
     required this.spec,
     required this.input,
+    required this.isChanged,
     required this.onChanged,
     super.key,
   });
 
   final SettingSpec spec;
   final SettingInput input;
+  final bool isChanged;
   final ValueChanged<SettingInput> onChanged;
 
   @override
-  State<SettingField> createState() => _SettingFieldState();
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final label = _SettingLabel(spec: spec, isChanged: isChanged);
+    final control = SettingControl(
+      spec: spec,
+      input: input,
+      onChanged: onChanged,
+    );
+    final textScaler = MediaQuery.textScalerOf(context);
+    final controlWidth = textScaler.scale(_controlWidth);
+    final twoColumnsMinimumWidth = textScaler.scale(_twoColumnsMinimumWidth);
+
+    return MergeSemantics(
+      child: Padding(
+        padding: .symmetric(
+          horizontal: theme.spacing.s3_5,
+          vertical: theme.spacing.s2_5,
+        ),
+        child: LayoutBuilder(
+          builder: (_, constraints) =>
+              constraints.maxWidth >= twoColumnsMinimumWidth
+              ? Row(
+                  spacing: theme.spacing.s4,
+                  children: [
+                    Expanded(child: label),
+                    if (spec.type == .boolean)
+                      control
+                    else
+                      SizedBox(width: controlWidth, child: control),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: .start,
+                  spacing: theme.spacing.s2,
+                  children: [label, control],
+                ),
+        ),
+      ),
+    );
+  }
 }
 
-class _SettingFieldState extends State<SettingField> {
-  late final _controller = TextEditingController(text: widget.input.text);
+class _SettingLabel extends StatelessWidget {
+  const _SettingLabel({required this.spec, required this.isChanged});
 
-  @override
-  void didUpdateWidget(SettingField oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (_controller.text != widget.input.text) {
-      _controller.text = widget.input.text;
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
+  final SettingSpec spec;
+  final bool isChanged;
 
   @override
   Widget build(BuildContext context) {
-    final spec = widget.spec;
+    final theme = Theme.of(context);
+    final l10n = context.l10n;
 
-    return Tooltip(
-      message: spec.description,
-      child: switch (spec.type) {
-        .boolean => CheckboxListTile(
-          value: widget.input.isEnabled,
-          onChanged: (isChecked) =>
-              widget.onChanged(.boolean(isEnabled: isChecked ?? false)),
-          title: Text(spec.key),
-          dense: true,
-          controlAffinity: .leading,
-        ),
-        .number || .string || .array || .object => TextField(
-          controller: _controller,
-          onChanged: (text) => widget.onChanged(.text(text)),
-          inputFormatters: [
-            if (spec.type == .number)
-              FilteringTextInputFormatter.allow(_numberCharacters),
+    return Column(
+      crossAxisAlignment: .start,
+      spacing: theme.spacing.s1,
+      children: [
+        Wrap(
+          crossAxisAlignment: .center,
+          spacing: theme.spacing.s2,
+          runSpacing: theme.spacing.s1,
+          children: [
+            Text(spec.key, style: theme.textStyles.bodyStrong()),
+            if (isChanged)
+              DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: theme.colors.primary.withValues(alpha: _badgeAlpha),
+                  shape: const StadiumBorder(),
+                ),
+                child: Padding(
+                  padding: .symmetric(horizontal: theme.spacing.s2),
+                  child: Text(
+                    l10n.settingChanged,
+                    style: theme.textStyles.caption(
+                      color: theme.colors.primaryHighlight,
+                    ),
+                  ),
+                ),
+              ),
           ],
-          decoration: InputDecoration(
-            labelText: spec.key,
-            border: const OutlineInputBorder(),
-            isDense: true,
-          ),
         ),
-      },
+        if (spec.description.isNotEmpty)
+          Text(
+            spec.description,
+            style: theme.textStyles.hint(color: theme.colors.mutedForeground),
+          ),
+      ],
     );
   }
 }

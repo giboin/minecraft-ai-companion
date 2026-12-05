@@ -38,8 +38,11 @@ RoutingConfig routingConfig(Ref ref) {
       _goRoute(path: Routes.initial, redirect: (_, _) => Routes.home.location),
       _goRoute(
         path: Routes.home.path,
-        builder: (context, state) =>
-            const BotServerGate(child: LocalModelGate(child: AgentsScreen())),
+        builder: (context, state) => BotServerGate(
+          child: LocalModelGate(
+            builder: (modelStatus) => AgentsScreen(modelStatus: modelStatus),
+          ),
+        ),
         routes: [
           _goRoute(
             path: Routes.cheatCodes.path,

@@ -70,16 +70,24 @@ class AgentInventory with EquatableMixin {
     required this.itemCounts,
     required this.usedSlots,
     required this.totalSlots,
+    required this.storageSlots,
     required this.equipment,
   });
 
   final IMap<String, int> itemCounts;
   final int usedSlots;
   final int totalSlots;
+  final int? storageSlots;
   final AgentEquipment equipment;
 
   @override
-  List<Object?> get props => [itemCounts, usedSlots, totalSlots, equipment];
+  List<Object?> get props => [
+    itemCounts,
+    usedSlots,
+    totalSlots,
+    storageSlots,
+    equipment,
+  ];
 }
 
 class AgentEquipment with EquatableMixin {
@@ -89,6 +97,7 @@ class AgentEquipment with EquatableMixin {
     required this.leggings,
     required this.boots,
     required this.mainHand,
+    required this.offHand,
   });
 
   final String? helmet;
@@ -96,7 +105,15 @@ class AgentEquipment with EquatableMixin {
   final String? leggings;
   final String? boots;
   final String? mainHand;
+  final String? offHand;
 
   @override
-  List<Object?> get props => [helmet, chestplate, leggings, boots, mainHand];
+  List<Object?> get props => [
+    helmet,
+    chestplate,
+    leggings,
+    boots,
+    mainHand,
+    offHand,
+  ];
 }

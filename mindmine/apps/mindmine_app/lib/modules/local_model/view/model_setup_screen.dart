@@ -7,9 +7,12 @@ import 'package:mindmine/app/config/local_model_config.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/local_model/infra/local_model_providers.dart';
 import 'package:mindmine/modules/local_model/infra/mutations/model_mutations.dart';
+import 'package:mindmine/modules/local_model/view/setup_step.dart';
+import 'package:mindmine/shared/view/title_bar_inset.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
-const _contentMaxWidth = 480.0;
+const _contentMaxWidth = 640.0;
+const _logoSize = 84.0;
 const _bytesPerGigabyte = 1000 * 1000 * 1000;
 const _percentScale = 100;
 
@@ -28,49 +31,86 @@ class ModelSetupScreen extends ConsumerWidget {
     };
 
     return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: theme.edgeInsets.p4,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: _contentMaxWidth),
-            child: Column(
-              crossAxisAlignment: .stretch,
-              children: [
-                Text(
-                  l10n.modelSetupTitle,
-                  style: theme.textStyles.title(),
-                  textAlign: .center,
-                ),
-                const AppGap.g3(),
-                Text(
-                  l10n.modelSetupHint,
-                  style: theme.textStyles.body(
-                    color: theme.colors.mutedForeground,
-                  ),
-                  textAlign: .center,
-                ),
-                const AppGap.g4(),
-                FilledButton(
-                  onPressed: isBusy
-                      ? null
-                      : () => unawaited(runDownloadRecommendedModel(ref)),
-                  child: Text(
-                    l10n.modelDownloadRecommended(
-                      recommendedModelLabel,
-                      recommendedModelBytes / _bytesPerGigabyte,
+      body: AppBackdrop(
+        child: TitleBarInset(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: theme.edgeInsets.p6,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: _contentMaxWidth),
+                child: Column(
+                  crossAxisAlignment: .stretch,
+                  children: [
+                    const Center(child: AppLogo(size: _logoSize)),
+                    const AppGap.g4(),
+                    Text(
+                      l10n.welcomeTitle,
+                      style: theme.textStyles.headline(),
+                      textAlign: .center,
                     ),
-                  ),
+                    const AppGap.g2(),
+                    Text(
+                      l10n.welcomeHint,
+                      style: theme.textStyles.body(
+                        color: theme.colors.mutedForeground,
+                      ),
+                      textAlign: .center,
+                    ),
+                    const AppGap.g7(),
+                    SetupStep(
+                      number: 1,
+                      title: l10n.modelSetupTitle,
+                      hint: l10n.modelSetupHint,
+                      isCurrent: true,
+                      child: Column(
+                        crossAxisAlignment: .stretch,
+                        children: [
+                          Wrap(
+                            spacing: theme.spacing.s2,
+                            runSpacing: theme.spacing.s2,
+                            children: [
+                              FilledButton(
+                                onPressed: isBusy
+                                    ? null
+                                    : () => unawaited(
+                                        runDownloadRecommendedModel(ref),
+                                      ),
+                                child: Text(
+                                  l10n.modelDownloadRecommended(
+                                    recommendedModelLabel,
+                                    recommendedModelBytes / _bytesPerGigabyte,
+                                  ),
+                                ),
+                              ),
+                              OutlinedButton(
+                                onPressed: isBusy
+                                    ? null
+                                    : () => unawaited(runImportModel(ref)),
+                                child: Text(l10n.modelPickFile),
+                              ),
+                            ],
+                          ),
+                          const _ModelSetupProgress(),
+                        ],
+                      ),
+                    ),
+                    const AppGap.g3(),
+                    SetupStep(
+                      number: 2,
+                      title: l10n.setupStepBot,
+                      hint: l10n.setupStepBotHint,
+                      isCurrent: false,
+                    ),
+                    const AppGap.g3(),
+                    SetupStep(
+                      number: 3,
+                      title: l10n.joinWorld,
+                      hint: l10n.joinWorldHint,
+                      isCurrent: false,
+                    ),
+                  ],
                 ),
-                const AppGap.g3(),
-                OutlinedButton(
-                  onPressed: isBusy
-                      ? null
-                      : () => unawaited(runImportModel(ref)),
-                  child: Text(l10n.modelPickFile),
-                ),
-                const AppGap.g4(),
-                const _ModelSetupProgress(),
-              ],
+              ),
             ),
           ),
         ),
@@ -110,6 +150,7 @@ class _ModelSetupProgress extends ConsumerWidget {
     return Column(
       crossAxisAlignment: .stretch,
       children: [
+        const AppGap.g3(),
         if (progressLabel != null)
           LinearProgressIndicator(
             value: fraction,
@@ -127,7 +168,6 @@ class _ModelSetupProgress extends ConsumerWidget {
                   ? theme.colors.destructive
                   : theme.colors.mutedForeground,
             ),
-            textAlign: .center,
           ),
         ),
       ],

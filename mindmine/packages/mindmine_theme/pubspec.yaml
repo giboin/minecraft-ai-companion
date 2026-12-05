@@ -21,6 +21,8 @@ dev_dependencies:
     sdk: flutter
 
 flutter:
+  assets:
+    - assets/app_logo.png
   fonts:
     - family: WorkSans
       fonts:

@@ -14,7 +14,7 @@ maquette step of the workflow and copy the Figma (see the design rule).
 
 All the maquettes of the app go in one artifact, at one URL.
 
-Canvas URL: none.
+Canvas URL: https://claude.ai/artifact/PqaEqhFytuuS6JP6e4Aurn
 
 - When you make the first maquette, create the artifact. Then replace `none`
   on the line above with its URL, in this file, in the same task.

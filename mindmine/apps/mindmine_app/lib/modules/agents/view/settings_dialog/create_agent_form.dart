@@ -30,8 +30,10 @@ class _CreateAgentFormState extends ConsumerState<CreateAgentForm> {
   IMap<String, SettingInput>? _editedInputs;
   ProfilePick? _profilePick;
 
-  IMap<String, SettingInput> get _inputs =>
-      _editedInputs ?? buildSettingInputs(widget.specs, const {});
+  IMap<String, SettingInput> get _defaultInputs =>
+      buildSettingInputs(widget.specs, const {});
+
+  IMap<String, SettingInput> get _inputs => _editedInputs ?? _defaultInputs;
 
   Future<void> _pickProfile() async {
     final profilePick = await runPickProfile(ref);
@@ -99,6 +101,7 @@ class _CreateAgentFormState extends ConsumerState<CreateAgentForm> {
             child: SettingsForm(
               specs: widget.specs,
               inputs: _inputs,
+              savedInputs: _defaultInputs,
               onInputChanged: (settingKey, input) => setState(
                 () => _editedInputs = _inputs.add(settingKey, input),
               ),

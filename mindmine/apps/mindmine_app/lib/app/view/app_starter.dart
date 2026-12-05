@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:init/init.dart';
 import 'package:mindmine/app/view/app.dart';
+import 'package:mindmine_theme/mindmine_theme.dart';
 
 class AppStarter extends StatefulWidget {
   const AppStarter({required this.initializeApp, super.key});
@@ -29,7 +30,7 @@ class _AppStarterState extends State<AppStarter> {
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
-      color: Colors.white,
+      color: appTheme.colors.background,
       child: FutureBuilder(
         future: _container,
         builder: (context, snapshot) {

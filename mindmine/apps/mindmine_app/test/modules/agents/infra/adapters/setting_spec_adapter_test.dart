@@ -13,24 +13,28 @@ void main() {
         equals(
           const IListConst([
             SettingSpec(
+              options: IListConst([]),
               key: 'host',
               type: .string,
               description: 'The server host',
               defaultValue: '127.0.0.1',
             ),
             SettingSpec(
+              options: IListConst([]),
               key: 'port',
               type: .number,
               description: 'The server port',
               defaultValue: 55916,
             ),
             SettingSpec(
+              options: IListConst([]),
               key: 'load_memory',
               type: .boolean,
               description: 'Load the memory',
               defaultValue: false,
             ),
             SettingSpec(
+              options: IListConst([]),
               key: 'only_chat_with',
               type: .array,
               description: 'Agents to chat with',

@@ -4,8 +4,6 @@ import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
-const _badgeRadius = 4.0;
-
 class ServerStatusBadge extends ConsumerWidget {
   const ServerStatusBadge({super.key});
 
@@ -16,22 +14,23 @@ class ServerStatusBadge extends ConsumerWidget {
     final isConnected$ = ref.watch(mindServerConnectionProvider);
     final isConnected = isConnected$.value ?? false;
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: theme.colors.muted,
-        borderRadius: const .all(.circular(_badgeRadius)),
-      ),
-      child: Padding(
-        padding: theme.edgeInsets.p1_5,
-        child: Text(
-          isConnected ? l10n.serverOnline : l10n.serverOffline,
-          style: theme.textStyles.caption(
-            color: isConnected
-                ? theme.colors.success
-                : theme.colors.destructive,
+    return Row(
+      spacing: theme.spacing.s2,
+      children: [
+        StatusDot(
+          color: isConnected ? theme.colors.success : theme.colors.destructive,
+        ),
+        Flexible(
+          child: Text(
+            isConnected ? l10n.serverOnline : l10n.serverOffline,
+            style: theme.textStyles.caption(
+              color: isConnected
+                  ? theme.colors.mutedForeground
+                  : theme.colors.destructive,
+            ),
           ),
         ),
-      ),
+      ],
     );
   }
 }

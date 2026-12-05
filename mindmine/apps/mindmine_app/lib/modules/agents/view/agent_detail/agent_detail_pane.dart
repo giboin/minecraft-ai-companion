@@ -1,0 +1,70 @@
+import 'package:flutter/material.dart';
+import 'package:mindmine/l10n/l10n.dart';
+import 'package:mindmine/modules/agents/domain/models/agent.dart';
+import 'package:mindmine/modules/agents/view/agent_detail/agent_detail.dart';
+import 'package:mindmine/modules/agents/view/agent_detail/agent_message_bar.dart';
+import 'package:mindmine/shared/view/title_bar_inset.dart';
+import 'package:mindmine_theme/mindmine_theme.dart';
+
+class AgentDetailPane extends StatelessWidget {
+  const AgentDetailPane({
+    required this.agent,
+    required this.leading,
+    super.key,
+  });
+
+  final Agent? agent;
+  final Widget? leading;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = context.l10n;
+    final agent = this.agent;
+    final leading = this.leading;
+    final horizontalPadding = EdgeInsets.symmetric(
+      horizontal: theme.spacing.s6,
+    );
+
+    return TitleBarInset(
+      child: Column(
+        crossAxisAlignment: .stretch,
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              padding: horizontalPadding.copyWith(
+                top: theme.spacing.s4,
+                bottom: theme.spacing.s4,
+              ),
+              child: Column(
+                crossAxisAlignment: .stretch,
+                spacing: theme.spacing.s4,
+                children: [
+                  ?leading,
+                  if (agent == null)
+                    Padding(
+                      padding: theme.edgeInsets.p8,
+                      child: Text(
+                        l10n.agentsEmpty,
+                        textAlign: .center,
+                        style: theme.textStyles.body(
+                          color: theme.colors.mutedForeground,
+                        ),
+                      ),
+                    )
+                  else
+                    AgentDetail(key: ValueKey(agent.name), agent: agent),
+                ],
+              ),
+            ),
+          ),
+          if (agent != null)
+            Padding(
+              padding: horizontalPadding.copyWith(bottom: theme.spacing.s4),
+              child: AgentMessageBar(key: ValueKey(agent.name), agent: agent),
+            ),
+        ],
+      ),
+    );
+  }
+}

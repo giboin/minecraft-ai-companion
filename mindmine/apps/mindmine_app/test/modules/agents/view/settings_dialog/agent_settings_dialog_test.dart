@@ -71,7 +71,13 @@ void main() {
     ) async {
       final server = await tester.pumpAgentSettingsDialog(variant);
 
-      await tester.enterText(find.widgetWithText(TextField, 'port'), '25565');
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('port')),
+          matching: find.byType(TextField),
+        ),
+        '25565',
+      );
       await tester.pump();
       await tester.tap(find.text(tester.l10n.applyAndRestart));
       await tester.pumpAndSettle();
@@ -100,7 +106,13 @@ void main() {
     ) async {
       await tester.pumpAgentSettingsDialog(variant);
 
-      await tester.enterText(find.widgetWithText(TextField, 'port'), '25565');
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey('port')),
+          matching: find.byType(TextField),
+        ),
+        '25565',
+      );
       await tester.pump();
       await tester.tap(find.text(tester.l10n.discardChanges));
       await tester.pump();

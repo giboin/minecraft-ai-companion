@@ -22,34 +22,34 @@ class ThemeColorsData with EquatableMixin {
     required this.warning,
     required this.input,
     required this.ring,
-    required this.primary4,
-    required this.primary3,
-    required this.primary1,
-    required this.primary2,
+    required this.glowCool,
+    required this.glowWarm,
+    required this.primaryHighlight,
+    required this.primaryShade,
   }) : transparent = ThemeColorsPrimitives.transparent;
 
-  const ThemeColorsData.light()
-    : brightness = Brightness.light,
-      background = ThemeColorsPrimitives.white,
-      foreground = const Color(0xFF09090B),
-      border = const Color(0xFFE4E4E7),
-      primary = ThemeColorsPrimitives.blue,
-      primaryForeground = const Color(0xFFFAFAFA),
-      secondary = ThemeColorsPrimitives.white,
-      secondaryForeground = ThemeColorsPrimitives.blue,
-      muted = const Color(0xFFF4F4F5),
-      mutedForeground = const Color(0xFF71717A),
-      destructive = const Color(0xFFDC2626),
-      destructiveForeground = const Color(0xFFFAFAFA),
-      success = ThemeColorsPrimitives.green,
-      warning = ThemeColorsPrimitives.orange,
-      input = const Color(0xFFD4D4D8),
-      ring = const Color(0xFFA1A1AA),
+  const ThemeColorsData.dark()
+    : brightness = Brightness.dark,
+      background = const Color(0xFF17141F),
+      foreground = const Color(0xFFEEEAF7),
+      border = const Color(0xFF3B3350),
+      primary = const Color(0xFFB49CFF),
+      primaryForeground = const Color(0xFF17141F),
+      secondary = const Color(0xFF2A2340),
+      secondaryForeground = const Color(0xFFEEEAF7),
+      muted = const Color(0xFF221D2E),
+      mutedForeground = const Color(0xFFADA6C0),
+      destructive = const Color(0xFFFF9C8F),
+      destructiveForeground = const Color(0xFF17141F),
+      success = const Color(0xFF7BE08F),
+      warning = const Color(0xFFF5C26B),
+      input = const Color(0xFF3B3350),
+      ring = const Color(0xFFB49CFF),
       transparent = ThemeColorsPrimitives.transparent,
-      primary4 = ThemeColorsPrimitives.pink,
-      primary3 = ThemeColorsPrimitives.yellow,
-      primary1 = ThemeColorsPrimitives.blue,
-      primary2 = ThemeColorsPrimitives.red;
+      glowCool = const Color(0xFF5A8CFF),
+      glowWarm = const Color(0xFFFF78CD),
+      primaryHighlight = const Color(0xFFCDBDFF),
+      primaryShade = const Color(0xFF9F82F4);
 
   final Brightness brightness;
 
@@ -85,13 +85,13 @@ class ThemeColorsData with EquatableMixin {
 
   final Color transparent;
 
-  final Color primary4;
+  final Color glowCool;
 
-  final Color primary3;
+  final Color glowWarm;
 
-  final Color primary1;
+  final Color primaryHighlight;
 
-  final Color primary2;
+  final Color primaryShade;
 
   ColorScheme get colorsScheme => ColorScheme(
     brightness: brightness,
@@ -131,10 +131,10 @@ class ThemeColorsData with EquatableMixin {
     warning.named('warning'),
     input.named('input'),
     ring.named('ring'),
-    primary4.named('primary4'),
-    primary3.named('primary3'),
-    primary1.named('primary1'),
-    primary2.named('primary2'),
+    glowCool.named('glowCool'),
+    glowWarm.named('glowWarm'),
+    primaryHighlight.named('primaryHighlight'),
+    primaryShade.named('primaryShade'),
     transparent.named('transparent'),
   ].lock;
 }
@@ -227,18 +227,26 @@ class ThemeColorsDataExtension
             colors.input,
         ring:
             Color.lerp(colors.ring, scopedOther?.colors.ring, t) ?? colors.ring,
-        primary4:
-            Color.lerp(colors.primary4, scopedOther?.colors.primary4, t) ??
-            colors.primary4,
-        primary3:
-            Color.lerp(colors.primary3, scopedOther?.colors.primary3, t) ??
-            colors.primary3,
-        primary1:
-            Color.lerp(colors.primary1, scopedOther?.colors.primary1, t) ??
-            colors.primary1,
-        primary2:
-            Color.lerp(colors.primary2, scopedOther?.colors.primary2, t) ??
-            colors.primary2,
+        glowCool:
+            Color.lerp(colors.glowCool, scopedOther?.colors.glowCool, t) ??
+            colors.glowCool,
+        glowWarm:
+            Color.lerp(colors.glowWarm, scopedOther?.colors.glowWarm, t) ??
+            colors.glowWarm,
+        primaryHighlight:
+            Color.lerp(
+              colors.primaryHighlight,
+              scopedOther?.colors.primaryHighlight,
+              t,
+            ) ??
+            colors.primaryHighlight,
+        primaryShade:
+            Color.lerp(
+              colors.primaryShade,
+              scopedOther?.colors.primaryShade,
+              t,
+            ) ??
+            colors.primaryShade,
       ),
     );
   }

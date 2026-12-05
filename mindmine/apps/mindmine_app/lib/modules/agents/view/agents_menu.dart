@@ -4,12 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/agents/infra/mutations/server_mutations.dart';
-import 'package:mindmine/modules/agents/view/settings_dialog/create_agent_dialog.dart';
+import 'package:mindmine/modules/agents/view/agents_sidebar/sidebar_tile_label.dart';
 import 'package:mindmine/modules/agents/view/shutdown_confirm_dialog.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
-enum _MenuAction { newAgent, disconnectAllAgents, fullShutdown }
+enum _MenuAction { disconnectAllAgents, fullShutdown }
 
 class AgentsMenu extends ConsumerWidget {
   const AgentsMenu({super.key});
@@ -20,11 +20,6 @@ class AgentsMenu extends ConsumerWidget {
     _MenuAction action,
   ) async {
     switch (action) {
-      case .newAgent:
-        await showDialog<void>(
-          context: context,
-          builder: (_) => const CreateAgentDialog(),
-        );
       case .disconnectAllAgents:
         await runServerCommand(ref, .disconnectAllAgents);
       case .fullShutdown:
@@ -44,11 +39,9 @@ class AgentsMenu extends ConsumerWidget {
 
     return PopupMenuButton<_MenuAction>(
       tooltip: l10n.settingsMenu,
-      icon: const Icon(Icons.settings),
       enabled: isOnline,
       onSelected: (action) => unawaited(_run(context, ref, action)),
       itemBuilder: (_) => [
-        PopupMenuItem(value: .newAgent, child: Text(l10n.newAgent)),
         PopupMenuItem(
           value: .disconnectAllAgents,
           child: Text(l10n.disconnectAllAgents),
@@ -61,6 +54,11 @@ class AgentsMenu extends ConsumerWidget {
           ),
         ),
       ],
+      child: SidebarTileLabel(
+        icon: Icons.tune,
+        label: l10n.settingsMenu,
+        color: theme.colors.mutedForeground,
+      ),
     );
   }
 }

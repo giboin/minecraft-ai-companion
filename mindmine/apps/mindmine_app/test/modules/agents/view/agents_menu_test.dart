@@ -31,8 +31,6 @@ void main() {
       await tester.pumpWholeApp(windowConfig: variant);
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byType(AgentsMenu));
-      await tester.pumpAndSettle();
       await tester.tap(find.text(tester.l10n.newAgent));
       await tester.pumpAndSettle();
 

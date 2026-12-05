@@ -13,8 +13,6 @@ import 'package:mindmine/modules/local_model/infra/mutations/model_mutations.dar
 import 'package:mindmine/modules/local_model/view/model_picker.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
-const _statusDotSize = 8.0;
-
 class ModelStatusBar extends ConsumerWidget {
   const ModelStatusBar({required this.models, super.key});
 
@@ -31,7 +29,7 @@ class ModelStatusBar extends ConsumerWidget {
       ModelServerReady(:final model) => (
         l10n.modelReady(model.name),
         theme.colors.success,
-        theme.colors.foreground,
+        theme.colors.mutedForeground,
         false,
       ),
       ModelServerFailed(:final model, :final reason) => (
@@ -65,67 +63,54 @@ class ModelStatusBar extends ConsumerWidget {
       MutationIdle() || MutationSuccess() => (false, false),
     };
 
-    return Material(
-      color: theme.colors.background,
-      child: Container(
-        width: .infinity,
-        padding: theme.edgeInsets.p4,
-        child: Wrap(
-          alignment: .spaceBetween,
-          crossAxisAlignment: .center,
-          spacing: theme.spacing.s3,
-          runSpacing: theme.spacing.s2,
-          children: [
-            Semantics(
-              liveRegion: true,
-              child: Text.rich(
-                TextSpan(
-                  children: [
-                    WidgetSpan(
-                      alignment: .middle,
-                      child: Padding(
-                        padding: .only(right: theme.spacing.s2),
-                        child: Icon(
-                          Icons.circle,
-                          size: _statusDotSize,
-                          color: statusColor,
-                        ),
-                      ),
-                    ),
-                    TextSpan(text: status),
-                    if (hasImportFailed)
-                      TextSpan(text: ' ${l10n.modelImportFailed}'),
-                  ],
-                ),
-                style: theme.textStyles.caption(
-                  color: hasImportFailed ? theme.colors.destructive : textColor,
+    return Column(
+      crossAxisAlignment: .stretch,
+      children: [
+        Semantics(
+          liveRegion: true,
+          child: Row(
+            crossAxisAlignment: .start,
+            spacing: theme.spacing.s2,
+            children: [
+              Padding(
+                padding: .only(top: theme.spacing.s0_5),
+                child: StatusDot(color: statusColor),
+              ),
+              Flexible(
+                child: Text(
+                  hasImportFailed
+                      ? '$status ${l10n.modelImportFailed}'
+                      : status,
+                  style: theme.textStyles.caption(
+                    color: hasImportFailed
+                        ? theme.colors.destructive
+                        : textColor,
+                  ),
                 ),
               ),
-            ),
-            Wrap(
-              crossAxisAlignment: .center,
-              spacing: theme.spacing.s3,
-              runSpacing: theme.spacing.s2,
-              children: [
-                if (models.length > 1) ModelPicker(models: models),
-                if (canRestart)
-                  TextButton(
-                    onPressed: () => unawaited(runRestartModelServer(ref)),
-                    child: Text(l10n.modelRestart),
-                  ),
-                TextButton(
-                  onPressed: isImporting
-                      ? null
-                      : () => unawaited(runImportModel(ref)),
-                  child: Text(
-                    isImporting ? l10n.modelImportProgress : l10n.modelAdd,
-                  ),
-                ),
-              ],
+            ],
+          ),
+        ),
+        if (models.length > 1) ModelPicker(models: models),
+        Wrap(
+          spacing: theme.spacing.s1,
+          children: [
+            if (canRestart)
+              TextButton(
+                onPressed: () => unawaited(runRestartModelServer(ref)),
+                child: Text(l10n.modelRestart),
+              ),
+            TextButton(
+              onPressed: isImporting
+                  ? null
+                  : () => unawaited(runImportModel(ref)),
+              child: Text(
+                isImporting ? l10n.modelImportProgress : l10n.modelAdd,
+              ),
             ),
           ],
         ),
-      ),
+      ],
     );
   }
 }

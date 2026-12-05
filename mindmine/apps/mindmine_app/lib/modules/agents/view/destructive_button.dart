@@ -19,6 +19,7 @@ class DestructiveButton extends StatelessWidget {
       style: FilledButton.styleFrom(
         backgroundColor: theme.colors.destructive,
         foregroundColor: theme.colors.destructiveForeground,
+        backgroundBuilder: (_, _, child) => child ?? const SizedBox.shrink(),
       ),
       onPressed: onPressed,
       child: Text(label),
