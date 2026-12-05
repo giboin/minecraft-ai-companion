@@ -22,8 +22,10 @@ mkdir -p "$DESTINATION"
 # - what only the checks of the repo use (the compiler, the linter, patch-package);
 # - the versions of the Bedrock edition: the bot plays Java, and minecraft-data reads a version when
 #   asked (its `common` folder is read at load, so it stays);
-# - the pages and textures of prismarine-viewer: the eyes (`allow_vision`, `render_bot_view`) need a
-#   native module that a bundle cannot count on, so they stay a feature of a bot run from the repo;
+# - the eyes (`allow_vision`, `render_bot_view`): prismarine-viewer with its textures, three and the
+#   native modules that draw off screen. They need a build of `gl` that a bundle cannot count on, so
+#   they stay a feature of a bot run from the repo;
+# - the textures the MindServer never serves: it gives icons of items and blocks, not mobs or menus;
 # - the packages mineflayer-utils was built with, which its code never loads.
 rsync -a --delete --delete-excluded \
   --exclude "/node_modules/.bin" \
@@ -36,7 +38,15 @@ rsync -a --delete --delete-excluded \
   --exclude "/node_modules/patch-package" \
   --include "/node_modules/minecraft-data/minecraft-data/data/bedrock/common/***" \
   --exclude "/node_modules/minecraft-data/minecraft-data/data/bedrock/*" \
-  --exclude "/node_modules/prismarine-viewer/public" \
+  --exclude "/node_modules/prismarine-viewer" \
+  --exclude "/node_modules/three" \
+  --exclude "/node_modules/three.meshline" \
+  --exclude "/node_modules/gl" \
+  --exclude "/node_modules/canvas" \
+  --exclude "/node_modules/node-canvas-webgl" \
+  --include "/node_modules/minecraft-assets/minecraft-assets/data/*/blocks/***" \
+  --include "/node_modules/minecraft-assets/minecraft-assets/data/*/items/***" \
+  --exclude "/node_modules/minecraft-assets/minecraft-assets/data/*/*/" \
   --exclude "/node_modules/mineflayer-utils/node_modules" \
   --exclude "*.test.ts" \
   "$SOURCE/main.js" "$SOURCE/settings.js" "$SOURCE/package.json" \
