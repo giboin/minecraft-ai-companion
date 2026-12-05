@@ -14,38 +14,38 @@ const GROUP_PATTERNS: Readonly<Record<Group, RegExp>> = {
 };
 
 // Free-form words a player or a model uses for something that is not an item id.
-const GROUP_ALIASES: Readonly<Record<string, Group>> = {
-    wood: 'logs',
-    log: 'logs',
-    logs: 'logs',
-    tree: 'logs',
-    trees: 'logs',
-    lumber: 'logs',
-    plank: 'planks',
-    planks: 'planks',
-    meat: 'meat',
-    food: 'meat',
-    viande: 'meat',
-    nourriture: 'meat',
-};
+const GROUP_ALIASES: ReadonlyMap<string, Group> = new Map([
+    ['wood', 'logs'],
+    ['log', 'logs'],
+    ['logs', 'logs'],
+    ['tree', 'logs'],
+    ['trees', 'logs'],
+    ['lumber', 'logs'],
+    ['plank', 'planks'],
+    ['planks', 'planks'],
+    ['meat', 'meat'],
+    ['food', 'meat'],
+    ['viande', 'meat'],
+    ['nourriture', 'meat'],
+]);
 
-const ITEM_ALIASES: Readonly<Record<string, ItemName>> = {
+const ITEM_ALIASES: ReadonlyMap<string, ItemName> = new Map([
     // In survival "stone" means what you get by mining it.
-    stone: 'cobblestone',
-    cobble: 'cobblestone',
-    workbench: 'crafting_table',
-    table: 'crafting_table',
-    pickaxe: 'wooden_pickaxe',
+    ['stone', 'cobblestone'],
+    ['cobble', 'cobblestone'],
+    ['workbench', 'crafting_table'],
+    ['table', 'crafting_table'],
+    ['pickaxe', 'wooden_pickaxe'],
     // Names from older versions and everyday speech.
-    raw_beef: 'beef',
-    raw_porkchop: 'porkchop',
-    raw_pork: 'porkchop',
-    pork: 'porkchop',
-    raw_mutton: 'mutton',
-    raw_chicken: 'chicken',
-    raw_rabbit: 'rabbit',
-    steak: 'cooked_beef',
-};
+    ['raw_beef', 'beef'],
+    ['raw_porkchop', 'porkchop'],
+    ['raw_pork', 'porkchop'],
+    ['pork', 'porkchop'],
+    ['raw_mutton', 'mutton'],
+    ['raw_chicken', 'chicken'],
+    ['raw_rabbit', 'rabbit'],
+    ['steak', 'cooked_beef'],
+]);
 
 const groupCache = new WeakMap<GameData, Record<Group, readonly ItemName[]>>();
 
@@ -172,9 +172,9 @@ export function suggestItems(raw: string, data: GameData, max = 3): readonly Ite
 /** Turn a free-form name into the game item(s) it designates. */
 export function resolveItem(raw: string, data: GameData): ItemResolution {
     const name = normalize(raw);
-    const group = GROUP_ALIASES[name];
+    const group = GROUP_ALIASES.get(name);
     if (group) return { ok: true, items: groups(data)[group] };
-    const alias = ITEM_ALIASES[name];
+    const alias = ITEM_ALIASES.get(name);
     if (alias && data.hasItem(alias)) return { ok: true, items: [alias] };
     if (data.hasItem(name)) return { ok: true, items: [name] };
     // "sticks" -> "stick", "torches" -> "torch"

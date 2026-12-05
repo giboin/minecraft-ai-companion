@@ -52,6 +52,19 @@ own project: its own `.claude/`, its own checks with `melos run check`, nothing 
 - **Working on the app:** start the session in `mindmine/`, where its rules, skills and reviewers load; from the
   root they only load once a file of `mindmine/` is read, and the reviewers not at all.
 
+## The Rust bot (`companion-rs/`)
+
+The same bot with layers 4 to 7 ported to Rust, file for file (`companion-rs/README.md`); the Node bot stays. A fix to
+one is made in the other in the same change. What the Rust bot cannot do, and why:
+
+- **It still needs Node.** mineflayer, its path-finder and `minecraft-data` only exist in JavaScript: layers 1 to 3 run
+  in a Node child (`companion-rs/body/`), reached through the two ports of `adapter.ts` over a local socket. Each
+  reading of the world is a round trip, and item textures are asked of the body.
+- **Not ported, by scope:** `!look`, translation, speech, the browser viewer (Mindcraft's own, outside `src/companion/`),
+  and the model providers that do not speak the OpenAI protocol (one SDK each in `src/models/`).
+- **One process instead of two:** one bot per process, a MindServer that neither creates nor destroys agents, and no
+  outside supervisor: the bot restarts by replacing itself, so a hard kill (`kill -9`, out of memory) is not followed by a restart.
+
 ## Design rules
 
 - **Knowledge is data.** A new use of an item on a block is one line in the `uses` table of

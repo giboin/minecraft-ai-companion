@@ -17,7 +17,7 @@ import { compass } from './seed.ts';
 import { narrowTurn, reportSchema, turnSchemaFor } from './schema.ts';
 import { needsWiki, referenceBlock, writeRequest } from './reference.ts';
 import { limitsOf, type MessageKind, type MessageRead, readingLine, readMessage } from './triage.ts';
-import { validateTurn } from './validate.ts';
+import { type Validation, validateTurn } from './validate.ts';
 import type { Wiki } from './wiki.ts';
 
 /** The conversation window kept by Mindcraft's History class. */
@@ -153,8 +153,9 @@ export function compactTurn(turn: Turn): string {
 
 /** Dying this many times within this long means the bot is out of its depth: it stops instead of going back for more. */
 export const DEATHS_TOO_MANY = 2;
-/** How long the respawn is waited for before the trip back is weighed. */
+/** How long the respawn is waited for before the trip back is weighed, and how often it is looked for. */
 const RESPAWN_WAIT_MS = 5000;
+const RESPAWN_POLL_MS = 200;
 export const DEATHS_WINDOW_MS = 10 * 60_000;
 
 /** The deaths that still count, the latest included. */
@@ -181,14 +182,33 @@ export function queueAfterDeath(queue: readonly Task[], at: Position): Task[] {
 }
 
 /**
+ * `work`, given up the moment `signal` fires. A model is handed the signal and asked to stop, but
+ * the loop does not count on it: one that goes on writing would hold every later message behind
+ * an answer nobody waits for any more.
+ */
+function unlessAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        const abort = () => reject(new AbortedError());
+        if (signal.aborted) abort();
+        else signal.addEventListener('abort', abort, { once: true });
+        // Whatever the work comes to afterwards is heard here, and so never an unhandled rejection.
+        work.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+    });
+}
+
+/**
  * The companion loop. The LLM is asked once per player message and once per finished
  * queue; between the two, the executor works alone.
+ *
+ * What it is in the middle of and that a restart must not lose (the reports owed, the deaths
+ * counted, the searches offered) is kept by `Memory`, not here.
  */
 export class Companion {
     private readonly options: CompanionOptions;
     private readonly brain: Brain;
     private readonly executor: Engine;
     private readonly progress: Progress;
+    private readonly sleep: (ms: number) => Promise<void>;
 
     private speaker: string | null = null;
     private wanted: Trigger | null = null;
@@ -196,24 +216,21 @@ export class Companion {
     private thinkingKind: Trigger['kind'] | null = null;
     private looping = false;
 
-    /** Reports the player has not been told about yet. */
-    private unreported: TaskReport[] = [];
-    /** When the bot died lately: two deaths close together stop everything. */
-    private deaths: number[] = [];
-    /** Player messages so far, and the long searches the player was told about, by the message they came after. */
-    private playerTurns = 0;
-    private readonly offeredSearches = new Map<string, number>();
+    /** True once `settled` was said for the quiet the bot is in: said once, until something happens again. */
+    private quiet = false;
     /** True when the running tasks were typed as debug commands: reports are then canned lines. */
     private debugOrigin = false;
     private reportTimer: ReturnType<typeof setTimeout> | null = null;
     private unpromptedTaskTurns = 0;
     private factsToConsolidate: string | null = null;
+    /** How many kinds of things the bot carried the last time it did something, or when it started: what a death would scatter. */
     private carriedBeforeDeath = 0;
     /** What the engine is at inside its current task, for the state the model reads. */
     private activity: Activity | null = null;
 
     constructor(options: CompanionOptions) {
         this.options = options;
+        this.sleep = options.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
         this.brain = new Brain({
             model: options.model,
             name: options.name,
@@ -248,10 +265,24 @@ export class Companion {
         if (resume) {
             this.debugOrigin = true; // nobody asked just now: report with canned lines
             this.executor.restore(this.options.memory.executorState());
+            // The reports the last process owed are still in the memory. A queue with tasks left says
+            // them when it empties; an empty one wakes no loop, so they are said here, once whoever
+            // started the companion is done setting it up.
+            setImmediate(() => {
+                if (this.unreported.length > 0 && this.executor.state().queue.length === 0) this.sayCannedReports();
+            });
         } else {
-            this.options.memory.saveExecutorState({ queue: [], stance: { kind: 'free' } });
+            this.options.memory.startAfresh();
         }
+        // Read from the world, not remembered: a process that starts with full bags and dies before
+        // its first task still has something to go back for.
+        this.carriedBeforeDeath = Object.keys(this.options.world.inventory()).length;
         this.answerOwed();
+    }
+
+    /** Reports the player has not been told about yet. */
+    private get unreported(): readonly TaskReport[] {
+        return this.options.memory.unreported();
     }
 
     /**
@@ -285,7 +316,8 @@ export class Companion {
             return;
         }
         this.speaker = player;
-        this.playerTurns++;
+        // What they were told of before this message, they have now answered.
+        this.options.memory.playerSpoke();
         this.unpromptedTaskTurns = 0;
         await this.options.history.add(player, text);
         this.request('player');
@@ -299,12 +331,14 @@ export class Companion {
         // A circuit breaker: the second death in a few minutes is not bad luck, it is the bot doing
         // again what just killed it. Everything is dropped, and the player is told what would help.
         this.executor.died();
-        this.deaths = recentDeaths(this.deaths, Date.now());
-        if (this.deaths.length >= DEATHS_TOO_MANY) {
+        // Counted in the memory: the process often starts again between two deaths, and the second is no less the second.
+        const deaths = recentDeaths(this.options.memory.deaths(), Date.now());
+        this.options.memory.saveDeaths(deaths);
+        if (deaths.length >= DEATHS_TOO_MANY) {
             this.carriedBeforeDeath = 0;
             await this.executor.submit('replace', []);
             await this.onGameEvent(
-                `${description} That is ${this.deaths.length} deaths in a few minutes: you are out of your depth here. Everything you were doing has been dropped, your things included, and you stay where you are. Tell the player you keep getting killed and what would help (daylight, a weapon, armor, somewhere safe), and send no task until they answer.`,
+                `${description} That is ${deaths.length} deaths in a few minutes: you are out of your depth here. Everything you were doing has been dropped, your things included, and you stay where you are. Tell the player you keep getting killed and what would help (daylight, a weapon, armor, somewhere safe), and send no task until they answer.`,
             );
             return;
         }
@@ -314,10 +348,12 @@ export class Companion {
         const diedIn = this.options.world.whereabouts().dimension;
         // Nothing to go back for when the bags were empty, or when the place is a journey away.
         // Measured from where the bot comes back to life: the death is told before the respawn,
-        // with the bot still lying where it died.
-        for (const started = Date.now(); Date.now() - started < RESPAWN_WAIT_MS; await new Promise(resolve => setTimeout(resolve, 200))) {
+        // with the bot still lying where it died. Counted in pauses, not on the clock: the pause is
+        // the one the companion was given, which a test makes as short as it likes.
+        for (let waited = 0; waited < RESPAWN_WAIT_MS; waited += RESPAWN_POLL_MS) {
             const now = this.options.world.position();
             if (Math.hypot(now.x - at.x, now.y - at.y, now.z - at.z) > 2) break;
+            await this.sleep(RESPAWN_POLL_MS);
         }
         const here = this.options.world.position();
         // What lies in another world is a portal away, in a world that just killed the bot: it stays there.
@@ -345,6 +381,8 @@ export class Companion {
         // What the bot carried the last time it did something: what a death would scatter.
         const carried = Object.keys(this.options.world.inventory()).length;
         if (carried > 0 || event.type === 'task_started') this.carriedBeforeDeath = carried;
+        // Something happened: the quiet that was said, if it was, is over.
+        if (event.type !== 'queue_empty') this.quiet = false;
         this.options.observe?.(event);
         this.activity = activityAfter(this.activity, event, Date.now());
         this.progress.onEvent(event);
@@ -368,12 +406,10 @@ export class Companion {
         } else if (event.type === 'task_finished') {
             const text = describeReport(event.report, event.dropped);
             this.options.memory.log(text);
-            this.unreported.push(event.report);
+            // Owed from now on, and saved as such: a process that stops before the player is told still tells them.
+            this.options.memory.saveUnreported([...this.unreported, event.report]);
             // A task that ran into something scarce: the player is about to be told, which counts as the offer.
-            if (event.report.outcome === 'blocked' && event.report.reason === 'scarce') {
-                const item = event.report.subject.split(',')[0] ?? '';
-                if (!this.offeredSearches.has(item)) this.offeredSearches.set(item, this.playerTurns);
-            }
+            if (event.report.outcome === 'blocked' && event.report.reason === 'scarce') this.options.memory.offerSearch(event.report.subject.split(',')[0] ?? '');
             void this.options.history.add('system', text);
             this.offerToName();
         } else if (event.type === 'queue_empty') {
@@ -403,6 +439,7 @@ export class Companion {
     private request(kind: Trigger['kind'], retries = 0, read?: MessageRead, reference?: string | null): void {
         // A player message outranks a pending report: both are in the history, one answer covers them.
         if (!this.wanted || kind === 'player' || retries > 0) this.wanted = { kind, retries, ...(read ? { read } : {}), ...(reference !== undefined ? { reference } : {}) };
+        this.quiet = false;
         if (kind === 'player') this.thinking?.abort();
         if (kind === 'report' && !this.reportTimer) {
             this.reportTimer = setTimeout(() => this.onReportTimeout(), this.options.reportTimeoutMs ?? 15_000);
@@ -424,8 +461,8 @@ export class Companion {
                     const state = trigger.kind === 'player' ? this.stateText() : '';
                     const reading = trigger.read ? null : this.readMessage(trigger, controller.signal, state);
                     const looking = trigger.reference !== undefined ? trigger.reference : this.consult(trigger, controller.signal, state);
-                    const read = trigger.read ?? (await reading);
-                    const looked = looking instanceof Promise ? await looking : looking;
+                    // Every wait on the model below is given up when the signal fires, whether the model stops or not.
+                    const [read, looked] = await unlessAborted(Promise.all([trigger.read ?? reading, looking]), controller.signal);
                     if (controller.signal.aborted) continue;
                     // A message that only stops what is under way has no use for a page of the wiki.
                     const reference = read?.reading === 'stop' ? null : looked;
@@ -433,10 +470,12 @@ export class Companion {
                     const limits = read ? limitsOf(read.reading, this.executor.state().queue.length > 0) : null;
                     // Held to what was read by the schema alone: a model that is not is asked again, never trusted to hold the line.
                     const started = Date.now();
-                    const turn =
+                    const turn = await unlessAborted(
                         read && limits && read.reading !== 'unclear'
-                            ? await this.brain.think(this.thinkInput(read.reading, reference), controller.signal, narrowTurn(this.brain.turnSchema, limits), false)
-                            : await this.brain.think(this.thinkInput(undefined, reference), controller.signal, this.reportTurn(trigger));
+                            ? this.brain.think(this.thinkInput(read.reading, reference), controller.signal, narrowTurn(this.brain.turnSchema, limits), false)
+                            : this.brain.think(this.thinkInput(undefined, reference), controller.signal, this.reportTurn(trigger)),
+                        controller.signal,
+                    );
                     // A newer player message arrived while generating: this answer is stale.
                     if (controller.signal.aborted) continue;
                     await this.apply(turn, trigger, Date.now() - started);
@@ -531,23 +570,30 @@ export class Companion {
         return reportSchema(this.unreported.some(report => report.outcome === 'done' && report.task.type === 'obtain'));
     }
 
+    /**
+     * Asked from every place where the bot may have just come to rest, and several of them see the
+     * same rest (a command that ends at once is seen by the queue that empties and by the command
+     * that returns): said once, as whoever waits for it (scripts/ask.ts) leaves at the first.
+     */
     private checkSettled(): void {
-        if (this.looping || this.wanted || this.unreported.length > 0) return;
+        if (this.quiet || this.looping || this.wanted || this.unreported.length > 0) return;
         if (this.executor.state().queue.length > 0) return;
+        this.quiet = true;
         this.options.observe?.({ type: 'settled' });
     }
 
     private onReportTimeout(): void {
         this.reportTimer = null;
         if (this.unreported.length === 0) return;
-        // The LLM is too slow or busy: tell the player now, and drop the pending report turn.
+        // The LLM is too slow or busy: tell the player now, and drop the pending report turn. The
+        // loop leaves the call at the signal, without waiting for the model to give it up.
         if (this.thinkingKind === 'report') this.thinking?.abort();
         if (this.wanted?.kind === 'report') this.wanted = null;
         this.sayCannedReports();
     }
 
     private sayCannedReports(): void {
-        const reports = this.unreported;
+        const reports = [...this.unreported];
         this.clearReports();
         // One line for a clean run, the blocked ones in full.
         const blocked = reports.filter(report => report.outcome === 'blocked');
@@ -558,7 +604,7 @@ export class Companion {
     }
 
     private clearReports(): void {
-        this.unreported = [];
+        this.options.memory.saveUnreported([]);
         if (this.reportTimer) clearTimeout(this.reportTimer);
         this.reportTimer = null;
     }
@@ -622,25 +668,32 @@ export class Companion {
 
     // ---- applying a turn ---------------------------------------------------------
 
-    private async apply(turn: Turn, trigger: Trigger, took: number): Promise<void> {
-        const { history, memory, data, world, name } = this.options;
-        const validation = validateTurn(turn, {
+    /**
+     * A turn checked against the game, whoever wrote it: the model, or the player in a debug command.
+     * One difference between the two, and only one: the model is held to the long searches the player
+     * agreed to (told of one, then heard from); a command typed by hand is the player's own word, and
+     * any search it asks for is accepted.
+     */
+    private validate(turn: Turn, player: string | null, typed: boolean): Validation {
+        const { memory, data, world, patterns } = this.options;
+        return validateTurn(turn, {
             data,
             world,
-            player: this.speaker,
+            player,
             knownPlaces: memory.placeNames(),
             places: memory,
             hasRoom: memory.last() !== undefined,
             seed: this.options.seed ?? null,
             containers: memory,
             placeAt: place => memory.get(place),
-            // A search is agreed to when the player was told of it before their last message.
-            searches: {
-                agreed: item => (this.offeredSearches.get(item) ?? Infinity) < this.playerTurns,
-                offered: item => void (this.offeredSearches.has(item) || this.offeredSearches.set(item, this.playerTurns)),
-            },
-            ...(this.options.patterns ? { patterns: this.options.patterns } : {}),
+            ...(typed ? {} : { searches: { agreed: item => memory.searchAgreed(item), offered: item => memory.offerSearch(item) } }),
+            ...(patterns ? { patterns } : {}),
         });
+    }
+
+    private async apply(turn: Turn, trigger: Trigger, took: number): Promise<void> {
+        const { history, memory, name } = this.options;
+        const validation = this.validate(turn, this.speaker, false);
 
         this.options.observe?.({ type: 'turn', trigger: trigger.kind, turn, took });
         if (!validation.ok) {
@@ -650,7 +703,7 @@ export class Companion {
             if (trigger.retries >= 2) {
                 this.options.observe?.({ type: 'rejected', errors: validation.errors });
                 await history.add(name, compactTurn({ ...turn, tasks: [] }));
-                this.say(turn.tasks.length === 0 && turn.reply.trim() ? turn.reply : this.progress.line('refused', {}));
+                this.say(turn.tasks.length === 0 && turn.reply.trim() ? turn.reply.trim() : this.progress.line('refused', {}));
                 await history.add('system', 'The player was told it could not be done.');
                 return;
             }
@@ -745,6 +798,7 @@ export class Companion {
     // ---- debug commands, typed by the player, no LLM involved ----------------------------
 
     private async debugCommand(player: string, text: string): Promise<void> {
+        this.quiet = false;
         try {
             await this.runDebugCommand(player, text);
         } finally {
@@ -838,17 +892,19 @@ export class Companion {
                 break;
             }
             case 'dig': {
-                const [width, length, height, depth = 0] = args.slice(0, 4).map(Number);
-                // What follows the numbers: a direction and/or a location, in any order.
-                const directions = ['north', 'south', 'east', 'west'] as const;
-                const rest = args.slice(4);
-                const direction = directions.find(name => rest.includes(name)) ?? null;
-                const at = rest.find(word => !directions.some(name => name === word)) ?? null;
-                if (width === undefined || length === undefined || height === undefined || args.length < 3) {
+                // Three sizes, then a depth only when the fourth word is a number: "!dig 3 3 3 north" has none.
+                const whole = (word: string | undefined): word is string => word !== undefined && /^\d+$/.test(word);
+                const [width, length, height, fourth] = args;
+                if (!whole(width) || !whole(length) || !whole(height)) {
                     this.say('Usage: !dig <width> <length> <height> [depth] [player|place|block] [north|south|east|west]');
                     return;
                 }
-                tasks.push({ type: 'dig', width, length, height, depth, at, direction });
+                // What follows the numbers: a direction and/or a location, in any order.
+                const directions = ['north', 'south', 'east', 'west'] as const;
+                const rest = args.slice(whole(fourth) ? 4 : 3);
+                const direction = directions.find(name => rest.includes(name)) ?? null;
+                const at = rest.find(word => !directions.some(name => name === word)) ?? null;
+                tasks.push({ type: 'dig', width: Number(width), length: Number(length), height: Number(height), depth: whole(fourth) ? Number(fourth) : 0, at, direction });
                 break;
             }
             case 'stance':
@@ -883,7 +939,8 @@ export class Companion {
             }
             case 'say':
                 // Typed in the chat as it is: a way to run a server command as the bot.
-                this.options.say(text.replace(/^!say\s*/, ''));
+                // Cut after the name as it was typed: "!SAY" is the same command.
+                this.options.say(text.slice(1 + command.length).replace(/^\s+/, ''));
                 return;
             case 'state':
                 this.say(this.stateText().replaceAll('\n', ' '));
@@ -893,21 +950,7 @@ export class Companion {
                 return;
         }
 
-        const validation = validateTurn(
-            { queue, tasks, stance, remember: [], reply: '' },
-            {
-                data,
-                world,
-                player,
-                knownPlaces: memory.placeNames(),
-                places: memory,
-                hasRoom: memory.last() !== undefined,
-            seed: this.options.seed ?? null,
-            containers: memory,
-                placeAt: place => memory.get(place),
-                ...(this.options.patterns ? { patterns: this.options.patterns } : {}),
-            },
-        );
+        const validation = this.validate({ queue, tasks, stance, remember: [], reply: '' }, player, true);
         if (!validation.ok) {
             this.say(validation.errors.join(' '));
             return;

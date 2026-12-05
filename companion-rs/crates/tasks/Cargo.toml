@@ -1,0 +1,26 @@
+[package]
+name = "tasks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vocab.workspace = true
+engine.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+indexmap.workspace = true
+once_cell.workspace = true
+regex.workspace = true
+jsonschema.workspace = true
+
+[dev-dependencies]
+# The game data of 1.21.1, which the tests of `expand` name items with.
+vocab = { workspace = true, features = ["fixture"] }
+# The fake game the turns are checked against, and the engine that carries the tasks out in it.
+engine = { workspace = true, features = ["fake"] }
+# The seed tools, for the two tests where the model asks for what the seed finds.
+seed.workspace = true
+# The engine and its loop are tasks of one thread: the tests that build in the fake game run them.
+tokio.workspace = true

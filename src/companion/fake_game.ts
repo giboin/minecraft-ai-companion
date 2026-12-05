@@ -471,7 +471,8 @@ export class FakeGame implements Skills, WorldView {
     noShelter = false;
     /** How many times the bot is asked about monsters while dug in before they wander off. */
     monstersLeaveAfter = 2;
-    private heard = 0;
+    /** How many times it was asked so far. */
+    heard = 0;
     shelter() {
         return this.attempt('shelter', () => {}).then(outcome => {
             if (outcome.interrupted || this.broken.has('shelter')) return outcome;

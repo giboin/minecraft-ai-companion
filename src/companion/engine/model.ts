@@ -8,6 +8,7 @@
 //
 // Everything here is plain data on purpose (tagged unions, no closures), so that the
 // planner can copy a state, simulate on it, and never touch the game.
+import { own } from '../types.ts';
 
 export interface Pos {
     readonly x: number;
@@ -328,7 +329,7 @@ export function holds(c: Condition, s: State, know: Knowledge): boolean {
         case 'near': {
             if (c.to === 'self') return true;
             if ('pos' in c.to) return dist(s.at, c.to.pos) <= c.within;
-            const player = s.players[c.to.player];
+            const player = own(s.players, c.to.player);
             return player !== undefined && player.distance <= c.within;
         }
         case 'clear':

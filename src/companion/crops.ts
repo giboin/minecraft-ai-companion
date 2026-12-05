@@ -214,7 +214,7 @@ export const cropSeenAs = (kind: string): Crop | undefined => cropKind(kind)?.cr
 export function cropNamed(name: string): Crop | undefined {
     const word = name.trim().toLowerCase().replace(/[\s-]+/g, '_');
     return CROPS.find(crop =>
-        (crop.ripe === 'other' ? [crop.block, crop.seed, ...(crop.bears ? [`${crop.bears.fruit}s`, crop.gives === crop.bears.fruit ? '' : crop.gives] : [])] : [crop.block, crop.gives, crop.seed, `${crop.gives}s`, `${crop.gives}es`]).includes(word),
+        (crop.ripe === 'other' ? [crop.block, crop.seed, ...(crop.bears ? [`${crop.bears.fruit}s`, ...(crop.gives === crop.bears.fruit ? [] : [crop.gives])] : [])] : [crop.block, crop.gives, crop.seed, `${crop.gives}s`, `${crop.gives}es`]).includes(word),
     );
 }
 

@@ -274,7 +274,7 @@ test('a herd with nowhere to go and nothing to lead them with: both said in one 
     const turn: Turn = { queue: 'replace', tasks: [{ type: 'herd', animal: 'sheep', count: 4, to: 'pen.center' }], stance: 'keep', remember: [], reply: '' };
     const validation = validateTurn(turn, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
     assert.ok(!validation.ok);
-    assert.match(validation.errors.join(' '), /I know no place called "pen\.center".*sheeps follow whoever holds wheat/);
+    assert.match(validation.errors.join(' '), /I know no place called "pen\.center".*sheep follow whoever holds wheat/);
     // With the pen pattern taught, the refusal names the task that makes the place.
     const { patterns } = loadLibrary(DEFAULT_LIBRARY, data);
     const taught = validateTurn(turn, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, patterns });

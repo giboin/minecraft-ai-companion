@@ -4,6 +4,7 @@
 // Giving the bot a new capability means adding an operator here.
 import { cropSeenAs, kindOf } from '../crops.ts';
 import { scarceKind, whyBeyond } from '../scarce.ts';
+import { own } from '../types.ts';
 import { indexOf, sturdyTools } from './knowledge.ts';
 import {
     type Action,
@@ -443,7 +444,7 @@ const move: Operator<Of<'move'>> = {
     propose(need, s) {
         if (need.kind === 'near') {
             // A player who is not around cannot be walked to.
-            if (need.to !== 'self' && 'player' in need.to && !s.players[need.to.player]) return [];
+            if (need.to !== 'self' && 'player' in need.to && !own(s.players, need.to.player)) return [];
             return [{ op: 'move', to: need.to, within: need.within }];
         }
         if (need.kind === 'off') {
@@ -457,7 +458,7 @@ const move: Operator<Of<'move'>> = {
     apply(action, s) {
         if (action.to === 'self') return;
         if ('player' in action.to) {
-            const player = s.players[action.to.player];
+            const player = own(s.players, action.to.player);
             if (player) s.players[action.to.player] = { ...player, distance: Math.min(player.distance, action.within) };
             return;
         }
@@ -500,7 +501,7 @@ const cross: Operator<Of<'cross'>> = {
 
 const give: Operator<Of<'give'>> = {
     propose(need, s) {
-        if (need.kind !== 'delivered' || need.to === 'chest' || !s.players[need.to.player]) return [];
+        if (need.kind !== 'delivered' || need.to === 'chest' || !own(s.players, need.to.player)) return [];
         return [{ op: 'give', key: need.key, player: need.to.player, item: need.item, count: need.count - (s.ledger[need.key] ?? 0) }];
     },
     needs: action => ({ requires: [], consumes: { [action.item]: action.count } }),

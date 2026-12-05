@@ -17,6 +17,12 @@ export const LIVESTOCK: readonly Livestock[] = [
     { mob: 'rabbit', food: ['carrot', 'dandelion'] },
 ];
 
+/** The kinds whose name is the same for one and for several. */
+const SAME_FOR_SEVERAL: ReadonlySet<MobName> = new Set(['sheep']);
+
+/** Several of a kind, as they are called in what is said of them: "cows", and "sheep" for sheep. */
+export const several = (mob: MobName): string => (SAME_FOR_SEVERAL.has(mob) ? mob : `${mob}s`);
+
 /** The animal a word designates: "cow", "cows", "chickens". */
 export function livestockNamed(name: string): Livestock | undefined {
     const word = name.trim().toLowerCase().replace(/[\s-]+/g, '_');

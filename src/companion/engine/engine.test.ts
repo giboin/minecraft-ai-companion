@@ -5,7 +5,7 @@ import type { ExecutorEvent, ExecutorState, ItemName, Position, RoomRecord, Task
 import { Engine } from './engine.ts';
 import { spotBeside } from './spots.ts';
 
-function setup() {
+function setup(nap: (ms: number) => void = () => {}) {
     const game = new FakeGame();
     const events: ExecutorEvent[] = [];
     const noted: { kind: string; at: Position; detail?: string }[] = [];
@@ -26,7 +26,10 @@ function setup() {
         persist: state => {
             saved = state;
         },
-        sleep: () => new Promise(resolve => setImmediate(resolve)),
+        sleep: ms => {
+            nap(ms);
+            return new Promise(resolve => setImmediate(resolve));
+        },
     });
     const reports = () => events.flatMap(event => (event.type === 'task_finished' ? [event.report] : []));
     return { game, events, places, noted, rooms, executor, reports, saved: () => saved };
@@ -138,6 +141,18 @@ test('give to an absent player, store without a chest, give nothing', async () =
         ['player_not_found', 'no_chest', 'nothing_to_give'],
     );
     assert.equal(game.inv.oak_log, 2);
+});
+
+test('a player called like what every object has is a player like any other: given to when there, not found when not', async () => {
+    const { game, executor, reports } = setup();
+    game.inv = { oak_log: 2 };
+    await executor.submit('replace', [{ type: 'give', items: ['oak_log'], count: 1, player: 'constructor' }]);
+    await executor.settled();
+    game.player = { name: 'constructor', distance: 30 };
+    await executor.submit('replace', [{ type: 'give', items: ['oak_log'], count: 1, player: 'constructor' }]);
+    await executor.settled();
+    assert.deepEqual(reports().map(r => (r.outcome === 'blocked' ? r.reason : r.outcome)), ['player_not_found', 'done']);
+    assert.deepEqual(game.given, { oak_log: 1 });
 });
 
 test('a toss the player did not catch is not reported as given', async () => {
@@ -680,6 +695,39 @@ test('bare-handed at night, the bot stays dug in till morning even when all is q
     game.night = false;
     await executor.settled();
     assert.deepEqual(game.calls, ['shelter', 'unshelter', 'mine oak_log']);
+});
+
+test('dug in, the monsters are listened for once per check', async () => {
+    const naps: number[] = [];
+    const { game, executor } = setup(ms => void naps.push(ms));
+    game.visible.add('oak_log');
+    game.monsters = [zombie(3)];
+    game.monstersLeaveAfter = 6;
+    await executor.submit('replace', [obtain('oak_log', 1)]);
+    await executor.settled();
+    assert.deepEqual(game.calls, ['shelter', 'unshelter', 'mine oak_log']);
+    // Each check but the last, which comes out, is followed by a wait of a second.
+    const checks = naps.filter(ms => ms === 1000).length + 1;
+    assert.deepEqual([checks, game.heard], [7, 7]);
+});
+
+test('what cut a stance short is not given as the reason of a later interruption', async () => {
+    const { game, executor, events } = setup();
+    game.inv = { stone_sword: 1 };
+    game.visible.add('oak_log');
+    await executor.setStance({ kind: 'guard', player: 'louis' });
+    await tick();
+    // A monster while guarding: the watch cuts the stance, the monster is fought, the stance is taken up again.
+    game.monsters = [zombie(3)];
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    assert.deepEqual(game.calls, ['guard', 'fight', 'guard']);
+    // Later a gesture is cut by something else (a reflex of the body): no alarm is its reason.
+    game.interruptOnce.add('mine oak_log');
+    await executor.submit('append', [obtain('oak_log', 1)]);
+    await tick();
+    await executor.setStance({ kind: 'free' });
+    await executor.settled();
+    assert.deepEqual(events.filter(event => event.type === 'interrupted'), [{ type: 'interrupted' }]);
 });
 
 test('where there is no digging in, running is what is left', async () => {

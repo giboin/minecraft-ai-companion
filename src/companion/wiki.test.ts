@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { clean, createWiki, EXCERPT_LENGTH, excerptOf, sections } from './wiki.ts';
+import { clean, createWiki, EXCERPT_LENGTH, excerptOf, fileName, sections } from './wiki.ts';
 
 const AXOLOTL = [
     'An axolotl is a passive aquatic mob.',
@@ -112,6 +112,24 @@ describe('the wiki', () => {
         const { get } = fakeFetch({ axolotl: { title: 'Axolotl', extract: AXOLOTL } });
         await writeFile(join(dir, 'axolotl.json'), '{not json');
         assert.equal((await createWiki({ dir, fetch: get }).lookup({ page: 'Axolotl', about: 'breeding' }))?.cached, false);
+    });
+
+    it('keeps two titles that only differ by a sign apart', async () => {
+        const { get, asked } = fakeFetch({ 'nether portal': { title: 'Nether portal', extract: 'A portal to the Nether.' }, 'nether-portal': { title: 'Nether-portal', extract: 'Something else altogether.' }, 'nether/portal': { title: 'Nether/portal', extract: 'A third page.' } });
+        const wiki = () => createWiki({ dir, fetch: get });
+        assert.match((await wiki().lookup({ page: 'Nether portal', about: 'x' }))!.text, /A portal to the Nether/);
+        // Each is read from the wiki, not from the file of the other, and answers for itself from then on.
+        for (const [page, text] of [['Nether-portal', /Something else/], ['Nether/portal', /A third page/], ['Nether portal', /A portal to the Nether/]] as const) {
+            const found = await wiki().lookup({ page, about: 'x' });
+            assert.equal(found?.cached, page === 'Nether portal');
+            assert.match(found!.text, text);
+            assert.match((await wiki().lookup({ page, about: 'x' }))!.text, text);
+        }
+        assert.deepEqual(asked, ['Nether portal', 'Nether-portal', 'Nether/portal']);
+        // A title of plain words keeps the file it always had; a sign is written out, and so is what is not ASCII.
+        assert.deepEqual((await readdir(dir)).sort(), ['nether-portal.json', 'nether_2dportal.json', 'nether_2fportal.json'].sort());
+        assert.equal(fileName('thé_1'), 'th_c3_a9_5f1.json');
+        assert.equal(fileName('a'.repeat(201)), null);
     });
 
     it('keeps no more than a hundred pages, the oldest going first', async () => {

@@ -333,6 +333,8 @@ export class Engine {
                 await this.watched(this.holdStance(this.stance));
             } finally {
                 this.inStance = false;
+                // What cut the stance short is dealt with by the next turn of the loop: it is not the reason of a later interruption.
+                this.alarmed = null;
             }
             // Interrupted by a danger, a new task or a new stance: let it settle, then look again.
             await this.sleep(INTERRUPTION_PAUSE_MS);
@@ -368,9 +370,12 @@ export class Engine {
         if (!(await this.waitIdle(run)) || run.cancelled) return null;
         const outcome = await (urgent ? action() : this.watched(action()));
         if (run.cancelled) return null;
+        // The alarm raised during this gesture is this gesture's: said with its interruption, or dropped
+        // with it (a gesture that ended just as it was being cut), never kept for the next one.
+        const why = this.alarmed;
+        this.alarmed = null;
         if (outcome.interrupted) {
-            this.deps.emit({ type: 'interrupted', ...(this.alarmed ? { why: this.alarmed } : {}) });
-            this.alarmed = null;
+            this.deps.emit({ type: 'interrupted', ...(why ? { why } : {}) });
             await this.sleep(INTERRUPTION_PAUSE_MS);
             if (!(await this.waitIdle(run))) return null;
             this.deps.emit({ type: 'resumed' });
@@ -441,7 +446,7 @@ export class Engine {
         return this.alarm() !== null;
     }
 
-    /** Why the engine last cut a gesture short, until the interruption is reported. */
+    /** Why the engine cut short the gesture that is running, until that gesture has ended. */
     private alarmed: string | null = null;
 
     /** Let a gesture run, cutting it short as soon as a standing goal breaks. */
@@ -667,7 +672,7 @@ export class Engine {
             return 'acted';
         }
         if (!leave) {
-            if (dugIn.ticks % 5 === 1) console.log(`[defense] dug in: health ${world.vitals().health}, ${world.hostiles(HEARING)} monster(s) heard, ${day ? 'day' : 'night'}`);
+            if (dugIn.ticks % 5 === 1) console.log(`[defense] dug in: health ${world.vitals().health}, ${heard} monster(s) heard, ${day ? 'day' : 'night'}`);
             await this.sleep(SHELTER_TICK_MS);
             return 'acted';
         }
@@ -702,6 +707,18 @@ export class Engine {
     /** A fresh counter in the ledger. */
     private entry(): string {
         return `e${++this.entries}`;
+    }
+
+    /**
+     * Write on the task at the head of the queue what was just settled for it (its cells, its site, its
+     * goal), and save. On the head as it is now, not as it was when the task started: what was written
+     * on it since (the frame `layOut` gives every build of a pattern, this one included) stays.
+     */
+    private settle<T extends Task>(type: T['type'], settled: Partial<T>): void {
+        const head = this.queue[0];
+        if (head?.type !== type) return;
+        this.queue[0] = { ...head, ...settled };
+        this.deps.persist(this.state());
     }
 
     /** A tree begun: it counts from now on and its saplings are owed, written down at once, whatever becomes of the gesture. */
@@ -824,8 +841,7 @@ export class Engine {
             if (adults < 2) return blocked('no_pair', task.mob);
             // Young ones more than there are now: leading another grown one there is no breeding.
             goal = { at, count: young + Math.min(task.pairs, Math.floor(adults / 2)) };
-            this.queue[0] = { ...task, goal };
-            this.deps.persist(this.state());
+            this.settle<typeof task>('breed', { goal });
         }
         return this.pursue({ kind: 'creatures', mob: task.mob, at: goal.at, within, count: goal.count, of: 'young' }, run, { subject: task.mob });
     }
@@ -1075,8 +1091,7 @@ export class Engine {
             // Looked at again from where the bot actually stands: a room in the open air is not dug, nor reported dug.
             const open = underGround(task.room, site, coversOf(world));
             if (open) return blocked('open_ground', 'room', openGroundProblem(task.room, open));
-            this.queue[0] = { ...task, site };
-            this.deps.persist(this.state());
+            this.settle<typeof task>('dig', { site });
             // Remember which blocks were rock: lighting and filling the room later rely on it.
             const planned = roomCells(task.room, site);
             const solid = [...planned.stairs, ...planned.room].filter(position => world.solidCount([position]) === 1);
@@ -1212,8 +1227,7 @@ export class Engine {
             const laidOut = await this.layOut(task, run);
             if (!Array.isArray(laidOut)) return laidOut as Verdict;
             cells = laidOut as readonly PlannedCell[];
-            this.queue[0] = { ...task, cells };
-            this.deps.persist(this.state());
+            this.settle<typeof task>('build', { cells });
         }
         // The planner only knows which block goes where: which way it faces is handed to the hands from the layout.
         this.facings = new Map(cells.flatMap(planned => (planned.facing ? [[key(planned), planned.facing] as const] : [])));

@@ -1,0 +1,113 @@
+{
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+        "type",
+        "ensures",
+        "do"
+    ],
+    "properties": {
+        "type": {
+            "const": "script",
+            "type": "string"
+        },
+        "ensures": {
+            "anyOf": [
+                {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                        "has"
+                    ],
+                    "properties": {
+                        "has": {
+                            "type": "string"
+                        },
+                        "count": {
+                            "anyOf": [
+                                {
+                                    "type": "integer"
+                                },
+                                {
+                                    "pattern": "^=.+",
+                                    "maxLength": 60,
+                                    "type": "string"
+                                }
+                            ]
+                        }
+                    }
+                },
+                {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                        "block",
+                        "is"
+                    ],
+                    "properties": {
+                        "block": {
+                            "pattern": "^@[a-z][a-z0-9_]*$",
+                            "type": "string"
+                        },
+                        "is": {
+                            "minItems": 1,
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                },
+                {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                        "creatures",
+                        "near"
+                    ],
+                    "properties": {
+                        "creatures": {
+                            "type": "string"
+                        },
+                        "near": {
+                            "pattern": "^@[a-z][a-z0-9_]*$",
+                            "type": "string"
+                        },
+                        "within": {
+                            "anyOf": [
+                                {
+                                    "type": "integer"
+                                },
+                                {
+                                    "pattern": "^=.+",
+                                    "maxLength": 60,
+                                    "type": "string"
+                                }
+                            ]
+                        },
+                        "count": {
+                            "anyOf": [
+                                {
+                                    "type": "integer"
+                                },
+                                {
+                                    "pattern": "^=.+",
+                                    "maxLength": 60,
+                                    "type": "string"
+                                }
+                            ]
+                        }
+                    }
+                }
+            ]
+        },
+        "do": {
+            "minItems": 1,
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+                "type": "string"
+            }
+        }
+    }
+}

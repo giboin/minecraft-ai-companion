@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -50,4 +50,36 @@ test('a chest gone is forgotten, and kept so', () => {
     memory.opened({ block: 'chest', at, dimension: 'overworld', items: { bread: 1 } });
     memory.gone(at, 'overworld');
     assert.deepEqual(new Memory(path).containers('overworld'), []);
+});
+
+test('what the loop was in the middle of survives a restart, and a file written before it was kept still loads', () => {
+    const path = file();
+    const owed = [
+        { outcome: 'done', task: { type: 'give', items: 'all', count: null, player: 'louis' } },
+        { outcome: 'blocked', task: { type: 'obtain', items: ['slime_ball'], count: 1 }, reason: 'scarce', subject: 'slime_ball', detail: '' },
+    ] as const;
+    // A file of before: nothing died, nothing was offered, nothing is owed.
+    writeFileSync(path, JSON.stringify({ facts: { louis: ['likes bread'] }, executor: { queue: [], stance: { kind: 'free' } }, own: [] }));
+    const first = new Memory(path);
+    assert.deepEqual([first.deaths(), first.searchAgreed('carrot'), first.unreported()], [[], false, []]);
+    assert.deepEqual(first.facts('louis'), ['likes bread']);
+
+    first.saveDeaths([1000, 2000]);
+    first.offerSearch('carrot');
+    first.saveUnreported(owed);
+    // Told of it, and not heard from since: not agreed to yet, whichever process asks.
+    assert.equal(new Memory(path).searchAgreed('carrot'), false);
+    first.playerSpoke();
+    first.offerSearch('slime_ball');
+    const second = new Memory(path);
+    assert.deepEqual(second.deaths(), [1000, 2000]);
+    assert.deepEqual([second.searchAgreed('carrot'), second.searchAgreed('slime_ball')], [true, false]);
+    assert.deepEqual(second.unreported(), owed);
+    assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')).searches, [{ item: 'carrot', agreed: true }, { item: 'slime_ball', agreed: false }]);
+
+    // A normal launch drops what belonged to the queue and the conversation; the deaths count by the clock.
+    second.startAfresh();
+    const third = new Memory(path);
+    assert.deepEqual([third.deaths(), third.searchAgreed('carrot'), third.unreported()], [[1000, 2000], false, []]);
+    assert.deepEqual(third.facts('louis'), ['likes bread']);
 });

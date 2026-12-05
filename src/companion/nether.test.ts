@@ -37,6 +37,13 @@ test('already there: nothing to do, and the model is told', () => {
     assert.match(!result.ok ? result.error : '', /already in the nether/);
 });
 
+test('a place called like what every object has is a place nobody knows, not a world', () => {
+    for (const name of ['constructor', '__proto__', 'toString']) {
+        const result = check(new FakeGame(), name);
+        assert.match(!result.ok ? result.error : '', new RegExp(`^I do not know a place called "${name}"\\.`));
+    }
+});
+
 test('ancient debris is dug for at its height in the nether, with the pickaxe carried; from the overworld it is out of reach', () => {
     const nether = new FakeGame();
     nether.dimension = 'the_nether';

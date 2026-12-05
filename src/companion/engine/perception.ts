@@ -1,7 +1,7 @@
 // Reading the game into a state. Only what the conditions at hand can ask about is looked
 // up: the cells they name, and the kinds of blocks and animals their items can come from.
 import { cropSeenAs, kindOf } from '../crops.ts';
-import type { Containers, WorldView } from '../types.ts';
+import { own, type Containers, type WorldView } from '../types.ts';
 import { indexOf, sturdyTools } from './knowledge.ts';
 import { AIR, type Atom, atoms, type Condition, dist, herdKey, key, type Knowledge, neighbours, type Pos, type State, type Stock } from './model.ts';
 
@@ -206,7 +206,7 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
                 : atom.kind === 'delivered' && atom.to !== 'chest'
                   ? atom.to.player
                   : null;
-        if (name === null || players[name]) continue;
+        if (name === null || own(players, name)) continue;
         const distance = world.distanceToPlayer(name);
         if (distance !== null) players[name] = { at: world.playerPosition(name), distance };
     }

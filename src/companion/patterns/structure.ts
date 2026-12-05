@@ -3,6 +3,7 @@
 // builder's axis and start one block ahead, so the bot never stands inside what it builds.
 // They share that frame: a cell written at the same coordinates in two structures is the same cell.
 import { orientationOf } from '../bricks/orientation.ts';
+import { own } from '../types.ts';
 import { type Env, evaluate, nameOf } from './expr.ts';
 import { AIR, type Diagnostic, type Expr, type Heading, KEEP, type Structure } from './schema.ts';
 
@@ -96,7 +97,7 @@ export function layOut(structures: Readonly<Record<string, Structure>>, env: Env
 
         for (const [mark, spot] of Object.entries(structure.marks ?? {})) {
             const path = `${root}/marks/${mark}`;
-            if (marks[mark]) problems.push({ path, message: `"${mark}" is already a mark of another structure` });
+            if (own(marks, mark)) problems.push({ path, message: `"${mark}" is already a mark of another structure` });
             else if (typeof spot === 'string') {
                 const places = seen.get(spot) ?? [];
                 if (places.length === 1) marks[mark] = places[0]!;

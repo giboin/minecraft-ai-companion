@@ -21,6 +21,7 @@
     "include": [
         "src/companion/**/*.ts",
         "src/agent/**/*.ts",
-        "scripts/**/*.ts"
+        "scripts/**/*.ts",
+        "companion-rs/body/**/*.ts"
     ]
 }

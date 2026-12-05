@@ -457,6 +457,10 @@ test('melons and pumpkins are grown under their plural name; the fruit alone sta
     assert.deepEqual(['melon', 'pumpkin'].map(word => cropNamed(word)), [undefined, undefined]);
 });
 
+test('no word at all names no crop', () => {
+    assert.deepEqual(['', '   '].map(word => cropNamed(word)), [undefined, undefined]);
+});
+
 test('the plan of a field of pumpkins: a row of stems, a bare row for the fruit, water in the middle', () => {
     const cells = shapeCells({ kind: 'floor', width: 5, length: 3 }, { origin: { x: 0, y: 64, z: 0 }, facing: 'north' }, 'pumpkin_stem', true);
     const at = (x: number, y: number, z: number) => cells.find(cell => cell.x === x && cell.y === y && cell.z === z);

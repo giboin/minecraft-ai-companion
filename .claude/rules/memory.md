@@ -7,6 +7,8 @@ paths:
   - src/agent/history.js
   - src/agent/agent.ts
   - profiles/defaults/_default.json
+  - companion-rs/crates/companion/src/memory.rs
+  - companion-rs/crates/companion/src/companion.rs
 ---
 
 # The bot's memory
@@ -16,7 +18,7 @@ paths:
 | Store | Written by | Holds | Read back |
 |---|---|---|---|
 | `bots/<name>/memory.json` | `History` (`src/agent/history.js`, Mindcraft's) | The conversation window (`turns`, about `max_messages`) and a rolling free-text summary (`memory`, at most 500 characters) | Only when the process restarts after a crash (`load_memory`); a normal launch starts with an empty conversation |
-| `bots/<name>/companion.json` | `Memory` (`src/companion/memory.ts`) | `facts` per player, `landmarks` (see Places below) and the sites already `offered` to be named, `journal` (task outcomes), `room` (the last one dug, which `"at": "room"` and filling refer to), `executor` (queue and stance), `own` (blocks the bot put down), `containers` (every chest, barrel or ender chest it opened or put down, with what it held then, see `chests.ts`), `ender` (what its ender chest holds, the same in all of them) and `rules` (what the player said it may or may not take out of chests) | Always; a normal launch only empties the queue (`Companion.start(false)`) |
+| `bots/<name>/companion.json` | `Memory` (`src/companion/memory.ts`) | `facts` per player, `landmarks` (see Places below) and the sites already `offered` to be named, `journal` (task outcomes), `room` (the last one dug, which `"at": "room"` and filling refer to), `executor` (queue and stance), `own` (blocks the bot put down), `containers` (every chest, barrel or ender chest it opened or put down, with what it held then, see `chests.ts`), `ender` (what its ender chest holds, the same in all of them), `rules` (what the player said it may or may not take out of chests), and what the loop was in the middle of: `deaths` (when the bot last died, for the two-deaths breaker), `searches` (the far searches offered to the player, and whether each was agreed to) and `unreported` (tasks finished that the model has not been told of yet) | Always; a normal launch empties the queue, the offered searches and the reports owed, and keeps the deaths, which count by the clock (`Companion.start(false)`, `Memory.startAfresh`) |
 | `bots/<name>/histories/*.json` | `History` | Turns that left the window, as an archive | Never |
 | `bots/<name>/events.jsonl` | `Monitor` | The black box: bricks, reports, errors | Never by the bot: diagnosis only |
 
@@ -24,6 +26,9 @@ Two families, two owners: the **conversation** (what was said, kept by Mindcraft
 **companion memory** (what is known and decided, kept by `Memory`). The engine reaches `Memory` only
 through ports (`Places`, `Rooms`, `persist`); the caution rules reach `own` through the `OwnStore`
 handed to `keepOwnBlocks`.
+
+The Rust bot (`companion-rs/`) reads and writes the same two files: a field added or reshaped here is
+added or reshaped in `crates/companion/src/memory.rs` in the same change, with the same JSON.
 
 ## Places
 
@@ -69,7 +74,7 @@ consolidation (`Brain.consolidate`, past `MAX_FACTS`), and the conversation summ
 - **Old files keep loading.** `Memory` merges the stored JSON over `empty()`: a new field needs a
   default there and must tolerate being absent; reshaping a field needs a migration in the constructor.
 - **Restart meaning.** A crash restart resumes everything; a normal launch keeps what is known about the
-  world and the players and drops the queue and the conversation. A clean slate for a test is deleting
+  world and the players and drops the queue, what was offered or owed about it, and the conversation. A clean slate for a test is deleting
   both files with the bot stopped.
 - **One file, rewritten whole.** `companion.json` is rewritten on every change, so its cost grows with
   its biggest list. A store that changes often or grows without end belongs in a file of its own.

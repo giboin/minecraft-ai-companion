@@ -2,9 +2,10 @@
 // checker is left out, and said so.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { GameData } from '../types.ts';
+import { Value } from '@sinclair/typebox/value';
+import { own, type GameData } from '../types.ts';
 import { checkPattern } from './check.ts';
-import { type Diagnostic, type Pattern, rangeOf } from './schema.ts';
+import { type Diagnostic, type Pattern, PatternSchema, rangeOf } from './schema.ts';
 
 export const DEFAULT_LIBRARY = join(import.meta.dirname, 'library');
 
@@ -30,7 +31,7 @@ export function examples(patterns: ReadonlyMap<string, Pattern>, max = 4): strin
         .slice(0, max)
         .map(pattern => {
             // What the example states is written out; a null beside "5 by 7" would teach the model to drop what the player said.
-            const args = Object.fromEntries(Object.keys(pattern.params ?? {}).map(name => [name, pattern.exampleArgs?.[name] ?? null]));
+            const args = Object.fromEntries(Object.keys(pattern.params ?? {}).map(name => [name, own(pattern.exampleArgs ?? {}, name) ?? null]));
             const turn = { queue: 'replace', tasks: [{ type: 'do', pattern: pattern.name, args, at: null, direction: null, site: null, terrain: null }], stance: 'keep', remember: [], reply: 'On it.' };
             return `Player: "${pattern.example}"\n${JSON.stringify(turn)}`;
         });
@@ -50,15 +51,19 @@ export function loadLibrary(folder: string, data: GameData): Library {
         }
     }
     // Patterns call one another: drop the broken ones until those left only call patterns that hold.
+    // One that is not even shaped as a pattern is not there for the others to call (whoever walks
+    // its steps would find none to walk): the checker says what is wrong with its shape when its turn comes.
     const patterns = new Map<string, Pattern>();
-    for (const [name, { raw }] of parsed) patterns.set(name, raw as Pattern);
+    for (const [name, { raw }] of parsed) if (Value.Check(PatternSchema, raw)) patterns.set(name, raw);
+    const left = new Set(parsed.keys());
     for (let changed = true; changed; ) {
         changed = false;
         for (const [name, { file, raw }] of parsed) {
-            if (!patterns.has(name)) continue;
+            if (!left.has(name)) continue;
             const problems = checkPattern(raw, { data, library: patterns });
             if (problems.length === 0) continue;
             patterns.delete(name);
+            left.delete(name);
             rejected.push({ file, problems });
             changed = true;
         }

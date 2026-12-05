@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { data, FakeContainers, FakeGame } from '../fake_game.ts';
 import { validateTurn } from '../validate.ts';
-import type { Turn } from '../schema.ts';
+import { checkPattern } from '../patterns/check.ts';
+import type { TaskRequest, Turn } from '../schema.ts';
 import type { ExecutorEvent, ItemName, Position, Task } from '../types.ts';
 import { Engine } from './engine.ts';
 
@@ -32,10 +33,12 @@ function setup(open = true) {
         game.vaults.set(`${at.x},${at.y},${at.z}`, { block, items: { ...real } });
         containers.opened({ block, at, dimension: 'overworld', items });
     };
-    return { game, containers, executor, outcomes, remember, places };
+    return { game, containers, executor, events, outcomes, remember, places };
 }
 
 const obtain = (item: ItemName, count = 1): Task => ({ type: 'obtain', items: [item], count });
+/** A turn of one task, as the model writes it: typed, so that a field the schema does not have is not sent unseen. */
+const turnOf = (task: TaskRequest): Turn => ({ queue: 'replace', tasks: [task], stance: 'keep', remember: [], reply: '' });
 
 test('what was seen in a chest is fetched when it is needed', async () => {
     const { game, executor, outcomes, remember } = setup();
@@ -154,8 +157,7 @@ test('a reserve task writes the rule: an item anywhere, or the chests around a p
 
 test('the model may send reserve, with an item or a place, and is told when it names neither', () => {
     const game = new FakeGame();
-    const check = (task: object) =>
-        validateTurn({ queue: 'replace', tasks: [task], stance: 'keep', remember: [], reply: '' } as unknown as Turn, { data, world: game, player: 'louis', knownPlaces: ['home'], hasRoom: false });
+    const check = (task: TaskRequest) => validateTurn(turnOf(task), { data, world: game, player: 'louis', knownPlaces: ['home'], hasRoom: false });
     const fine = check({ type: 'reserve', item: 'diamond', place: null, allowed: false });
     assert.equal(fine.ok, true);
     assert.deepEqual(fine.ok && fine.tasks[0], { type: 'reserve', item: 'diamond', place: null, allowed: false, player: 'louis' });
@@ -187,15 +189,13 @@ const unseen = (game: FakeGame, at: Position, items: Record<ItemName, number>, b
 const takeTask = (items: ItemName[] | null, place: string | null, count: number | null = null): Task => ({ type: 'take', items, count, place, player: 'louis' });
 
 test('the player points at a chest never seen: the bot takes what was asked and tells what is left', async () => {
-    const { game, containers } = setup();
+    const { game, containers, executor, events } = setup();
     game.playerAt = { x: 30, y: 64, z: 30 };
     unseen(game, { x: 31, y: 64, z: 30 }, { diamond: 5, bread: 9 });
-    const events: string[] = [];
-    const watched = new Engine({ data, world: game, skills: game, places: new Map(), rooms: { last: () => undefined, save: () => {} }, containers, emit: event => events.push(JSON.stringify(event)), persist: () => {}, sleep: () => new Promise(resolve => setImmediate(resolve)) });
-    await watched.submit('replace', [takeTask(['diamond'], 'player', 2)]);
-    await watched.settled();
+    await executor.submit('replace', [takeTask(['diamond'], 'player', 2)]);
+    await executor.settled();
     assert.equal(game.inv.diamond, 2);
-    assert.ok(events.some(event => event.includes('chest_opened') && event.includes('"diamond":3') && event.includes('"bread":9')));
+    assert.ok(events.map(event => JSON.stringify(event)).some(event => event.includes('chest_opened') && event.includes('"diamond":3') && event.includes('"bread":9')));
     assert.deepEqual(containers.containers('overworld')[0]?.items, { diamond: 3, bread: 9 }, 'known from now on');
 });
 
@@ -239,28 +239,33 @@ test('no chest where the player points: refused, not invented', async () => {
 
 test('the model may send take, and a pattern may not', () => {
     const game = new FakeGame();
-    const check = (task: object) => validateTurn({ queue: 'replace', tasks: [task], stance: 'keep', remember: [], reply: '' } as unknown as Turn, { data, world: game, player: 'louis', knownPlaces: ['home'], hasRoom: false });
+    const check = (task: TaskRequest) => validateTurn(turnOf(task), { data, world: game, player: 'louis', knownPlaces: ['home'], hasRoom: false });
     assert.equal(check({ type: 'take', item: 'diamond', count: 3, place: 'home' }).ok, true);
     assert.equal(check({ type: 'take', item: null, count: null, place: 'player' }).ok, true);
     assert.equal(check({ type: 'take', item: 'diamond', count: 0, place: null }).ok, false);
     assert.equal(check({ type: 'take', item: 'diamond', count: 1, place: 'nowhere_known' }).ok, false);
+    // What may be taken out of chests is the player's word: a pattern has no such step, nor one that changes the rules.
+    const steps = (step: object) => checkPattern({ format: 1, name: 'raid', doc: 'Empties a chest.', steps: [step] }, { data }).map(problem => `${problem.path}: ${problem.message}`);
+    for (const step of [{ type: 'take', item: 'diamond', count: 3, place: 'home' }, { type: 'reserve', item: 'diamond', place: null, allowed: true }]) {
+        assert.deepEqual(steps(step), [`/steps/0/type: "${step.type}" is not a kind of step; it is one of: obtain, give, store, come, goto, mark, locate, explore, search, breed, herd, build, do, dig, structure, script`]);
+    }
 });
 
 test('"the chest at the player\'s side" is refused when the player is not in sight, and says what to send instead', () => {
     const game = new FakeGame();
     game.player = null;
-    const check = (task: object) => validateTurn({ queue: 'replace', tasks: [task], stance: 'keep', remember: [], reply: '' } as unknown as Turn, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
+    const check = (task: TaskRequest) => validateTurn(turnOf(task), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
     const reserve = check({ type: 'reserve', item: null, place: 'player', allowed: false });
     assert.ok(!reserve.ok && reserve.errors.join(' ').includes('"item"'));
     assert.ok(!check({ type: 'take', item: 'diamond', count: null, place: 'player' }).ok);
     // With the item, nothing about a place is needed.
-    assert.ok(check({ type: 'reserve', item: 'diamond', count: null, place: null, allowed: false }).ok);
+    assert.ok(check({ type: 'reserve', item: 'diamond', place: null, allowed: false }).ok);
 });
 
 test('what only a chest can give is promised when the bot knows the chest, and refused when it does not', () => {
     const game = new FakeGame();
     const ask = (containers?: FakeContainers) =>
-        validateTurn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'saddle', count: 1, trees: null }], stance: 'keep', remember: [], reply: '' } as unknown as Turn, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, ...(containers ? { containers } : {}) });
+        validateTurn(turnOf({ type: 'obtain', item: 'saddle', count: 1 }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, ...(containers ? { containers } : {}) });
     // A saddle is found, not made: nothing but a chest can hand one over.
     assert.equal(ask().ok, false);
     const known = new FakeContainers();
@@ -315,7 +320,7 @@ test('stored into the chest nearest to a place that was named', async () => {
 test('the model is told when the chest it names is not one the bot knows', () => {
     const game = new FakeGame();
     const ask = (into: string | null, containers?: FakeContainers, known: string[] = []) =>
-        validateTurn({ queue: 'replace', tasks: [{ type: 'store', item: 'diamond', count: 2, into }], stance: 'keep', remember: [], reply: '' } as unknown as Turn, { data, world: game, player: 'louis', knownPlaces: known, hasRoom: false, ...(containers ? { containers } : {}) });
+        validateTurn(turnOf({ type: 'store', item: 'diamond', count: 2, into }), { data, world: game, player: 'louis', knownPlaces: known, hasRoom: false, ...(containers ? { containers } : {}) });
     const none = new FakeContainers();
     const refused = ask('ender', none);
     assert.ok(!refused.ok && refused.errors.join(' ').includes('ender chest'));

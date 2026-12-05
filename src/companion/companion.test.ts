@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { copyFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -31,6 +31,8 @@ class FakeHistory implements ConversationLog {
 class ScriptedModel implements ChatModel {
     calls: { system: string; turns: ChatTurn[] }[] = [];
     script: (Turn | string | (() => Promise<string>))[] = [];
+    /** True for a model that goes on writing whatever it is told: the signal to give up is not heard. */
+    deaf = false;
     sendRequest(): Promise<string> {
         throw new Error('the structured call should be used');
     }
@@ -42,6 +44,7 @@ class ScriptedModel implements ChatModel {
         const next = this.script.shift();
         assert.ok(next !== undefined, 'the model was called more often than scripted');
         if (typeof next === 'function') {
+            if (this.deaf) return next();
             return Promise.race([
                 next(),
                 new Promise<string>((_, reject) => signal?.addEventListener('abort', () => reject(new Error('aborted')))),
@@ -83,18 +86,27 @@ class ReadingModel extends ScriptedModel {
     }
 }
 
+/** What a process that starts again is given: the file of the one before, its queue taken up, what it carries, its own pause. */
+interface Restart {
+    readonly path?: string;
+    readonly resume?: boolean;
+    readonly inv?: Record<string, number>;
+    readonly sleep?: (ms: number) => Promise<void>;
+}
+
 /**
  * `turns`: the conversation saved by a process that stopped, for the one that starts.
  * `reads`: how the model reads a player's message; left out, it cannot, and there is no decider.
  */
-function setup(reportTimeoutMs = 10_000, turns: ChatTurn[] = [], reads?: (message: string) => readonly [kind: string, confidence: number], wiki?: Wiki) {
+function setup(reportTimeoutMs = 10_000, turns: ChatTurn[] = [], reads?: (message: string) => readonly [kind: string, confidence: number], wiki?: Wiki, restart: Restart = {}) {
     const game = new FakeGame();
+    if (restart.inv) game.inv = { ...restart.inv };
     const model = reads ? new ReadingModel(reads) : new ScriptedModel();
     const events: ObserverEvent[] = [];
     const history = new FakeHistory();
     history.turns = turns;
     const said: string[] = [];
-    const path = join(mkdtempSync(join(tmpdir(), 'companion-')), 'companion.json');
+    const path = restart.path ?? join(mkdtempSync(join(tmpdir(), 'companion-')), 'companion.json');
     const memory = new Memory(path);
     const companion = new Companion({
         name: 'andy',
@@ -111,9 +123,9 @@ function setup(reportTimeoutMs = 10_000, turns: ChatTurn[] = [], reads?: (messag
         persona: 'Grumpy but loyal.',
         say: message => said.push(message),
         reportTimeoutMs,
-        sleep: () => new Promise(resolve => setImmediate(resolve)),
+        sleep: restart.sleep ?? (() => new Promise(resolve => setImmediate(resolve))),
     });
-    companion.start(false);
+    companion.start(restart.resume === true);
     return { game, model, history, said, memory, companion, path, events };
 }
 
@@ -371,6 +383,7 @@ test('what grows around is said, the fruit beside a stem as the ripe crop, sapli
     game.visible.add('wheat').add('pumpkin_stem').add('pumpkin').add('oak_sapling');
     model.script = [turn({ reply: 'Not yet.' })];
     await companion.onPlayerMessage('louis', 'is there anything to eat?');
+    await until(() => model.calls.length === 1, 'the call');
     const state = model.calls[0]!.turns.at(-1)!.content;
     assert.match(state, /In sight: wheat growing, pumpkin \(ripe\)\./);
 });
@@ -579,4 +592,163 @@ test('what the wiki said is never remembered as a fact, and a request the model 
     // Nothing of what the player said went to the wiki: the model's request was empty, so there was none.
     assert.equal(asked.length, 0);
     assert.deepEqual(memory.facts('louis'), []);
+});
+
+// ---- what a restart must not lose ----------------------------------------------------
+
+test('a second death after a restart still trips the breaker', async () => {
+    const first = setup();
+    first.model.script = [turn({ reply: 'Ouch.' })];
+    await first.companion.onDeath({ x: 40, y: 30, z: -12 }, 'You died.');
+    await until(() => first.said.includes('Ouch.'), 'the first death told');
+
+    const second = setup(10_000, [], undefined, undefined, { path: first.path, resume: true });
+    second.model.script = [turn({ reply: 'I keep getting killed.' })];
+    await second.companion.onDeath({ x: 40, y: 30, z: -12 }, 'You died.');
+    await until(() => second.said.includes('I keep getting killed.'), 'the second death told');
+    assert.ok(second.history.turns.some(t => t.content.includes('That is 2 deaths in a few minutes')));
+});
+
+test('a search the player was told of is still agreed to after a restart', async () => {
+    const search = turn({ queue: 'replace', tasks: [{ type: 'search', item: 'carrot', count: 2 }], reply: 'Off I go.' });
+    const first = setup();
+    first.model.script = [search, turn({ reply: 'That means a long search. Shall I?' })];
+    await first.companion.onPlayerMessage('louis', 'find me carrots');
+    await until(() => first.said.includes('That means a long search. Shall I?'), 'the offer');
+    assert.ok(first.history.turns.some(t => t.content.includes('The player has not agreed to a search yet')));
+
+    // The process starts again before the player answers: their yes is still a yes.
+    const second = setup(10_000, [], undefined, undefined, { path: first.path, resume: true });
+    second.game.hidden.set('carrots:ripe', 2);
+    second.model.script = [search, turn({ reply: 'Found some.' })];
+    await second.companion.onPlayerMessage('louis', 'yes, go');
+    await until(() => second.said.includes('Found some.'), 'the search done');
+    assert.ok(!second.history.turns.some(t => t.content.startsWith('REJECTED')));
+    assert.equal(second.game.inv.carrot, 2);
+});
+
+test('a task finished and not yet reported is reported after a restart', async () => {
+    const first = setup();
+    first.game.visible.add('oak_log');
+    let answer = (_text: string): void => {};
+    first.model.script = [turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'oak_log', count: 2 }], reply: 'Getting wood.' }), () => new Promise<string>(resolve => (answer = resolve))];
+    await first.companion.onPlayerMessage('louis', 'get two logs');
+    await until(() => first.model.calls.length === 2, 'the report being written');
+    // The process stops here, the report still being written: its file as it is now is what the next one finds.
+    const left = join(mkdtempSync(join(tmpdir(), 'companion-')), 'companion.json');
+    copyFileSync(first.path, left);
+    answer(JSON.stringify(turn({ reply: 'Here.' })));
+    await until(() => first.said.includes('Here.'), 'the first process done');
+
+    const second = setup(10_000, [], undefined, undefined, { path: left, resume: true });
+    await until(() => second.said.length > 0, 'the report owed');
+    assert.match(second.said[0]!, /^Done:/);
+    assert.equal(second.model.calls.length, 0);
+    // Said, it is owed no more.
+    assert.deepEqual(new Memory(left).unreported(), []);
+});
+
+test('a bot that starts with full bags and dies before its first task goes back for them', async () => {
+    const { game, model, history, companion } = setup(10_000, [], undefined, undefined, { inv: { oak_log: 3 } });
+    model.script = [turn({ reply: 'Going back.' }), turn({ reply: 'Got them.' }), turn({ reply: 'Got them.' })];
+    game.inv = {};
+    const grave = { x: 40, y: 30, z: -12 };
+    await companion.onDeath(grave, 'You died.');
+    await until(() => history.turns.some(t => t.content.startsWith('TASK DONE: go back for what was dropped')), 'the walk back');
+    assert.ok(history.turns.some(t => t.content.includes('on your way back to pick your things up')));
+});
+
+// ---- debug commands ------------------------------------------------------------------
+
+test('!dig takes a direction with or without a depth', async () => {
+    const dug = async (command: string) => {
+        const { companion, events, said } = setup();
+        await companion.onPlayerMessage('louis', command);
+        const begun = () => events.flatMap(event => (event.type === 'task_started' && event.task.type === 'dig' ? [event.task] : []))[0];
+        await until(() => begun() !== undefined || said.some(line => line.startsWith('Usage')), 'the room begun, or the usage said');
+        const started = begun();
+        await companion.onPlayerMessage('louis', '!stop');
+        return started ? { ...started.room, direction: started.direction } : said.at(0);
+    };
+    assert.deepEqual(await dug('!dig 3 4 3 north'), { width: 3, length: 4, height: 3, depth: 0, direction: 'north' });
+    assert.deepEqual(await dug('!dig 3 4 3 2 north'), { width: 3, length: 4, height: 3, depth: 2, direction: 'north' });
+    assert.deepEqual(await dug('!dig 3 4 3 2'), { width: 3, length: 4, height: 3, depth: 2, direction: null });
+    assert.deepEqual(await dug('!dig 3 4 3'), { width: 3, length: 4, height: 3, depth: 0, direction: null });
+    // A size that is no number is no size.
+    assert.match(String(await dug('!dig 3 wide 3')), /^Usage: !dig/);
+    assert.match(String(await dug('!dig 3 4')), /^Usage: !dig/);
+});
+
+test('!SAY is the same command as !say', async () => {
+    const { companion, said } = setup();
+    await companion.onPlayerMessage('louis', '!SAY /time set day');
+    await companion.onPlayerMessage('louis', '!say hi');
+    assert.deepEqual(said, ['/time set day', 'hi']);
+});
+
+test('a search typed by hand needs no agreement, one the model sends does', async () => {
+    const typed = setup();
+    typed.game.hidden.set('carrots:ripe', 2);
+    await typed.companion.onPlayerMessage('louis', '!search carrot 2');
+    await until(() => typed.said.some(line => line.startsWith('Done:')), 'the search');
+    assert.equal(typed.said[0], 'OK: !search carrot 2');
+
+    const written = setup();
+    written.model.script = [turn({ queue: 'replace', tasks: [{ type: 'search', item: 'carrot', count: 2 }], reply: 'Off I go.' }), turn({ reply: 'Shall I?' })];
+    await written.companion.onPlayerMessage('louis', 'find me carrots');
+    await until(() => written.said.includes('Shall I?'), 'the offer');
+    assert.ok(!written.said.includes('Off I go.'));
+});
+
+// ---- the loop ------------------------------------------------------------------------
+
+test('the last words after two refusals are said trimmed', async () => {
+    // Nobody has spoken yet: a stance that needs a player is refused, three times over, with no task in the turn.
+    const { model, said, companion } = setup();
+    model.script = [turn({ stance: 'follow', reply: 'Coming.' }), turn({ stance: 'follow', reply: 'Coming.' }), turn({ stance: 'follow', reply: '  I have nobody to follow.\n' })];
+    await companion.onGameEvent('You woke up.');
+    await until(() => said.length > 0, 'a reply');
+    assert.deepEqual(said, ['I have nobody to follow.']);
+});
+
+test('the respawn is waited for with the pause the companion was given', async () => {
+    const pauses: number[] = [];
+    const { game, model, history, companion } = setup(10_000, [], undefined, undefined, {
+        sleep: ms => {
+            pauses.push(ms);
+            return Promise.resolve();
+        },
+    });
+    model.script = [turn({ reply: 'Ouch.' })];
+    // The bot never leaves the spot it died on: the whole wait is sat through, and none of it on the clock.
+    const grave = { ...game.here };
+    const started = Date.now();
+    await companion.onDeath(grave, 'You died.');
+    assert.ok(Date.now() - started < 1000);
+    assert.deepEqual(pauses.filter(ms => ms === 200).length, 25);
+    assert.ok(history.turns.some(t => t.content.includes('not worth the trip back')));
+});
+
+test('a command that ends at once says settled once', async () => {
+    const { companion, events } = setup();
+    const settled = () => events.filter(event => event.type === 'settled').length;
+    // The stance wakes the engine, which finds nothing to do, while the command returns: one quiet moment, seen twice.
+    await companion.onPlayerMessage('louis', '!stance follow');
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(settled(), 1);
+    // A second command is a second quiet moment.
+    await companion.onPlayerMessage('louis', '!stance free');
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(settled(), 2);
+});
+
+test('a report the model will not let go of does not hold the next message', async () => {
+    const { game, model, said, companion } = setup(30);
+    game.inv.oak_log = 2;
+    model.deaf = true;
+    model.script = [turn({ queue: 'replace', tasks: [{ type: 'store', item: 'oak_log', count: null, into: null }], reply: 'Storing.' }), () => new Promise<string>(() => {}), turn({ reply: 'Still here.' })];
+    await companion.onPlayerMessage('louis', 'store the logs');
+    await until(() => said.length === 2, 'the canned report');
+    await companion.onPlayerMessage('louis', 'are you there?');
+    await until(() => said.includes('Still here.'), 'the answer to the next message');
 });

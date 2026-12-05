@@ -1,5 +1,5 @@
 import minecraftData from 'minecraft-data';
-import type { BlockSource, GameData, ItemName, MobSource, Recipe } from './types.ts';
+import { own, type BlockSource, type GameData, type ItemName, type MobSource, type Recipe } from './types.ts';
 
 // minecraft-data has no furnace recipes, so the useful ones are listed here.
 const SMELTING: Readonly<Record<ItemName, readonly ItemName[]>> = {
@@ -125,7 +125,7 @@ export function createGameData(version: string): GameData {
     const mobsByItem = new Map<ItemName, MobSource[]>();
     for (const mob of HUNTABLE_MOBS) {
         for (const drop of data.entityLoot?.[mob]?.drops ?? []) {
-            if (!data.itemsByName[drop.item] || (drop.dropChance ?? 1) < MIN_DROP_CHANCE) continue;
+            if (!own(data.itemsByName, drop.item) || (drop.dropChance ?? 1) < MIN_DROP_CHANCE) continue;
             const source: MobSource = { mob, yield: Math.max(1, drop.stackSizeRange?.[0] ?? 1) };
             const list = mobsByItem.get(drop.item);
             if (list) list.push(source);
@@ -137,14 +137,15 @@ export function createGameData(version: string): GameData {
     const none: readonly never[] = [];
 
     return {
-        hasItem: name => data.itemsByName[name] !== undefined,
+        // The tables of minecraft-data are objects, and the name asked about may be the model's: see `own`.
+        hasItem: name => own(data.itemsByName, name) !== undefined,
         itemNames: () => names,
-        stackSize: item => data.itemsByName[item]?.stackSize ?? 64,
-        isBlock: item => data.blocksByName[item] !== undefined,
-        isWalkThrough: block => data.blocksByName[block]?.boundingBox === 'empty',
+        stackSize: item => own(data.itemsByName, item)?.stackSize ?? 64,
+        isBlock: item => own(data.blocksByName, item) !== undefined,
+        isWalkThrough: block => own(data.blocksByName, block)?.boundingBox === 'empty',
         recipes: item => recipesByItem.get(item) ?? none,
         blockSources: item => sourcesByItem.get(item) ?? none,
         mobSources: item => mobsByItem.get(item) ?? none,
-        smeltInputs: item => (data.itemsByName[item] ? SMELTING[item] ?? none : none),
+        smeltInputs: item => (own(data.itemsByName, item) ? own(SMELTING, item) ?? none : none),
     };
 }

@@ -510,6 +510,13 @@ export interface Vitals {
     readonly night: boolean;
 }
 
+/**
+ * What a table holds under a name, and nothing else. A table written as an object answers for
+ * what every object inherits too ("constructor", "__proto__"), and the names looked up are the
+ * model's, the player's or a pattern's: such a word is a name nobody knows, like any other.
+ */
+export const own = <T>(table: Readonly<Record<string, T>>, name: string): T | undefined => (Object.hasOwn(table, name) ? table[name] : undefined);
+
 /** Name of the place set to the inside of the last shelter built. */
 export const INSIDE = 'inside';
 /** And of a clear spot beside it, far enough for something to be laid out there whichever way the bot faces. */

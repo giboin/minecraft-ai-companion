@@ -7,7 +7,7 @@ import type { FailureCode, ItemName, MobName, Position } from '../types.ts';
 import { type CompanionBot, SCAN_RANGE, cropsAt, held } from './shared.ts';
 import { walk } from './sail.ts';
 import { HUNT_RANGE } from './hunt.ts';
-import { PEN_BLOCK } from '../livestock.ts';
+import { PEN_BLOCK, several } from '../livestock.ts';
 
 // ---- harvest -----------------------------------------------------------------------
 
@@ -163,7 +163,7 @@ export async function breed(
 ): Promise<FailureCode | undefined> {
     const food = foodAtHand(bot, foods);
     if (!food) {
-        skills.log(bot, `Nothing to feed the ${mob}s with: it takes ${foods.join(' or ')}.`);
+        skills.log(bot, `Nothing to feed the ${several(mob)} with: it takes ${foods.join(' or ')}.`);
         return undefined;
     }
     let fed = 0;
@@ -192,7 +192,7 @@ export async function breed(
     const made = Math.floor(fed / 2);
     // None took it, or one did and has no mate that will: nothing bred.
     if (made === 0) {
-        skills.log(bot, fed === 0 ? `None of the ${mob}s took the ${food}.` : `Only one ${mob} took the ${food}: the others bred a moment ago, or are too young.`);
+        skills.log(bot, fed === 0 ? `None of the ${several(mob)} took the ${food}.` : `Only one ${mob} took the ${food}: the others bred a moment ago, or are too young.`);
         return 'resting';
     }
     skills.log(bot, `Fed ${fed} ${mob}(s) with ${food}: ${made} pair(s) will breed${fed % 2 === 1 ? ', one was left without a mate' : ''}. The young take a while to grow.`);
@@ -227,7 +227,7 @@ export async function herd(bot: CompanionBot, mob: MobName, foods: readonly Item
     const to = groundAndInside(bot, spot, HERD_NEAR).inside;
     const food = foodAtHand(bot, foods);
     if (!food) {
-        skills.log(bot, `Nothing to lead the ${mob}s with: it takes ${foods.join(' or ')}.`);
+        skills.log(bot, `Nothing to lead the ${several(mob)} with: it takes ${foods.join(' or ')}.`);
         return;
     }
     const from = bot.entity.position.floored();

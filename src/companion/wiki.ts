@@ -154,7 +154,24 @@ export interface WikiOptions {
 /** More than this many sections, and the first ones are the page's main ones. */
 const MAX_RANKED = 40;
 
-const slug = (key: string): string => key.replace(/[^a-z0-9]+/g, '-').slice(0, 80);
+/** Longer than this, a file name is one the disk may refuse: such a page is kept in memory only. */
+const MAX_FILE_NAME = 200;
+
+/**
+ * The name of the file a page is kept in, one for each title: a letter or a digit stays as it is,
+ * a space becomes "-", and every other byte is written "_" and its two hex digits. A title of plain
+ * words keeps the name it always had ("nether portal" is nether-portal.json); "nether-portal" and
+ * "tutorials/iron farming" get one of their own, where they used to share that of another title and
+ * be answered with its page. Null for a title too long to be a file name.
+ */
+export function fileName(key: string): string | null {
+    let name = '';
+    for (const byte of new TextEncoder().encode(key)) {
+        const plain = (byte >= 0x61 && byte <= 0x7a) || (byte >= 0x30 && byte <= 0x39);
+        name += plain ? String.fromCharCode(byte) : byte === 0x20 ? '-' : `_${byte.toString(16).padStart(2, '0')}`;
+    }
+    return name.length > MAX_FILE_NAME ? null : `${name}.json`;
+}
 const normalise = (title: string): string => title.trim().replace(/\s+/g, ' ').toLowerCase();
 const isDisambiguation = (text: string): boolean => /\b(may|can) (also )?refer to\b/.test(text.slice(0, 300));
 
@@ -175,9 +192,10 @@ export function createWiki(options: WikiOptions = {}): Wiki {
     async function read(key: string): Promise<Stored | null> {
         const known = memory.get(key);
         if (known) return known;
-        if (!dir) return null;
+        const name = fileName(key);
+        if (!dir || !name) return null;
         try {
-            const stored = JSON.parse(await readFile(join(dir, `${slug(key)}.json`), 'utf8')) as Stored;
+            const stored = JSON.parse(await readFile(join(dir, name), 'utf8')) as Stored;
             if (typeof stored.text !== 'string' || typeof stored.title !== 'string' || typeof stored.at !== 'number') return null;
             memory.set(key, stored);
             return stored;
@@ -189,10 +207,11 @@ export function createWiki(options: WikiOptions = {}): Wiki {
 
     async function write(key: string, stored: Stored): Promise<void> {
         memory.set(key, stored);
-        if (!dir) return;
+        const kept = fileName(key);
+        if (!dir || !kept) return;
         try {
             await mkdir(dir, { recursive: true });
-            const file = join(dir, `${slug(key)}.json`);
+            const file = join(dir, kept);
             await writeFile(`${file}.tmp`, JSON.stringify(stored));
             await rename(`${file}.tmp`, file);
             const files = (await readdir(dir)).filter(name => name.endsWith('.json'));
@@ -200,7 +219,8 @@ export function createWiki(options: WikiOptions = {}): Wiki {
                 const aged = await Promise.all(files.map(async name => ({ name, at: (await stat(join(dir, name))).mtimeMs })));
                 for (const { name } of aged.sort((a, b) => a.at - b.at).slice(0, files.length - MAX_PAGES)) {
                     await unlink(join(dir, name));
-                    for (const [known] of [...memory].filter(([, value]) => `${slug(normalise(value.title))}.json` === name)) memory.delete(known);
+                    // By the title it was asked under, which is what names the file: not the one it has after redirections.
+                    for (const known of [...memory.keys()].filter(asked => fileName(asked) === name)) memory.delete(known);
                 }
             }
         } catch {

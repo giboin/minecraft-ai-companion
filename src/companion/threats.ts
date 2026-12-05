@@ -75,7 +75,7 @@ export const MENACES: Readonly<Record<string, Menace>> = {
 /** The game data files these under animals, but they attack on sight: they count as hostile mobs all the same. */
 export const HOSTILE_ANYWAY: ReadonlySet<string> = new Set(['hoglin']);
 
-export const menaceOf = (kind: string): Menace => MENACES[kind] ?? ORDINARY;
+export const menaceOf = (kind: string): Menace => (Object.hasOwn(MENACES, kind) ? (MENACES[kind] ?? ORDINARY) : ORDINARY);
 
 /** Is this one neither a threat nor a target? What is only angry when it is hit must not be hit first. */
 export const isLeftAlone = (kind: string): boolean => menaceOf(kind).manner === 'leave_alone';

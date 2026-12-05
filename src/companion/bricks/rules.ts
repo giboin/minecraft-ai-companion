@@ -7,7 +7,7 @@
 // refusal comes back as a failure with the name of the rule, never as a silent retry.
 import type { Block } from 'prismarine-block';
 import { type Crop, CROPS, cropOfBlock, inAField, stageOf } from '../crops.ts';
-import { BREEDERS_KEPT, LIVESTOCK, PEN_BLOCK, PEN_REACH } from '../livestock.ts';
+import { BREEDERS_KEPT, LIVESTOCK, PEN_BLOCK, PEN_REACH, several } from '../livestock.ts';
 import { Vec3 } from 'vec3';
 import { FIRE_REACH } from '../fire.ts';
 import { type Act, addRule, hasPermit, type Movements, type Rule } from './hands.ts';
@@ -261,7 +261,7 @@ export function spared(bot: BrickBot, entity: { name?: string; position: Vec3; m
     const others = Object.values(bot.entities).filter(
         other => other.name === entity.name && other.id !== entity.id && !isYoung(bot, other) && other.position.distanceTo(entity.position) <= PEN_REACH * 3 && penned(bot, other),
     );
-    return others.length < BREEDERS_KEPT ? `the last ${BREEDERS_KEPT} ${entity.name}s of a pen are kept to breed` : null;
+    return others.length < BREEDERS_KEPT ? `the last ${BREEDERS_KEPT} ${several(entity.name ?? '')} of a pen are kept to breed` : null;
 }
 
 /** The animals a herd grows from are not killed: the young, and the last two grown ones of a pen. */

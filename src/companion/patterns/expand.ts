@@ -5,7 +5,7 @@ import { resolveItem } from '../items.ts';
 import type { Facing } from '../room.ts';
 import { explainVariant, TASK_REQUESTS, type TaskRequest } from '../schema.ts';
 import { shapeExtent } from '../shapes.ts';
-import { INSIDE, OUTSIDE, type GameData, type Task } from '../types.ts';
+import { INSIDE, OUTSIDE, own, type GameData, type Task } from '../types.ts';
 import { type Env, evaluate, nameOf } from './expr.ts';
 import { type Arg, type Diagnostic, type Expr, isChoice, isFlag, markPlace, type Pattern, rangeOf, ScriptStep, StructureStep } from './schema.ts';
 import type { Terrain } from '../site.ts';
@@ -58,7 +58,7 @@ export function bind(pattern: Pattern, args: Readonly<Record<string, Arg>>): { e
     const known = Object.keys(params);
     for (const [name, value] of Object.entries(args)) {
         if (value === null) continue;
-        const param = params[name];
+        const param = own(params, name);
         if (!param) errors.push(`"${pattern.name}" has no parameter "${name}"${known.length > 0 ? ` (it has: ${known.join(', ')})` : ' (it has none)'}.`);
         else if (isFlag(param)) {
             // Small models write a yes or a no in many ways.
@@ -81,7 +81,7 @@ export function bind(pattern: Pattern, args: Readonly<Record<string, Arg>>): { e
 
 /** The parameters a call has to give and does not: those without a default, left out or null. */
 export function missingParams(pattern: Pattern, args: Readonly<Record<string, Arg>>): string[] {
-    return Object.entries(pattern.params ?? {}).flatMap(([name, param]) => (param.default === undefined && (args[name] ?? null) === null ? [name] : []));
+    return Object.entries(pattern.params ?? {}).flatMap(([name, param]) => (param.default === undefined && (own(args, name) ?? null) === null ? [name] : []));
 }
 
 /** Turn a pattern into tasks. Every error says which step it comes from. */
@@ -136,7 +136,7 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
 
         if (step.type === 'structure') {
             if (!Value.Check(StructureStep, step)) return fail('a "structure" step has exactly these fields: type, name');
-            const cells = laid.structures[step.name];
+            const cells = own(laid.structures, step.name);
             if (!cells) return fail(`"${step.name}" is not a structure of this pattern${Object.keys(laid.structures).length > 0 ? ` (structures: ${Object.keys(laid.structures).join(', ')})` : ''}`, `${path}/name`);
             if (!laidOut) for (const problem of laid.problems) errors.push(problem);
             const built = resolve({

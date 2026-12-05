@@ -1,7 +1,7 @@
 import { type Family, familyNamed, resolveItem } from './items.ts';
 import { dryRun } from './engine/dry_run.ts';
 import { cropNamed, cropOfBlock, CROPS, grownAs } from './crops.ts';
-import { LIVESTOCK, type Livestock, livestockNamed, PEN_REACH } from './livestock.ts';
+import { LIVESTOCK, type Livestock, livestockNamed, PEN_REACH, several } from './livestock.ts';
 import { knowledgeOf } from './engine/knowledge.ts';
 import { type Obstacle, obstacleTo, scarceBehind } from './engine/obstacle.ts';
 import { all, has } from './engine/model.ts';
@@ -71,7 +71,7 @@ const unknownItem = (name: string, suggestions: readonly string[]): string =>
         : `"${name}" is not an item. Use the English Minecraft item id, like "stone_pickaxe".`;
 
 /** The worlds a portal leads to, by the names a player gives them. */
-const WORLDS: Readonly<Record<string, string>> = { nether: 'the_nether', the_nether: 'the_nether', le_nether: 'the_nether', overworld: 'overworld', the_overworld: 'overworld', l_overworld: 'overworld' };
+const WORLDS: ReadonlyMap<string, string> = new Map([['nether', 'the_nether'], ['the_nether', 'the_nether'], ['le_nether', 'the_nether'], ['overworld', 'overworld'], ['the_overworld', 'overworld'], ['l_overworld', 'overworld']]);
 
 const HERE = new Set(['', 'here', 'ici', 'la', 'there']);
 const AT_PLAYER = new Set(['player', 'me', 'moi', 'you', 'toi', 'your_feet', 'my_feet']);
@@ -163,23 +163,27 @@ function cheapest(blocks: readonly BlockName[], family: Family | undefined, cont
     return chosen;
 }
 
+/** A block, or why the name stands for none: two answers, never told apart by asking the game whether a sentence is a block. */
+type BlockResolution = { readonly ok: true; readonly block: BlockName } | { readonly ok: false; readonly error: string };
+
 /** A block name as the model wrote it, turned into a block of this game version. */
-function resolveBlock(name: string, context: ValidationContext, choices: Choices): BlockName | string {
-    if (name.trim().toLowerCase() === 'air') return 'air';
+function resolveBlock(name: string, context: ValidationContext, choices: Choices): BlockResolution {
+    const found = (block: BlockName): BlockResolution => ({ ok: true, block });
+    if (name.trim().toLowerCase() === 'air') return found('air');
     // Not an item, yet something one can ask for: it is lit with flint and steel.
-    if (name.trim().toLowerCase() === 'fire') return 'fire';
+    if (name.trim().toLowerCase() === 'fire') return found('fire');
     // Not an item either: it is poured from a bucket.
-    if (name.trim().toLowerCase() === 'water') return 'water';
+    if (name.trim().toLowerCase() === 'water') return found('water');
     // What grows is named after what it gives as often as after the plant: "carrot" for a field of carrots.
     const crop = cropNamed(name);
-    if (crop?.plot && context.data.isBlock(crop.block)) return crop.block;
+    if (crop?.plot && context.data.isBlock(crop.block)) return found(crop.block);
     const resolved = resolveItem(name, context.data);
-    if (!resolved.ok) return unknownItem(name, resolved.suggestions);
+    if (!resolved.ok) return { ok: false, error: unknownItem(name, resolved.suggestions) };
     const blocks = resolved.items.filter(item => context.data.isBlock(item));
-    if (blocks.length === 0) return `"${name}" is not a block, it cannot be placed.`;
-    if (blocks.length === 1) return blocks[0] ?? name;
+    if (blocks.length === 0) return { ok: false, error: `"${name}" is not a block, it cannot be placed.` };
+    if (blocks.length === 1) return found(blocks[0] ?? name);
     // Any plank, any bed will do: the one that costs the least.
-    return cheapest(blocks, familyNamed(name, context.data), context, choices);
+    return found(cheapest(blocks, familyNamed(name, context.data), context, choices));
 }
 
 function resolveBuild(request: Extract<TaskRequest, { type: 'build' }>, context: ValidationContext): Task | string {
@@ -197,7 +201,8 @@ function resolveBuild(request: Extract<TaskRequest, { type: 'build' }>, context:
     };
 
     let shape: Shape;
-    let block: BlockName | null | string = request.block === null ? null : resolveBlock(request.block, context, choices);
+    // A name that stands for no block is only said once the shape is known: a hole, a space to light and boxes do not read it.
+    let asked: BlockResolution | null = request.block === null ? null : resolveBlock(request.block, context, choices);
     switch (request.shape) {
         case 'single':
             shape = { kind: 'single' };
@@ -224,7 +229,7 @@ function resolveBuild(request: Extract<TaskRequest, { type: 'build' }>, context:
             const dims = sizes('width', 'length', 'height');
             if (typeof dims === 'string') return dims;
             shape = { kind: 'hole', width: dims[0]!, length: dims[1]!, depth: dims[2]! };
-            block = 'air';
+            asked = { ok: true, block: 'air' };
             break;
         }
         case 'box':
@@ -245,25 +250,24 @@ function resolveBuild(request: Extract<TaskRequest, { type: 'build' }>, context:
             break;
         case 'light_space':
             shape = { kind: 'space', mode: 'light' };
-            block = 'torch';
+            asked = { ok: true, block: 'torch' };
             break;
         case 'boxes': {
             const boxes: Box[] = [];
             for (const entry of request.boxes) {
                 const of = resolveBlock(entry.block, context, choices);
-                // What resolveBlock gives back is a block, or else why not; a crop block (carrots) is no item.
-                if (context.data.isBlock(of) || context.data.hasItem(of) || of === 'air' || of === 'water') {
-                    const [r0 = 0, u0 = 0, f0 = 0] = entry.from;
-                    const [r1 = 0, u1 = 0, f1 = 0] = entry.to;
-                    boxes.push({ block: of, from: [r0, u0, f0], to: [r1, u1, f1], ...(entry.facing ? { facing: entry.facing } : {}) });
-                } else return of;
+                if (!of.ok) return of.error;
+                const [r0 = 0, u0 = 0, f0 = 0] = entry.from;
+                const [r1 = 0, u1 = 0, f1 = 0] = entry.to;
+                boxes.push({ block: of.block, from: [r0, u0, f0], to: [r1, u1, f1], ...(entry.facing ? { facing: entry.facing } : {}) });
             }
             shape = { kind: 'boxes', boxes };
-            block = 'air';
+            asked = { ok: true, block: 'air' };
             break;
         }
     }
-    if (typeof block === 'string' && block !== 'air' && block !== 'fire' && !context.data.isBlock(block)) return block;
+    if (asked && !asked.ok) return asked.error;
+    const block = asked?.block ?? null;
     if (block === null && shape.kind !== 'space') return `a ${request.shape} needs a "block".`;
     if (block === 'air' && shape.kind !== 'hole' && shape.kind !== 'boxes') return 'use the "hole" shape to dig, "air" is not a building block.';
     const problem = shapeProblem(shape);
@@ -326,13 +330,13 @@ function herdProblems(animal: Livestock, to: string, context: ValidationContext)
     const { world, data } = context;
     const problems: string[] = [];
     const found = resolvePlace(to, context);
-    if (!found.ok) problems.push(`I know no place called "${to}" to lead the ${animal.mob}s to.${penning(context)}`);
+    if (!found.ok) problems.push(`I know no place called "${to}" to lead the ${several(animal.mob)} to.${penning(context)}`);
     // None in sight is no reason to refuse: they are looked for around, as prey is when hunting.
     const { result } = dryRun(has(animal.food, 1), world, data, false, context.containers);
     if (!result.ok) {
         const obstacle = obstacleTo(result.stuck, world, knowledgeOf(data));
         const food = animal.food[0] ?? '';
-        if (!foodGrows(obstacle, context)) problems.push(obstacle ? `${animal.mob}s follow whoever holds ${food}. ${standsInTheWay(food, obstacle, context, true)}` : unobtainable(food, food, context));
+        if (!foodGrows(obstacle, context)) problems.push(obstacle ? `${several(animal.mob)} follow whoever holds ${food}. ${standsInTheWay(food, obstacle, context, true)}` : unobtainable(food, food, context));
     }
     return problems;
 }
@@ -389,7 +393,7 @@ function unobtainable(item: ItemName, lacking: ItemName, context: ValidationCont
     if (kept) {
         // What leading them will take is said now, or the next answer is refused for it in turn.
         const before = herdProblems(kept, 'pen.center', context);
-        return `${start}: spawn eggs cannot be had in survival. Living ${kept.mob}s are found around and led to a place with {"type":"herd","animal":"${kept.mob}","count":...,"to":...}, which also breeds them there when there are not enough.${before.length > 0 ? ` For it: ${before.join(' ')}` : ''}`;
+        return `${start}: spawn eggs cannot be had in survival. Living ${several(kept.mob)} are found around and led to a place with {"type":"herd","animal":"${kept.mob}","count":...,"to":...}, which also breeds them there when there are not enough.${before.length > 0 ? ` For it: ${before.join(' ')}` : ''}`;
     }
     // A pattern that is there to produce it: the way to get it exists, under another task.
     for (const pattern of context.patterns?.values() ?? []) {
@@ -575,7 +579,7 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
         case 'come':
             return player ? { type: 'come', player } : 'come needs a player to go to, and nobody is talking to me.';
         case 'goto': {
-            const world = WORLDS[placeKey(request.place)];
+            const world = WORLDS.get(placeKey(request.place));
             if (world !== undefined) {
                 const name = world.replaceAll('_', ' ');
                 if (context.world.whereabouts().dimension === world) return `I am already in ${name}. Send no task and say so.`;
@@ -670,13 +674,13 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             });
             const { adults } = kept !== undefined && !herded ? world.creatures(animal.mob, context.placeAt?.(kept) ?? null, PEN_REACH) : world.creatures(animal.mob, null, HERD_RANGE);
             // As for the food: the task that brings them is said, to go before this one, rather than giving up on the breed.
-            if (adults < 2 && !herded) return `Breeding takes two grown ${animal.mob}s, and I see ${adults} around. Add before this task {"type":"herd","animal":"${animal.mob}","count":2,"to":...}, which finds them around and leads them to a named place (a pen built with "do" has "pen.center"), and keep this task.`;
+            if (adults < 2 && !herded) return `Breeding takes two grown ${several(animal.mob)}, and I see ${adults} around. Add before this task {"type":"herd","animal":"${animal.mob}","count":2,"to":...}, which finds them around and leads them to a named place (a pen built with "do" has "pen.center"), and keep this task.`;
             const pairs = herded ? (request.count ?? 1) : Math.min(request.count ?? 1, Math.floor(adults / 2));
             const { result } = dryRun(has(animal.food, pairs * 2), world, data, false, context.containers);
             if (!result.ok) {
                 const obstacle = obstacleTo(result.stuck, world, knowledgeOf(data));
                 const food = animal.food[0] ?? '';
-                if (!foodGrows(obstacle, context)) return obstacle ? `${animal.mob}s are fed with ${food} to breed. ${standsInTheWay(food, obstacle, context, true)}` : unobtainable(food, food, context);
+                if (!foodGrows(obstacle, context)) return obstacle ? `${several(animal.mob)} are fed with ${food} to breed. ${standsInTheWay(food, obstacle, context, true)}` : unobtainable(food, food, context);
             }
             return { type: 'breed', mob: animal.mob, pairs, ...(kept !== undefined ? { place: kept } : {}) };
         }

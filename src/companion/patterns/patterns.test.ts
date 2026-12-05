@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { Engine } from '../engine/engine.ts';
 import { data, FakeContainers, FakeGame } from '../fake_game.ts';
@@ -123,6 +126,24 @@ test('every pattern of the library passes the checker, and so do the fixtures', 
         examples(library.patterns)[3],
         'Player: "build a pen 5 by 7"\n{"queue":"replace","tasks":[{"type":"do","pattern":"pen","args":{"width":5,"length":7},"at":null,"direction":null,"site":null,"terrain":null}],"stance":"keep","remember":[],"reply":"On it."}',
     );
+});
+
+test('a file that is not shaped as a pattern is not there for the others to call', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'patterns-'));
+    try {
+        // Read first, by its name: it calls the one whose file holds no steps.
+        writeFileSync(join(folder, 'a_caller.json'), JSON.stringify({ format: 1, name: 'caller', doc: 'Calls a pattern whose file is broken.', steps: [{ type: 'do', pattern: 'broken' }] }));
+        writeFileSync(join(folder, 'z_broken.json'), JSON.stringify({ format: 1, name: 'broken', doc: 'No steps.' }));
+        writeFileSync(join(folder, 'tools.json'), JSON.stringify({ format: 1, name: 'tools', doc: 'A pickaxe.', steps: [{ type: 'obtain', item: 'wooden_pickaxe', count: 1 }] }));
+        const loaded = loadLibrary(folder, data);
+        assert.deepEqual([...loaded.patterns.keys()], ['tools']);
+        assert.deepEqual(loaded.rejected, [
+            { file: 'a_caller.json', problems: [{ path: '/steps/0/pattern', message: '"broken" is not a known pattern (known: caller, tools)' }] },
+            { file: 'z_broken.json', problems: [{ path: '/steps', message: 'Expected required property' }] },
+        ]);
+    } finally {
+        rmSync(folder, { recursive: true });
+    }
 });
 
 test('a choice parameter: a name from a list, written "=param" where a block goes', () => {
@@ -293,6 +314,17 @@ test('a pattern turns into tasks of the engine', () => {
     assert.deepEqual(house?.type === 'build' ? house.shape : null, { kind: 'box', width: 7, length: 7, height: 4, hollow: true });
     const chest = settle.tasks[5];
     assert.deepEqual(chest?.type === 'build' ? chest.where : null, { kind: 'place', place: 'inside' });
+});
+
+test('a name every object answers to is no parameter, no structure and no mark of a pattern', () => {
+    const wrong = call(known('pen'), { constructor: 5 });
+    assert.deepEqual(wrong.ok ? [] : wrong.errors.map(error => error.message), ['"pen" has no parameter "constructor" (it has: width, length).']);
+    assert.deepEqual(evaluate('=constructor', { size: 6 }), { ok: false, error: '"constructor" is not a parameter in "constructor"' });
+    const coop = known('pen');
+    assert.deepEqual(messages({ ...coop, steps: [{ type: 'structure', name: 'pen' }, { type: 'structure', name: 'constructor' }] }), ['/steps/1/name: "constructor" is not a structure of this pattern (structures: pen)']);
+    // A mark may be called so: it is the first of its name.
+    const marked = layOut({ post: { boxes: [{ block: 'cobblestone', from: [0, 0, 0], to: [0, 0, 0] }], marks: { constructor: [0, 0, 0] as [number, number, number] } } }, {});
+    assert.deepEqual([marked.problems, Object.keys(marked.marks)], [[], ['constructor']]);
 });
 
 test('the turn schema knows each pattern: its name, its parameters, their range', () => {
@@ -644,6 +676,19 @@ test('the frame of a pattern is saved as soon as it is fixed: a restart halfway 
     await executor.settled();
     // Saved while the pen is still in the queue, that is before it is finished: with where it goes.
     assert.ok(saved.some(state => { const task = state.queue[0]; return task?.type === 'build' && task.site?.frame; }));
+});
+
+test('the frame of a pattern stays on its build once the cells are laid out', async () => {
+    const { game, executor, saved } = setup();
+    game.groundLevel = 64;
+    game.inv = { oak_fence: 15, oak_fence_gate: 1 };
+    const coop = call(known('pen'), {}, 'north');
+    assert.ok(coop.ok);
+    await executor.submit('replace', [coop.tasks[0]!]);
+    await executor.settled();
+    // Laid out, the build still says where: the cells are written on the task as the layout left it.
+    const laidOut = saved.flatMap(state => (state.queue[0]?.type === 'build' && state.queue[0].cells ? [state.queue[0]] : []));
+    assert.ok(laidOut.length > 0 && laidOut.every(task => task.site?.frame != null));
 });
 
 test('water is a block a structure can hold: a fenced field, sown and watered in its middle', async () => {

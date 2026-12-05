@@ -1,5 +1,5 @@
 // How a task ends, and the reasons it can be blocked for, said so that the player can be told.
-import type { TaskBlockReason, WorldView } from '../types.ts';
+import { own, type TaskBlockReason, type WorldView } from '../types.ts';
 import type { Atom, Knowledge, State } from './model.ts';
 import { grownAs } from '../crops.ts';
 import { obstacleTo } from './obstacle.ts';
@@ -25,7 +25,7 @@ export function whyStuck(stuck: Atom, state: State, subject: string | undefined,
             return blocked('unreachable', subject ?? 'there');
         case 'delivered':
             if (stuck.to === 'chest') return blocked('no_chest', 'chest');
-            return blocked(state.players[stuck.to.player] ? 'step_failed' : 'player_not_found', stuck.to.player);
+            return blocked(own(state.players, stuck.to.player) ? 'step_failed' : 'player_not_found', stuck.to.player);
         case 'off':
             // Walled in by its own work: the only cells left are the ones it stands in.
             return 'done';

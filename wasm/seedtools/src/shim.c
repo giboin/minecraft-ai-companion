@@ -260,6 +260,8 @@ static uint8_t (*terrain_chunk(int cx, int cz))[TERRAIN_HEIGHT]
 {
     int i;
     if (!g_terrain_ready) {
+        /* A world given after another one starts from nothing: the splines are pushed on a stack that setting up never empties. */
+        memset(&g_terrain, 0, sizeof g_terrain);
         setupTerrainNoise(&g_terrain, g_mc, 0);
         initTerrainNoise(&g_terrain, g_seed, DIM_OVERWORLD);
         g_terrain_ready = 1;

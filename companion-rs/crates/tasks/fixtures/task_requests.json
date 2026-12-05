@@ -1,0 +1,746 @@
+[
+    {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+            "type",
+            "item",
+            "count"
+        ],
+        "properties": {
+            "type": {
+                "const": "obtain",
+                "type": "string"
+            },
+            "item": {
+                "type": "string"
+            },
+            "count": {
+                "anyOf": [
+                    {
+                        "type": "integer"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            },
+            "trees": {
+                "minimum": 1,
+                "maximum": 64,
+                "type": "integer"
+            }
+        }
+    },
+    {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+            "type",
+            "item",
+            "count"
+        ],
+        "properties": {
+            "type": {
+                "const": "give",
+                "type": "string"
+            },
+            "item": {
+                "type": "string"
+            },
+            "count": {
+                "anyOf": [
+                    {
+                        "type": "integer"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            }
+        }
+    },
+    {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+            "type",
+            "item",
+            "count",
+            "into"
+        ],
+        "properties": {
+            "type": {
+                "const": "store",
+                "type": "string"
+            },
+            "item": {
+                "type": "string"
+            },
+            "count": {
+                "anyOf": [
+                    {
+                        "type": "integer"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            },
+            "into": {
+                "anyOf": [
+                    {
+                        "type": "string"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            }
+        }
+    },
+    {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+            "type"
+        ],
+        "properties": {
+            "type": {
+                "const": "come",
+                "type": "string"
+            }
+        }
+    },
+    {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+            "type",
+            "place"
+        ],
+        "properties": {
+            "type": {
+                "const": "goto",
+                "type": "string"
+            },
+            "place": {
+                "type": "string"
+            }
+        }
+    },
+    {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+            "type",
+            "place"
+        ],
+        "properties": {
+            "type": {
+                "const": "mark",
+                "type": "string"
+            },
+            "place": {
+                "type": "string"
+            }
+        }
+    },
+    {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+            "type",
+            "what",
+            "go",
+            "y"
+        ],
+        "properties": {
+            "type": {
+                "const": "locate",
+                "type": "string"
+            },
+            "what": {
+                "type": "string"
+            },
+            "go": {
+                "type": "boolean"
+            },
+            "y": {
+                "anyOf": [
+                    {
+                        "type": "integer"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            }
+        }
+    },
+    {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+            "type",
+            "item",
+            "count",
+            "place"
+        ],
+        "properties": {
+            "type": {
+                "const": "take",
+                "type": "string"
+            },
+            "item": {
+                "anyOf": [
+                    {
+                        "type": "string"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            },
+            "count": {
+                "anyOf": [
+                    {
+                        "type": "integer"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            },
+            "place": {
+                "anyOf": [
+                    {
+                        "type": "string"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            }
+        }
+    },
+    {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+            "type",
+            "item",
+            "place",
+            "allowed"
+        ],
+        "properties": {
+            "type": {
+                "const": "reserve",
+                "type": "string"
+            },
+            "item": {
+                "anyOf": [
+                    {
+                        "type": "string"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            },
+            "place": {
+                "anyOf": [
+                    {
+                        "type": "string"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            },
+            "allowed": {
+                "type": "boolean"
+            }
+        }
+    },
+    {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+            "type"
+        ],
+        "properties": {
+            "type": {
+                "const": "explore",
+                "type": "string"
+            }
+        }
+    },
+    {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+            "type",
+            "item",
+            "count"
+        ],
+        "properties": {
+            "type": {
+                "const": "search",
+                "type": "string"
+            },
+            "item": {
+                "type": "string"
+            },
+            "count": {
+                "anyOf": [
+                    {
+                        "type": "integer"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            }
+        }
+    },
+    {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+            "type",
+            "animal",
+            "count"
+        ],
+        "properties": {
+            "type": {
+                "const": "breed",
+                "type": "string"
+            },
+            "animal": {
+                "type": "string"
+            },
+            "count": {
+                "anyOf": [
+                    {
+                        "type": "integer"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            }
+        }
+    },
+    {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+            "type",
+            "animal",
+            "count",
+            "to"
+        ],
+        "properties": {
+            "type": {
+                "const": "herd",
+                "type": "string"
+            },
+            "animal": {
+                "type": "string"
+            },
+            "count": {
+                "anyOf": [
+                    {
+                        "type": "integer"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            },
+            "to": {
+                "type": "string"
+            }
+        }
+    },
+    {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+            "type",
+            "shape",
+            "block",
+            "width",
+            "length",
+            "height",
+            "at",
+            "direction",
+            "boxes"
+        ],
+        "properties": {
+            "type": {
+                "const": "build",
+                "type": "string"
+            },
+            "shape": {
+                "anyOf": [
+                    {
+                        "const": "single",
+                        "type": "string"
+                    },
+                    {
+                        "const": "wall",
+                        "type": "string"
+                    },
+                    {
+                        "const": "floor",
+                        "type": "string"
+                    },
+                    {
+                        "const": "pillar",
+                        "type": "string"
+                    },
+                    {
+                        "const": "hole",
+                        "type": "string"
+                    },
+                    {
+                        "const": "box",
+                        "type": "string"
+                    },
+                    {
+                        "const": "hollow_box",
+                        "type": "string"
+                    },
+                    {
+                        "const": "frame",
+                        "type": "string"
+                    },
+                    {
+                        "const": "fill_space",
+                        "type": "string"
+                    },
+                    {
+                        "const": "light_space",
+                        "type": "string"
+                    },
+                    {
+                        "const": "boxes",
+                        "type": "string"
+                    }
+                ]
+            },
+            "block": {
+                "anyOf": [
+                    {
+                        "type": "string"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            },
+            "width": {
+                "anyOf": [
+                    {
+                        "type": "integer"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            },
+            "length": {
+                "anyOf": [
+                    {
+                        "type": "integer"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            },
+            "height": {
+                "anyOf": [
+                    {
+                        "type": "integer"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            },
+            "at": {
+                "anyOf": [
+                    {
+                        "type": "string"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            },
+            "direction": {
+                "anyOf": [
+                    {
+                        "const": "north",
+                        "type": "string"
+                    },
+                    {
+                        "const": "south",
+                        "type": "string"
+                    },
+                    {
+                        "const": "east",
+                        "type": "string"
+                    },
+                    {
+                        "const": "west",
+                        "type": "string"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            },
+            "irrigate": {
+                "type": "boolean"
+            },
+            "boxes": {
+                "type": "array",
+                "items": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                        "block",
+                        "from",
+                        "to"
+                    ],
+                    "properties": {
+                        "block": {
+                            "type": "string"
+                        },
+                        "from": {
+                            "minItems": 3,
+                            "maxItems": 3,
+                            "type": "array",
+                            "items": {
+                                "type": "integer"
+                            }
+                        },
+                        "to": {
+                            "minItems": 3,
+                            "maxItems": 3,
+                            "type": "array",
+                            "items": {
+                                "type": "integer"
+                            }
+                        },
+                        "facing": {
+                            "anyOf": [
+                                {
+                                    "const": "forward",
+                                    "type": "string"
+                                },
+                                {
+                                    "const": "back",
+                                    "type": "string"
+                                },
+                                {
+                                    "const": "left",
+                                    "type": "string"
+                                },
+                                {
+                                    "const": "right",
+                                    "type": "string"
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    },
+    {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+            "type",
+            "pattern",
+            "args",
+            "at",
+            "direction",
+            "site",
+            "terrain"
+        ],
+        "properties": {
+            "type": {
+                "const": "do",
+                "type": "string"
+            },
+            "pattern": {
+                "type": "string"
+            },
+            "args": {
+                "type": "object",
+                "patternProperties": {
+                    "^(.*)$": {
+                        "anyOf": [
+                            {
+                                "type": "integer"
+                            },
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "boolean"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    }
+                }
+            },
+            "at": {
+                "anyOf": [
+                    {
+                        "type": "string"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            },
+            "direction": {
+                "anyOf": [
+                    {
+                        "const": "north",
+                        "type": "string"
+                    },
+                    {
+                        "const": "south",
+                        "type": "string"
+                    },
+                    {
+                        "const": "east",
+                        "type": "string"
+                    },
+                    {
+                        "const": "west",
+                        "type": "string"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            },
+            "site": {
+                "anyOf": [
+                    {
+                        "const": "free",
+                        "type": "string"
+                    },
+                    {
+                        "const": "exact",
+                        "type": "string"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            },
+            "terrain": {
+                "anyOf": [
+                    {
+                        "const": "none",
+                        "type": "string"
+                    },
+                    {
+                        "const": "clear",
+                        "type": "string"
+                    },
+                    {
+                        "const": "level",
+                        "type": "string"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            }
+        }
+    },
+    {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+            "type",
+            "width",
+            "length",
+            "height",
+            "depth",
+            "at",
+            "direction"
+        ],
+        "properties": {
+            "type": {
+                "const": "dig",
+                "type": "string"
+            },
+            "width": {
+                "type": "integer"
+            },
+            "length": {
+                "type": "integer"
+            },
+            "height": {
+                "type": "integer"
+            },
+            "depth": {
+                "anyOf": [
+                    {
+                        "type": "integer"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            },
+            "at": {
+                "anyOf": [
+                    {
+                        "type": "string"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            },
+            "direction": {
+                "anyOf": [
+                    {
+                        "const": "north",
+                        "type": "string"
+                    },
+                    {
+                        "const": "south",
+                        "type": "string"
+                    },
+                    {
+                        "const": "east",
+                        "type": "string"
+                    },
+                    {
+                        "const": "west",
+                        "type": "string"
+                    },
+                    {
+                        "type": "null"
+                    }
+                ]
+            }
+        }
+    }
+]

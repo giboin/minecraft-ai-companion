@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname } from 'node:path';
 import { findPlace, type PlaceFound, placeKey, placesView, SAME_LANDMARK, type Site, siteAt, siteByKey, siteLabel, sitesOf } from './places.ts';
 import { ENDER, itemsOf, mayTake as mayTakeFrom, withOpened, withPlaced } from './chests.ts';
-import type { AccessRule, ContainerRecord, ContainerSeen, Containers, ExecutorState, Landmark, Places, Position, RoomRecord, Rooms, Whereabouts } from './types.ts';
+import type { AccessRule, ContainerRecord, ContainerSeen, Containers, ExecutorState, Landmark, Places, Position, RoomRecord, Rooms, TaskReport, Whereabouts } from './types.ts';
 
 export const MAX_FACTS = 30;
 export const CONSOLIDATED_FACTS = 15;
@@ -11,6 +11,10 @@ const MAX_JOURNAL = 30;
 const MAX_LANDMARKS = 300;
 /** Past this, the oldest rule on containers is forgotten. */
 const MAX_RULES = 50;
+/** Past these, the oldest goes: deaths only count for a few minutes, an offer or a report this old was answered or said long ago. */
+const MAX_DEATHS = 10;
+const MAX_SEARCHES = 50;
+const MAX_UNREPORTED = 30;
 /** Where a place written before dimensions were remembered most likely is. */
 const OLD_DIMENSION = 'overworld';
 
@@ -23,6 +27,12 @@ interface JournalEntry {
 interface Offer extends Whereabouts {
     readonly kind: string;
     readonly at: Position;
+}
+
+/** A long search the player was told about. `agreed`: they have spoken since, which is when the search may be sent. */
+interface SearchOffer {
+    readonly item: string;
+    readonly agreed: boolean;
 }
 
 interface Stored {
@@ -43,6 +53,12 @@ interface Stored {
     ender: Record<string, number>;
     /** What it may take out of containers, in the order the player said it. */
     rules: AccessRule[];
+    /** When the bot died lately, in milliseconds: two deaths close together stop everything, a restart in between or not. */
+    deaths: number[];
+    /** The long searches the player was told about: one is only sent once they have answered. */
+    searches: SearchOffer[];
+    /** The tasks that ended and that the player has not been told about yet. */
+    unreported: TaskReport[];
 }
 
 const empty = (): Stored => ({
@@ -57,6 +73,9 @@ const empty = (): Stored => ({
     containers: [],
     ender: {},
     rules: [],
+    deaths: [],
+    searches: [],
+    unreported: [],
 });
 
 const factKey = (fact: string) => fact.trim().toLowerCase().replace(/[\s.!]+/g, ' ').trim();
@@ -291,6 +310,61 @@ export class Memory implements Places, Rooms, Containers {
 
     saveOwnBlocks(keys: readonly string[]): void {
         this.data.own = [...keys];
+        this.write();
+    }
+
+    // ---- what the companion loop is in the middle of ---------------------------------
+    // Kept here and not in the loop: a process that starts again owes the same reports, counts the
+    // same deaths and holds the player to the same answers.
+
+    deaths(): readonly number[] {
+        return this.data.deaths;
+    }
+
+    saveDeaths(times: readonly number[]): void {
+        this.data.deaths = times.slice(-MAX_DEATHS);
+        this.write();
+    }
+
+    /** True when the player was told of this search and has spoken since. */
+    searchAgreed(item: string): boolean {
+        return this.data.searches.some(offer => offer.item === item && offer.agreed);
+    }
+
+    /** The player is being told of this search: what they say next is their answer. Told once, it stays so. */
+    offerSearch(item: string): void {
+        if (this.data.searches.some(offer => offer.item === item)) return;
+        this.data.searches = [...this.data.searches, { item, agreed: false }].slice(-MAX_SEARCHES);
+        this.write();
+    }
+
+    /** A player spoke: every search they were told of before is one they have now answered. */
+    playerSpoke(): void {
+        if (this.data.searches.every(offer => offer.agreed)) return;
+        this.data.searches = this.data.searches.map(offer => ({ ...offer, agreed: true }));
+        this.write();
+    }
+
+    unreported(): readonly TaskReport[] {
+        return this.data.unreported;
+    }
+
+    saveUnreported(reports: readonly TaskReport[]): void {
+        // Nothing owed before or after: said at every answer, it is not worth a write.
+        if (reports.length === 0 && this.data.unreported.length === 0) return;
+        this.data.unreported = reports.slice(-MAX_UNREPORTED);
+        this.write();
+    }
+
+    /**
+     * A normal launch: the queue and the conversation of the last run are dropped, and with them
+     * what only made sense inside them, the reports owed and the searches offered. Deaths stay:
+     * they count by the clock.
+     */
+    startAfresh(): void {
+        this.data.executor = { queue: [], stance: { kind: 'free' } };
+        this.data.searches = [];
+        this.data.unreported = [];
         this.write();
     }
 
