@@ -1,0 +1,52 @@
+#!/bin/sh
+# Copies what the bot needs to run into a folder: its code, its profiles and the packages it loads.
+# A client that ships the bot (the desktop app) calls this and starts `main.js` of that folder with
+# its own Node: what belongs in the bundle is decided here, never in a client.
+#
+#   scripts/bundle-bot.sh <destination>
+set -e
+
+if [ -z "$1" ]; then
+  echo "usage: scripts/bundle-bot.sh <destination>" >&2
+  exit 1
+fi
+SOURCE="$(cd "$(dirname "$0")/.." && pwd)"
+DESTINATION="$1"
+if [ ! -d "$SOURCE/node_modules" ]; then
+  echo "error: run npm install first: the bot has no packages" >&2
+  exit 1
+fi
+mkdir -p "$DESTINATION"
+
+# Left out, most of the weight of node_modules:
+# - what only the checks of the repo use (the compiler, the linter, patch-package);
+# - the versions of the Bedrock edition: the bot plays Java, and minecraft-data reads a version when
+#   asked (its `common` folder is read at load, so it stays);
+# - the pages and textures of prismarine-viewer: the eyes (`allow_vision`, `render_bot_view`) need a
+#   native module that a bundle cannot count on, so they stay a feature of a bot run from the repo;
+# - the packages mineflayer-utils was built with, which its code never loads.
+rsync -a --delete --delete-excluded \
+  --exclude "/node_modules/.bin" \
+  --exclude "/node_modules/.cache" \
+  --exclude "/node_modules/typescript" \
+  --exclude "/node_modules/@typescript" \
+  --exclude "/node_modules/@types" \
+  --exclude "/node_modules/eslint" \
+  --exclude "/node_modules/@eslint" \
+  --exclude "/node_modules/patch-package" \
+  --include "/node_modules/minecraft-data/minecraft-data/data/bedrock/common/***" \
+  --exclude "/node_modules/minecraft-data/minecraft-data/data/bedrock/*" \
+  --exclude "/node_modules/prismarine-viewer/public" \
+  --exclude "/node_modules/mineflayer-utils/node_modules" \
+  --exclude "*.test.ts" \
+  "$SOURCE/main.js" "$SOURCE/settings.js" "$SOURCE/package.json" \
+  "$SOURCE/src" "$SOURCE/profiles" "$SOURCE/node_modules" \
+  "$DESTINATION/"
+
+# A bundle with a package missing fails here, at the build, not in a player's hands: everything the
+# MindServer and an agent load before they join a game is loaded once from the copy.
+"${NODE:-node}" --input-type=module -e "
+await import('$DESTINATION/src/mindcraft/mindserver.js');
+await import('$DESTINATION/src/agent/agent.ts');
+process.exit(0);
+"

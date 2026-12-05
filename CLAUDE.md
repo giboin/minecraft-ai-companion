@@ -47,8 +47,9 @@ own project: its own `.claude/`, its own checks with `melos run check`, nothing 
   and no behaviour of the companion depends on a client being connected. A change asked "for the app" that would move
   a layer of the table above is the wrong change.
 - **No shared files.** A client does not read or write `bots/`, the profiles or `settings.js`, even when it runs on
-  the same machine: what it needs from them goes through the contract. When the desktop app comes to start the bot
-  and the model itself, it starts them as separate processes and still talks to them through the MindServer.
+  the same machine: what it needs from them goes through the contract. The desktop app starts the bot and the
+  model itself, as separate processes, and still talks to them through the MindServer. What a client ships of the bot
+  is decided by the bot: `scripts/bundle-bot.sh` copies what it needs to run, and checks that the copy loads.
 - **Working on the app:** start the session in `mindmine/`, where its rules, skills and reviewers load; from the
   root they only load once a file of `mindmine/` is read, and the reviewers not at all.
 

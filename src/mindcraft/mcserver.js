@@ -41,7 +41,8 @@ export async function serverInfo(ip, port, timeout = 1000, verbose = false) {
             const serverInfo = {
                 host: ip,
                 port,
-                name: response.description.text || 'No description provided.',
+                // a world open to LAN describes itself with a plain string, a server with an object
+                name: (typeof response.description === 'string' ? response.description : response.description?.text) || 'No description provided.',
                 ping: response.latency,
                 version: numericVersion
             };
@@ -61,7 +62,7 @@ export async function serverInfo(ip, port, timeout = 1000, verbose = false) {
 export async function findServers(ip, earlyExit = false, timeout = 100) {
     const servers = [];
     const startPort = 49000;
-    const endPort = 65000;
+    const endPort = 65535; // a world open to LAN takes any free port up to the last one
 
     const checkPort = (port) => {
         return new Promise((resolve) => {

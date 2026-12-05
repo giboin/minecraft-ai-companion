@@ -77,15 +77,19 @@ export class AgentProcess {
     }
 
     forceRestart() {
+        // Asked twice before the first stop ended (two clients, a button pressed again): one restart, not two agents.
+        if (this.restarting) return;
         if (this.running && this.process && !this.process.killed) {
             console.log(`Agent process for ${this.name} is still running. Attempting to force restart.`);
-            
+            this.restarting = true;
+
             const restartTimeout = setTimeout(() => {
                 console.warn(`Agent ${this.name} did not stop in time. It might be stuck.`);
             }, 5000); // 5 seconds to exit
 
             this.process.once('exit', () => {
                  clearTimeout(restartTimeout);
+                 this.restarting = false;
                  console.log(`Stopped hanging agent ${this.name}. Now restarting.`);
                  this.start(true, 'Agent process restarted.', this.count_id);
             });

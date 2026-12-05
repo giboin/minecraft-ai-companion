@@ -1,8 +1,15 @@
 {
     "profile": {
         "type": "object",
-        "required": true,
-        "description": "The profile object to use, including name, prompts, and examples"
+        "description": "The profile object to use, including name, prompts, and examples. The default is a companion on the local model that the profiles of the lmstudio api reach.",
+        "default": {
+            "name": "andy",
+            "model": {
+                "api": "lmstudio",
+                "model": "andy-4.2",
+                "params": { "reasoning_effort": "none" }
+            }
+        }
     },
     "minecraft_version": {
         "type": "string",

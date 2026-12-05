@@ -4,6 +4,7 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import * as mindcraft from './mindcraft.js';
+import { findServers, getServer as findWorld } from './mcserver.js';
 import { readFileSync } from 'fs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -19,6 +20,10 @@ let io;
 let server;
 const agent_connections = {};
 const agent_listeners = [];
+
+// One scan of the ports at a time, shared by the clients that ask while it runs.
+const LOCAL_HOST = '127.0.0.1';
+let worlds_scan = null;
 
 const settings_spec = JSON.parse(readFileSync(path.join(__dirname, 'settings_spec.json'), 'utf8'));
 
@@ -128,39 +133,40 @@ export function createMindServer(host_public = false, port = 8080) {
 
         socket.on('create-agent', async (settings, callback) => {
             console.log('API create agent...');
-            for (let key in settings_spec) {
-                if (!(key in settings)) {
-                    if (settings_spec[key].required) {
-                        callback({ success: false, error: `Setting ${key} is required` });
-                        return;
-                    }
-                    else {
-                        settings[key] = settings_spec[key].default;
-                    }
-                }
-            }
-            for (let key in settings) {
-                if (!(key in settings_spec)) {
-                    delete settings[key];
-                }
-            }
-            if (settings.profile?.name) {
-                if (settings.profile.name in agent_connections) {
-                    callback({ success: false, error: 'Agent already exists' });
+            callback(await createAgent(settings));
+        });
+
+        // One click for a player: the agents go to this world. With no agent yet, the default one is made.
+        // An agent that exists is moved: a world opened to LAN again has a new port, and the same companion.
+        socket.on('join-world', async (world, callback) => {
+            try {
+                // asked first: a world closed since it was listed is told to the player, not found out by a dying agent
+                const server = await findWorld(world?.host, world?.port, 'auto');
+                const names = Object.keys(agent_connections);
+                if (names.length === 0) {
+                    callback(await createAgent({ host: server.host, port: server.port }));
                     return;
                 }
-                let returned = await mindcraft.createAgent(settings);
-                callback({ success: returned.success, error: returned.error });
-                let name = settings.profile.name;
-                if (!returned.success && agent_connections[name]) {
-                    mindcraft.destroyAgent(name);
-                    delete agent_connections[name];
+                for (const name of names) {
+                    const agent = agent_connections[name];
+                    agent.setSettings({ ...agent.settings, host: server.host, port: server.port, minecraft_version: server.version });
+                    // started again whether it runs or not: it reads its settings when it starts
+                    mindcraft.startAgent(name);
                 }
-                agentsStatusUpdate();
+                callback({ success: true, error: null });
+            } catch (error) {
+                callback({ success: false, error: error.message });
             }
-            else {
-                console.error('Agent name is required in profile');
-                callback({ success: false, error: 'Agent name is required in profile' });
+        });
+
+        // the worlds open on this machine, for a client that lets the player pick one instead of typing a port
+        socket.on('list-worlds', async (callback) => {
+            worlds_scan ??= findServers(LOCAL_HOST).finally(() => { worlds_scan = null; });
+            try {
+                const worlds = await worlds_scan;
+                callback({ worlds: worlds.map(({ host, port, name, version }) => ({ host, port, name, version })) });
+            } catch (error) {
+                callback({ worlds: [], error: String(error) });
             }
         });
 
@@ -305,6 +311,39 @@ export function createMindServer(host_public = false, port = 8080) {
     });
 
     return server;
+}
+
+// Fills what a client left out from the spec, drops what the spec does not know, and starts the agent.
+async function createAgent(settings) {
+    for (let key in settings_spec) {
+        if (!(key in settings) || settings[key] === undefined) {
+            if (settings_spec[key].required) {
+                return { success: false, error: `Setting ${key} is required` };
+            }
+            // a copy: the agent changes its settings, never the spec that every client reads
+            settings[key] = structuredClone(settings_spec[key].default);
+        }
+    }
+    for (let key in settings) {
+        if (!(key in settings_spec)) {
+            delete settings[key];
+        }
+    }
+    const name = settings.profile?.name;
+    if (!name) {
+        console.error('Agent name is required in profile');
+        return { success: false, error: 'Agent name is required in profile' };
+    }
+    if (name in agent_connections) {
+        return { success: false, error: 'Agent already exists' };
+    }
+    const returned = await mindcraft.createAgent(settings);
+    if (!returned.success && agent_connections[name]) {
+        mindcraft.destroyAgent(name);
+        delete agent_connections[name];
+    }
+    agentsStatusUpdate();
+    return { success: returned.success, error: returned.error };
 }
 
 function agentsStatusUpdate(socket) {
