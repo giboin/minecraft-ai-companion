@@ -1,0 +1,82 @@
+name: mindmine_monorepo
+publish_to: none
+
+environment:
+  flutter: ">=3.47.7"
+  sdk: "^3.13.5"
+
+workspace:
+  - apps/mindmine_app
+  - packages/mindmine_theme
+
+dev_dependencies:
+  melos: ^8.10.0
+  theodo_analysis: ^1.11.0
+
+melos:
+  command:
+    bootstrap:
+      hooks:
+        post: cd packages/mindmine_lints && dart pub get
+  scripts:
+    check:
+      run: |
+        melos run build_runner --no-select && \
+        melos run analyze --no-select && \
+        melos run test --no-select && \
+        melos run test:lints --no-select
+      description: Generate the code, then run the analysis and the tests
+    analyze:
+      run: |
+        melos run analyze:dart --no-select && \
+        melos run analyze:dcm --no-select && \
+        melos run analyze:dcm:lints --no-select
+      description: Run analyzer and dcm in every packages
+    format:
+      run: dart format lib test
+      description: Run formatter in every packages
+    analyze:dart:
+      # The analyzer starts the plugins only for a folder that holds its
+      # analysis options: give the package folders, not `apps packages`.
+      run: |
+        dart analyze --fatal-infos apps/mindmine_app packages/mindmine_theme && \
+        dart format --set-exit-if-changed apps/*/lib apps/*/test packages/*/lib packages/*/test
+      description: Run the analyzer and its plugins once on the whole repo
+    analyze:dcm:
+      exec: |
+        DCM_LICENSE="${DCM_CI_KEY:+--ci-key=$DCM_CI_KEY --email=$DCM_LICENSE_EMAIL}" && \
+        dcm analyze lib test --fatal-style $DCM_LICENSE && \
+        dcm check-unused-l10n --class-pattern=^AppLocalizations$ ./ $DCM_LICENSE
+      description: Run dcm in every packages
+    analyze:dcm:lints:
+      run: |
+        DCM_LICENSE="${DCM_CI_KEY:+--ci-key=$DCM_CI_KEY --email=$DCM_LICENSE_EMAIL}" && \
+        cd packages/mindmine_lints && \
+        dcm analyze lib test --fatal-style $DCM_LICENSE
+      description: Run dcm in the lints package, which is outside the pub workspace
+    build_runner:
+      exec: dart run build_runner build --delete-conflicting-outputs && dart format lib test
+      description: Run build_runner in every packages
+      packageFilters:
+        dependsOn: "build_runner"
+    build_runner:watch:
+      exec: dart run build_runner watch --delete-conflicting-outputs
+      description: Run build_runner in every packages
+      packageFilters:
+        dependsOn: "build_runner"
+    test:
+      exec: very_good test --test-randomize-ordering-seed random
+      description: Run test in every packages
+      packageFilters:
+        dirExists:
+          - test
+    test:lints:
+      run: cd packages/mindmine_lints && dart test
+      description: Run the tests of the lints package, which is outside the pub workspace
+    test:update_goldens:
+      exec: |
+        very_good test --update-goldens --test-randomize-ordering-seed random
+      description: Run test and update goldens in every packages
+      packageFilters:
+        dirExists:
+          - test

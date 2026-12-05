@@ -1,0 +1,22 @@
+---
+name: maquettes
+description: Use whenever you plan, make, change or show a web maquette (mockup) of a screen or a component of the app.
+---
+
+# Maquettes
+
+## Figma first
+
+When the project has a Figma for the change, do not make a maquette: skip the
+maquette step of the workflow and copy the Figma (see the design rule).
+
+## One canvas
+
+All the maquettes of the app go in one artifact, at one URL.
+
+Canvas URL: none.
+
+- When you make the first maquette, create the artifact. Then replace `none`
+  on the line above with its URL, in this file, in the same task.
+- After that, never create a new artifact for a maquette: change the pages
+  of this canvas.

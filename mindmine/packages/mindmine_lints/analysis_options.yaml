@@ -1,0 +1,12 @@
+include: ../../analysis_options.yaml
+
+plugins:
+  mindmine_lints:
+    path: .
+    diagnostics:
+      avoid_comments: false
+
+dart_code_metrics:
+  rules:
+    # The header of each rule shows a code example and its fix.
+    avoid-commented-out-code: false

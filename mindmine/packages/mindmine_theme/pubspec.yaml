@@ -1,0 +1,31 @@
+name: mindmine_theme
+resolution: workspace
+description: "mindmine theme package"
+version: 0.0.1
+publish_to: none
+
+environment:
+  flutter: ">=3.47.7"
+  sdk: "^3.13.5"
+
+dependencies:
+  equatable: ^2.0.7
+  fast_immutable_collections: ^12.0.0
+  flutter:
+    sdk: flutter
+  gap: ^3.0.1
+
+dev_dependencies:
+  adaptive_test: ^0.10.2
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  fonts:
+    - family: WorkSans
+      fonts:
+        - asset: fonts/WorkSans-Regular.ttf
+        - asset: fonts/WorkSans-SemiBold.ttf
+          weight: 600
+        - asset: fonts/WorkSans-Bold.ttf
+          weight: 700

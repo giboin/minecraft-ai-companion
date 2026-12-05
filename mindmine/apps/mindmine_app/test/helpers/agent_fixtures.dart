@@ -1,0 +1,80 @@
+import 'package:fast_immutable_collections/fast_immutable_collections.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'mocks.dart';
+
+const settingSpecsText = '''
+{
+  "profile": {"type": "object", "required": true, "description": "The profile"},
+  "host": {"type": "string", "description": "The server host", "default": "127.0.0.1"},
+  "port": {"type": "number", "description": "The server port", "default": 55916},
+  "load_memory": {"type": "boolean", "description": "Load the memory", "default": false},
+  "only_chat_with": {"type": "array", "description": "Agents to chat with", "default": []}
+}
+''';
+
+const andySettingsJson = <String, dynamic>{
+  'profile': {'name': 'andy'},
+  'host': '127.0.0.1',
+  'port': 55916,
+  'load_memory': true,
+  'only_chat_with': <String>[],
+};
+
+const agentsStatusJson = [
+  <String, dynamic>{'name': 'andy', 'in_game': true, 'socket_connected': true},
+  <String, dynamic>{'name': 'bob', 'in_game': false, 'socket_connected': true},
+  <String, dynamic>{
+    'name': 'carl',
+    'in_game': false,
+    'socket_connected': false,
+  },
+];
+
+const agentStatesJson = <String, dynamic>{
+  'andy': {
+    'gameplay': {
+      'position': {'x': 12.5, 'y': 64, 'z': -3.25},
+      'gamemode': 'survival',
+      'health': 18,
+      'healthMax': 20,
+      'hunger': 20,
+      'hungerMax': 20,
+      'biome': 'plains',
+    },
+    'action': {'current': 'mine sand', 'kind': 'acting'},
+    'inventory': {
+      'counts': {'sand': 12, 'oak_log': 3},
+      'stacksUsed': 2,
+      'totalSlots': 46,
+      'equipment': {
+        'helmet': 'iron_helmet',
+        'chestplate': null,
+        'leggings': null,
+        'boots': null,
+        'mainHand': 'iron_shovel',
+      },
+    },
+  },
+};
+
+FakeMindServerService buildFakeMindServerService({bool isConnected = true}) =>
+    FakeMindServerService(
+      isConnected: isConnected,
+      texts: const IMapConst({'/settings_spec.json': settingSpecsText}),
+      responses: const IMapConst({
+        'get-settings': {'settings': andySettingsJson},
+        'create-agent': {'success': false, 'error': 'Agent already exists'},
+      }),
+    );
+
+extension ReceiveAgents on WidgetTester {
+  Future<void> receiveAgents(FakeMindServerService server) async {
+    server.receive('agents-status', agentsStatusJson);
+    await pumpAndSettle();
+    server
+      ..receive('state-update', agentStatesJson)
+      ..receive('bot-output', ['andy', 'On my way!']);
+    await pumpAndSettle();
+  }
+}

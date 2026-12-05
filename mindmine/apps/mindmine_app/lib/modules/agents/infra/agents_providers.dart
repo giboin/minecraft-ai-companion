@@ -1,0 +1,120 @@
+import 'dart:async';
+
+import 'package:async/async.dart';
+import 'package:fast_immutable_collections/fast_immutable_collections.dart';
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/painting.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mindmine/modules/agents/domain/models/agent.dart';
+import 'package:mindmine/modules/agents/domain/models/agent_state.dart';
+import 'package:mindmine/modules/agents/domain/models/setting_spec.dart';
+import 'package:mindmine/modules/agents/infra/adapters/agent_adapter.dart';
+import 'package:mindmine/modules/agents/infra/adapters/agent_state_adapter.dart';
+import 'package:mindmine/modules/agents/infra/adapters/setting_spec_adapter.dart';
+import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
+import 'package:mindmine/shared/services/mind_server/mind_server_service.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+part 'agents_providers.g.dart';
+
+typedef ProfileFileReader = Future<String?> Function();
+
+@riverpod
+ProfileFileReader profileFileReader(Ref _) => _readPickedProfileFile;
+
+Future<String?> _readPickedProfileFile() async {
+  final file = await openFile(
+    acceptedTypeGroups: const [
+      XTypeGroup(label: 'JSON', extensions: ['json']),
+    ],
+  );
+
+  return file?.readAsString();
+}
+
+// ignore: mindmine_lints/avoid_comments, a workaround
+// The server sends the agents at each connection only: the provider stays
+// alive so that it does not miss them.
+@Riverpod(keepAlive: true)
+Stream<IList<Agent>> agents(Ref ref) {
+  final service = ref.watch(mindServerServiceProvider);
+
+  return StreamGroup.merge([
+    service.events('agents-status').map(adaptAgents),
+    _disconnections(service).map((_) => const IList.empty()),
+  ]);
+}
+
+Stream<void> _disconnections(MindServerService service) =>
+    service.connectionChanges.where((isConnected) => !isConnected);
+
+@Riverpod(keepAlive: true)
+Stream<IMap<String, AgentState>> agentStates(Ref ref) {
+  final service = ref.watch(mindServerServiceProvider);
+  ref.listen(mindServerConnectionProvider, (_, connection$) {
+    if (connection$.value ?? false) service.emit('listen-to-agents');
+  }, fireImmediately: true);
+
+  return StreamGroup.merge([
+    service.events('state-update').map(adaptAgentStates),
+    _disconnections(service).map((_) => const IMap.empty()),
+  ]);
+}
+
+@riverpod
+AgentState? agentState(Ref ref, String agentName) {
+  return ref.watch(
+    agentStatesProvider.select((states$) => states$.value?[agentName]),
+  );
+}
+
+@Riverpod(keepAlive: true)
+class LastMessages extends _$LastMessages {
+  @override
+  IMap<String, String> build() {
+    final subscription = ref
+        .watch(mindServerServiceProvider)
+        .events('bot-output')
+        .listen(_addMessage);
+    ref.onDispose(subscription.cancel);
+
+    return const IMap.empty();
+  }
+
+  void _addMessage(Object? event) {
+    if (event case [final String agentName, final String message]) {
+      state = state.add(agentName, message);
+    }
+  }
+}
+
+@riverpod
+Future<IList<SettingSpec>> settingSpecs(Ref ref) async {
+  final service = ref.watch(mindServerServiceProvider);
+
+  return adaptSettingSpecs(await service.readText('/settings_spec.json'));
+}
+
+@riverpod
+Future<Map<String, dynamic>> agentSettings(Ref ref, String agentName) async {
+  final service = ref.watch(mindServerServiceProvider);
+  final response = await service.request('get-settings', [agentName].lock);
+
+  return switch (response) {
+    {'settings': final Map<String, dynamic> settings} => settings,
+    _ => const {},
+  };
+}
+
+@riverpod
+ImageProvider itemIcon(
+  Ref ref, {
+  required String agentName,
+  required String itemName,
+}) {
+  final iconUri = ref
+      .watch(mindServerServiceProvider)
+      .resolve('/assets/item/$agentName/$itemName.png');
+
+  return NetworkImage('$iconUri');
+}

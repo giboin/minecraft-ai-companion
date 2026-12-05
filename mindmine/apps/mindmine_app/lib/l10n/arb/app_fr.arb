@@ -1,0 +1,336 @@
+{
+    "@@locale": "fr",
+    "homeTitle": "MindMine",
+    "@homeTitle": {
+        "description": "App bar title of the agents screen"
+    },
+    "serverOnline": "MindServer en ligne",
+    "@serverOnline": {
+        "description": "Badge when the app has a connection to the MindServer"
+    },
+    "serverOffline": "MindServer hors ligne",
+    "@serverOffline": {
+        "description": "Badge when the app has no connection to the MindServer"
+    },
+    "agentsEmpty": "Aucun agent connecté",
+    "@agentsEmpty": {
+        "description": "Text of the agents screen with no agent"
+    },
+    "agentInGame": "en jeu",
+    "@agentInGame": {
+        "description": "Presence of an agent that is in the game"
+    },
+    "agentOffline": "hors ligne",
+    "@agentOffline": {
+        "description": "Presence of an agent that is not in the game"
+    },
+    "agentJoining": "connexion…",
+    "@agentJoining": {
+        "description": "Presence of an agent that joins the game"
+    },
+    "agentSettingsOf": "Réglages de {name}",
+    "@agentSettingsOf": {
+        "description": "Label of the button that opens the settings of an agent",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "inventoryTitle": "Inventaire",
+    "@inventoryTitle": {
+        "description": "Title of the inventory and label of its button"
+    },
+    "inventoryOf": "Inventaire de {name}",
+    "@inventoryOf": {
+        "description": "Accessibility label of the inventory button of an agent",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "inventoryEmpty": "(vide)",
+    "@inventoryEmpty": {
+        "description": "Text of an inventory with no item"
+    },
+    "itemCount": "{item} × {count}",
+    "@itemCount": {
+        "description": "An item of the inventory with its count",
+        "placeholders": {
+            "item": {
+                "type": "String"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "equipmentSlot": "{slot} : {item}",
+    "@equipmentSlot": {
+        "description": "An equipment slot with its item",
+        "placeholders": {
+            "slot": {
+                "type": "String"
+            },
+            "item": {
+                "type": "String"
+            }
+        }
+    },
+    "equipmentNone": "rien",
+    "@equipmentNone": {
+        "description": "Item of an empty equipment slot"
+    },
+    "equipmentHead": "tête",
+    "@equipmentHead": {
+        "description": "Equipment slot"
+    },
+    "equipmentChest": "torse",
+    "@equipmentChest": {
+        "description": "Equipment slot"
+    },
+    "equipmentLegs": "jambes",
+    "@equipmentLegs": {
+        "description": "Equipment slot"
+    },
+    "equipmentFeet": "pieds",
+    "@equipmentFeet": {
+        "description": "Equipment slot"
+    },
+    "equipmentMainHand": "main",
+    "@equipmentMainHand": {
+        "description": "Equipment slot"
+    },
+    "statActivity": "activité",
+    "@statActivity": {
+        "description": "Label of a statistic of an agent"
+    },
+    "statGameMode": "mode de jeu",
+    "@statGameMode": {
+        "description": "Label of a statistic of an agent"
+    },
+    "statHealth": "vie",
+    "@statHealth": {
+        "description": "Label of a statistic of an agent"
+    },
+    "statHunger": "faim",
+    "@statHunger": {
+        "description": "Label of a statistic of an agent"
+    },
+    "statPosition": "position",
+    "@statPosition": {
+        "description": "Label of a statistic of an agent"
+    },
+    "statBiome": "biome",
+    "@statBiome": {
+        "description": "Label of a statistic of an agent"
+    },
+    "statInventorySlots": "cases d'inventaire",
+    "@statInventorySlots": {
+        "description": "Label of a statistic of an agent"
+    },
+    "lastMessage": "Dernier message : {message}",
+    "@lastMessage": {
+        "description": "Last output of an agent",
+        "placeholders": {
+            "message": {
+                "type": "String"
+            }
+        }
+    },
+    "messageHint": "Message pour {name}",
+    "@messageHint": {
+        "description": "Hint of the message field of an agent",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "send": "Envoyer",
+    "@send": {
+        "description": "Button that sends a message to an agent"
+    },
+    "sendTo": "Envoyer à {name}",
+    "@sendTo": {
+        "description": "Accessibility label of the send button",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "stopAction": "Arrêter l'action",
+    "@stopAction": {
+        "description": "Button that stops the action of an agent"
+    },
+    "stopActionOf": "Arrêter l'action de {name}",
+    "@stopActionOf": {
+        "description": "Accessibility label",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "stayStill": "Rester immobile",
+    "@stayStill": {
+        "description": "Button that tells an agent to stay still"
+    },
+    "stayStillOf": "Immobiliser {name}",
+    "@stayStillOf": {
+        "description": "Accessibility label",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "restart": "Redémarrer",
+    "@restart": {
+        "description": "Button that restarts an agent"
+    },
+    "restartOf": "Redémarrer {name}",
+    "@restartOf": {
+        "description": "Accessibility label",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "connect": "Connecter",
+    "@connect": {
+        "description": "Button that connects an agent to the game"
+    },
+    "connectOf": "Connecter {name}",
+    "@connectOf": {
+        "description": "Accessibility label",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "connecting": "Connexion…",
+    "@connecting": {
+        "description": "Disabled button of an agent that joins the game"
+    },
+    "disconnect": "Déconnecter",
+    "@disconnect": {
+        "description": "Button that disconnects an agent from the game"
+    },
+    "disconnectOf": "Déconnecter {name}",
+    "@disconnectOf": {
+        "description": "Accessibility label",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "remove": "Supprimer",
+    "@remove": {
+        "description": "Button that removes an agent"
+    },
+    "removeOf": "Supprimer {name}",
+    "@removeOf": {
+        "description": "Accessibility label",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "newAgent": "Nouvel agent",
+    "@newAgent": {
+        "description": "Button that opens the agent creation dialog"
+    },
+    "disconnectAllAgents": "Déconnecter tous les agents",
+    "@disconnectAllAgents": {
+        "description": "Footer button"
+    },
+    "fullShutdown": "Arrêt complet",
+    "@fullShutdown": {
+        "description": "Footer button and title of its confirmation dialog"
+    },
+    "shutdownConfirmMessage": "Voulez-vous arrêter le MindServer ? Tous les agents s'arrêtent et le serveur se ferme.",
+    "@shutdownConfirmMessage": {
+        "description": "Message of the shutdown confirmation dialog"
+    },
+    "cancel": "Annuler",
+    "@cancel": {
+        "description": "Button that closes a dialog with no action"
+    },
+    "close": "Fermer",
+    "@close": {
+        "description": "Button that closes a dialog"
+    },
+    "createAgentTitle": "Créer un agent",
+    "@createAgentTitle": {
+        "description": "Title of the agent creation dialog"
+    },
+    "createAgentHint": "Renseignez les réglages. Puis choisissez un profil et créez l'agent.",
+    "@createAgentHint": {
+        "description": "Hint of the agent creation dialog"
+    },
+    "profileNotPicked": "Profil : aucun",
+    "@profileNotPicked": {
+        "description": "Profile status"
+    },
+    "profilePicked": "Profil : {name}",
+    "@profilePicked": {
+        "description": "Profile status",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "profileInvalid": "Le profil n'est pas un objet JSON.",
+    "@profileInvalid": {
+        "description": "Error of the profile file"
+    },
+    "pickProfile": "Choisir un profil",
+    "@pickProfile": {
+        "description": "Button that opens the file dialog"
+    },
+    "createAgent": "Créer l'agent",
+    "@createAgent": {
+        "description": "Button that creates the agent"
+    },
+    "agentSettingsTitle": "Réglages de {name}",
+    "@agentSettingsTitle": {
+        "description": "Title of the settings dialog of an agent",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "agentSettingsHint": "Changez les réglages. Puis appliquez-les pour redémarrer l'agent.",
+    "@agentSettingsHint": {
+        "description": "Hint of the settings dialog"
+    },
+    "discardChanges": "Annuler les modifications",
+    "@discardChanges": {
+        "description": "Button of the settings dialog"
+    },
+    "applyAndRestart": "Appliquer et redémarrer",
+    "@applyAndRestart": {
+        "description": "Button of the settings dialog"
+    },
+    "settingsLoadError": "Le MindServer n'a pas donné les réglages.",
+    "@settingsLoadError": {
+        "description": "Error of a settings dialog"
+    },
+    "profileWithoutName": "sans nom",
+    "@profileWithoutName": {
+        "description": "Name shown for a profile that has no name"
+    },
+    "agentCreationRefused": "Le MindServer n'a pas créé l'agent.",
+    "@agentCreationRefused": {
+        "description": "Error when the server refuses a new agent with no reason"
+    }
+}

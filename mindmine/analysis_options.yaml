@@ -1,0 +1,70 @@
+include: package:theodo_analysis/analysis_options.yaml
+
+analyzer:
+  exclude:
+    - build/**
+  errors:
+    deprecated_member_use_from_same_package: ignore
+    deprecated_member_use: ignore
+
+linter:
+  rules:
+    # Not mandatory since this is not a sdk
+    public_member_api_docs: false
+
+plugins:
+  riverpod_lint:
+    version: 3.1.9
+    diagnostics:
+      missing_provider_scope: false
+  mindmine_lints:
+    path: packages/mindmine_lints
+
+
+dart_code_metrics:
+  rules:
+    avoid-long-files:
+      max-length: 200
+      exclude:
+        - test/**
+        - lib/src/theme/tokens/**
+    avoid-banned-types:
+      entries:
+        - paths: ['lib/**/*.dart']
+          types: ['SafeArea']
+          message: 'Do not use SafeArea, use MediaQuery.paddingOf(context) instead.'
+          severity: warning
+    banned-usage:
+      entries:
+        - name: DateTime.now
+          description: 'Use clock.now() so that the tests can set the time.'
+          severity: warning
+        - name: Consumer
+          description: 'Write a ConsumerWidget in its own file.'
+          severity: warning
+    prefer-single-widget-per-file:
+      ignore-private-widgets: true
+    prefer-correct-identifier-length:
+      min-identifier-length: 2
+    newline-before-return: false
+    prefer-trailing-comma: false
+    avoid-long-functions:
+      exclude:
+        - test/**
+    prefer-explicit-type-arguments:
+      exclude:
+        - test/**
+    avoid-top-level-members-in-tests: false
+    missing-test-assertion: false
+    no-empty-block:
+      exclude:
+        - test/**
+    no-empty-string:
+      exclude:
+        - test/**
+    avoid-mutating-parameters:
+      exclude:
+        - test/**
+    use-existing-variable:
+      exclude:
+        - test/**
