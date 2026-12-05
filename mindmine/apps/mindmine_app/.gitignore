@@ -120,3 +120,7 @@ lib/l10n/gen/
 /macos/llama/
 /linux/llama/
 /windows/llama/
+
+# Node, fetched by tool/fetch_node.dart
+/macos/node/
+/linux/node/

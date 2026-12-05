@@ -7,17 +7,30 @@ import 'package:http/http.dart' as http;
 import 'package:mindmine/app/config/local_model_config.dart';
 import 'package:mindmine/app/config/mind_server_config.dart';
 import 'package:mindmine/app/view/app_starter.dart';
+import 'package:mindmine/modules/bot_server/infra/bot_server_files.dart';
+import 'package:mindmine/modules/bot_server/infra/bot_server_providers.dart';
+import 'package:mindmine/modules/bot_server/infra/bot_server_service.dart';
 import 'package:mindmine/modules/local_model/infra/local_model_providers.dart';
 import 'package:mindmine/modules/local_model/infra/model_files_service.dart';
 import 'package:mindmine/modules/local_model/infra/model_server_executable.dart';
 import 'package:mindmine/modules/local_model/infra/model_server_service.dart';
+import 'package:mindmine/shared/services/helper_process/helper_process_service.dart';
 import 'package:mindmine/shared/services/local_storage/local_storage_service.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 const _modelsFolderName = 'models';
+const _botDataFolderName = 'bot';
 const _modelServerProcessIdFileName = 'llama-server.pid';
+
+Future<int> _findFreePort() async {
+  final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+  final port = socket.port;
+  await socket.close();
+
+  return port;
+}
 
 void bootstrap() {
   runApp(const AppStarter(initializeApp: _initializeApp));
@@ -27,6 +40,10 @@ Future<ProviderContainer> _initializeApp() async {
   await LocalStorageService.instance.initialize();
   final dataDirectory = await getApplicationSupportDirectory();
   final client = http.Client();
+  const processes = HelperProcessService();
+  final botServerPort = mindServerPort == freeMindServerPort
+      ? await _findFreePort()
+      : mindServerPort;
   final modelServerService = ModelServerService(
     executable: bundledModelServerExecutable(),
     processIdFile: File(
@@ -35,10 +52,25 @@ Future<ProviderContainer> _initializeApp() async {
     port: modelServerPort,
     contextSize: modelContextSize,
     client: client,
+    processes: processes,
   );
+
   return ProviderContainer(
     overrides: [
-      mindServerUriProvider.overrideWithValue(defaultMindServerUri),
+      mindServerUriProvider.overrideWithValue(
+        Uri(scheme: 'http', host: mindServerHost, port: botServerPort),
+      ),
+      botServerServiceProvider.overrideWithValue(
+        BotServerService(
+          node: bundledNodeExecutable(),
+          botDirectory: bundledBotDirectory(),
+          dataDirectory: Directory(
+            path.join(dataDirectory.path, _botDataFolderName),
+          ),
+          port: botServerPort,
+          processes: processes,
+        ),
+      ),
       modelFilesServiceProvider.overrideWithValue(
         ModelFilesService(
           directory: Directory(

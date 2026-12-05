@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mindmine/app/navigation/go_router_builder.dart';
 import 'package:mindmine/app/navigation/routes.dart';
 import 'package:mindmine/modules/agents/view/agents_screen.dart';
+import 'package:mindmine/modules/bot_server/view/bot_server_gate.dart';
 import 'package:mindmine/modules/cheatcodes/view/cheatcodes_screen.dart';
 import 'package:mindmine/modules/hello_world/view/hello_world_screen.dart';
 import 'package:mindmine/modules/local_model/view/local_model_gate.dart';
@@ -38,7 +39,7 @@ RoutingConfig routingConfig(Ref ref) {
       _goRoute(
         path: Routes.home.path,
         builder: (context, state) =>
-            const LocalModelGate(child: AgentsScreen()),
+            const BotServerGate(child: LocalModelGate(child: AgentsScreen())),
         routes: [
           _goRoute(
             path: Routes.cheatCodes.path,

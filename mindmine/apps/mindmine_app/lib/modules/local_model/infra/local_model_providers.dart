@@ -95,6 +95,8 @@ Stream<ModelServerState> modelServer(Ref ref) async* {
     await service.start(model.path);
     yield ModelServerReady(model);
     await service.waitForExit();
+  } on ModelServerPortBusyException {
+    yield ModelServerPortBusy(model);
   } on ModelServerException catch (exception) {
     yield ModelServerFailed(model, reason: exception.lastLogLine);
   }

@@ -4,6 +4,7 @@ import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/experimental/mutation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mindmine/app/config/local_model_config.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/local_model/domain/models/local_model.dart';
 import 'package:mindmine/modules/local_model/domain/models/model_server_state.dart';
@@ -26,26 +27,36 @@ class ModelStatusBar extends ConsumerWidget {
     final server = ref.watch(modelServerProvider).value;
     final import = ref.watch(importModelMutation);
 
-    final (status, statusColor, textColor) = switch (server) {
+    final (status, statusColor, textColor, canRestart) = switch (server) {
       ModelServerReady(:final model) => (
         l10n.modelReady(model.name),
         theme.colors.success,
         theme.colors.foreground,
+        false,
       ),
       ModelServerFailed(:final model, :final reason) => (
         l10n.modelFailed(model.name, reason),
         theme.colors.destructive,
         theme.colors.destructive,
+        true,
+      ),
+      ModelServerPortBusy(:final model) => (
+        l10n.modelPortBusy(model.name, '$modelServerPort'),
+        theme.colors.destructive,
+        theme.colors.destructive,
+        true,
       ),
       ModelServerStarting(:final model) => (
         l10n.modelStarting(model.name),
         theme.colors.warning,
         theme.colors.foreground,
+        false,
       ),
       ModelServerStopped() || null => (
         l10n.modelStopped,
         theme.colors.mutedForeground,
         theme.colors.foreground,
+        false,
       ),
     };
     final (isImporting, hasImportFailed) = switch (import) {
@@ -97,7 +108,7 @@ class ModelStatusBar extends ConsumerWidget {
               runSpacing: theme.spacing.s2,
               children: [
                 if (models.length > 1) ModelPicker(models: models),
-                if (server is ModelServerFailed)
+                if (canRestart)
                   TextButton(
                     onPressed: () => unawaited(runRestartModelServer(ref)),
                     child: Text(l10n.modelRestart),

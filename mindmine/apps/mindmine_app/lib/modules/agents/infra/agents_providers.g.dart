@@ -306,6 +306,45 @@ final class SettingSpecsProvider
 
 String _$settingSpecsHash() => r'4b1b9896aec680a884e1442641eb9f0e86e6ce86';
 
+@ProviderFor(gameWorlds)
+final gameWorldsProvider = GameWorldsProvider._();
+
+final class GameWorldsProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<IList<GameWorld>>,
+          IList<GameWorld>,
+          FutureOr<IList<GameWorld>>
+        >
+    with $FutureModifier<IList<GameWorld>>, $FutureProvider<IList<GameWorld>> {
+  GameWorldsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'gameWorldsProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$gameWorldsHash();
+
+  @$internal
+  @override
+  $FutureProviderElement<IList<GameWorld>> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<IList<GameWorld>> create(Ref ref) {
+    return gameWorlds(ref);
+  }
+}
+
+String _$gameWorldsHash() => r'ec183a4a342932b1bc56d649ec4b92f6073b4c09';
+
 @ProviderFor(agentSettings)
 final agentSettingsProvider = AgentSettingsFamily._();
 

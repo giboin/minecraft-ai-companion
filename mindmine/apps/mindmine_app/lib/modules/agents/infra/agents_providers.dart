@@ -7,9 +7,11 @@ import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mindmine/modules/agents/domain/models/agent.dart';
 import 'package:mindmine/modules/agents/domain/models/agent_state.dart';
+import 'package:mindmine/modules/agents/domain/models/game_world.dart';
 import 'package:mindmine/modules/agents/domain/models/setting_spec.dart';
 import 'package:mindmine/modules/agents/infra/adapters/agent_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/agent_state_adapter.dart';
+import 'package:mindmine/modules/agents/infra/adapters/game_world_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/setting_spec_adapter.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_service.dart';
@@ -93,6 +95,15 @@ Future<IList<SettingSpec>> settingSpecs(Ref ref) async {
   final service = ref.watch(mindServerServiceProvider);
 
   return adaptSettingSpecs(await service.readText('/settings_spec.json'));
+}
+
+@riverpod
+Future<IList<GameWorld>> gameWorlds(Ref ref) async {
+  final service = ref.watch(mindServerServiceProvider);
+
+  return adaptGameWorlds(
+    await service.request('list-worlds', const IList.empty()),
+  );
 }
 
 @riverpod

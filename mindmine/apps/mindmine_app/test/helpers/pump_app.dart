@@ -9,6 +9,7 @@ import 'package:mindmine/app/navigation/routes.dart';
 import 'package:mindmine/app/view/app.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/agents/infra/agents_providers.dart';
+import 'package:mindmine/modules/bot_server/infra/bot_server_providers.dart';
 import 'package:mindmine/modules/local_model/infra/local_model_providers.dart';
 import 'package:mindmine/shared/services/local_storage/local_storage_providers.dart';
 import 'package:mindmine/shared/services/local_storage/local_storage_service.dart';
@@ -16,6 +17,7 @@ import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart'
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 import 'agent_fixtures.dart';
+import 'bot_server_fakes.dart';
 import 'local_model_fakes.dart';
 import 'mocks.dart';
 
@@ -123,6 +125,7 @@ List<Override> _withDefaultOverrides(
     itemIconProvider.overrideWith((_, _) => testItemIcon),
     modelFilesServiceProvider.overrideWithValue(FakeModelFilesService()),
     modelServerServiceProvider.overrideWithValue(FakeModelServerService()),
+    botServerServiceProvider.overrideWithValue(FakeBotServerService()),
   ];
 
   return [

@@ -39,14 +39,14 @@ extension on WidgetTester {
 
 void main() {
   group('CreateAgentDialog', () {
-    testAdaptiveWidgets('renders the settings and waits for a profile', (
+    testAdaptiveWidgets('renders the settings with the default profile', (
       tester,
       variant,
     ) async {
       await tester.pumpApp(const CreateAgentDialog(), windowConfig: variant);
       await tester.pumpAndSettle();
 
-      expect(tester.canCreateAgent, isFalse);
+      expect(tester.canCreateAgent, isTrue);
       await tester.expectGolden<CreateAgentDialog>(variant);
     });
 

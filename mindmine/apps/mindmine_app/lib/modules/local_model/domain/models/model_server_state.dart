@@ -39,3 +39,12 @@ class ModelServerFailed extends ModelServerState {
   @override
   List<Object?> get props => [model, reason];
 }
+
+class ModelServerPortBusy extends ModelServerState {
+  const ModelServerPortBusy(this.model);
+
+  final LocalModel model;
+
+  @override
+  List<Object?> get props => [model];
+}

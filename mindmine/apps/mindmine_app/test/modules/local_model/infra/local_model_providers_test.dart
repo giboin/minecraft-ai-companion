@@ -120,6 +120,22 @@ void main() {
       );
     });
 
+    test('tells that another program uses the port', () async {
+      final container = buildLocalModelContainer(
+        modelServerService: FakeModelServerService(
+          startFailure: const ModelServerPortBusyException(1234),
+        ),
+      );
+
+      final states = _listenToModelServer(container);
+      await pumpEventQueue();
+
+      expect(
+        states.lastOrNull,
+        equals(const ModelServerPortBusy(testLocalModel)),
+      );
+    });
+
     test('tells why a ready server stopped', () async {
       final server = FakeModelServerService();
       final container = buildLocalModelContainer(modelServerService: server);

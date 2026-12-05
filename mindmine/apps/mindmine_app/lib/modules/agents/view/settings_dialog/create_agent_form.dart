@@ -39,7 +39,7 @@ class _CreateAgentFormState extends ConsumerState<CreateAgentForm> {
     setState(() => _profilePick = profilePick);
   }
 
-  Future<void> _createAgent(PickedProfile profile) async {
+  Future<void> _createAgent(PickedProfile? profile) async {
     final creation = await runCreateAgent(
       ref,
       settings: parseSettingInputs(widget.specs, _inputs),
@@ -61,18 +61,18 @@ class _CreateAgentFormState extends ConsumerState<CreateAgentForm> {
       ),
       InvalidProfile() || null => (null, l10n.profileNotPicked),
     };
-    final (isCreating, error) = switch ((profilePick, creation)) {
+    final (canCreate, error) = switch ((profilePick, creation)) {
       (InvalidProfile(), _) => (false, l10n.profileInvalid),
-      (_, MutationPending()) => (true, null),
+      (_, MutationPending()) => (false, null),
       (
         _,
         MutationSuccess(
           value: AgentCreation(isCreated: false, :final refusalReason),
         ),
       ) =>
-        (false, refusalReason ?? l10n.agentCreationRefused),
+        (true, refusalReason ?? l10n.agentCreationRefused),
       (_, MutationIdle() || MutationSuccess() || MutationError()) => (
-        false,
+        true,
         null,
       ),
     };
@@ -86,9 +86,7 @@ class _CreateAgentFormState extends ConsumerState<CreateAgentForm> {
           child: Text(l10n.pickProfile),
         ),
         FilledButton(
-          onPressed: profile == null || isCreating
-              ? null
-              : () => unawaited(_createAgent(profile)),
+          onPressed: canCreate ? () => unawaited(_createAgent(profile)) : null,
           child: Text(l10n.createAgent),
         ),
       ].lock,

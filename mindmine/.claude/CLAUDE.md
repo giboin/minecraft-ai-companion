@@ -8,8 +8,14 @@ when you read or change a file that they cover.
 # App
 
 - **launch** To launch the app, run `flutter run -d macos` in
-  `apps/mindmine_app`. The app shows agents only when a MindServer runs on
-  `http://localhost:8080`: `node main.js` at the root of the repo starts it.
+  `apps/mindmine_app`. The app starts its own MindServer.
+- **bot** The macOS build puts Node (`tool/fetch_node.dart`, which holds its
+  version) and the bot in the app: build again after a change of the bot.
+  `scripts/bundle-bot.sh` of the repo tells what the bot needs: change the
+  content of the bundle there. The app starts `main.js` with no agent on a
+  free port, and the bot writes `bots/` in the data folder of the app. To
+  use a known port (`scripts/ask.ts --port`), build with
+  `--dart-define=MIND_SERVER_PORT=<port>`.
 - **model** The app serves the model of the bot: it starts `llama-server`
   (llama.cpp) on `http://localhost:1234`, the address of a profile with the
   `lmstudio` api. Stop the server of LM Studio first: it uses the same port.
@@ -32,5 +38,5 @@ when you read or change a file that they cover.
 - **missing data** When the app needs a value or a command that the server
   does not give, add an event or a route to the MindServer. Do not compute
   the value in Dart and do not copy a table of the bot.
-- **start of the bot** When the app starts the bot or the model, it starts
-  them as separate processes and talks to them through the same contract.
+- **start of the bot** The app starts the bot and the model as separate
+  processes and talks to them through the same contract.

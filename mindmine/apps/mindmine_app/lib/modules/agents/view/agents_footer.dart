@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/agents/infra/mutations/server_mutations.dart';
 import 'package:mindmine/modules/agents/view/destructive_button.dart';
+import 'package:mindmine/modules/agents/view/join_world_dialog.dart';
 import 'package:mindmine/modules/agents/view/route_opener.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/create_agent_dialog.dart';
 import 'package:mindmine/modules/agents/view/shutdown_confirm_dialog.dart';
@@ -39,15 +40,31 @@ class AgentsFooter extends ConsumerWidget {
           spacing: theme.spacing.s3,
           runSpacing: theme.spacing.s2,
           children: [
-            RouteOpener(
-              openRoute: (context) => showDialog<void>(
-                context: context,
-                builder: (_) => const CreateAgentDialog(),
-              ),
-              builder: (_, open) => FilledButton(
-                onPressed: isOnline ? open : null,
-                child: Text(l10n.newAgent),
-              ),
+            Wrap(
+              spacing: theme.spacing.s3,
+              runSpacing: theme.spacing.s2,
+              children: [
+                RouteOpener(
+                  openRoute: (context) => showDialog<void>(
+                    context: context,
+                    builder: (_) => const JoinWorldDialog(),
+                  ),
+                  builder: (_, open) => FilledButton(
+                    onPressed: isOnline ? open : null,
+                    child: Text(l10n.joinWorld),
+                  ),
+                ),
+                RouteOpener(
+                  openRoute: (context) => showDialog<void>(
+                    context: context,
+                    builder: (_) => const CreateAgentDialog(),
+                  ),
+                  builder: (_, open) => OutlinedButton(
+                    onPressed: isOnline ? open : null,
+                    child: Text(l10n.newAgent),
+                  ),
+                ),
+              ],
             ),
             Wrap(
               spacing: theme.spacing.s3,

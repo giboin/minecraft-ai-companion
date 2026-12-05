@@ -214,6 +214,7 @@
 				33CC110E2044A8840003C045 /* Bundle Framework */,
 				3399D490228B24CF009A79C7 /* ShellScript */,
 				4D0C5E1A2F00000000A11A01 /* Embed Model Server */,
+				4D0C5E1A2F00000000A11A02 /* Embed Bot Server */,
 			);
 			buildRules = (
 			);
@@ -358,6 +359,25 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "\"$SRCROOT/embed_model_server.sh\"\n";
+		};
+		4D0C5E1A2F00000000A11A02 /* Embed Bot Server */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Embed Bot Server";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/embed_bot_server.sh\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

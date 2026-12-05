@@ -1,3 +1,4 @@
+import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mindmine/l10n/l10n.dart';
@@ -5,64 +6,37 @@ import 'package:mindmine/modules/local_model/infra/local_model_providers.dart';
 import 'package:mindmine/modules/local_model/infra/mutations/model_mutations.dart';
 import 'package:mindmine/modules/local_model/view/model_setup_screen.dart';
 import 'package:mindmine/modules/local_model/view/model_status_bar.dart';
+import 'package:mindmine/shared/view/stop_at_exit.dart';
 
-class LocalModelGate extends ConsumerStatefulWidget {
+class LocalModelGate extends ConsumerWidget {
   const LocalModelGate({required this.child, super.key});
 
   final Widget child;
 
   @override
-  ConsumerState<LocalModelGate> createState() => _LocalModelGateState();
-}
-
-class _LocalModelGateState extends ConsumerState<LocalModelGate> {
-  late final AppLifecycleListener _exitListener;
-
-  @override
-  void initState() {
-    super.initState();
-    // ignore: mindmine_lints/avoid_comments, a workaround
-    // The model server is another process: it does not stop with the app.
-    _exitListener = AppLifecycleListener(
-      onExitRequested: () async {
-        await runStopModelServer(ref);
-
-        return .exit;
-      },
-    );
-  }
-
-  @override
-  void dispose() {
-    _exitListener.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final models$ = ref.watch(localModelsProvider);
     final models = models$.value;
 
-    if (models == null) {
-      return models$.hasError
-          ? const ModelSetupScreen()
-          : Scaffold(
-              body: Center(
-                child: CircularProgressIndicator(
-                  semanticsLabel: l10n.modelsLoading,
-                ),
-              ),
-            );
-    }
-
-    return models.isEmpty
-        ? const ModelSetupScreen()
-        : Column(
-            children: [
-              Expanded(child: widget.child),
-              ModelStatusBar(models: models),
-            ],
-          );
+    return StopAtExit(
+      onExit: () => runStopModelServer(ref),
+      child: switch ((models, models$.hasError)) {
+        (null, false) => Scaffold(
+          body: Center(
+            child: CircularProgressIndicator(
+              semanticsLabel: l10n.modelsLoading,
+            ),
+          ),
+        ),
+        (null, true) || (IList(isEmpty: true), _) => const ModelSetupScreen(),
+        (final foundModels?, _) => Column(
+          children: [
+            Expanded(child: child),
+            ModelStatusBar(models: foundModels),
+          ],
+        ),
+      },
+    );
   }
 }

@@ -1,15 +1,20 @@
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mindmine/modules/agents/view/join_world_dialog.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/agent_settings_dialog.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/create_agent_dialog.dart';
+import 'package:mindmine/modules/bot_server/infra/bot_server_providers.dart';
+import 'package:mindmine/modules/bot_server/infra/bot_server_service.dart';
 import 'package:mindmine/modules/local_model/infra/local_model_providers.dart';
 import 'package:mindmine/modules/local_model/infra/model_files_service.dart';
 import 'package:mindmine/modules/local_model/infra/model_server_service.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 
 import '../helpers/agent_fixtures.dart';
+import '../helpers/bot_server_fakes.dart';
 import '../helpers/local_model_fakes.dart';
+import '../helpers/mocks.dart';
 import '../helpers/pump_app.dart';
 import '../helpers/tester_localizations.dart';
 
@@ -102,6 +107,45 @@ final _screenStates = <String, Future<void> Function(WidgetTester tester)>{
         modelServerServiceProvider.overrideWithValue(
           FakeModelServerService(
             startFailure: const ModelServerException(testServerFailure),
+          ),
+        ),
+      ],
+    );
+    await tester.pumpAndSettle();
+  },
+  'agents screen with a failed bot server': (tester) async {
+    await tester.pumpWholeApp(
+      overrides: [
+        botServerServiceProvider.overrideWithValue(
+          FakeBotServerService(
+            startFailure: const BotServerException(testBotServerFailure),
+          ),
+        ),
+        mindServerServiceProvider.overrideWithValue(
+          buildFakeMindServerService(isConnected: false),
+        ),
+      ],
+    );
+    await tester.pumpAndSettle();
+  },
+  'world list dialog': (tester) async {
+    await tester.pumpApp(
+      const JoinWorldDialog(),
+      overrides: [
+        mindServerServiceProvider.overrideWithValue(
+          FakeMindServerService(
+            responses: const IMapConst({
+              'list-worlds': {
+                'worlds': [
+                  {
+                    'host': '127.0.0.1',
+                    'port': 55916,
+                    'name': 'liandrox - New World',
+                    'version': '1.21.8',
+                  },
+                ],
+              },
+            }),
           ),
         ),
       ],

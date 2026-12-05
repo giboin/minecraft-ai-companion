@@ -271,11 +271,11 @@
     "@createAgentTitle": {
         "description": "Title of the agent creation dialog"
     },
-    "createAgentHint": "Renseignez les réglages. Puis choisissez un profil et créez l'agent.",
+    "createAgentHint": "Renseignez les réglages. Choisissez un profil pour remplacer le profil par défaut.",
     "@createAgentHint": {
         "description": "Hint of the agent creation dialog"
     },
-    "profileNotPicked": "Profil : aucun",
+    "profileNotPicked": "Profil : par défaut",
     "@profileNotPicked": {
         "description": "Profile status"
     },
@@ -435,5 +435,99 @@
     "modelRestart": "Relancer",
     "@modelRestart": {
         "description": "Button that starts the model server again after a failure"
+    },
+    "botServerStarting": "Bot : démarrage…",
+    "@botServerStarting": {
+        "description": "Status of the bot server while it starts"
+    },
+    "botServerFailed": "Bot : arrêté. {reason}",
+    "@botServerFailed": {
+        "description": "Status of the bot server with the last line of its log",
+        "placeholders": {
+            "reason": {
+                "type": "String",
+                "example": "listen EADDRINUSE: address already in use ::1:8080"
+            }
+        }
+    },
+    "botServerRestart": "Relancer",
+    "@botServerRestart": {
+        "description": "Button that starts the bot server again after a failure"
+    },
+    "joinWorld": "Rejoindre un monde",
+    "@joinWorld": {
+        "description": "Button and title of the dialog that lists the worlds open on this computer"
+    },
+    "joinWorldHint": "Pour voir un monde ici, ouvrez-le au LAN dans le jeu.",
+    "@joinWorldHint": {
+        "description": "Hint of the dialog that lists the worlds"
+    },
+    "worldsEmpty": "MindMine n'a trouvé aucun monde ouvert sur cet ordinateur.",
+    "@worldsEmpty": {
+        "description": "Text of the list of worlds with no world"
+    },
+    "worldsLoading": "Recherche des mondes…",
+    "@worldsLoading": {
+        "description": "Text and accessibility label while the bot searches the worlds"
+    },
+    "worldsSearch": "Chercher à nouveau",
+    "@worldsSearch": {
+        "description": "Button that searches the worlds again"
+    },
+    "worldJoin": "Rejoindre",
+    "@worldJoin": {
+        "description": "Button that sends an agent to a world of the list"
+    },
+    "worldDetails": "Minecraft {version}, port {port}",
+    "@worldDetails": {
+        "description": "Version and port of a world of the list",
+        "placeholders": {
+            "version": {
+                "type": "String",
+                "example": "1.21.8"
+            },
+            "port": {
+                "type": "String",
+                "example": "55916"
+            }
+        }
+    },
+    "worldJoinLabel": "Rejoindre {name}",
+    "@worldJoinLabel": {
+        "description": "Accessibility label of the button that sends an agent to a world of the list",
+        "placeholders": {
+            "name": {
+                "type": "String",
+                "example": "liandrox - New World"
+            }
+        }
+    },
+    "worldsLoadError": "Le MindServer n'a pas donné les mondes.",
+    "@worldsLoadError": {
+        "description": "Text of the list of worlds when the server gives no answer"
+    },
+    "worldPort": "Port {port}",
+    "@worldPort": {
+        "description": "Port of a world of the list, when the world does not tell its version",
+        "placeholders": {
+            "port": {
+                "type": "String",
+                "example": "55916"
+            }
+        }
+    },
+    "modelPortBusy": "Modèle {name} : une autre application utilise le port {port} (le serveur de LM Studio, par exemple). Arrêtez-la, puis relancez.",
+    "@modelPortBusy": {
+        "description": "Status of the model server when another program uses its port",
+        "placeholders": {
+            "name": {
+                "type": "String",
+                "example": "andy-4.2.q4_k_m"
+            },
+            "port": {
+                "type": "String",
+                "example": "1234"
+            }
+        }
     }
 }

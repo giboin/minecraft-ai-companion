@@ -1,34 +1,12 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
+import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:http/http.dart' as http;
+import 'package:mindmine/shared/services/helper_process/helper_process_service.dart';
 
 const _healthPollInterval = Duration(milliseconds: 500);
 const _healthRequestTimeout = Duration(seconds: 2);
-const _stopTimeout = Duration(seconds: 10);
-const _noLogLine = '';
-const _shell = '/bin/sh';
-
-// ignore: mindmine_lints/avoid_comments, a workaround
-// The shell stops the server when the app closes its standard input, because
-// the macOS sandbox lets no later run stop a server that an app left.
-const _stopAtInputEndScript = r'''
-"$@" &
-server=$!
-exec 3<&0
-{
-  read -r _ <&3
-  kill "$server" 2>/dev/null
-  sleep 5
-  kill -9 "$server" 2>/dev/null
-} &
-wait "$server"
-status=$?
-kill $! 2>/dev/null
-exit $status
-''';
-const _logDecoder = Utf8Decoder(allowMalformed: true);
 
 class ModelServerException implements Exception {
   const ModelServerException(this.lastLogLine);
@@ -39,6 +17,11 @@ class ModelServerException implements Exception {
   String toString() => 'The model server stopped: $lastLogLine';
 }
 
+class ModelServerPortBusyException extends ModelServerException {
+  const ModelServerPortBusyException(int port)
+    : super('Another program uses the port $port');
+}
+
 class ModelServerService {
   ModelServerService({
     required this.executable,
@@ -46,6 +29,7 @@ class ModelServerService {
     required this.port,
     required this.contextSize,
     required this._client,
+    required this._processes,
   });
 
   final File executable;
@@ -53,25 +37,23 @@ class ModelServerService {
   final int port;
   final int contextSize;
   final http.Client _client;
+  final HelperProcessService _processes;
 
-  Process? _process;
+  HelperProcess? _process;
   Future<void> _lastStop = Future.value();
-  String _lastLogLine = _noLogLine;
 
   Uri get _baseUri => Uri(scheme: 'http', host: '127.0.0.1', port: port);
 
   Future<void> start(String modelPath) async {
     await stop();
     await _stopServerOfLastRun();
-    _lastLogLine = _noLogLine;
+    if (await _isPortBusy()) throw ModelServerPortBusyException(port);
     if (!executable.existsSync()) {
       throw ModelServerException('${executable.path} is missing');
     }
 
     final process = await _startProcess(modelPath);
     _process = process;
-    _keepLastLogLine(process.stdout.transform(_logDecoder));
-    _keepLastLogLine(process.stderr.transform(_logDecoder));
 
     await Future.any([_waitUntilHealthy(process), _failAtExit(process)]);
   }
@@ -91,29 +73,35 @@ class ModelServerService {
     return stop;
   }
 
-  Future<Process> _startProcess(String modelPath) async {
-    final arguments = [
-      '--model',
-      modelPath,
-      '--host',
-      _baseUri.host,
-      '--port',
-      '$port',
-      '--ctx-size',
-      '$contextSize',
-    ];
+  Future<bool> _isPortBusy() async {
     try {
-      if (!Platform.isWindows) {
-        return await Process.start(_shell, [
-          '-c',
-          _stopAtInputEndScript,
-          _shell,
-          executable.path,
-          ...arguments,
-        ]);
+      final socket = await ServerSocket.bind(_baseUri.host, port);
+      await socket.close();
+
+      return false;
+    } on SocketException {
+      return true;
+    }
+  }
+
+  Future<HelperProcess> _startProcess(String modelPath) async {
+    try {
+      final process = await _processes.start(
+        executable.path,
+        [
+          '--model',
+          modelPath,
+          '--host',
+          _baseUri.host,
+          '--port',
+          '$port',
+          '--ctx-size',
+          '$contextSize',
+        ].lock,
+      );
+      if (Platform.isWindows) {
+        await processIdFile.writeAsString('${process.processId}');
       }
-      final process = await Process.start(executable.path, arguments);
-      await processIdFile.writeAsString('${process.pid}');
 
       return process;
     } on IOException catch (exception, stackTrace) {
@@ -121,40 +109,19 @@ class ModelServerService {
     }
   }
 
-  Future<void> _stop(Process process) async {
-    if (Platform.isWindows) {
-      process.kill();
-    } else {
-      await process.stdin.close();
-    }
-    await process.exitCode.timeout(
-      _stopTimeout,
-      onTimeout: () {
-        process.kill(.sigkill);
-
-        return process.exitCode;
-      },
-    );
+  Future<void> _stop(HelperProcess process) async {
+    await process.stop();
     if (processIdFile.existsSync()) await processIdFile.delete();
   }
 
-  void _keepLastLogLine(Stream<String> output) {
-    unawaited(
-      output
-          .transform(const LineSplitter())
-          .where((line) => line.trim().isNotEmpty)
-          .forEach((line) => _lastLogLine = line.trim()),
-    );
-  }
-
-  Future<void> _failAtExit(Process process) async {
+  Future<void> _failAtExit(HelperProcess process) async {
     await process.exitCode;
     if (_process == process) _process = null;
 
-    throw ModelServerException(_lastLogLine);
+    throw ModelServerException(process.lastLogLine);
   }
 
-  Future<void> _waitUntilHealthy(Process process) async {
+  Future<void> _waitUntilHealthy(HelperProcess process) async {
     while (_process == process && !await _isHealthy()) {
       await Future<void>.delayed(_healthPollInterval);
     }

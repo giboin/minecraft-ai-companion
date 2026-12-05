@@ -43,6 +43,20 @@ void main() {
       await tester.expectGolden<ModelStatusBar>(variant, suffix: 'failed');
     });
 
+    testAdaptiveWidgets('renders a port that another program uses', (
+      tester,
+      variant,
+    ) async {
+      await tester.pumpAppWithModels(
+        variant,
+        FakeModelServerService(
+          startFailure: const ModelServerPortBusyException(1234),
+        ),
+      );
+
+      await tester.expectGolden<ModelStatusBar>(variant, suffix: 'port_busy');
+    });
+
     testAdaptiveWidgets('starts a server that failed again', (
       tester,
       variant,
