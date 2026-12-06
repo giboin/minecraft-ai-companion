@@ -20,6 +20,7 @@ const _fontFamily = 'packages/mindmine_theme/WorkSans';
 const _primaryShadowAlpha = 0.45;
 const _primaryElevation = 6.0;
 const _focusBorderWidth = 1.5;
+const _selectedSegmentAlpha = 0.22;
 
 FilledButtonThemeData filledButtonThemeOf(
   ThemeColorsData colors,
@@ -152,4 +153,28 @@ TooltipThemeData tooltipThemeOf(ThemeColorsData colors) => TooltipThemeData(
     borderRadius: const .all(.circular(ThemeSurfaces.wellRadius)),
   ),
   textStyle: const ThemeTextStyles().caption(color: colors.foreground),
+);
+
+SegmentedButtonThemeData segmentedButtonThemeOf(
+  ThemeColorsData colors,
+  ThemeSurfaces surfaces,
+) => SegmentedButtonThemeData(
+  style: ButtonStyle(
+    minimumSize: const WidgetStatePropertyAll(_buttonMinimumSize),
+    shape: const WidgetStatePropertyAll(_buttonShape),
+    side: WidgetStatePropertyAll(BorderSide(color: surfaces.hairline)),
+    textStyle: WidgetStatePropertyAll(
+      const ThemeTextStyles().bodyStrong().copyWith(fontFamily: _fontFamily),
+    ),
+    backgroundColor: WidgetStateProperty.resolveWith(
+      (states) => states.contains(WidgetState.selected)
+          ? colors.primary.withValues(alpha: _selectedSegmentAlpha)
+          : surfaces.well().color,
+    ),
+    foregroundColor: WidgetStateProperty.resolveWith(
+      (states) => states.contains(WidgetState.selected)
+          ? colors.foreground
+          : colors.mutedForeground,
+    ),
+  ),
 );

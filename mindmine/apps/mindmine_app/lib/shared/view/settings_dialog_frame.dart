@@ -32,6 +32,7 @@ class SettingsDialogFrame extends StatelessWidget {
         insetPadding: theme.edgeInsets.p5,
         constraints: const BoxConstraints(maxWidth: _dialogMaximumWidth),
         child: Column(
+          mainAxisSize: .min,
           crossAxisAlignment: .stretch,
           children: [
             Padding(
@@ -65,7 +66,7 @@ class SettingsDialogFrame extends StatelessWidget {
               ),
             ),
             const Divider(),
-            Expanded(
+            Flexible(
               child: Padding(
                 padding: .symmetric(
                   horizontal: theme.spacing.s5,

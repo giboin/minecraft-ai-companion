@@ -9,6 +9,8 @@ import { readFileSync } from 'fs';
 import { nameRefusal, moveBotFolder } from './agent_name.ts';
 import { saveAgent, forgetAgent } from './saved_agents.ts';
 import { feedbackIssueUrl, readRecentEvents } from './feedback.ts';
+import { choiceRefusal, DEFAULT_CHOICE, listServerModels, modelSources, profileModel, profileOf, readModel, saveModel, serviceOf, testModel } from './bot_model.ts';
+import { hasKey, saveKey, withKey } from '../utils/keys.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Mindserver is:
@@ -80,6 +82,9 @@ export function createMindServer(host_public = false, port = 8080) {
 
     // the settings a client may give to an agent: every client builds its form from it
     app.get('/settings_spec.json', (req, res) => res.json(settings_spec));
+
+    // where the model of the agents may come from: every client builds its choice of a model from it
+    app.get('/model_sources.json', (req, res) => res.json(modelSources));
 
     // Texture proxy: resolve item/block textures using minecraft-assets with version fallback
     app.get('/assets/item/:agent/:name.png', async (req, res) => {
@@ -347,6 +352,33 @@ export function createMindServer(host_public = false, port = 8080) {
             }
         });
 
+        // The model of the agents a client made, one for all of them (bot_model.ts). A key is never sent back:
+        // the client only learns whether the service of the choice has one.
+        socket.on('get-model', (callback) => {
+            const stored = readModel();
+            const choice = stored?.choice ?? DEFAULT_CHOICE;
+            callback({ choice, decider: stored?.decider ?? true, has_key: Boolean(hasKey(serviceOf(choice.api)?.key)) });
+        });
+
+        socket.on('list-server-models', async (url, callback) => {
+            try {
+                callback({ models: await listServerModels(String(url)) });
+            } catch (error) {
+                callback({ error: error.message });
+            }
+        });
+
+        socket.on('test-model', async (choice, key, callback) => {
+            const refusal = choiceRefusal(choice);
+            callback(refusal ? { result: 'failed', reason: 'unreachable', detail: refusal, took: null } : await tryModel(choice, key));
+        });
+
+        socket.on('set-model', async (choice, key, callback) => {
+            const refusal = choiceRefusal(choice);
+            if (refusal) return callback({ success: false, error: refusal });
+            callback(await setModel(choice, key));
+        });
+
         socket.on('listen-to-agents', () => {
             addListener(socket);
         });
@@ -380,7 +412,7 @@ async function createAgent(settings) {
         }
     }
     // a client may give only what the player chose (a name, a persona): the rest of the profile is the default one
-    settings.profile = withoutDefaultPersona({ ...structuredClone(settings_spec.profile.default), ...settings.profile });
+    settings.profile = withoutDefaultPersona({ ...structuredClone(settings_spec.profile.default), ...profileOf(readModel()), ...settings.profile });
     // The agents play one world (join-world moves them all): a new one goes where the others are, not to the
     // port of the spec, which a world opened to LAN again has long left.
     const world = playingAgent()[1]?.settings;
@@ -405,6 +437,37 @@ async function createAgent(settings) {
     if (returned.success && agent_connections[name]) saveAgent(agent_connections[name].settings);
     agentsStatusUpdate();
     return { success: returned.success, error: returned.error };
+}
+
+// The model that the app serves itself is the one it starts: it reads log probabilities, and it is not up yet when
+// the player chooses it. Every other model answers both calls of an agent once before it is kept.
+async function tryModel(choice, key) {
+    const { selectAPI, createModel } = await import('../models/_model_map.js');
+    return withKey(serviceOf(choice.api)?.key, key, async () => {
+        try {
+            return await testModel(createModel(selectAPI(structuredClone(profileModel(choice)))));
+        } catch (error) {
+            return { result: 'failed', reason: 'unreachable', detail: error.message, took: null };
+        }
+    });
+}
+
+async function setModel(choice, key) {
+    const test = choice.source === 'app' ? null : await tryModel(choice, key);
+    if (test?.result === 'failed') return { success: false, error: test.detail, test };
+    const service = serviceOf(choice.api);
+    if (choice.source === 'service' && service && key) saveKey(service.key, key);
+    const stored = { choice, decider: test === null || test.result === 'complete' };
+    saveModel(stored);
+    const { model, decider } = profileOf(stored);
+    for (const agent of Object.values(agent_connections)) {
+        if (!agent.saved) continue;
+        const { decider: _, ...profile } = agent.settings.profile;
+        agent.setSettings({ ...agent.settings, profile: { ...profile, model, ...(decider === false ? { decider } : {}) } });
+        // A stopped agent has no socket: it reads its settings when it starts.
+        agent.socket?.emit('restart-agent');
+    }
+    return { success: true, error: null, test };
 }
 
 // The agent in game, else the first: the agents a restart brought back come with the one that played last first.

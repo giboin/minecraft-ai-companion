@@ -12,6 +12,7 @@ import 'package:mindmine/modules/local_model/infra/model_files_service.dart';
 import 'package:mindmine/modules/local_model/infra/model_server_service.dart';
 import 'package:mindmine/shared/services/local_storage/local_storage_providers.dart';
 import 'package:mindmine/shared/services/local_storage/local_storage_service.dart';
+import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 import 'package:path/path.dart' as path;
 
 import 'mocks.dart';
@@ -112,9 +113,21 @@ class FakeModelServerService implements ModelServerService {
   Future<void> stop() async => stopCount++;
 }
 
+Map<String, Object?> appModelAnswer(String modelName) => {
+  'choice': {'source': 'app', 'model': modelName},
+  'decider': true,
+  'has_key': false,
+};
+
+FakeMindServerService buildModelMindServer({String modelName = 'andy-4.2'}) =>
+    FakeMindServerService(
+      responses: {'get-model': appModelAnswer(modelName)}.lock,
+    );
+
 ProviderContainer buildLocalModelContainer({
   IList<LocalModel> models = const IListConst([testLocalModel]),
   FakeModelServerService? modelServerService,
+  FakeMindServerService? mindServerService,
   LocalStorageService? localStorageService,
   List<Override> overrides = const [],
 }) {
@@ -128,6 +141,9 @@ ProviderContainer buildLocalModelContainer({
       ),
       localStorageServiceProvider.overrideWithValue(
         localStorageService ?? buildMockLocalStorageService(),
+      ),
+      mindServerServiceProvider.overrideWithValue(
+        mindServerService ?? buildModelMindServer(),
       ),
       ...overrides,
     ],

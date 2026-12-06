@@ -2,8 +2,8 @@ import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mindmine/modules/agents/domain/models/agent_reply.dart';
 import 'package:mindmine/modules/agents/domain/models/agent_settings.dart';
-import 'package:mindmine/modules/agents/infra/agents_providers.dart';
 import 'package:mindmine/modules/agents/infra/mutations/agent_mutations.dart';
+import 'package:mindmine/shared/services/browser/browser_providers.dart';
 
 import '../../../../helpers/agent_fixtures.dart';
 import '../../../../helpers/mocks.dart';

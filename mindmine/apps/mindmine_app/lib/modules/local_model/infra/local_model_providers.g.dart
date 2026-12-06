@@ -191,56 +191,162 @@ abstract class _$LocalModels extends $AsyncNotifier<IList<LocalModel>> {
   }
 }
 
-@ProviderFor(SelectedModelName)
-final selectedModelNameProvider = SelectedModelNameProvider._();
+@ProviderFor(SavedBotsModel)
+final savedBotsModelProvider = SavedBotsModelProvider._();
 
-final class SelectedModelNameProvider
-    extends $NotifierProvider<SelectedModelName, String?> {
-  SelectedModelNameProvider._()
+final class SavedBotsModelProvider
+    extends $AsyncNotifierProvider<SavedBotsModel, BotsModel> {
+  SavedBotsModelProvider._()
     : super(
         from: null,
         argument: null,
         retry: null,
-        name: r'selectedModelNameProvider',
+        name: r'savedBotsModelProvider',
         isAutoDispose: true,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
 
   @override
-  String debugGetCreateSourceHash() => _$selectedModelNameHash();
+  String debugGetCreateSourceHash() => _$savedBotsModelHash();
 
   @$internal
   @override
-  SelectedModelName create() => SelectedModelName();
-
-  /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(String? value) {
-    return $ProviderOverride(
-      origin: this,
-      providerOverride: $SyncValueProvider<String?>(value),
-    );
-  }
+  SavedBotsModel create() => SavedBotsModel();
 }
 
-String _$selectedModelNameHash() => r'01a0c31a8598967484cfd36d74e564ebec28bcb3';
+String _$savedBotsModelHash() => r'aae6d02d1f48ffb801759034a6975f22812526fc';
 
-abstract class _$SelectedModelName extends $Notifier<String?> {
-  String? build();
+abstract class _$SavedBotsModel extends $AsyncNotifier<BotsModel> {
+  FutureOr<BotsModel> build();
   @$mustCallSuper
   @override
   WhenComplete runBuild() {
-    final ref = this.ref as $Ref<String?, String?>;
+    final ref = this.ref as $Ref<AsyncValue<BotsModel>, BotsModel>;
     final element =
         ref.element
             as $ClassProviderElement<
-              AnyNotifier<String?, String?>,
-              String?,
+              AnyNotifier<AsyncValue<BotsModel>, BotsModel>,
+              AsyncValue<BotsModel>,
               Object?,
               Object?
             >;
     return element.handleCreate(ref, build);
   }
+}
+
+@ProviderFor(modelSources)
+final modelSourcesProvider = ModelSourcesProvider._();
+
+final class ModelSourcesProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<ModelSources>,
+          ModelSources,
+          FutureOr<ModelSources>
+        >
+    with $FutureModifier<ModelSources>, $FutureProvider<ModelSources> {
+  ModelSourcesProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'modelSourcesProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$modelSourcesHash();
+
+  @$internal
+  @override
+  $FutureProviderElement<ModelSources> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<ModelSources> create(Ref ref) {
+    return modelSources(ref);
+  }
+}
+
+String _$modelSourcesHash() => r'066a8efd666e17cdd479f1b88922617a431a577e';
+
+@ProviderFor(serverModels)
+final serverModelsProvider = ServerModelsFamily._();
+
+final class ServerModelsProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<IList<String>>,
+          IList<String>,
+          FutureOr<IList<String>>
+        >
+    with $FutureModifier<IList<String>>, $FutureProvider<IList<String>> {
+  ServerModelsProvider._({
+    required ServerModelsFamily super.from,
+    required String super.argument,
+  }) : super(
+         retry: _noRetry,
+         name: r'serverModelsProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$serverModelsHash();
+
+  @override
+  String toString() {
+    return r'serverModelsProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<IList<String>> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<IList<String>> create(Ref ref) {
+    final argument = this.argument as String;
+    return serverModels(ref, argument);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is ServerModelsProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$serverModelsHash() => r'0c713e099e52e5af59f38381fbab8c7240243317';
+
+final class ServerModelsFamily extends $Family
+    with $FunctionalFamilyOverride<FutureOr<IList<String>>, String> {
+  ServerModelsFamily._()
+    : super(
+        retry: _noRetry,
+        name: r'serverModelsProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  ServerModelsProvider call(String address) =>
+      ServerModelsProvider._(argument: address, from: this);
+
+  @override
+  String toString() => r'serverModelsProvider';
 }
 
 @ProviderFor(selectedModel)
@@ -280,7 +386,7 @@ final class SelectedModelProvider
   }
 }
 
-String _$selectedModelHash() => r'cfbd370cbd00a03f7b5a829d92ae680abf2d8b88';
+String _$selectedModelHash() => r'dd72301cc92c892a46031ecb392da48b69d2800b';
 
 @ProviderFor(ModelDownloadProgress)
 final modelDownloadProgressProvider = ModelDownloadProgressProvider._();
@@ -425,4 +531,4 @@ final class ModelServerProvider
   }
 }
 
-String _$modelServerHash() => r'fc403621bc23f3bf2a57b6f5d0475bd8c1bb5f1d';
+String _$modelServerHash() => r'a0133a3f590bc9c78426d4f1de6eb11c537c9b32';

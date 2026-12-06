@@ -11,8 +11,8 @@ import 'package:mindmine/modules/agents/domain/usecases/build_setting_inputs.dar
 import 'package:mindmine/modules/agents/domain/usecases/parse_setting_inputs.dart';
 import 'package:mindmine/modules/agents/infra/mutations/agent_mutations.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/profile_fields.dart';
-import 'package:mindmine/modules/agents/view/settings_dialog/settings_dialog_frame.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/settings_form.dart';
+import 'package:mindmine/shared/view/settings_dialog_frame.dart';
 
 class AgentSettingsForm extends ConsumerStatefulWidget {
   const AgentSettingsForm({

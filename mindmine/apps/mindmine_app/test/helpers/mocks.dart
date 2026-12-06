@@ -20,8 +20,6 @@ MockLocalStorageService buildMockLocalStorageService({int helloCount = 0}) {
   final mock = MockLocalStorageService();
   when(mock.readHelloCount).thenReturn(helloCount);
   when(() => mock.writeHelloCount(any())).thenReturn(null);
-  when(mock.readSelectedModelName).thenReturn(null);
-  when(() => mock.writeSelectedModelName(any())).thenReturn(null);
   when(mock.clear).thenReturn(null);
 
   return mock;
@@ -30,11 +28,10 @@ MockLocalStorageService buildMockLocalStorageService({int helloCount = 0}) {
 class FakeMindServerService implements MindServerService {
   FakeMindServerService({
     this.isConnected = true,
-    this.responses = const IMap.empty(),
+    this._responses = const IMap.empty(),
     this.texts = const IMap.empty(),
   });
 
-  final IMap<String, Object?> responses;
   final IMap<String, String> texts;
   final emittedEvents = <List<Object?>>[];
 
@@ -44,8 +41,12 @@ class FakeMindServerService implements MindServerService {
   @override
   bool isConnected;
 
+  IMap<String, Object?> _responses;
   final _receivedEvents = <String, StreamController<Object?>>{};
   final _connectionChanges = StreamController<bool>.broadcast();
+
+  void respond(String event, Object? answer) =>
+      _responses = _responses.add(event, answer);
 
   @override
   Stream<bool> get connectionChanges => _connectionChanges.stream;
@@ -72,11 +73,15 @@ class FakeMindServerService implements MindServerService {
   }
 
   @override
-  Future<Object?> request(String event, IList<Object?> arguments) async {
+  Future<Object?> request(
+    String event,
+    IList<Object?> arguments, {
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
     if (!isConnected) throw StateError('The MindServer is offline');
     emittedEvents.add([event, ...arguments]);
 
-    return responses[event];
+    return _responses[event];
   }
 
   @override

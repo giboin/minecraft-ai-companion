@@ -54,7 +54,11 @@ class MindServerService {
     _socket.emit(event, arguments.unlockView);
   }
 
-  Future<Object?> request(String event, IList<Object?> arguments) async {
+  Future<Object?> request(
+    String event,
+    IList<Object?> arguments, {
+    Duration timeout = _requestTimeout,
+  }) async {
     if (!isConnected) throw StateError('The MindServer is offline');
 
     // ignore: mindmine_lints/avoid_comments, a workaround
@@ -62,7 +66,7 @@ class MindServerService {
     // before the answer.
     return _socket
         .emitWithAckAsync(event, arguments.unlockView)
-        .timeout(_requestTimeout);
+        .timeout(timeout);
   }
 
   Uri resolve(String path) => baseUri.resolve(path);

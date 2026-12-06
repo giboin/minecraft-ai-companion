@@ -1,19 +1,17 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/experimental/mutation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mindmine/app/config/local_model_config.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/local_model/infra/local_model_providers.dart';
 import 'package:mindmine/modules/local_model/infra/mutations/model_mutations.dart';
+import 'package:mindmine/modules/local_model/view/other_model_choices.dart';
+import 'package:mindmine/modules/local_model/view/recommended_model_card.dart';
 import 'package:mindmine/modules/local_model/view/setup_step.dart';
 import 'package:mindmine/shared/view/title_bar_inset.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 const _contentMaxWidth = 640.0;
 const _logoSize = 84.0;
-const _bytesPerGigabyte = 1000 * 1000 * 1000;
 const _percentScale = 100;
 
 class ModelSetupScreen extends ConsumerWidget {
@@ -65,32 +63,10 @@ class ModelSetupScreen extends ConsumerWidget {
                       child: Column(
                         crossAxisAlignment: .stretch,
                         children: [
-                          Wrap(
-                            spacing: theme.spacing.s2,
-                            runSpacing: theme.spacing.s2,
-                            children: [
-                              FilledButton(
-                                onPressed: isBusy
-                                    ? null
-                                    : () => unawaited(
-                                        runDownloadRecommendedModel(ref),
-                                      ),
-                                child: Text(
-                                  l10n.modelDownloadRecommended(
-                                    recommendedModelLabel,
-                                    recommendedModelBytes / _bytesPerGigabyte,
-                                  ),
-                                ),
-                              ),
-                              OutlinedButton(
-                                onPressed: isBusy
-                                    ? null
-                                    : () => unawaited(runImportModel(ref)),
-                                child: Text(l10n.modelPickFile),
-                              ),
-                            ],
-                          ),
+                          const AppGap.g3(),
+                          RecommendedModelCard(isBusy: isBusy),
                           const _ModelSetupProgress(),
+                          OtherModelChoices(isBusy: isBusy),
                         ],
                       ),
                     ),

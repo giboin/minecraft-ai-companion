@@ -1,13 +1,58 @@
+import 'dart:async';
+
+import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter_riverpod/experimental/mutation.dart';
 import 'package:mindmine/app/config/local_model_config.dart';
-import 'package:mindmine/modules/local_model/domain/models/local_model.dart';
+import 'package:mindmine/modules/local_model/domain/models/model_choice.dart';
+import 'package:mindmine/modules/local_model/domain/models/model_test.dart';
+import 'package:mindmine/modules/local_model/infra/adapters/bots_model_adapter.dart';
+import 'package:mindmine/modules/local_model/infra/adapters/model_test_adapter.dart';
 import 'package:mindmine/modules/local_model/infra/local_model_providers.dart';
-import 'package:mindmine/modules/local_model/infra/model_files_service.dart';
+import 'package:mindmine/shared/services/browser/browser_providers.dart';
+import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
+
+const _modelTestTimeout = Duration(minutes: 2);
 
 final downloadModelMutation = Mutation<void>();
 final importModelMutation = Mutation<void>();
-final selectModelMutation = Mutation<void>();
+final selectModelMutation = Mutation<ModelTest>();
+final testModelMutation = Mutation<ModelTest>();
 final modelServerMutation = Mutation<void>();
+final openModelGuideMutation = Mutation<void>();
+
+Future<Object?> _requestModelAnswer(
+  MutationTransaction tsx,
+  String event,
+  ModelChoice choice,
+  String? key,
+) async {
+  final service = tsx.get(mindServerServiceProvider);
+  if (!service.isConnected) return null;
+  try {
+    return await service.request(
+      event,
+      [modelChoiceToJson(choice), key].lock,
+      timeout: _modelTestTimeout,
+    );
+  } on TimeoutException {
+    return null;
+  }
+}
+
+Future<ModelTest> _setModel(
+  MutationTransaction tsx,
+  ModelChoice choice,
+  String? key,
+) async {
+  final test = adaptSetModelAnswer(
+    await _requestModelAnswer(tsx, 'set-model', choice, key),
+  );
+  if (test.result != .failed) {
+    tsx.get(savedBotsModelProvider.notifier).refresh();
+  }
+
+  return test;
+}
 
 Future<void> runDownloadRecommendedModel(MutationTarget target) async {
   importModelMutation.reset(target);
@@ -23,9 +68,6 @@ Future<void> runDownloadRecommendedModel(MutationTarget target) async {
         progress.show(null);
       }
       await tsx.get(localModelsProvider.notifier).reload();
-      tsx
-          .get(selectedModelNameProvider.notifier)
-          .select(modelNameOfFile(recommendedModelFileName));
     });
   } on Exception {
     // ignore: mindmine_lints/avoid_comments, a workaround
@@ -39,11 +81,8 @@ Future<void> runImportModel(MutationTarget target) async {
     await importModelMutation.run(target, (tsx) async {
       final sourcePath = await tsx.get(modelFilePickerProvider)();
       if (sourcePath == null) return;
-      final model = await tsx
-          .get(modelFilesServiceProvider)
-          .importModel(sourcePath);
+      await tsx.get(modelFilesServiceProvider).importModel(sourcePath);
       await tsx.get(localModelsProvider.notifier).reload();
-      tsx.get(selectedModelNameProvider.notifier).select(model.name);
     });
   } on Exception {
     // ignore: mindmine_lints/avoid_comments, a workaround
@@ -51,9 +90,30 @@ Future<void> runImportModel(MutationTarget target) async {
   }
 }
 
-Future<void> runSelectModel(MutationTarget target, LocalModel model) {
-  return selectModelMutation.run(target, (tsx) async {
-    tsx.get(selectedModelNameProvider.notifier).select(model.name);
+Future<ModelTest> runTestModel(
+  MutationTarget target,
+  ModelChoice choice, {
+  required String? key,
+}) {
+  return testModelMutation.run(
+    target,
+    (tsx) async => adaptModelTest(
+      await _requestModelAnswer(tsx, 'test-model', choice, key),
+    ),
+  );
+}
+
+Future<ModelTest> runSelectModel(
+  MutationTarget target,
+  ModelChoice choice, {
+  required String? key,
+}) {
+  return selectModelMutation.run(target, (tsx) => _setModel(tsx, choice, key));
+}
+
+Future<void> runOpenModelGuide(MutationTarget target, Uri guideUri) {
+  return openModelGuideMutation.run(target, (tsx) async {
+    await tsx.get(browserOpenerProvider)(guideUri);
   });
 }
 

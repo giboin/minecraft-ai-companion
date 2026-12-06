@@ -6,8 +6,8 @@ import 'package:mindmine/modules/agents/domain/models/agent_settings.dart';
 import 'package:mindmine/modules/agents/infra/adapters/feedback_issue_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/profile_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/setting_spec_adapter.dart';
-import 'package:mindmine/modules/agents/infra/agents_providers.dart';
 import 'package:mindmine/modules/agents/infra/mind_server_answer.dart';
+import 'package:mindmine/shared/services/browser/browser_providers.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_service.dart';
 

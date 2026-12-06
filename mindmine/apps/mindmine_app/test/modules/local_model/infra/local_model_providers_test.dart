@@ -6,10 +6,8 @@ import 'package:mindmine/modules/local_model/domain/models/local_model.dart';
 import 'package:mindmine/modules/local_model/domain/models/model_server_state.dart';
 import 'package:mindmine/modules/local_model/infra/local_model_providers.dart';
 import 'package:mindmine/modules/local_model/infra/model_server_service.dart';
-import 'package:mocktail/mocktail.dart';
 
 import '../../../helpers/local_model_fakes.dart';
-import '../../../helpers/mocks.dart';
 
 const _gemma = LocalModel(name: 'gemma', path: '/models/gemma.gguf');
 const _qwen = LocalModel(name: 'Qwen', path: '/models/Qwen.gguf');
@@ -26,12 +24,10 @@ List<ModelServerState> _listenToModelServer(ProviderContainer container) {
 
 void main() {
   group('selectedModel', () {
-    test('gives the model that the player selected', () async {
-      final storage = buildMockLocalStorageService();
-      when(storage.readSelectedModelName).thenReturn('gemma');
+    test('gives the model that the bot keeps', () async {
       final container = buildLocalModelContainer(
         models: const [testLocalModel, _gemma].lock,
-        localStorageService: storage,
+        mindServerService: buildModelMindServer(modelName: 'gemma'),
       );
 
       expect(
@@ -52,11 +48,9 @@ void main() {
     });
 
     test('gives the first model with no recommended model', () async {
-      final storage = buildMockLocalStorageService();
-      when(storage.readSelectedModelName).thenReturn('deleted');
       final container = buildLocalModelContainer(
         models: const [_gemma, _qwen].lock,
-        localStorageService: storage,
+        mindServerService: buildModelMindServer(modelName: 'deleted'),
       );
 
       expect(
@@ -155,14 +149,17 @@ void main() {
 
     test('starts the server again when the selection changes', () async {
       final server = FakeModelServerService();
+      final mindServer = buildModelMindServer();
       final container = buildLocalModelContainer(
         models: const [testLocalModel, _gemma].lock,
         modelServerService: server,
+        mindServerService: mindServer,
       );
 
       _listenToModelServer(container);
       await pumpEventQueue();
-      container.read(selectedModelNameProvider.notifier).select('gemma');
+      mindServer.respond('get-model', appModelAnswer('gemma'));
+      container.read(savedBotsModelProvider.notifier).refresh();
       await pumpEventQueue();
 
       expect(
@@ -170,6 +167,45 @@ void main() {
         equals([testLocalModel.path, _gemma.path]),
       );
       expect(server.stopCount, equals(1));
+    });
+
+    test('keeps the server running when the choice reloads', () async {
+      final server = FakeModelServerService();
+      final mindServer = buildModelMindServer(modelName: testLocalModel.name);
+      final container = buildLocalModelContainer(
+        modelServerService: server,
+        mindServerService: mindServer,
+      );
+
+      _listenToModelServer(container);
+      await pumpEventQueue();
+      container.read(savedBotsModelProvider.notifier).refresh();
+      await pumpEventQueue();
+      mindServer.changeConnection(isConnected: false);
+      await pumpEventQueue();
+
+      expect(server.startedModelPaths, equals([testLocalModel.path]));
+      expect(server.stopCount, isZero);
+    });
+  });
+
+  group('savedBotsModel', () {
+    test('asks the bot for the choice once the MindServer is online', () async {
+      final mindServer = buildModelMindServer(modelName: 'gemma')
+        ..changeConnection(isConnected: false);
+      final container = buildLocalModelContainer(mindServerService: mindServer);
+      container.listen(savedBotsModelProvider, (_, _) {});
+      await pumpEventQueue();
+
+      expect(container.read(savedBotsModelProvider).hasValue, isFalse);
+
+      mindServer.changeConnection(isConnected: true);
+      await pumpEventQueue();
+
+      expect(
+        container.read(savedBotsModelProvider).value?.choice.modelName,
+        equals('gemma'),
+      );
     });
   });
 }

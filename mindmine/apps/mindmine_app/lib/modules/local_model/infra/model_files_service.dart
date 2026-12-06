@@ -168,6 +168,17 @@ class ModelFilesService {
       path.extension(file.path) == _modelExtension &&
       !path.basename(file.path).startsWith(_visionProjectorPrefix);
 
-  LocalModel _modelOf(File file) =>
-      LocalModel(name: modelNameOfFile(file.path), path: file.path);
+  LocalModel _modelOf(File file) => LocalModel(
+    name: modelNameOfFile(file.path),
+    path: file.path,
+    bytes: _bytesOf(file),
+  );
+
+  int? _bytesOf(File file) {
+    try {
+      return file.lengthSync();
+    } on FileSystemException {
+      return null;
+    }
+  }
 }

@@ -32,6 +32,7 @@ ThemeData _getThemeDataFromColors(ThemeColorsData colorsData) {
     dialogTheme: dialogThemeOf(colorsData, surfaces),
     popupMenuTheme: popupMenuThemeOf(colorsData, surfaces),
     tooltipTheme: tooltipThemeOf(colorsData),
+    segmentedButtonTheme: segmentedButtonThemeOf(colorsData, surfaces),
     dividerTheme: DividerThemeData(color: surfaces.hairline, space: 1),
     progressIndicatorTheme: ProgressIndicatorThemeData(
       color: colorsData.primary,

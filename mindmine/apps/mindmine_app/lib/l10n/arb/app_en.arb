@@ -55,11 +55,11 @@
     "applyAndRestart": "Apply & Restart",
     "settingsLoadError": "The MindServer did not give the settings.",
     "agentCreationRefused": "The MindServer did not create the bot.",
-    "modelSetupTitle": "Local model",
+    "modelSetupTitle": "Model",
     "@modelSetupTitle": {
         "description": "Title of the screen shown when the app has no model"
     },
-    "modelSetupHint": "MindMine has no model for the bots. Download the recommended model or select a GGUF file.",
+    "modelSetupHint": "The model reads the messages of the player and chooses what the bot does.",
     "@modelSetupHint": {
         "description": "Hint of the model setup screen"
     },
@@ -142,7 +142,7 @@
     "@modelSelect": {
         "description": "Hint of the list of models"
     },
-    "modelAdd": "Add a model",
+    "modelAdd": "Add a GGUF file",
     "@modelAdd": {
         "description": "Button that opens the file dialog for one more model"
     },
@@ -365,5 +365,112 @@
     "feedbackNotice": "GitHub opens in your browser, with an issue for the maintainer of the bot. It contains your text. It contains the state of {name}: position, health, inventory and what it sees. It contains its last events, with your messages and the names of the players. A GitHub issue is public: read it before you send it with your account.",
     "feedbackDescription": "What happened (optional)",
     "feedbackOpen": "Open GitHub",
-    "feedbackRefused": "The MindServer did not write the issue, or the browser did not open."
+    "feedbackRefused": "The MindServer did not write the issue, or the browser did not open.",
+    "modelRecommended": "Recommended",
+    "modelRecommendedHint": "Trained for Minecraft and tested with MindMine. It runs on this computer: free, private, and it works without internet.",
+    "modelDownloadOnce": "Only once. Then everything stays on this computer.",
+    "modelOtherChoices": "Use another model",
+    "modelFileOption": "A GGUF file",
+    "modelFileOptionHint": "A model that you already have. It runs on this computer.",
+    "modelServerOption": "A server on this computer",
+    "modelServerOptionHint": "LM Studio, Ollama, or a server compatible with OpenAI.",
+    "modelServiceOption": "An online service",
+    "modelServiceOptionHint": "OpenAI, Anthropic, Gemini, Mistral, OpenRouter… with your key.",
+    "modelServiceOptionWarning": "The messages leave this computer. The service can cost money.",
+    "modelConnect": "Connect",
+    "modelDialogTitle": "Model of the bots",
+    "modelDialogHint": "The model reads the messages of the player. All the bots use it.",
+    "modelTabLocal": "On this computer",
+    "modelTabServer": "Local server",
+    "modelTabService": "Online service",
+    "modelLocalHint": "These models are free and stay on this computer. MindMine runs the GGUF file itself. The models of LM Studio are in the list.",
+    "modelMadeForApp": "Made for MindMine.",
+    "modelSmarter": "Smarter than the recommended model.",
+    "modelSmarterSlower": "Smarter than the recommended model, but slower.",
+    "modelMemory": "Computer with {gigabytes} GB.",
+    "@modelMemory": {
+        "description": "Text of the choice of the model",
+        "placeholders": {
+            "gigabytes": {
+                "type": "int"
+            }
+        }
+    },
+    "modelFileSize": "{gigabytes} GB",
+    "@modelFileSize": {
+        "description": "Text of the choice of the model",
+        "placeholders": {
+            "gigabytes": {
+                "type": "double",
+                "format": "decimalPatternDigits",
+                "optionalParameters": {
+                    "decimalDigits": 1
+                }
+            }
+        }
+    },
+    "modelGuide": "Learn more about the models",
+    "modelServerHint": "A server that you start yourself. MindMine does not start its own model then.",
+    "modelServerKind": "Server",
+    "modelServerOther": "Other server compatible with OpenAI",
+    "modelServerAddress": "Address",
+    "modelServerListHint": "The list comes from the server.",
+    "modelServerListFailed": "The server does not answer at this address.",
+    "modelServiceWarning": "Each message of the player and the state of the game go to the service that you chose. The service counts each call on your account.",
+    "modelServiceCapabilities": "Some models do not give all that the bot uses to decide. With them, the bot understands the messages of the player less well and chooses a wrong task more often. The test tells if the model is complete.",
+    "modelService": "Service",
+    "modelServiceKey": "API key",
+    "modelServiceKeyHint": "The bot keeps the key on this computer. MindMine does not show it again.",
+    "modelServiceKeySaved": "A key is saved. Leave the field empty to keep it.",
+    "modelTest": "Test",
+    "modelTestIdle": "Test before you use it: the bot checks that the model answers in the expected format.",
+    "modelTestRunning": "Test of the model…",
+    "modelTestComplete": "Test passed: the model answers in the expected format.",
+    "modelTestPartial": "The model answers, but not completely: the bot will understand the messages of the player less well.",
+    "modelTestUnreachable": "The model does not answer. Check the address, the key and the name of the model.",
+    "modelTestFormat": "This model cannot answer in the JSON format that the bot asks for. Choose another model.",
+    "modelApply": "Use this model",
+    "modelApplyHint": "The bots start again with this model.",
+    "modelApplyFailed": "The MindServer does not answer. Try again when it is online.",
+    "@modelApplyFailed": {
+        "description": "Footnote when the MindServer cannot save the chosen model"
+    },
+    "modelNoteWarning": "Warning",
+    "@modelNoteWarning": {
+        "description": "Screen reader label of the warning icon of a note"
+    },
+    "modelNoteInfo": "Information",
+    "@modelNoteInfo": {
+        "description": "Screen reader label of the information icon of a note"
+    },
+    "modelTestFirst": "Test the model first.",
+    "modelChange": "Change the model",
+    "modelOnComputer": "On this computer",
+    "modelOnServer": "On the server {address}",
+    "@modelOnServer": {
+        "description": "Text of the choice of the model",
+        "placeholders": {
+            "address": {
+                "type": "String"
+            }
+        }
+    },
+    "modelOnService": "Online, at {service}",
+    "@modelOnService": {
+        "description": "Text of the choice of the model",
+        "placeholders": {
+            "service": {
+                "type": "String"
+            }
+        }
+    },
+    "modelChosen": "Model {name}",
+    "@modelChosen": {
+        "description": "Text of the choice of the model",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    }
 }

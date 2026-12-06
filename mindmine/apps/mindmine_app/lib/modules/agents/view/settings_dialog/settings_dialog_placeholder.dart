@@ -1,7 +1,7 @@
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/material.dart';
 import 'package:mindmine/l10n/l10n.dart';
-import 'package:mindmine/modules/agents/view/settings_dialog/settings_dialog_frame.dart';
+import 'package:mindmine/shared/view/settings_dialog_frame.dart';
 
 const _noHint = '';
 

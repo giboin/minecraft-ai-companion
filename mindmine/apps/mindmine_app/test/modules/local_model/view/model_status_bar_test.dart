@@ -4,16 +4,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mindmine/modules/local_model/infra/local_model_providers.dart';
 import 'package:mindmine/modules/local_model/infra/model_server_service.dart';
 import 'package:mindmine/modules/local_model/view/model_status_bar.dart';
+import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 
+import '../../../helpers/agent_fixtures.dart';
 import '../../../helpers/local_model_fakes.dart';
+import '../../../helpers/mocks.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/tester_localizations.dart';
 
 extension on WidgetTester {
   Future<void> pumpAppWithModels(
     WindowConfigData variant,
-    FakeModelServerService server,
-  ) async {
+    FakeModelServerService server, {
+    FakeMindServerService? mindServer,
+  }) async {
     await pumpWholeApp(
       windowConfig: variant,
       overrides: [
@@ -21,6 +25,8 @@ extension on WidgetTester {
           FakeModelFilesService(models: testLocalModels),
         ),
         modelServerServiceProvider.overrideWithValue(server),
+        if (mindServer != null)
+          mindServerServiceProvider.overrideWithValue(mindServer),
       ],
     );
     await pumpAndSettle();
@@ -80,11 +86,17 @@ void main() {
       variant,
     ) async {
       final server = FakeModelServerService();
-      await tester.pumpAppWithModels(variant, server);
+      final mindServer = buildFakeMindServerService();
+      mindServer
+        ..respond('get-model', appModelAnswer(testLocalModel.name))
+        ..respond('set-model', {'success': true});
+      await tester.pumpAppWithModels(variant, server, mindServer: mindServer);
 
-      await tester.tap(find.text(testLocalModel.name));
+      await tester.tap(find.text(tester.l10n.modelChange));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(testOtherLocalModel.name).last);
+      await tester.tap(find.text(testOtherLocalModel.name));
+      mindServer.respond('get-model', appModelAnswer(testOtherLocalModel.name));
+      await tester.tap(find.text(tester.l10n.modelApply));
       await tester.pumpAndSettle();
 
       expect(

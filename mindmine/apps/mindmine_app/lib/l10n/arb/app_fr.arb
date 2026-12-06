@@ -286,11 +286,11 @@
     "@agentCreationRefused": {
         "description": "Error when the server refuses a new agent with no reason"
     },
-    "modelSetupTitle": "Modèle local",
+    "modelSetupTitle": "Modèle",
     "@modelSetupTitle": {
         "description": "Title of the screen shown when the app has no model"
     },
-    "modelSetupHint": "MindMine n'a pas de modèle pour les bots. Téléchargez le modèle recommandé ou choisissez un fichier GGUF.",
+    "modelSetupHint": "Le modèle comprend les messages du joueur et choisit ce que fait le bot.",
     "@modelSetupHint": {
         "description": "Hint of the model setup screen"
     },
@@ -373,7 +373,7 @@
     "@modelSelect": {
         "description": "Hint of the list of models"
     },
-    "modelAdd": "Ajouter un modèle",
+    "modelAdd": "Ajouter un fichier GGUF",
     "@modelAdd": {
         "description": "Button that opens the file dialog for one more model"
     },
@@ -627,5 +627,103 @@
     "feedbackRefused": "Le MindServer n'a pas écrit l'issue, ou le navigateur ne s'est pas ouvert.",
     "@feedbackRefused": {
         "description": "Error when the report does not open"
+    },
+    "modelRecommended": "Recommandé",
+    "modelRecommendedHint": "Entraîné pour Minecraft et testé avec MindMine. Il tourne sur cet ordinateur : gratuit, privé, et il marche sans internet.",
+    "modelDownloadOnce": "Une seule fois. Ensuite tout reste sur cet ordinateur.",
+    "modelOtherChoices": "Utiliser un autre modèle",
+    "modelFileOption": "Un fichier GGUF",
+    "modelFileOptionHint": "Un modèle que vous avez déjà. Il tourne sur cet ordinateur.",
+    "modelServerOption": "Un serveur sur cet ordinateur",
+    "modelServerOptionHint": "LM Studio, Ollama, ou un serveur compatible OpenAI.",
+    "modelServiceOption": "Un service en ligne",
+    "modelServiceOptionHint": "OpenAI, Anthropic, Gemini, Mistral, OpenRouter… avec votre clé.",
+    "modelServiceOptionWarning": "Les messages quittent cet ordinateur. Le service peut être payant.",
+    "modelConnect": "Connecter",
+    "modelDialogTitle": "Modèle des bots",
+    "modelDialogHint": "Le modèle comprend les messages du joueur. Tous les bots l'utilisent.",
+    "modelTabLocal": "Sur cet ordinateur",
+    "modelTabServer": "Serveur local",
+    "modelTabService": "Service en ligne",
+    "modelLocalHint": "Ces modèles sont gratuits et restent sur cet ordinateur. MindMine fait tourner le fichier GGUF lui-même. Les modèles de LM Studio sont dans la liste.",
+    "modelMadeForApp": "Fait pour MindMine.",
+    "modelSmarter": "Plus intelligent que le modèle recommandé.",
+    "modelSmarterSlower": "Plus intelligent que le modèle recommandé, mais plus lent.",
+    "modelMemory": "Ordinateur de {gigabytes} Go.",
+    "@modelMemory": {
+        "description": "Text of the choice of the model",
+        "placeholders": {
+            "gigabytes": {
+                "type": "int"
+            }
+        }
+    },
+    "modelFileSize": "{gigabytes} Go",
+    "@modelFileSize": {
+        "description": "Text of the choice of the model",
+        "placeholders": {
+            "gigabytes": {
+                "type": "double",
+                "format": "decimalPatternDigits",
+                "optionalParameters": {
+                    "decimalDigits": 1
+                }
+            }
+        }
+    },
+    "modelGuide": "En savoir plus sur les modèles",
+    "modelServerHint": "Un serveur que vous lancez vous-même. MindMine ne démarre plus son propre modèle.",
+    "modelServerKind": "Serveur",
+    "modelServerOther": "Autre serveur compatible OpenAI",
+    "modelServerAddress": "Adresse",
+    "modelServerListHint": "La liste vient du serveur.",
+    "modelServerListFailed": "Le serveur ne répond pas à cette adresse.",
+    "modelServiceWarning": "Chaque message du joueur et l'état du jeu partent chez le service choisi. Le service compte chaque appel sur votre compte.",
+    "modelServiceCapabilities": "Certains modèles ne donnent pas tout ce que le bot utilise pour décider. Avec eux, le bot comprend moins bien les messages du joueur et choisit plus souvent une mauvaise tâche. Le test dit si le modèle est complet.",
+    "modelService": "Service",
+    "modelServiceKey": "Clé d'API",
+    "modelServiceKeyHint": "Le bot garde la clé sur cet ordinateur. MindMine ne l'affiche plus après.",
+    "modelServiceKeySaved": "Une clé est enregistrée. Laissez le champ vide pour la garder.",
+    "modelTest": "Tester",
+    "modelTestIdle": "Testez avant d'utiliser : le bot vérifie que le modèle répond au format attendu.",
+    "modelTestRunning": "Test du modèle…",
+    "modelTestComplete": "Test réussi : le modèle répond au format attendu.",
+    "modelTestPartial": "Le modèle répond, mais pas complètement : le bot comprendra moins bien les messages du joueur.",
+    "modelTestUnreachable": "Le modèle ne répond pas. Vérifiez l'adresse, la clé et le nom du modèle.",
+    "modelTestFormat": "Ce modèle ne sait pas répondre au format JSON demandé. Choisissez un autre modèle.",
+    "modelApply": "Utiliser ce modèle",
+    "modelApplyHint": "Les bots redémarrent avec ce modèle.",
+    "modelApplyFailed": "Le MindServer ne répond pas. Réessayez quand il est en ligne.",
+    "modelNoteWarning": "Attention",
+    "modelNoteInfo": "Information",
+    "modelTestFirst": "Testez le modèle d'abord.",
+    "modelChange": "Changer de modèle",
+    "modelOnComputer": "Sur cet ordinateur",
+    "modelOnServer": "Sur le serveur {address}",
+    "@modelOnServer": {
+        "description": "Text of the choice of the model",
+        "placeholders": {
+            "address": {
+                "type": "String"
+            }
+        }
+    },
+    "modelOnService": "En ligne, chez {service}",
+    "@modelOnService": {
+        "description": "Text of the choice of the model",
+        "placeholders": {
+            "service": {
+                "type": "String"
+            }
+        }
+    },
+    "modelChosen": "Modèle {name}",
+    "@modelChosen": {
+        "description": "Text of the choice of the model",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
     }
 }

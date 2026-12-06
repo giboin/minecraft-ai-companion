@@ -2,8 +2,8 @@ import 'package:adaptive_test/adaptive_test.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mindmine/modules/agents/infra/agents_providers.dart';
 import 'package:mindmine/modules/agents/view/feedback_dialog.dart';
+import 'package:mindmine/shared/services/browser/browser_providers.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 
 import '../../../helpers/mocks.dart';

@@ -10,12 +10,15 @@ import 'package:mindmine/modules/bot_server/infra/bot_server_service.dart';
 import 'package:mindmine/modules/local_model/infra/local_model_providers.dart';
 import 'package:mindmine/modules/local_model/infra/model_files_service.dart';
 import 'package:mindmine/modules/local_model/infra/model_server_service.dart';
+import 'package:mindmine/modules/local_model/view/model_dialog/model_dialog.dart';
+import 'package:mindmine/modules/local_model/view/model_dialog/model_dialog_tab.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 
 import '../helpers/agent_fixtures.dart';
 import '../helpers/bot_server_fakes.dart';
 import '../helpers/local_model_fakes.dart';
 import '../helpers/mocks.dart';
+import '../helpers/model_sources_fixtures.dart';
 import '../helpers/pump_app.dart';
 import '../helpers/tester_localizations.dart';
 
@@ -26,6 +29,19 @@ Future<void> _pumpAgents(WidgetTester tester) async {
   );
   await tester.pumpAndSettle();
   await tester.receiveAgents(server);
+}
+
+Future<void> _pumpModelDialog(WidgetTester tester, ModelDialogTab tab) async {
+  await tester.pumpApp(
+    ModelDialog(initialTab: tab),
+    overrides: [
+      mindServerServiceProvider.overrideWithValue(buildModelDialogMindServer()),
+      modelFilesServiceProvider.overrideWithValue(
+        FakeModelFilesService(models: testLocalModels),
+      ),
+    ],
+  );
+  await tester.pumpAndSettle();
 }
 
 const _narrowWindowSize = Size(600, 700);
@@ -187,6 +203,15 @@ final _screenStates = <String, Future<void> Function(WidgetTester tester)>{
       ],
     );
     await tester.pumpAndSettle();
+  },
+  'model dialog on this computer': (tester) async {
+    await _pumpModelDialog(tester, .local);
+  },
+  'model dialog with a local server': (tester) async {
+    await _pumpModelDialog(tester, .server);
+  },
+  'model dialog with an online service': (tester) async {
+    await _pumpModelDialog(tester, .service);
   },
   'world list dialog': (tester) async {
     await tester.pumpApp(

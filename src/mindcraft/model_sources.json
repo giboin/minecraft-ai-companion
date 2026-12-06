@@ -1,0 +1,88 @@
+{
+    "guide": "https://github.com/giboin/minecraft-ai-companion/blob/main/MODELS.md",
+    "models": [
+        {
+            "name": "andy-4.2",
+            "recommended": true,
+            "memory_gb": 16
+        },
+        {
+            "name": "gemma-4-12b-it-qat",
+            "smarter": true,
+            "slower": true,
+            "memory_gb": 16
+        },
+        {
+            "name": "qwen3.6-35b-a3b",
+            "smarter": true,
+            "memory_gb": 32
+        }
+    ],
+    "servers": [
+        {
+            "id": "ollama",
+            "name": "Ollama",
+            "url": "http://localhost:11434/v1"
+        },
+        {
+            "id": "lmstudio",
+            "name": "LM Studio",
+            "url": "http://localhost:1234/v1"
+        },
+        {
+            "id": "openai_compatible",
+            "name": null,
+            "url": ""
+        }
+    ],
+    "services": [
+        {
+            "api": "openai",
+            "name": "OpenAI",
+            "key": "OPENAI_API_KEY",
+            "hint": "gpt-…"
+        },
+        {
+            "api": "anthropic",
+            "name": "Anthropic",
+            "key": "ANTHROPIC_API_KEY",
+            "hint": "claude-haiku-…"
+        },
+        {
+            "api": "google",
+            "name": "Google Gemini",
+            "key": "GEMINI_API_KEY",
+            "hint": "gemini-…"
+        },
+        {
+            "api": "mistral",
+            "name": "Mistral",
+            "key": "MISTRAL_API_KEY",
+            "hint": "mistral-small-…"
+        },
+        {
+            "api": "openrouter",
+            "name": "OpenRouter",
+            "key": "OPENROUTER_API_KEY",
+            "hint": "provider/model"
+        },
+        {
+            "api": "groq",
+            "name": "Groq",
+            "key": "GROQCLOUD_API_KEY",
+            "hint": "llama-…"
+        },
+        {
+            "api": "deepseek",
+            "name": "DeepSeek",
+            "key": "DEEPSEEK_API_KEY",
+            "hint": "deepseek-chat"
+        },
+        {
+            "api": "xai",
+            "name": "xAI",
+            "key": "XAI_API_KEY",
+            "hint": "grok-…"
+        }
+    ]
+}

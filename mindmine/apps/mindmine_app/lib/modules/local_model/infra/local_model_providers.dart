@@ -2,17 +2,25 @@ import 'dart:async';
 
 import 'package:collection/collection.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mindmine/app/config/local_model_config.dart';
+import 'package:mindmine/modules/local_model/domain/models/bots_model.dart';
 import 'package:mindmine/modules/local_model/domain/models/local_model.dart';
+import 'package:mindmine/modules/local_model/domain/models/model_choice.dart';
 import 'package:mindmine/modules/local_model/domain/models/model_download.dart';
 import 'package:mindmine/modules/local_model/domain/models/model_server_state.dart';
+import 'package:mindmine/modules/local_model/domain/models/model_sources.dart';
+import 'package:mindmine/modules/local_model/infra/adapters/bots_model_adapter.dart';
+import 'package:mindmine/modules/local_model/infra/adapters/model_sources_adapter.dart';
 import 'package:mindmine/modules/local_model/infra/model_file_picker.dart';
 import 'package:mindmine/modules/local_model/infra/model_files_service.dart';
 import 'package:mindmine/modules/local_model/infra/model_server_service.dart';
-import 'package:mindmine/shared/services/local_storage/local_storage_providers.dart';
+import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'local_model_providers.g.dart';
+
+const _modelSourcesPath = '/model_sources.json';
 
 @Riverpod(keepAlive: true)
 ModelFilesService modelFilesService(Ref _) =>
@@ -36,27 +44,53 @@ class LocalModels extends _$LocalModels {
   }
 }
 
+// ignore: mindmine_lints/avoid_comments, a workaround
+// A request to an offline MindServer fails at once: the provider waits for the
+// connection, and builds again when it comes.
 @riverpod
-class SelectedModelName extends _$SelectedModelName {
+class SavedBotsModel extends _$SavedBotsModel {
   @override
-  String? build() =>
-      ref.watch(localStorageServiceProvider).readSelectedModelName();
+  Future<BotsModel> build() async {
+    final isConnected = ref.watch(mindServerConnectionProvider).value ?? false;
+    if (!isConnected) return Completer<BotsModel>().future;
 
-  void select(String name) {
-    ref.read(localStorageServiceProvider).writeSelectedModelName(name);
-    state = name;
+    return adaptBotsModel(
+      await ref
+          .watch(mindServerServiceProvider)
+          .request('get-model', const IList.empty()),
+    );
   }
+
+  void refresh() => ref.invalidateSelf();
 }
+
+@riverpod
+Future<ModelSources> modelSources(Ref ref) async => adaptModelSources(
+  await ref.watch(mindServerServiceProvider).readText(_modelSourcesPath),
+);
+
+// ignore: mindmine_lints/avoid_comments, a workaround
+// A wrong address fails again at each retry: the player submits it again.
+Duration? _noRetry(int _, Object _) => null;
+
+@Riverpod(retry: _noRetry)
+Future<IList<String>> serverModels(Ref ref, String address) async =>
+    adaptServerModels(
+      await ref
+          .watch(mindServerServiceProvider)
+          .request('list-server-models', [address].lock),
+    );
 
 @riverpod
 Future<LocalModel?> selectedModel(Ref ref) async {
   final models = await ref.watch(localModelsProvider.future);
-  final selectedName = ref.watch(selectedModelNameProvider);
+  final choice = (await ref.watch(savedBotsModelProvider.future)).choice;
+  if (choice is! AppModelChoice) return null;
 
-  LocalModel? modelNamed(String? name) =>
+  LocalModel? modelNamed(String name) =>
       models.firstWhereOrNull((model) => model.name == name);
 
-  return modelNamed(selectedName) ??
+  return modelNamed(choice.modelName) ??
       modelNamed(modelNameOfFile(recommendedModelFileName)) ??
       models.firstOrNull;
 }
@@ -81,7 +115,14 @@ class ModelServerRestarts extends _$ModelServerRestarts {
 @riverpod
 Stream<ModelServerState> modelServer(Ref ref) async* {
   ref.watch(modelServerRestartsProvider);
-  final model = await ref.watch(selectedModelProvider.future);
+  // ignore: mindmine_lints/avoid_comments, a workaround
+  // A reload of the choice keeps its last model: the server keeps running.
+  final (model, hasModel) = ref.watch(
+    selectedModelProvider.select(
+      (selectedModel$) => (selectedModel$.value, selectedModel$.hasValue),
+    ),
+  );
+  if (!hasModel) return;
   if (model == null) {
     yield const ModelServerStopped();
 

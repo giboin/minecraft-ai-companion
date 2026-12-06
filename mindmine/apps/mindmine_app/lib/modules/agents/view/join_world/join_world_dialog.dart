@@ -10,7 +10,7 @@ import 'package:mindmine/modules/agents/domain/models/game_world.dart';
 import 'package:mindmine/modules/agents/infra/agents_providers.dart';
 import 'package:mindmine/modules/agents/infra/mutations/server_mutations.dart';
 import 'package:mindmine/modules/agents/view/join_world/join_world_address_form.dart';
-import 'package:mindmine/modules/agents/view/settings_dialog/settings_dialog_frame.dart';
+import 'package:mindmine/shared/view/settings_dialog_frame.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 class JoinWorldDialog extends ConsumerWidget {
