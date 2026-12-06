@@ -13,10 +13,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Mindserver is:
 // - central hub for communication between all agent processes
 // - api to control from other languages and remote users 
-// - host for webapp
 //
-// The clients (the web page of web_client/, the desktop app of mindmine/) only know this file:
-// its socket events and its two HTTP routes. Nothing here may depend on what is in web_client/.
+// The client (the desktop app of mindmine/) only knows this file: its socket events and its two HTTP routes.
+// Nothing here may depend on what is in mindmine/.
 
 let io;
 let server;
@@ -77,10 +76,6 @@ export function createMindServer(host_public = false, port = 8080) {
     const app = express();
     server = http.createServer(app);
     io = new Server(server);
-
-    // the web client, a static page
-    const __dirname = path.dirname(fileURLToPath(import.meta.url));
-    app.use(express.static(path.join(__dirname, 'web_client')));
 
     // the settings a client may give to an agent: every client builds its form from it
     app.get('/settings_spec.json', (req, res) => res.json(settings_spec));
@@ -477,4 +472,3 @@ function removeListener(listener_socket) {
 // Optional: export these if you need access to them from other files
 export const getIO = () => io;
 export const getServer = () => server;
-export const numStateListeners = () => agent_listeners.length;

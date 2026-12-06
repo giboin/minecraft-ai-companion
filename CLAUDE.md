@@ -30,11 +30,12 @@ Each layer only knows the one below it. A capability lives in the **lowest layer
 | 7 | Brain and companion loop | `brain.ts`, `decider.ts`, `triage.ts`, `companion.ts`, `profiles/defaults/_default.json` (`companion` prompt) | One schema-constrained LLM call per player message and per finished queue. Before a player's message is answered, its kind (talk, order, addition, stop) is asked as a closed question read through the model's first token, among the kinds the state allows; when the model is sure, the turn's schema is narrowed to it. Reports, deaths and debug commands (`!obtain`, `!do`, `!brick`...) come in here. `reference.ts` and `wiki.ts`: a second closed question (does the message need the Minecraft wiki?) is read beside the first; when it does, the model names the page, an excerpt goes into this turn's `[STATE]` only (`embeddings.ts` ranks its sections). | Tell the engine *how*. The LLM picks tasks, never gestures. |
 | 8 | Adapter | `adapter.ts` | The only place that touches Mindcraft's JavaScript: typed ports (`WorldView`, `Skills`) over the mineflayer bot. | Hold logic. |
 
-## The clients are outside the bot
+## The client is outside the bot
 
-The bot is everything under `src/`: it runs headless, and nothing in it knows which client is watching. Two clients
-exist: the web page of `src/mindcraft/web_client/` (one static file) and the desktop app of `mindmine/` (Flutter, its
-own project: its own `.claude/`, its own checks with `melos run check`, nothing of it is seen by `npm test`).
+The bot is everything under `src/`: it runs headless, and nothing in it knows whether a client is watching. The one
+client is the desktop app of `mindmine/` (Flutter, its own project: its own `.claude/`, its own checks with
+`melos run check`, nothing of it is seen by `npm test`). For an AI, the command line is the other door: `node main.js`,
+`scripts/ask.ts`, `scripts/events.ts` (see the `live-test` skill).
 
 - **One contract, owned by the bot.** A client only knows the MindServer (`src/mindcraft/mindserver.js`): its socket
   events and its HTTP routes (`/settings_spec.json`, `/assets/item/...`). `scripts/ask.ts` goes through the same door.
@@ -43,7 +44,7 @@ own project: its own `.claude/`, its own checks with `melos run check`, nothing 
 - **A client is a remote control.** It shows what the server sends and sends the player's commands back. No game
   knowledge, no decision, no validation of a task lives in a client: when one needs a value or a command the server
   does not give, the fix is an event or a route of the MindServer, fed by the layer that owns the fact.
-- **The bot never bends to a client.** No file of `src/` imports from, reads or assumes `mindmine/` or `web_client/`,
+- **The bot never bends to a client.** No file of `src/` imports from, reads or assumes `mindmine/`,
   and no behaviour of the companion depends on a client being connected. A change asked "for the app" that would move
   a layer of the table above is the wrong change.
 - **No shared files.** A client does not read or write `bots/`, the profiles or `settings.js`, even when it runs on

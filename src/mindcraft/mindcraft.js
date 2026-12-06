@@ -1,7 +1,6 @@
-import { createMindServer, registerAgent, numStateListeners } from './mindserver.js';
+import { createMindServer, registerAgent } from './mindserver.js';
 import { AgentProcess } from '../process/agent_process.js';
 import { getServer, UNPLAYED_VERSION } from './mcserver.js';
-import open from 'open';
 import { savedAgents, markPlayed } from './saved_agents.ts';
 
 let mindserver;
@@ -10,7 +9,7 @@ let agent_processes = {};
 let agent_count = 0;
 let mindserver_port = 8080;
 
-export async function init(host_public=false, port=8080, auto_open_ui=true) {
+export async function init(host_public=false, port=8080) {
     if (connected) {
         console.error('Already initiliazed!');
         return;
@@ -19,14 +18,6 @@ export async function init(host_public=false, port=8080, auto_open_ui=true) {
     mindserver_port = port;
     connected = true;
     for (const settings of savedAgents()) addAgent(settings);
-    if (auto_open_ui) {
-        setTimeout(() => {
-            // check if browser listener is already open
-            if (numStateListeners() === 0) {
-                open('http://localhost:'+port);
-            }
-        }, 3000);
-    }
 }
 
 // byClient: kept in bots/ (saved_agents.ts), and it plays alone. The profile files of the command line are where

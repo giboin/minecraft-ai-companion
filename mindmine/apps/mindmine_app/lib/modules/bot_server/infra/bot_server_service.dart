@@ -10,7 +10,7 @@ const _settingsVariable = 'SETTINGS_JSON';
 // ignore: mindmine_lints/avoid_comments, a workaround
 // The settings file of the bot starts its own agents: the player creates the
 // agents of the app.
-const _settingsWithNoAgent = '{"profiles":[],"auto_open_ui":false}';
+const _settingsWithNoAgent = '{"profiles":[]}';
 
 class BotServerException implements Exception {
   const BotServerException(this.lastLogLine);
