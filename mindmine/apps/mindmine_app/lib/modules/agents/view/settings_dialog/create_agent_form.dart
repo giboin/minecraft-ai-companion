@@ -21,9 +21,14 @@ import 'package:mindmine_theme/mindmine_theme.dart';
 const _noName = '';
 
 class CreateAgentForm extends ConsumerStatefulWidget {
-  const CreateAgentForm({required this.specs, super.key});
+  const CreateAgentForm({
+    required this.specs,
+    required this.defaultPersona,
+    super.key,
+  });
 
   final IList<SettingSpec> specs;
+  final String defaultPersona;
 
   @override
   ConsumerState<CreateAgentForm> createState() => _CreateAgentFormState();
@@ -31,7 +36,9 @@ class CreateAgentForm extends ConsumerStatefulWidget {
 
 class _CreateAgentFormState extends ConsumerState<CreateAgentForm> {
   final _nameController = TextEditingController();
-  final _personaController = TextEditingController();
+  late final _personaController = TextEditingController(
+    text: widget.defaultPersona,
+  );
   IMap<String, SettingInput>? _editedInputs;
   AgentReply? _refusalReply;
   String _refusedName = _noName;

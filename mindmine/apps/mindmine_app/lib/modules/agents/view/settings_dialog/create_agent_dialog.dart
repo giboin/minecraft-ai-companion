@@ -12,12 +12,14 @@ class CreateAgentDialog extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final specs$ = ref.watch(settingSpecsProvider);
+    final defaultPersona$ = ref.watch(defaultPersonaProvider);
 
-    return switch (specs$) {
-      AsyncData(value: final specs) => CreateAgentForm(specs: specs),
-      AsyncLoading() || AsyncError() => SettingsDialogPlaceholder(
+    return switch ((specs$, defaultPersona$)) {
+      (AsyncData(value: final specs), AsyncData(value: final defaultPersona)) =>
+        CreateAgentForm(specs: specs, defaultPersona: defaultPersona),
+      _ => SettingsDialogPlaceholder(
         title: l10n.createAgentTitle,
-        hasError: specs$.hasError,
+        hasError: specs$.hasError || defaultPersona$.hasError,
       ),
     };
   }

@@ -1,8 +1,18 @@
+import 'dart:convert';
+
 import 'package:mindmine/modules/agents/domain/models/agent_settings.dart';
 import 'package:mindmine/modules/agents/infra/adapters/setting_spec_adapter.dart';
 
 const _nameKey = 'name';
 const personaKey = 'persona';
+const _defaultKey = 'default';
+const noPersona = '';
+
+String adaptDefaultPersona(String specText) => switch (jsonDecode(specText)) {
+  {profileSettingKey: {_defaultKey: {personaKey: final String persona}}} =>
+    persona,
+  _ => noPersona,
+};
 
 Map<String, dynamic> buildNewProfile({
   required String name,

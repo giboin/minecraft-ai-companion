@@ -13,12 +13,15 @@ import 'package:mindmine/modules/agents/infra/adapters/agent_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/agent_settings_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/agent_state_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/game_world_adapter.dart';
+import 'package:mindmine/modules/agents/infra/adapters/profile_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/setting_spec_adapter.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_service.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'agents_providers.g.dart';
+
+const _settingSpecsPath = '/settings_spec.json';
 
 // ignore: mindmine_lints/avoid_comments, a workaround
 // The server sends the agents at each connection only: the provider stays
@@ -80,7 +83,14 @@ class LastMessages extends _$LastMessages {
 Future<IList<SettingSpec>> settingSpecs(Ref ref) async {
   final service = ref.watch(mindServerServiceProvider);
 
-  return adaptSettingSpecs(await service.readText('/settings_spec.json'));
+  return adaptSettingSpecs(await service.readText(_settingSpecsPath));
+}
+
+@riverpod
+Future<String> defaultPersona(Ref ref) async {
+  final service = ref.watch(mindServerServiceProvider);
+
+  return adaptDefaultPersona(await service.readText(_settingSpecsPath));
 }
 
 @riverpod

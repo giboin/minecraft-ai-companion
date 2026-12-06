@@ -257,7 +257,40 @@ final class SettingSpecsProvider
   }
 }
 
-String _$settingSpecsHash() => r'4b1b9896aec680a884e1442641eb9f0e86e6ce86';
+String _$settingSpecsHash() => r'9ade1aa75ce05111be59c5cafa39df645ba82829';
+
+@ProviderFor(defaultPersona)
+final defaultPersonaProvider = DefaultPersonaProvider._();
+
+final class DefaultPersonaProvider
+    extends $FunctionalProvider<AsyncValue<String>, String, FutureOr<String>>
+    with $FutureModifier<String>, $FutureProvider<String> {
+  DefaultPersonaProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'defaultPersonaProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$defaultPersonaHash();
+
+  @$internal
+  @override
+  $FutureProviderElement<String> $createElement($ProviderPointer pointer) =>
+      $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<String> create(Ref ref) {
+    return defaultPersona(ref);
+  }
+}
+
+String _$defaultPersonaHash() => r'4a2a3ce603245c5bb2a1010e2a387489016b2d19';
 
 @ProviderFor(gameWorlds)
 final gameWorldsProvider = GameWorldsProvider._();

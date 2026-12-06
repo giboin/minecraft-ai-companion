@@ -3,9 +3,16 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'mocks.dart';
 
-const settingSpecsText = '''
+const defaultPersona = 'Friendly and to the point.';
+
+const settingSpecsText =
+    '''
 {
-  "profile": {"type": "object", "required": true, "description": "The profile"},
+  "profile": {
+    "type": "object",
+    "description": "The profile",
+    "default": {"name": "andy", "persona": "$defaultPersona"}
+  },
   "host": {"type": "string", "description": "The server host", "default": "127.0.0.1"},
   "port": {"type": "number", "description": "The server port", "default": 55916},
   "load_memory": {"type": "boolean", "description": "Load the memory", "default": false},

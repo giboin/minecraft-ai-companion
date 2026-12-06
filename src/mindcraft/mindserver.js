@@ -30,6 +30,19 @@ const LOCAL_HOST = '127.0.0.1';
 let worlds_scan = null;
 
 const settings_spec = JSON.parse(readFileSync(path.join(__dirname, 'settings_spec.json'), 'utf8'));
+// The persona a profile that gives none plays with. It is served with the default profile, and filled in the settings a
+// client reads, so that a player starts from the persona the bot really has instead of an empty field.
+const default_persona = JSON.parse(
+    readFileSync(path.join(__dirname, '../../profiles/defaults/_default.json'), 'utf8')).persona;
+settings_spec.profile.default.persona = default_persona;
+
+// A persona that a client sends back as it read it stays out of the profile: the profile then follows the default
+// persona when it changes, as a profile that never had one.
+function withoutDefaultPersona(profile) {
+    if (profile.persona?.trim() !== default_persona.trim()) return profile;
+    const { persona, ...rest } = profile;
+    return rest;
+}
 
 class AgentConnection {
     constructor(settings, viewer_port, saved) {
@@ -187,7 +200,8 @@ export function createMindServer(host_public = false, port = 8080) {
 
         socket.on('get-settings', (agentName, callback) => {
             if (agent_connections[agentName]) {
-                callback({ settings: agent_connections[agentName].settings });
+                const settings = agent_connections[agentName].settings;
+                callback({ settings: { ...settings, profile: { persona: default_persona, ...settings.profile } } });
             } else {
                 callback({ error: `Agent '${agentName}' not found.` });
             }
@@ -240,7 +254,7 @@ export function createMindServer(host_public = false, port = 8080) {
             const agent = agent_connections[agentName];
             if (agent) {
                 // the agent is the one the event names: settings a client read before a rename keep the old name
-                agent.setSettings({ ...settings, profile: { ...settings.profile, name: agentName } });
+                agent.setSettings({ ...settings, profile: withoutDefaultPersona({ ...settings.profile, name: agentName }) });
                 // A stopped agent has no socket: it reads its settings when it starts.
                 agent.socket?.emit('restart-agent');
             }
@@ -347,7 +361,7 @@ async function createAgent(settings) {
         }
     }
     // a client may give only what the player chose (a name, a persona): the rest of the profile is the default one
-    settings.profile = { ...structuredClone(settings_spec.profile.default), ...settings.profile };
+    settings.profile = withoutDefaultPersona({ ...structuredClone(settings_spec.profile.default), ...settings.profile });
     // The agents play one world (join-world moves them all): a new one goes where the others are, not to the
     // port of the spec, which a world opened to LAN again has long left.
     const world = playingAgent()[1]?.settings;
