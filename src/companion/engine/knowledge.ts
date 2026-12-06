@@ -65,6 +65,14 @@ const FOODS: Readonly<Record<string, number>> = {
     rabbit: 3,
 };
 
+/**
+ * The End portal of a stronghold: a frame of twelve blocks round a hole of three by three, in the overworld, that opens
+ * once an eye of ender sits in every one of them. The only way to the End.
+ */
+export const END_PORTAL = { frame: 'end_portal_frame', portal: 'end_portal', eye: 'ender_eye', frames: 12, from: 'overworld', to: 'the_end', structure: 'stronghold' } as const;
+/** Where the End lets a player in: the platform of obsidian by its main island. */
+export const END_ARRIVAL = { x: 100, y: 49, z: 0 } as const;
+
 const cache = new WeakMap<GameData, Knowledge>();
 
 export function knowledgeOf(data: GameData): Knowledge {

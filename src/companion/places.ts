@@ -17,6 +17,7 @@ const LANDMARK_BLOCKS: readonly { readonly kind: string; readonly match: (block:
     { kind: 'furnace', match: block => block === 'furnace' || block === 'blast_furnace' || block === 'smoker' },
     { kind: 'crafting_table', match: block => block === 'crafting_table' },
     { kind: 'nether_portal', match: block => block === 'nether_portal' },
+    { kind: 'end_portal', match: block => block === 'end_portal' },
     { kind: 'field', match: block => CROPS.some(crop => crop.block === block) },
     // A gate is what the bot puts in a fence: where there is one, animals are kept.
     { kind: 'pen', match: block => block.endsWith('_fence_gate') },
@@ -29,7 +30,7 @@ const LANDMARK_BLOCKS: readonly { readonly kind: string; readonly match: (block:
 const SITE_KINDS: readonly { readonly kind: string; readonly needs: readonly (readonly string[])[] }[] = [
     { kind: 'base', needs: [['bed', 'shelter'], ['chest', 'furnace', 'crafting_table']] },
     { kind: 'farm', needs: [['field', 'pen']] },
-    { kind: 'portal', needs: [['nether_portal']] },
+    { kind: 'portal', needs: [['nether_portal', 'end_portal']] },
     { kind: 'camp', needs: [['bed', 'shelter']] },
     { kind: 'storage', needs: [['chest']] },
     { kind: 'workshop', needs: [['crafting_table', 'furnace']] },
@@ -48,6 +49,7 @@ const PLACE_WORDS: readonly { readonly words: readonly string[]; readonly kinds:
     { words: ['camp', 'campement', 'shelter', 'abri', 'cabane', 'hut'], kinds: ['camp', 'base', 'shelter'] },
     { words: ['farm', 'ferme', 'ranch'], kinds: ['farm'] },
     { words: ['portal', 'portail', 'nether'], kinds: ['portal', 'nether_portal'] },
+    { words: ['stronghold', 'fort'], kinds: ['end_portal'] },
     { words: ['storage', 'stockage', 'entrepot', 'warehouse'], kinds: ['storage', 'chest'] },
     { words: ['workshop', 'atelier', 'forge'], kinds: ['workshop'] },
     { words: ['bed', 'lit'], kinds: ['bed'] },

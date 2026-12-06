@@ -455,9 +455,49 @@ export class FakeGame implements Skills, WorldView {
     }
     /** The world on the other side of the portal, and the one a portal leads to. */
     crossesTo: Record<string, string> = { overworld: 'the_nether', the_nether: 'overworld' };
-    cross(_portal: Position) {
+    cross(portal: Position) {
         return this.attempt('cross', () => {
-            this.dimension = this.crossesTo[this.dimension] ?? this.dimension;
+            // The End portal sends whoever steps in it to the End, once every frame has its eye.
+            const end = this.frames.length === 12 && this.frames.every(frame => frame.eye && Math.hypot(frame.at.x - portal.x, frame.at.z - portal.z) <= 3);
+            this.dimension = end ? 'the_end' : (this.crossesTo[this.dimension] ?? this.dimension);
+        });
+    }
+    /** The frames of an End portal, once the bot is close enough to them: they are told within `framesSeenWithin` blocks. */
+    frames: { at: Position; eye: boolean }[] = [];
+    framesSeenWithin = 160;
+    endFrames(range: number) {
+        const away = (at: Position) => Math.hypot(at.x - this.here.x, at.y - this.here.y, at.z - this.here.z);
+        return this.frames.filter(frame => away(frame.at) <= Math.min(range, this.framesSeenWithin)).sort((a, b) => away(a.at) - away(b.at));
+    }
+    /** Lays out the twelve frames of an End portal round `middle`, the first `eyes` of them with an eye. */
+    endPortalAt(middle: Position, eyes: number): void {
+        const ring = [-1, 0, 1].flatMap(d => [{ x: 2, z: d }, { x: -2, z: d }, { x: d, z: 2 }, { x: d, z: -2 }]);
+        this.frames = ring.map((offset, index) => ({ at: { x: middle.x + offset.x, y: middle.y, z: middle.z + offset.z }, eye: index < eyes }));
+    }
+    fillFrame(_middle: Position) {
+        return this.attempt('fill', () => {
+            for (const frame of this.frames) {
+                if (frame.eye || !this.inv.ender_eye) continue;
+                frame.eye = true;
+                this.add('ender_eye', -1);
+            }
+        });
+    }
+    /** Spawners around: what each makes, and how many of its cells are dark. */
+    spawnerList: { at: Position; mob: string | null; dark: number }[] = [];
+    spawners(_range: number) {
+        return this.spawnerList;
+    }
+    quell(at: Position, destroy: boolean) {
+        return this.attempt(destroy ? 'break spawner' : 'light spawner', () => {
+            const index = this.spawnerList.findIndex(found => found.at.x === at.x && found.at.y === at.y && found.at.z === at.z);
+            const found = this.spawnerList[index];
+            if (!found) return;
+            if (destroy) this.spawnerList.splice(index, 1);
+            else if (this.inv.torch) {
+                this.add('torch', -Math.min(this.inv.torch, 2));
+                this.spawnerList[index] = { ...found, dark: 0 };
+            }
         });
     }
     /** Hostile mobs around; fighting or fleeing gets rid of them. */

@@ -39,6 +39,8 @@ export interface Situation {
     readonly cover?: boolean;
     /** A wall near enough to dig into, where something three blocks tall cannot follow. Only asked when one is angry. */
     readonly niche?: boolean;
+    /** The creatures a hunt under way goes after: one of them that turns on the bot is the hunt going on, not a danger to answer. */
+    readonly hunting?: readonly string[];
 }
 
 export type Response =
@@ -89,7 +91,9 @@ export function respond(situation: Situation): Response {
         const { calmedBy } = menaceOf(kind);
         return calmedBy !== undefined && (situation.worn ?? []).some(item => item.startsWith(calmedBy));
     };
-    const real = situation.threats.filter(threat => menaceOfThreat(threat).manner !== 'leave_alone' && !calm(threat.kind));
+    // Hurt, even the prey counts: the hunt gives way to the rules below.
+    const hunted = (kind: string) => situation.health >= HURT && (situation.hunting ?? []).includes(kind);
+    const real = situation.threats.filter(threat => menaceOfThreat(threat).manner !== 'leave_alone' && !calm(threat.kind) && !hunted(threat.kind));
     const coming = real.filter(threat => threat.distance <= HORIZON);
     const around = real.filter(threat => threat.distance <= ALERT);
     if (coming.length === 0) return { do: 'nothing' };

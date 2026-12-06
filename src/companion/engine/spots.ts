@@ -110,3 +110,26 @@ export function spotBeside(world: WorldView, turn: number, spared: (position: Po
     const walled = sides.find(solid) ?? sides[0]!;
     return { at: walled, clear: [walled] };
 }
+
+/** A frame of an End portal, as the world tells it: where it is, and whether an eye sits in it. */
+export interface EndFrame {
+    readonly at: Position;
+    readonly eye: boolean;
+}
+
+/** How far apart two frames of one portal can be, along x or z: from one side of the ring to the far corner of the other. */
+const RING_SPAN = 4;
+
+/**
+ * The End portal the frames nearest the bot belong to: the middle of the ring they make (at their height, where the portal
+ * opens), and how many of them still lack an eye. Null when no ring of twelve is there: a portal the game never opens.
+ * `frames` is nearest first, as the world gives them.
+ */
+export function endPortalOf(frames: readonly EndFrame[], ring: number): { readonly at: Position; readonly missing: number } | null {
+    const first = frames[0];
+    if (!first) return null;
+    const own = frames.filter(frame => frame.at.y === first.at.y && Math.abs(frame.at.x - first.at.x) <= RING_SPAN && Math.abs(frame.at.z - first.at.z) <= RING_SPAN);
+    if (own.length !== ring) return null;
+    const middle = (axis: 'x' | 'z') => Math.round(own.reduce((sum, frame) => sum + frame.at[axis], 0) / own.length);
+    return { at: { x: middle('x'), y: first.at.y, z: middle('z') }, missing: own.filter(frame => !frame.eye).length };
+}

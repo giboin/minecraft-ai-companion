@@ -2,7 +2,8 @@
 // up: the cells they name, and the kinds of blocks and animals their items can come from.
 import { cropSeenAs, kindOf } from '../crops.ts';
 import { own, type Containers, type WorldView } from '../types.ts';
-import { indexOf, sturdyTools } from './knowledge.ts';
+import { END_PORTAL, indexOf, sturdyTools } from './knowledge.ts';
+import { endPortalOf } from './spots.ts';
 import { AIR, type Atom, atoms, type Condition, dist, herdKey, key, type Knowledge, neighbours, type Pos, type State, type Stock } from './model.ts';
 
 const THREAT_RANGE = 16;
@@ -12,6 +13,11 @@ const SHORING_DEPTH = 6;
 const STATIONS = ['crafting_table', 'furnace'] as const;
 /** Containers further than this are not counted on: a walk that long is not worth a stack of logs. */
 const CONTAINER_RANGE = 512;
+/**
+ * How far the frames of an End portal are looked for: the loaded world round the bot. A stronghold's portal room lies
+ * some way from the spot the seed gives, and deep under it.
+ */
+export const FRAME_RANGE = 160;
 /** How many containers the planner is shown to store into. */
 const DEPOTS = 3;
 
@@ -36,6 +42,8 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
             start.push(...atom.blocks.filter(block => block !== AIR));
             digs ||= atom.blocks.includes(AIR);
         } else if (atom.kind === 'creatures') start.push(...(know.livestock[atom.mob] ?? []));
+        // The End is opened with eyes: what they are made of is looked for too.
+        else if (atom.kind === 'in' && atom.dimension === END_PORTAL.to) start.push(END_PORTAL.eye);
     }
     // The animals themselves, to lead or to breed.
     const herded = conditions.flatMap(atoms).flatMap(atom => (atom.kind === 'creatures' ? [atom.mob] : []));
@@ -113,6 +121,10 @@ export interface PerceptionDeps {
     readonly containers?: Containers;
     /** The portals remembered in a world (see Places.known). */
     readonly portals?: (dimension: string) => readonly Pos[];
+    /** The End portals remembered (see Places.known): those the bot opened or went through. */
+    readonly endPortals?: () => readonly Pos[];
+    /** Where the seed puts the stronghold nearest a spot of the overworld; null, or left out, without the seed tools. */
+    readonly stronghold?: (near: Pos) => Pos | null;
     /**
      * False to leave out what is seen around (blocks and animals to gather, stations): looking
      * for them is most of the cost of a perception, and a plan worked out of the bags alone does
@@ -245,9 +257,25 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         for (const known of [...(deps.portals?.(dimension) ?? [])].sort((a, b) => dist(a, at) - dist(b, at))) if (!portals.some(p => dist(p, known) <= 4)) portals.push(known);
     }
 
+    // The End: through the portal of a stronghold. The one whose frames are in the loaded world, else one opened before,
+    // else the stronghold the seed tells of, whose frame is not seen yet.
+    let endPortal: State['endPortal'] = null;
+    let stronghold: Pos | null = null;
+    if (dimension === END_PORTAL.from && all.some(atom => atom.kind === 'in' && atom.dimension === END_PORTAL.to)) {
+        const seen = endPortalOf(world.endFrames(FRAME_RANGE), END_PORTAL.frames);
+        if (seen) endPortal = world.blockAt(seen.at) === END_PORTAL.portal ? { at: seen.at, missing: 0 } : seen;
+        else {
+            const opened = [...(deps.endPortals?.() ?? [])].sort((a, b) => dist(a, at) - dist(b, at))[0];
+            if (opened) endPortal = { at: opened, missing: 0 };
+            else stronghold = deps.stronghold?.(at) ?? null;
+        }
+    }
+
     return {
         dimension,
         portals,
+        endPortal,
+        stronghold,
         at,
         wanted,
         health: world.vitals().health,

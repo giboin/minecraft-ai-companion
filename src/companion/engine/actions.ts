@@ -137,6 +137,10 @@ export function describeAction(action: Action, know: Knowledge): string {
             return `eat ${action.item}`;
         case 'cross':
             return `cross a portal to ${action.dimension.replaceAll('_', ' ')}`;
+        case 'fill':
+            return `put ${action.eyes} eye(s) of ender in the End portal`;
+        case 'delve':
+            return 'go down into the stronghold';
         case 'give':
         case 'store':
             return `${action.op} ${action.item} x${action.count}`;
@@ -170,6 +174,8 @@ export function subjectOf(action: Action, fallback: string | undefined, know: Kn
         case 'herd':
         case 'breed':
             return action.mob;
+        case 'fill':
+            return 'end portal';
         default:
             return fallback ?? 'it';
     }

@@ -19,6 +19,11 @@ import type { BrickBot, Cell } from './types.ts';
 
 /** Below this light level monsters spawn, and a player does not see: such a floor wants a torch. */
 export const DARK = 8;
+/**
+ * A spawner makes its monsters where the light of the sources around is 11 or less, whatever the sky gives: from this
+ * level on, the cell is quiet.
+ */
+export const SPAWNER_QUIET = 12;
 
 /** The light of a cell, 0 to 15 each: what comes from the sky, what comes from the light sources around. */
 export interface Light {

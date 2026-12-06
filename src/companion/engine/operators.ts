@@ -5,7 +5,7 @@
 import { cropSeenAs, kindOf } from '../crops.ts';
 import { scarceKind, whyBeyond } from '../scarce.ts';
 import { own } from '../types.ts';
-import { indexOf, sturdyTools } from './knowledge.ts';
+import { END_ARRIVAL, END_PORTAL, indexOf, sturdyTools } from './knowledge.ts';
 import {
     type Action,
     AIR,
@@ -55,6 +55,8 @@ type Of<K extends Action['op']> = Extract<Action, { op: K }>;
  * not while some of it is growing right here: then there is nothing to do but let it grow.
  */
 function soughtOnFoot(kind: string, s: State): boolean {
+    // A portal room lies deep under a stronghold: the seed says where (delve), no walk about comes upon it.
+    if (kind === END_PORTAL.frame) return false;
     const rare = scarceKind(kind);
     if (rare) return s.far === true && whyBeyond(rare, s.dimension) === undefined;
     const crop = cropSeenAs(kind);
@@ -481,21 +483,83 @@ const SCALE: Readonly<Record<string, number>> = { overworld: 1, the_nether: 8 };
 const PORTAL_REACH = 3;
 
 const cross: Operator<Of<'cross'>> = {
-    // A nether portal links the overworld and the nether, and nothing else: the End is not reached through one.
+    // A nether portal links the overworld and the nether, and nothing else: the End is reached through the portal of a
+    // stronghold, the one in sight or remembered, else the one the seed puts nearest.
     propose(need, s) {
+        if (need.kind !== 'in' || need.dimension === s.dimension) return [];
+        if (need.dimension === END_PORTAL.to) {
+            const portal = s.dimension === END_PORTAL.from ? (s.endPortal?.at ?? s.stronghold) : null;
+            return portal ? [{ op: 'cross', portal, dimension: need.dimension }] : [];
+        }
         const [portal] = s.portals;
-        if (need.kind !== 'in' || need.dimension === s.dimension || !portal) return [];
+        if (!portal) return [];
         if (SCALE[need.dimension] === undefined || SCALE[s.dimension] === undefined) return [];
         return [{ op: 'cross', portal, dimension: need.dimension }];
     },
-    needs: action => ({ requires: [{ kind: 'near', to: { pos: action.portal }, within: PORTAL_REACH }], consumes: {} }),
+    needs: action => {
+        const near: Condition = { kind: 'near', to: { pos: action.portal }, within: PORTAL_REACH };
+        // The End portal is only a way through once every eye is in its frame.
+        return { requires: action.dimension === END_PORTAL.to ? [{ kind: 'open', at: action.portal }, near] : [near], consumes: {} };
+    },
     cost: () => 3,
     apply(action, s) {
-        const scale = (SCALE[s.dimension] ?? 1) / (SCALE[action.dimension] ?? 1);
-        s.at = round({ x: s.at.x * scale, y: s.at.y, z: s.at.z * scale });
+        if (action.dimension === END_PORTAL.to) {
+            s.at = { ...END_ARRIVAL };
+            s.endPortal = null;
+            s.stronghold = null;
+        } else {
+            const scale = (SCALE[s.dimension] ?? 1) / (SCALE[action.dimension] ?? 1);
+            s.at = round({ x: s.at.x * scale, y: s.at.y, z: s.at.z * scale });
+        }
         s.dimension = action.dimension;
         // The portals known were those of the world left behind.
         s.portals = [];
+    },
+};
+
+/**
+ * An eye of ender in each frame of the End portal that has none. A frame not seen yet (the seed only tells where its
+ * stronghold is) is counted as lacking every eye: the most it can ask, so that nothing is promised short.
+ */
+const fill: Operator<Of<'fill'>> = {
+    propose(need, s) {
+        if (need.kind !== 'open') return [];
+        if (s.endPortal && key(s.endPortal.at) === key(need.at)) return s.endPortal.missing > 0 ? [{ op: 'fill', at: need.at, eyes: s.endPortal.missing }] : [];
+        if (s.stronghold && key(s.stronghold) === key(need.at)) return [{ op: 'fill', at: need.at, eyes: END_PORTAL.frames }];
+        return [];
+    },
+    needs: (action, s) => ({
+        // The frame has to be found first when only its stronghold is known.
+        requires: s.endPortal && key(s.endPortal.at) === key(action.at) ? [] : [{ kind: 'sees', what: [END_PORTAL.frame] }],
+        consumes: { [END_PORTAL.eye]: action.eyes },
+    }),
+    cost: action => 1 + action.eyes * 0.1,
+    apply(action, s) {
+        add(s, END_PORTAL.eye, -action.eyes);
+        s.endPortal = { at: action.at, missing: 0 };
+    },
+};
+
+/**
+ * The way to the stronghold the seed tells of, and down into it until its portal room is in sight. The rock between the
+ * ground and the stronghold is dug through: a pickaxe that lasts, and a few meals, as for any way down.
+ */
+const delve: Operator<Of<'delve'>> = {
+    propose(need, s) {
+        if (need.kind !== 'sees' || !need.what.includes(END_PORTAL.frame) || !s.stronghold) return [];
+        return [{ op: 'delve', at: s.stronghold }];
+    },
+    needs(_action, s, know) {
+        // One way down and no more: no makings of a spare pickaxe, as a gallery dug for ore takes along.
+        const tools = sturdyTools(indexOf(know).tools.get('stone') ?? []);
+        if (tools.length === 0) return NOTHING;
+        return { requires: [...(held(s, tools) === 0 ? [has(tools, 1)] : []), has(Object.keys(know.foods), PROVISIONS)], consumes: {} };
+    },
+    cost: (action, s) => 5 + dist(s.at, action.at) / 512,
+    apply(action, s) {
+        s.assumed.push(END_PORTAL.frame);
+        s.at = action.at;
+        s.endPortal = { at: action.at, missing: END_PORTAL.frames };
     },
 };
 
@@ -809,6 +873,8 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     consume,
     surface,
     cross,
+    fill,
+    delve,
     fight,
     flee,
     herd,

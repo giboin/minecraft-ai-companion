@@ -154,8 +154,8 @@ test('meat: any animal in sight, and a sword only when there is enough to kill',
 });
 
 test('what nothing gives is reported with the missing piece', () => {
-    const result = plan(has(['ender_pearl'], 1), state(), know);
-    assert.deepEqual(result.ok ? null : result.stuck, has(['ender_pearl'], 1));
+    const result = plan(has(['heart_of_the_sea'], 1), state(), know);
+    assert.deepEqual(result.ok ? null : result.stuck, has(['heart_of_the_sea'], 1));
 });
 
 test('building: materials first and in one go, what is in the way dug out, bottom layer before the top', () => {

@@ -101,7 +101,7 @@ test('a step that keeps failing blocks the task and drops what depended on it', 
 
 test('unsupported item is refused without a gesture', async () => {
     const { game, executor, reports } = setup();
-    await executor.submit('replace', [obtain('ender_pearl')]);
+    await executor.submit('replace', [obtain('heart_of_the_sea')]);
     await executor.settled();
     const [report] = reports();
     assert.ok(report?.outcome === 'blocked' && report.reason === 'unsupported');

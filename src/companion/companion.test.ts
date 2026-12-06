@@ -172,7 +172,7 @@ test('an invalid turn is retried once with the error, and nothing is said meanwh
 });
 
 test('refused twice: a third answer that sends no task speaks in its own words; one that still sends tasks is not believed', async () => {
-    const egg = turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'ender_pearl', count: 1 }], reply: 'On it!' });
+    const egg = turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'heart_of_the_sea', count: 1 }], reply: 'On it!' });
     const honest = setup();
     honest.model.script = [egg, egg, turn({ reply: 'I cannot get ender pearls, sorry.' })];
     await honest.companion.onPlayerMessage('louis', 'find me an ender pearl');
@@ -182,7 +182,7 @@ test('refused twice: a third answer that sends no task speaks in its own words; 
     assert.deepEqual(honest.game.calls, []);
 
     const stubborn = setup();
-    stubborn.model.script = [egg, egg, turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'ender_pearl', count: 1 }], reply: 'Found one, coming!' })];
+    stubborn.model.script = [egg, egg, turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'heart_of_the_sea', count: 1 }], reply: 'Found one, coming!' })];
     await stubborn.companion.onPlayerMessage('louis', 'find me an ender pearl');
     await until(() => stubborn.said.length > 0, 'a reply');
     assert.deepEqual(stubborn.said, ['I cannot do that.']);
@@ -192,7 +192,7 @@ test('refused twice: a third answer that sends no task speaks in its own words; 
 test('an item with no known source is refused instead of promised', async () => {
     const { model, said, companion, game } = setup();
     model.script = [
-        turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'ender_pearl', count: 1 }], reply: 'I will find one!' }),
+        turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'heart_of_the_sea', count: 1 }], reply: 'I will find one!' }),
         turn({ reply: 'I cannot get ender pearls, sorry.' }),
     ];
     await companion.onPlayerMessage('louis', 'find me an ender pearl');
@@ -358,7 +358,7 @@ test('a process that stopped before answering answers when it starts again, as m
     // Stopped after a second refusal: the last try, then the player is told.
     const refused: ChatTurn[] = [...asked, { role: 'assistant', content: '{}' }, { role: 'system', content: 'REJECTED again, nothing was said or done: no.' }];
     const late = setup(10_000, refused);
-    late.model.script = [turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'ender_pearl', count: 1 }], reply: 'Found one!' })];
+    late.model.script = [turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'heart_of_the_sea', count: 1 }], reply: 'Found one!' })];
     await until(() => late.said.length > 0, 'the last answer');
     assert.deepEqual(late.said, ['I cannot do that.']);
 

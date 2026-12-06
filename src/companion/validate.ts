@@ -2,9 +2,9 @@ import { type Family, familyNamed, resolveItem } from './items.ts';
 import { dryRun } from './engine/dry_run.ts';
 import { cropNamed, cropOfBlock, CROPS, grownAs } from './crops.ts';
 import { LIVESTOCK, type Livestock, livestockNamed, PEN_REACH, several } from './livestock.ts';
-import { knowledgeOf } from './engine/knowledge.ts';
+import { END_PORTAL, knowledgeOf } from './engine/knowledge.ts';
 import { type Obstacle, obstacleTo, scarceBehind } from './engine/obstacle.ts';
-import { all, has } from './engine/model.ts';
+import { all, type Atom, has } from './engine/model.ts';
 import { type Scarce, whyBeyond } from './scarce.ts';
 import { expand, missingParams, type PlainRequest } from './patterns/expand.ts';
 import { isChoice, isScript, type Pattern, rangeOf } from './patterns/schema.ts';
@@ -74,7 +74,17 @@ const unknownItem = (name: string, suggestions: readonly string[]): string =>
         : `"${name}" is not an item. Use the English Minecraft item id, like "stone_pickaxe".`;
 
 /** The worlds a portal leads to, by the names a player gives them. */
-const WORLDS: ReadonlyMap<string, string> = new Map([['nether', 'the_nether'], ['the_nether', 'the_nether'], ['le_nether', 'the_nether'], ['overworld', 'overworld'], ['the_overworld', 'overworld'], ['l_overworld', 'overworld']]);
+const WORLDS: ReadonlyMap<string, string> = new Map([
+    ['nether', 'the_nether'],
+    ['the_nether', 'the_nether'],
+    ['le_nether', 'the_nether'],
+    ['overworld', 'overworld'],
+    ['the_overworld', 'overworld'],
+    ['l_overworld', 'overworld'],
+    ['end', 'the_end'],
+    ['the_end', 'the_end'],
+    ['l_end', 'the_end'],
+]);
 
 // "There" is not here: it is a spot shown, the block hit (see HIT).
 const HERE = new Set(['', 'here', 'ici', 'la', 'là']);
@@ -321,6 +331,30 @@ function resolveBuild(request: Extract<TaskRequest, { type: 'build' }>, context:
         if (space.length === 0) return 'I am not in an enclosed space (a room, a cave, a tunnel), so there is nothing here to light. Light the room I dug with "at": "room", or a named place; otherwise ask the player to bring me there.';
     }
     return { type: 'build', shape, block, where, direction: request.direction, cells: null };
+}
+
+/**
+ * Why the End cannot be reached from here, and what to say instead. The End portal lies in a stronghold, which the seed
+ * tools find; it opens with an eye of ender in each of its twelve frames.
+ */
+function noWayToTheEnd(stuck: Atom, context: ValidationContext): string {
+    const { world, data } = context;
+    if (world.whereabouts().dimension !== END_PORTAL.from) return 'The End portal is in the overworld, and I am not. Send no task: tell the player I have to go back to the overworld first, and only then to the End.';
+    const atoms = stuck.kind === 'has' || stuck.kind === 'sees' ? (stuck.kind === 'has' ? stuck.items : stuck.what) : [];
+    if (stuck.kind === 'in' || (stuck.kind === 'sees' && atoms.includes(END_PORTAL.frame))) {
+        return context.seed
+            ? 'The seed shows no stronghold near enough, and I know of no End portal. Send no task: tell the player.'
+            : 'I know of no End portal: it lies in a stronghold, deep underground, which I find from the seed of the world. Send no task: tell the player they can turn the seed tools on in the interface (seed_tools, and the seed in world_seed), or bring me to the portal room.';
+    }
+    const eyes = `up to ${END_PORTAL.frames} ${END_PORTAL.eye} (one for each frame of the portal that has none, each made of blaze_powder and ender_pearl)`;
+    const obstacle = obstacleTo(stuck, world, knowledgeOf(data));
+    if (obstacle?.kind === 'scarce') {
+        const { item, where } = obstacle.rare;
+        context.searches?.offered(item);
+        return `The End portal opens with ${eyes}, and I lack ${item}, which only comes from ${where}: finding it means a long search, which can take a long time and find nothing. Send no task. Tell the player so: they can give me what I lack, or ask me to go looking for it on the way, and then ask again to go to the End.`;
+    }
+    const lacking = atoms[0] ?? stuck.kind;
+    return `The End portal opens with ${eyes}, and I have no way to get "${lacking}" from here. Send no task: tell the player what I lack, and that they can give it to me.`;
 }
 
 /** What to say of a rarity that lies where the bot is not (a world it can be sent to) or cannot go at all. */
@@ -617,9 +651,17 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             if (world !== undefined) {
                 const name = world.replaceAll('_', ' ');
                 if (context.world.whereabouts().dimension === world) return `I am already in ${name}. Send no task and say so.`;
-                const { result } = dryRun({ kind: 'in', dimension: world }, context.world, context.data, false, context.containers, context.places);
+                let { result } = dryRun({ kind: 'in', dimension: world }, context.world, context.data, false, context.containers, context.places, context.seed);
+                // What the eyes of the End portal are made of may be scarce: once the player agreed to a search for it, the way there goes looking.
+                let far = false;
+                const scarce = result.ok ? null : obstacleTo(result.stuck, context.world, knowledgeOf(context.data));
+                if (!result.ok && world === END_PORTAL.to && scarce?.kind === 'scarce' && context.searches?.agreed(scarce.rare.item)) {
+                    const searched = dryRun({ kind: 'in', dimension: world }, context.world, context.data, true, context.containers, context.places, context.seed).result;
+                    if (searched.ok) [result, far] = [searched, true];
+                }
+                if (!result.ok && world === END_PORTAL.to) return noWayToTheEnd(result.stuck, context);
                 if (!result.ok) return `I know of no portal to ${name} that I can walk to from here (none in sight, none remembered in this world). Send no task: tell the player, and offer to build one if you were taught a pattern for it, or to be shown the way.`;
-                return { type: 'travel', dimension: world };
+                return { type: 'travel', dimension: world, ...(far ? { far: true as const } : {}) };
             }
             const place = resolvePlace(request.place, context);
             return place.ok ? { type: 'goto', place: place.place } : place.error;

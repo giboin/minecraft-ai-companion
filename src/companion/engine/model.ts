@@ -76,6 +76,13 @@ export interface State {
     dimension: string;
     /** Portals known in this world, nearest first: the ones in sight and the ones remembered. Only looked up for a goal that asks for another world. */
     portals: Pos[];
+    /**
+     * The End portal of a stronghold, in sight or remembered: the middle of its frame, and how many eyes the frame still
+     * lacks (none once it is open). Only looked up for a goal that asks for the End.
+     */
+    endPortal?: { readonly at: Pos; readonly missing: number } | null;
+    /** Where the seed puts the nearest stronghold, when no End portal is known: the way to one. */
+    stronghold?: Pos | null;
 }
 
 /** A container the bot may take from: where it is, and what it held the last time it was opened. */
@@ -112,6 +119,8 @@ export type Atom =
     | { readonly kind: 'breath'; readonly min: number }
     /** The bot is in this world. */
     | { readonly kind: 'in'; readonly dimension: string }
+    /** The End portal framed around `at` is open: every eye is in its frame. */
+    | { readonly kind: 'open'; readonly at: Pos }
     /** Healthy enough, or out of reach of any hostile mob. */
     | { readonly kind: 'safe'; readonly health: number; readonly within: number }
     /** `count` of `item` handed to a player or put in a chest, counted in the ledger under `key`. */
@@ -171,6 +180,10 @@ export type Action =
     | { readonly op: 'surface' }
     /** Walk into the portal at `portal` and come out in `dimension`. */
     | { readonly op: 'cross'; readonly portal: Pos; readonly dimension: string }
+    /** Brick 4 on each frame of the End portal around `at` that has no eye yet: `eyes` of them. */
+    | { readonly op: 'fill'; readonly at: Pos; readonly eyes: number }
+    /** Go to the stronghold the seed puts at this column, and down into it until its portal room is in sight. */
+    | { readonly op: 'delve'; readonly at: Pos }
     | { readonly op: 'fight'; readonly within: number }
     | { readonly op: 'flee'; readonly distance: number }
     /** Lead grown animals of a kind to a spot, their food in hand, until `total` of them stand there. */
@@ -344,6 +357,8 @@ export function holds(c: Condition, s: State, know: Knowledge): boolean {
             return s.air >= c.min;
         case 'in':
             return s.dimension === c.dimension;
+        case 'open':
+            return s.endPortal !== undefined && s.endPortal !== null && key(s.endPortal.at) === key(c.at) && s.endPortal.missing === 0;
         case 'safe':
             return s.health >= c.health || threatsWithin(s, c.within).length === 0;
         case 'delivered':

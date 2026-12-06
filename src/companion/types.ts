@@ -128,8 +128,9 @@ type Work =
     | { readonly type: 'store'; readonly items: readonly ItemName[] | 'all'; readonly count: number | null; readonly into: string | null; readonly player: string | null }
     | { readonly type: 'come'; readonly player: string }
     | { readonly type: 'goto'; readonly place: string }
-    /** Go to another world (the nether, the overworld) through a portal. */
-    | { readonly type: 'travel'; readonly dimension: string }
+    /** Go to another world (the nether, the overworld, the End) through a portal. */
+    /** `far`: the player agreed to a long search for what the way there lacks (what the eyes of the End portal are made of). */
+    | { readonly type: 'travel'; readonly dimension: string; readonly far?: true }
     /** `at`: the spot named, when it is not where the bot stands at the time (the player's, a block they hit, coordinates). */
     | { readonly type: 'mark'; readonly place: string; readonly at?: Position }
     /**
@@ -410,6 +411,10 @@ export interface Skills {
     wear(item: ItemName, slot: 'head' | 'torso' | 'legs' | 'feet' | 'off-hand'): Promise<SkillOutcome>;
     /** Walk into the portal at this position and wait for the other world to load. */
     cross(portal: Position): Promise<SkillOutcome>;
+    /** Put an eye of ender in each frame of the End portal round this middle that has none, walking to each. */
+    fillFrame(middle: Position): Promise<SkillOutcome>;
+    /** Deal with a spawner: light the cells it spawns in until it is quiet, or break it (`destroy`). */
+    quell(at: Position, destroy: boolean): Promise<SkillOutcome>;
     /**
      * Take cover from what cannot be fought: dig in where the bot stands and close the hole
      * over its head. Fails with `unsafe` when the ground will not do.
@@ -479,6 +484,13 @@ export interface WorldView {
     struck(player: string): { readonly at: Position; readonly facing: Facing; readonly ago: number } | null;
     /** Nearest block among these within scan range, null when there is none. */
     nearestBlock(blocks: readonly BlockName[]): Position | null;
+    /** The frames of End portals within `range` blocks, nearest first, and whether an eye sits in each. */
+    endFrames(range: number): readonly { readonly at: Position; readonly eye: boolean }[];
+    /**
+     * The spawners within `range` blocks, nearest first: the creature each makes (null when the game did not say), and
+     * how many of the cells it spawns in are dark enough for it (see compositions/spawner.ts).
+     */
+    spawners(range: number): readonly { readonly at: Position; readonly mob: MobName | null; readonly dark: number }[];
     /** How many creatures of a kind stand within `within` blocks of a position (of the bot when null), grown and young. */
     creatures(mob: MobName, near: Position | null, within: number): { readonly adults: number; readonly young: number };
     /** How many hostile mobs are within this range, seen or not: what is heard through a wall. */

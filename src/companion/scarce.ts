@@ -41,8 +41,6 @@ export interface Habitat {
     readonly below?: number;
 }
 
-const NO_END = 'I cannot get to the End yet';
-
 /**
  * The blocks only the Nether has, in its ground. Written with what breaking one gives when that
  * is not the block itself. Left out: what this world has too, even seldom enough (magma, crying
@@ -144,7 +142,9 @@ export const SCARCE: readonly Scarce[] = [
     ...elsewhere(NETHER_BLOCKS, 'the Nether', 'the_nether'),
     ...elsewhere(FORTRESS_BLOCKS, 'a fortress in the Nether', 'the_nether', undefined, FORTRESS),
     ...elsewhere(BASTION_BLOCKS, 'a bastion in the Nether', 'the_nether', undefined, { structure: 'bastion_remnant' }),
-    ...elsewhere(END_BLOCKS, 'the End', 'the_end', NO_END),
+    ...elsewhere(END_BLOCKS, 'the End', 'the_end'),
+    // Out in the dark anywhere, never many at once; struck, it turns and teleports about. What eyes of ender are made of.
+    { kind: 'enderman', item: 'ender_pearl', mob: true, health: 40, where: 'the dark at night, anywhere, a few at a time' },
 ];
 
 /**

@@ -8,7 +8,7 @@ import { DARK } from '../bricks/light.ts';
 import { BUILD_LIMITS, darkFloors, type Frame, orderCells, type PlannedCell, shapeCells, spaceCells, torchCells, toWorld } from '../shapes.ts';
 import { PEN_REACH } from '../livestock.ts';
 import { CROPS } from '../crops.ts';
-import { menaceOf } from '../threats.ts';
+import { BROKEN_SPAWNERS, menaceOf } from '../threats.ts';
 import { ALERT, ARMED, HORIZON, respond, type Response, type Situation } from '../defense.ts';
 import { FAR_HOPS, habitatOf, inBiome } from '../scarce.ts';
 import { chooseSite, CLEAR_LIMIT, terrainCells } from '../site.ts';
@@ -36,13 +36,13 @@ import type {
     TaskReport,
     WorldView,
 } from '../types.ts';
-import { indexOf, knowledgeOf } from './knowledge.ts';
+import { END_PORTAL, indexOf, knowledgeOf } from './knowledge.ts';
 import { type Action, AIR, all, type Atom, atoms, type Condition, count, dist, has, held, holds, key, type Knowledge, neighbours, type Pos, type State, unmet } from './model.ts';
 import { actionKey, describeAction, keepCourse, STAYS_PUT, searchFor as lookingFor, stepInfo, subjectOf, waterFirst, withoutChurn } from './actions.ts';
-import { perceive } from './perception.ts';
+import { FRAME_RANGE, perceive } from './perception.ts';
 import { plan } from './planner.ts';
 import { nextPiece } from '../armor.ts';
-import { freeSpot, hearth, insidePortalFrame, spotBeside } from './spots.ts';
+import { endPortalOf, freeSpot, hearth, insidePortalFrame, spotBeside } from './spots.ts';
 import { blocked, type Verdict, whyStuck } from './verdict.ts';
 
 export interface EngineDeps {
@@ -101,6 +101,13 @@ const ARRIVAL_DISTANCE = 4;
 const HEADING_MIN = 60;
 /** How many times a search heads for its habitat: a spot that is not quite in the biome is not walked to for ever. */
 const MAX_HEADINGS = 3;
+/** Arrived over a stronghold: how many times its portal room is looked for while the world loads in round the bot. */
+const FRAME_LOOKS = 3;
+const FRAME_LOOK_MS = 2000;
+/** How far round the bot a spawner is dealt with: one near where it works, that it can get to. */
+const SPAWNER_RANGE = 16;
+/** How often the spawners around are looked for: a search of the blocks around, between two steps. */
+const SPAWNER_PAUSE_MS = 3000;
 /** What digging leaves in the bags and that fills a hole without falling or flowing. */
 const FILLERS = /^(cobblestone|dirt|stone|deepslate|cobbled_deepslate|granite|diorite|andesite|tuff|netherrack)$/;
 
@@ -410,8 +417,10 @@ export class Engine {
         const fiery = dimension === 'the_nether' && threats.some(threat => menaceOf(threat.kind).fiery);
         const fireproof = fiery ? world.fireResistance() === 'active' : undefined;
         const cover = fiery && !fireproof ? this.coverNear() : undefined;
-        return { health: world.vitals().health, armor, weapon, threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null, niche, ...(fireproof !== undefined ? { fireproof } : {}), ...(cover !== undefined ? { cover } : {}) };
+        return { health: world.vitals().health, armor, weapon, threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null, niche, ...(fireproof !== undefined ? { fireproof } : {}), ...(cover !== undefined ? { cover } : {}), ...(this.hunting.length > 0 ? { hunting: this.hunting } : {}) };
     }
+    /** The creatures the hunt under way goes after. */
+    private hunting: readonly string[] = [];
 
     /** Whether a cell hidden from the shooters of fire is near: a search of the cells around, so it is remembered for a moment. */
     private coverNear(): boolean {
@@ -470,7 +479,9 @@ export class Engine {
         if (!this.endangered()) {
             this.struggles = 0;
             const armed = await this.getArmed(run);
-            return armed === 'calm' ? this.dress(run) : armed;
+            if (armed !== 'calm') return armed;
+            const quelled = await this.quell(run);
+            return quelled === 'calm' ? this.dress(run) : quelled;
         }
         // Dug in: nothing else happens until it is time to come out.
         if (this.dugIn) return this.waitItOut(run);
@@ -574,14 +585,36 @@ export class Engine {
     private async cross(action: Extract<Action, { op: 'cross' }>): Promise<SkillOutcome> {
         const { world, places, skills } = this.deps;
         const from = world.whereabouts().dimension;
-        places.note?.('nether_portal', action.portal, world.whereabouts(action.portal));
+        // The End portal is remembered on this side alone: the way back from the End is not through it.
+        const end = action.dimension === END_PORTAL.to;
+        places.note?.(end ? 'end_portal' : 'nether_portal', action.portal, world.whereabouts(action.portal));
         const outcome = await skills.cross(action.portal);
         const there = world.whereabouts();
-        if (there.dimension !== from) {
+        if (there.dimension !== from && !end) {
             const arrival = world.nearestBlock(['nether_portal']);
             if (arrival) places.note?.('nether_portal', arrival, world.whereabouts(arrival));
         }
         return outcome;
+    }
+
+    /**
+     * The way to the stronghold the seed tells of: a long walk to its column, told to the player as a search's heading is.
+     * Its portal room is then in the loaded world, deep under the bot, for the frame to be filled; not there, the seed
+     * was wrong about it, and the task says so.
+     */
+    private async delve(action: Extract<Action, { op: 'delve' }>, run: Run): Promise<Verdict> {
+        const { world } = this.deps;
+        const subject = END_PORTAL.structure;
+        const here = world.position();
+        const away = Math.round(Math.hypot(action.at.x - here.x, action.at.z - here.z));
+        if (away > HEADING_MIN) this.deps.emit({ type: 'heading', what: subject, x: action.at.x, z: action.at.z, away, way: compass(action.at.x - here.x, action.at.z - here.z), source: 'seed' });
+        const arrived = await this.walkToColumn(action.at, subject, run);
+        if (arrived !== 'done') return arrived;
+        for (let look = 0; look < FRAME_LOOKS; look++) {
+            if (endPortalOf(world.endFrames(FRAME_RANGE), END_PORTAL.frames)) return 'done';
+            await this.sleep(FRAME_LOOK_MS);
+        }
+        return blocked('not_found', 'end portal');
     }
 
     /**
@@ -633,6 +666,35 @@ export class Engine {
         else if (forged === 'acted') console.log('[defense] getting armed before they come');
         return forged;
     }
+
+    /**
+     * With nothing pressing: a spawner near is dealt with, as a player does on coming upon one. Lit until nothing more
+     * comes out of it, when torches are carried; broken, for the kinds `BROKEN_SPAWNERS` names. One that could not be
+     * dealt with is left alone from then on.
+     */
+    private async quell(run: Run): Promise<'calm' | 'acted' | 'cancelled'> {
+        if (Date.now() < this.nextSpawnerLook) return 'calm';
+        const { world, skills } = this.deps;
+        const torches = (world.inventory().torch ?? 0) > 0;
+        const broken = (mob: string | null) => mob !== null && BROKEN_SPAWNERS.has(mob);
+        const spawner = world.spawners(SPAWNER_RANGE).find(found => !this.leftAlone.has(key(found.at)) && (broken(found.mob) || (found.dark > 0 && torches)));
+        // Nothing to do: not looked for again for a moment. Once one is dealt with, the next is looked for at once.
+        if (!spawner) {
+            this.nextSpawnerLook = Date.now() + SPAWNER_PAUSE_MS;
+            return 'calm';
+        }
+        const destroy = broken(spawner.mob);
+        console.log(`[spawner] ${destroy ? 'breaking' : 'lighting'} the ${spawner.mob ?? 'unknown'} spawner at ${key(spawner.at)}${destroy ? '' : `: ${spawner.dark} dark cell(s)`}`);
+        const outcome = await this.gesture(run, () => skills.quell(spawner.at, destroy), true);
+        if (!outcome) return 'cancelled';
+        // Out of torches is no reason to give it up: it is lit once some are carried again.
+        if (outcome.code && outcome.code !== 'missing_blocks') this.leftAlone.add(key(spawner.at));
+        await this.sleep(STEP_PAUSE_MS);
+        return 'acted';
+    }
+    private nextSpawnerLook = 0;
+    /** Spawners that could not be dealt with, by "x,y,z". */
+    private readonly leftAlone = new Set<string>();
 
     /**
      * Dug in, wait: until no monster is heard, for one who is armed or by day; until morning
@@ -689,8 +751,20 @@ export class Engine {
     // ---- tasks: what was asked, as a condition -----------------------------------
 
     private perceive(conditions: readonly Condition[], sight = true): State {
-        return perceive(conditions, { world: this.deps.world, know: this.know, containers: this.deps.containers, portals: dimension => this.deps.places.known?.('nether_portal', dimension) ?? [], ledger: this.ledger, placed: this.stations.map(station => station.block), stationsFromBags: this.clumsy, far: this.far, sight });
+        return perceive(conditions, { world: this.deps.world, know: this.know, containers: this.deps.containers, portals: dimension => this.deps.places.known?.('nether_portal', dimension) ?? [], endPortals: () => this.deps.places.known?.('end_portal', END_PORTAL.from) ?? [], stronghold: near => this.stronghold(near), ledger: this.ledger, placed: this.stations.map(station => station.block), stationsFromBags: this.clumsy, far: this.far, sight });
     }
+
+    /** Where the seed puts the stronghold nearest a spot of the overworld: worked out once, the strongholds do not move. */
+    private stronghold(near: Pos): Pos | null {
+        const { seed } = this.deps;
+        if (!seed) return null;
+        if (this.strongholdAt === undefined) {
+            const spot = seed.locate(END_PORTAL.structure, near, LOCATE_RADIUS, END_PORTAL.from);
+            this.strongholdAt = spot && spot.dimension === END_PORTAL.from ? { x: spot.x, y: near.y, z: spot.z } : null;
+        }
+        return this.strongholdAt;
+    }
+    private strongholdAt: Pos | null | undefined;
 
     /**
      * Perceive and plan, looking around only when the plan needs to: first from the bags and the
@@ -781,7 +855,7 @@ export class Engine {
             case 'come':
                 return this.pursue({ kind: 'near', to: { player: task.player }, within: ARRIVAL_DISTANCE }, run);
             case 'travel':
-                return this.pursue({ kind: 'in', dimension: task.dimension }, run, { subject: task.dimension.replaceAll('_', ' ') });
+                return this.pursue({ kind: 'in', dimension: task.dimension }, run, { subject: task.dimension.replaceAll('_', ' '), far: task.far === true });
             case 'goto': {
                 const target = places.get(task.place);
                 if (!target) return Promise.resolve(blocked('unknown_place', task.place));
@@ -1573,6 +1647,14 @@ export class Engine {
                 continue;
             }
 
+            // The way to a stronghold is legs of a walk, each a gesture of its own, as for a habitat.
+            if (first.op === 'delve') {
+                const went = await this.delve(first, run);
+                if (went !== 'done') return went;
+                await this.sleep(STEP_PAUSE_MS);
+                continue;
+            }
+
             const step = stepInfo(first, this.know);
             if (step) emit({ type: 'step_started', step });
             if (options.work && (first.op === 'place' || first.op === 'dig' || (first.op === 'use' && first.at !== null))) emit({ type: options.work, remaining: unmet(goal, state, this.know) });
@@ -1653,7 +1735,12 @@ export class Engine {
                 return skills.smelt(action.input, action.count, action.fuel);
             case 'hunt': {
                 const mobs = (index.hunted.get(action.item) ?? []).filter(mob => state.visible[mob] !== undefined);
-                return skills.hunt(mobs.length > 0 ? mobs : [action.mob], action.item, action.count);
+                const prey = mobs.length > 0 ? mobs : [action.mob];
+                // What is hunted is fought when it turns: a neutral one struck (an enderman) is no reason to run.
+                this.hunting = prey;
+                return skills.hunt(prey, action.item, action.count).finally(() => {
+                    this.hunting = [];
+                });
             }
             case 'explore':
                 return skills.explore(action.what, 'blocks');
@@ -1729,6 +1816,11 @@ export class Engine {
                 return skills.surface();
             case 'cross':
                 return this.cross(action);
+            case 'fill':
+                return skills.fillFrame(action.at);
+            case 'delve':
+                // Walked by the loop of the work itself (see delve): never a single gesture.
+                return Promise.resolve({ interrupted: false, log: '' });
             case 'fight':
                 return skills.fight(action.within);
             case 'flee':

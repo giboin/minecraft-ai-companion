@@ -72,6 +72,12 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     piglin: { manner: 'melee', weight: 1.5, calmedBy: 'golden_' },
 };
 
+/**
+ * Spawners that are broken rather than lit. A silverfish spawner stands on the stairs of the End portal, in a stronghold
+ * whose walls hide more of them: it is done away with, as players do. Any other spawner is lit until it is quiet.
+ */
+export const BROKEN_SPAWNERS: ReadonlySet<string> = new Set(['silverfish']);
+
 /** The game data files these under animals, but they attack on sight: they count as hostile mobs all the same. */
 export const HOSTILE_ANYWAY: ReadonlySet<string> = new Set(['hoglin']);
 

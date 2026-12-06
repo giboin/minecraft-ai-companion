@@ -129,6 +129,9 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
                 if (!put.ok) skills.log(bot, `Could not put ${item} on: ${put.why} ${put.detail}`);
             }),
         cross: portal => act('cross', MINUTES.short, () => gestures.cross(bot, portal)),
+        // The frames may lie at the far end of a stronghold, through its rock: a long walk.
+        fillFrame: middle => act('fill', MINUTES.long, () => gestures.fillFrame(bot, middle)),
+        quell: (at, destroy) => act('quell', MINUTES.short, () => gestures.quell(bot, at, destroy)),
         shelter: () => act('shelter', MINUTES.short, () => gestures.shelter(bot)),
         unshelter: () => act('unshelter', MINUTES.short, () => gestures.unshelter(bot)),
         niche: () => act('niche', MINUTES.short, () => gestures.niche(bot)),
@@ -196,6 +199,11 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         isIdle: () => agent.isIdle(),
     };
 }
+
+/** The frames of two End portals at most: one stronghold has one. */
+const END_FRAMES = 24;
+/** Spawners told of at once: a dungeon has one, a mineshaft a few. */
+const SPAWNERS = 8;
 
 /** Lookup that asks the world once per block type, then remembers the answer. */
 function cachedLookup(bot: CompanionBot, range: number): BlockLookup {
@@ -328,6 +336,22 @@ export function createWorldView(agent: AgentHandle): WorldView {
             const ids = blocks.flatMap(name => bot.registry.blocksByName[name]?.id ?? []);
             const [nearest] = bot.findBlocks({ matching: ids, maxDistance: gestures.SCAN_RANGE, count: 1 });
             return nearest ? { x: nearest.x, y: nearest.y, z: nearest.z } : null;
+        },
+        endFrames(range) {
+            const id = bot.registry.blocksByName.end_portal_frame?.id;
+            if (id === undefined) return [];
+            return bot.findBlocks({ matching: id, maxDistance: range, count: END_FRAMES }).map(at => ({ at: { x: at.x, y: at.y, z: at.z }, eye: String(bot.blockAt(at)?.getProperties().eye) === 'true' }));
+        },
+        spawners(range) {
+            const id = bot.registry.blocksByName.spawner?.id;
+            if (id === undefined) return [];
+            return bot.findBlocks({ matching: id, maxDistance: range, count: SPAWNERS }).map(at => {
+                // What it makes is in its block entity, which the game sends with the chunk so that the client can show it spinning.
+                const data = bot.blockAt(at)?.blockEntity as { SpawnData?: { entity?: { id?: unknown } } } | undefined;
+                const named = data?.SpawnData?.entity?.id;
+                const position = { x: at.x, y: at.y, z: at.z };
+                return { at: position, mob: typeof named === 'string' ? named.replace(/^minecraft:/, '') : null, dark: gestures.darkCells(bot, position).length };
+            });
         },
         creatures(mob, near, within) {
             const found = gestures.creaturesNear(bot, mob, near, within);
