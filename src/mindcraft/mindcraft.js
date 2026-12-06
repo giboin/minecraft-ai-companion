@@ -2,7 +2,7 @@ import { createMindServer, registerAgent, numStateListeners } from './mindserver
 import { AgentProcess } from '../process/agent_process.js';
 import { getServer, UNPLAYED_VERSION } from './mcserver.js';
 import open from 'open';
-import { savedAgents } from './saved_agents.ts';
+import { savedAgents, markPlayed } from './saved_agents.ts';
 
 let mindserver;
 let connected = false;
@@ -29,7 +29,8 @@ export async function init(host_public=false, port=8080, auto_open_ui=true) {
     }
 }
 
-export async function createAgent(settings) {
+// saved: made by a client, so kept in bots/ (saved_agents.ts); an agent of a profile file is not
+export async function createAgent(settings, saved = false) {
     if (!settings.profile.name) {
         console.error('Agent name is required in profile');
         return {
@@ -41,7 +42,7 @@ export async function createAgent(settings) {
     let agent_name = settings.profile.name;
     const agentIndex = agent_count++;
     const viewer_port = 3000 + agentIndex;
-    registerAgent(settings, viewer_port);
+    registerAgent(settings, viewer_port, saved);
     let load_memory = settings.load_memory || false;
     let init_message = settings.init_message || null;
 
@@ -62,7 +63,7 @@ export async function createAgent(settings) {
         }
 
         const agentProcess = new AgentProcess(agent_name, mindserver_port);
-        stopOthers(agent_name);
+        playAlone(agent_name);
         agentProcess.start(load_memory, init_message, agentIndex);
         agent_processes[settings.profile.name] = agentProcess;
     } catch (error) {
@@ -94,16 +95,17 @@ export function getAgentProcess(agentName) {
 }
 
 // One companion plays at a time: two in the same world do not answer the player. Every start goes through here,
-// so a client only has to start the one it wants.
-function stopOthers(agentName) {
+// so a client only has to start the one it wants. Which one plays is kept, for a world joined after a restart.
+function playAlone(agentName) {
     for (const name in agent_processes) {
         if (name !== agentName) agent_processes[name].stop();
     }
+    markPlayed(agentName);
 }
 
 export function startAgent(agentName) {
     if (agent_processes[agentName]) {
-        stopOthers(agentName);
+        playAlone(agentName);
         agent_processes[agentName].forceRestart();
     }
     else {

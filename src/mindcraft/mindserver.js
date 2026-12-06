@@ -160,7 +160,7 @@ export function createMindServer(host_public = false, port = 8080) {
                     agent.setSettings({ ...agent.settings, host: server.host, port: server.port, minecraft_version: server.version });
                 }
                 // started again whether it runs or not: it reads its settings when it starts
-                mindcraft.startAgent(names.find(name => agent_connections[name].in_game) ?? names[0]);
+                mindcraft.startAgent(playingAgent()[0]);
                 callback({ success: true, error: null });
             } catch (error) {
                 callback({ success: false, error: error.message });
@@ -239,7 +239,8 @@ export function createMindServer(host_public = false, port = 8080) {
         socket.on('set-agent-settings', (agentName, settings) => {
             const agent = agent_connections[agentName];
             if (agent) {
-                agent.setSettings(settings);
+                // the agent is the one the event names: settings a client read before a rename keep the old name
+                agent.setSettings({ ...settings, profile: { ...settings.profile, name: agentName } });
                 // A stopped agent has no socket: it reads its settings when it starts.
                 agent.socket?.emit('restart-agent');
             }
@@ -349,8 +350,7 @@ async function createAgent(settings) {
     settings.profile = { ...structuredClone(settings_spec.profile.default), ...settings.profile };
     // The agents play one world (join-world moves them all): a new one goes where the others are, not to the
     // port of the spec, which a world opened to LAN again has long left.
-    const companions = Object.values(agent_connections);
-    const world = (companions.find(agent => agent.in_game) ?? companions[0])?.settings;
+    const world = playingAgent()[1]?.settings;
     if (world) {
         settings.host = world.host;
         settings.port = world.port;
@@ -360,18 +360,24 @@ async function createAgent(settings) {
     const refusal = nameRefusal(name, [...Object.keys(agent_connections), ...busy_names]);
     if (refusal) return refusal;
     busy_names.add(name);
-    const returned = await mindcraft.createAgent(settings).finally(() => busy_names.delete(name));
+    const returned = await mindcraft.createAgent(settings, true).finally(() => busy_names.delete(name));
     if (!returned.success && agent_connections[name]) {
         mindcraft.destroyAgent(name);
         delete agent_connections[name];
+        // a join-world during the creation saved it already
+        forgetAgent(name);
     }
-    // saved as soon as it is made: the MindServer may stop before the agent plays
-    if (returned.success) {
-        agent_connections[name].saved = true;
-        saveAgent(agent_connections[name].settings);
-    }
+    // saved as soon as it is made: the MindServer may stop before the agent plays. A client may have removed it
+    // while the world was looked for.
+    if (returned.success && agent_connections[name]) saveAgent(agent_connections[name].settings);
     agentsStatusUpdate();
     return { success: returned.success, error: returned.error };
+}
+
+// The agent in game, else the first: the agents a restart brought back come with the one that played last first.
+function playingAgent() {
+    const agents = Object.entries(agent_connections);
+    return agents.find(([, agent]) => agent.in_game) ?? agents[0] ?? [];
 }
 
 // The agent leaves the game and comes back under its new name, with its settings and its memory.

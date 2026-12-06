@@ -72,6 +72,12 @@ export class AgentProcess {
     }
 
     stop() {
+        // A stop asked during a restart wins: without this, the old process starts again once it exits, and plays
+        // beside the agent that stopped it (one companion at a time).
+        if (this.restarting) {
+            this.process.off('exit', this.restartAfterExit);
+            this.restarting = false;
+        }
         if (!this.running) return;
         this.process.kill('SIGINT');
     }
@@ -97,13 +103,15 @@ export class AgentProcess {
                 console.warn(`Agent ${this.name} did not stop in time. It might be stuck.`);
             }, 5000); // 5 seconds to exit
 
-            this.process.once('exit', () => {
+            this.restartAfterExit = () => {
                  clearTimeout(restartTimeout);
                  this.restarting = false;
                  console.log(`Stopped hanging agent ${this.name}. Now restarting.`);
                  this.start(true, 'Agent process restarted.', this.count_id);
-            });
-            this.stop(); // sends SIGINT
+            };
+            this.process.once('exit', this.restartAfterExit);
+            this.process.once('exit', () => clearTimeout(restartTimeout));
+            this.process.kill('SIGINT');
         } else {
              this.start(true, 'Agent process restarted.', this.count_id);
         }

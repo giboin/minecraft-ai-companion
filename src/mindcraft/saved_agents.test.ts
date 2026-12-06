@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readdirSync } from 'fs';
 import { tmpdir } from 'os';
 import path from 'path';
-import { saveAgent, forgetAgent, savedAgents } from './saved_agents.ts';
+import { saveAgent, forgetAgent, savedAgents, markPlayed } from './saved_agents.ts';
 import { moveBotFolder } from './agent_name.ts';
 
 const andy = { host: '127.0.0.1', port: 55916, profile: { name: 'andy', persona: 'kind' } };
@@ -12,6 +12,27 @@ test('a saved agent comes back with its settings', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'bots-'));
     saveAgent(andy, root);
     assert.deepEqual(savedAgents(root), [andy]);
+});
+
+test('a change of settings replaces the saved ones', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'bots-'));
+    saveAgent(andy, root);
+    saveAgent({ ...andy, port: 60000 }, root);
+    assert.equal(savedAgents(root)[0].port, 60000);
+});
+
+test('a name that is not a player name saves nothing outside bots', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'bots-'));
+    saveAgent({ profile: { name: '../outside' } }, path.join(root, 'bots'));
+    assert.deepEqual(readdirSync(root), []);
+});
+
+test('the agent that played last comes back first', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'bots-'));
+    saveAgent(andy, root);
+    saveAgent({ profile: { name: 'max' } }, root);
+    markPlayed('max', root);
+    assert.deepEqual(savedAgents(root).map(settings => settings.profile.name), ['max', 'andy']);
 });
 
 test('a removed agent does not come back, and its memory stays', () => {
