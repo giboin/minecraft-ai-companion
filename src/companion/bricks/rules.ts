@@ -464,12 +464,36 @@ const WATER_REACH = 4;
  * beside it, which may not be tilled yet while the rest of the field is.
  */
 const fieldWater = (bot: BrickBot, at: Vec3): boolean => {
-    if (nameAt(bot, at) !== 'water') return false;
-    for (let dx = -WATER_REACH; dx <= WATER_REACH; dx++) {
-        for (let dz = -WATER_REACH; dz <= WATER_REACH; dz++) if (nameAt(bot, at.offset(dx, 0, dz)) === 'farmland') return true;
+    const memory = fieldMemoryOf(bot);
+    const key = `${at.x},${at.y},${at.z}`;
+    const known = memory.cells.get(key);
+    if (known !== undefined) return known;
+    let field = false;
+    if (nameAt(bot, at) === 'water') {
+        for (let dx = -WATER_REACH; dx <= WATER_REACH && !field; dx++) {
+            for (let dz = -WATER_REACH; dz <= WATER_REACH && !field; dz++) field = nameAt(bot, at.offset(dx, 0, dz)) === 'farmland';
+        }
     }
-    return false;
+    memory.cells.set(key, field);
+    return field;
 };
+
+/**
+ * What was found of the water of fields, kept a moment: a search for a way across a lake asks the same cells again and
+ * again, each a reading of eighty blocks, and once held the process up for seconds while a drowned struck. A field
+ * tilled within that moment is not worth those seconds.
+ */
+const FIELD_MEMORY_MS = 1000;
+const fieldMemories = new WeakMap<BrickBot, { at: number; cells: Map<string, boolean> }>();
+function fieldMemoryOf(bot: BrickBot): { at: number; cells: Map<string, boolean> } {
+    const now = Date.now();
+    let memory = fieldMemories.get(bot);
+    if (!memory || now - memory.at > FIELD_MEMORY_MS) {
+        memory = { at: now, cells: new Map() };
+        fieldMemories.set(bot, memory);
+    }
+    return memory;
+}
 
 /** The moves of the path-finder that end with a jump or a fall, and the cell they land on. */
 const LANDING_MOVES = ['getMoveJumpUp', 'getMoveDropDown', 'getMoveDown', 'getMoveUp'] as const;

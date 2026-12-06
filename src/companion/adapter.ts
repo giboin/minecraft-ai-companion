@@ -204,6 +204,13 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
 const END_FRAMES = 24;
 /** Spawners told of at once: a dungeon has one, a mineshaft a few. */
 const SPAWNERS = 8;
+/**
+ * How long a sweep for End portal frames is taken as the answer. A sweep that wide reads thousands of sections and is
+ * asked on every perception of a way to the End: half a second each time, while a drowned struck. The frames never
+ * move, so where they are is kept long, their eyes read again each time; that there are none, a moment.
+ */
+const FRAMES_KEPT_MS = 60_000;
+const NO_FRAMES_KEPT_MS = 5_000;
 
 /** Lookup that asks the world once per block type, then remembers the answer. */
 function cachedLookup(bot: CompanionBot, range: number): BlockLookup {
@@ -276,6 +283,7 @@ export function createWorldView(agent: AgentHandle): WorldView {
     const { bot } = agent;
     let sight: { at: string; until: number; value: Surroundings } | null = null;
     const hits = watchHits(bot);
+    let framesSwept: { at: number; from: Vec3; dimension: string; range: number; cells: Vec3[] } | undefined;
     return {
         // Main inventory and hotbar only: worn armor is not something to craft with or hand over.
         inventory(): Inventory {
@@ -340,7 +348,16 @@ export function createWorldView(agent: AgentHandle): WorldView {
         endFrames(range) {
             const id = bot.registry.blocksByName.end_portal_frame?.id;
             if (id === undefined) return [];
-            return bot.findBlocks({ matching: id, maxDistance: range, count: END_FRAMES }).map(at => ({ at: { x: at.x, y: at.y, z: at.z }, eye: String(bot.blockAt(at)?.getProperties().eye) === 'true' }));
+            const here = bot.entity.position;
+            const dimension = gestures.dimensionOf(bot);
+            const kept = framesSwept;
+            const fresh = kept && kept.dimension === dimension && kept.range >= range && Date.now() - kept.at < (kept.cells.length > 0 ? FRAMES_KEPT_MS : NO_FRAMES_KEPT_MS) && here.distanceTo(kept.from) < range / 4;
+            const cells = fresh ? kept.cells : bot.findBlocks({ matching: id, maxDistance: range, count: END_FRAMES });
+            if (!fresh) framesSwept = { at: Date.now(), from: here.clone(), dimension, range, cells };
+            return cells.flatMap(at => {
+                const block = bot.blockAt(at);
+                return block?.name === 'end_portal_frame' && at.distanceTo(here) <= range ? [{ at: { x: at.x, y: at.y, z: at.z }, eye: String(block.getProperties().eye) === 'true' }] : [];
+            });
         },
         spawners(range) {
             const id = bot.registry.blocksByName.spawner?.id;
