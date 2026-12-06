@@ -13,7 +13,9 @@ when you read or change a file that they cover.
   version) and the bot in the app: build again after a change of the bot.
   `scripts/bundle-bot.sh` of the repo tells what the bot needs: change the
   content of the bundle there. The app starts `main.js` with no agent on a
-  free port, and the bot writes `bots/` in the data folder of the app. To
+  free port, and the bot writes `bots/` in the data folder of the app. The
+  bot keeps there the agents that the app made, and gives them back at the
+  next start: the app does not keep a list of agents. To
   use a known port (`scripts/ask.ts --port`), build with
   `--dart-define=MIND_SERVER_PORT=<port>`.
 - **other systems** The Linux and Windows builds take Node and

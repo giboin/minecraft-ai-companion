@@ -29,8 +29,9 @@ export async function init(host_public=false, port=8080, auto_open_ui=true) {
     }
 }
 
-// saved: made by a client, so kept in bots/ (saved_agents.ts); an agent of a profile file is not
-export async function createAgent(settings, saved = false) {
+// byClient: kept in bots/ (saved_agents.ts), and it plays alone. The profile files of the command line are where
+// their agents come from, and they all play: a player may set several companions on purpose.
+export async function createAgent(settings, byClient = false) {
     if (!settings.profile.name) {
         console.error('Agent name is required in profile');
         return {
@@ -42,7 +43,7 @@ export async function createAgent(settings, saved = false) {
     let agent_name = settings.profile.name;
     const agentIndex = agent_count++;
     const viewer_port = 3000 + agentIndex;
-    registerAgent(settings, viewer_port, saved);
+    registerAgent(settings, viewer_port, byClient);
     let load_memory = settings.load_memory || false;
     let init_message = settings.init_message || null;
 
@@ -63,7 +64,7 @@ export async function createAgent(settings, saved = false) {
         }
 
         const agentProcess = new AgentProcess(agent_name, mindserver_port);
-        playAlone(agent_name);
+        if (byClient) playAlone(agent_name);
         agentProcess.start(load_memory, init_message, agentIndex);
         agent_processes[settings.profile.name] = agentProcess;
     } catch (error) {
@@ -94,8 +95,8 @@ export function getAgentProcess(agentName) {
     return agent_processes[agentName];
 }
 
-// One companion plays at a time: two in the same world do not answer the player. Every start goes through here,
-// so a client only has to start the one it wants. Which one plays is kept, for a world joined after a restart.
+// One companion plays at a time when a client starts it: two in the same world do not answer the player. Every start
+// of a client goes through here, so a client only has to start the one it wants. Which one plays is kept, for a world joined after a restart.
 function playAlone(agentName) {
     for (const name in agent_processes) {
         if (name !== agentName) agent_processes[name].stop();

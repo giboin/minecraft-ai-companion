@@ -141,6 +141,8 @@ own project: its own `.claude/`, its own checks with `melos run check`, nothing 
 - Bot memory: `bots/<name>/memory.json` is Mindcraft's LLM-written conversation summary, reloaded on every
   agent restart. `bots/<name>/companion.json` holds facts, places, the task journal (the last outcomes
   are shown to the LLM), the queue and the blocks the bot owns. Delete them, with the bot stopped, for a clean slate.
+  `bots/<name>/agent.json` is the settings of an agent a client made: it comes back, stopped, at each start of the
+  MindServer (`saved_agents.ts`). The clean slate keeps it; `destroy-agent` deletes it.
 - `node_modules/mineflayer` carries local fixes (window resync between crafts, the bot's own breath only, the sprint action the server understands),
   kept in `patches/mineflayer+4.39.0.patch`; `prismarine-physics` carries the fast swim (sprint in water, pitch-driven
   dive and climb) in `patches/prismarine-physics+1.11.1.patch`. After changing a file there, run `npx patch-package mineflayer`
