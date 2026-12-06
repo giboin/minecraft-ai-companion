@@ -33,7 +33,7 @@
         "name": "App: update goldens",
         "type": "dart",
         "request": "launch",
-        "program": "${file}",
+        "program": "${workspaceFolder}/mindmine/apps/mindmine_app/test",
         "args": [
           "--update-goldens"
         ],
