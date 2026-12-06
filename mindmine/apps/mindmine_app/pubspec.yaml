@@ -23,6 +23,7 @@ dependencies:
   http: ^1.6.0
   init: ^1.0.0
   intl: ^0.20.2
+  marionette_flutter: ^0.7.0
   mindmine_theme:
     path: ../../packages/mindmine_theme
   mmkv: ^2.4.2

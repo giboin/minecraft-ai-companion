@@ -1,9 +1,11 @@
 import 'dart:io';
 
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:marionette_flutter/marionette_flutter.dart';
 import 'package:mindmine/app/config/local_model_config.dart';
 import 'package:mindmine/app/config/mind_server_config.dart';
 import 'package:mindmine/app/view/app_starter.dart';
@@ -33,6 +35,7 @@ Future<int> _findFreePort() async {
 }
 
 void bootstrap() {
+  if (kDebugMode) MarionetteBinding.ensureInitialized();
   runApp(const AppStarter(initializeApp: _initializeApp));
 }
 
