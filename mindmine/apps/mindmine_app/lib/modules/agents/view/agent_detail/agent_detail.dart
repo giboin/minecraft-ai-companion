@@ -13,9 +13,10 @@ const _statsFlex = 10;
 const _inventoryFlex = 13;
 
 class AgentDetail extends ConsumerWidget {
-  const AgentDetail({required this.agent, super.key});
+  const AgentDetail({required this.agent, required this.onRenamed, super.key});
 
   final Agent agent;
+  final ValueChanged<String> onRenamed;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -34,7 +35,7 @@ class AgentDetail extends ConsumerWidget {
       crossAxisAlignment: .stretch,
       spacing: theme.spacing.s4,
       children: [
-        AgentDetailHeader(agent: agent),
+        AgentDetailHeader(agent: agent, onRenamed: onRenamed),
         AgentActivityPanel(agent: agent, activity: state?.activity),
         LayoutBuilder(
           builder: (_, constraints) =>

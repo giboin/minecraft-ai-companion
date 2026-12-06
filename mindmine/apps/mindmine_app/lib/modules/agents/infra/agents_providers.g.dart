@@ -9,53 +9,6 @@ part of 'agents_providers.dart';
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
 
-@ProviderFor(profileFileReader)
-final profileFileReaderProvider = ProfileFileReaderProvider._();
-
-final class ProfileFileReaderProvider
-    extends
-        $FunctionalProvider<
-          ProfileFileReader,
-          ProfileFileReader,
-          ProfileFileReader
-        >
-    with $Provider<ProfileFileReader> {
-  ProfileFileReaderProvider._()
-    : super(
-        from: null,
-        argument: null,
-        retry: null,
-        name: r'profileFileReaderProvider',
-        isAutoDispose: true,
-        dependencies: null,
-        $allTransitiveDependencies: null,
-      );
-
-  @override
-  String debugGetCreateSourceHash() => _$profileFileReaderHash();
-
-  @$internal
-  @override
-  $ProviderElement<ProfileFileReader> $createElement(
-    $ProviderPointer pointer,
-  ) => $ProviderElement(pointer);
-
-  @override
-  ProfileFileReader create(Ref ref) {
-    return profileFileReader(ref);
-  }
-
-  /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(ProfileFileReader value) {
-    return $ProviderOverride(
-      origin: this,
-      providerOverride: $SyncValueProvider<ProfileFileReader>(value),
-    );
-  }
-}
-
-String _$profileFileReaderHash() => r'9f7263dc7cf5406d7ec5cbea61d681476f73dc98';
-
 @ProviderFor(agents)
 final agentsProvider = AgentsProvider._();
 
@@ -351,13 +304,11 @@ final agentSettingsProvider = AgentSettingsFamily._();
 final class AgentSettingsProvider
     extends
         $FunctionalProvider<
-          AsyncValue<Map<String, dynamic>>,
-          Map<String, dynamic>,
-          FutureOr<Map<String, dynamic>>
+          AsyncValue<AgentSettings>,
+          AgentSettings,
+          FutureOr<AgentSettings>
         >
-    with
-        $FutureModifier<Map<String, dynamic>>,
-        $FutureProvider<Map<String, dynamic>> {
+    with $FutureModifier<AgentSettings>, $FutureProvider<AgentSettings> {
   AgentSettingsProvider._({
     required AgentSettingsFamily super.from,
     required String super.argument,
@@ -381,12 +332,12 @@ final class AgentSettingsProvider
 
   @$internal
   @override
-  $FutureProviderElement<Map<String, dynamic>> $createElement(
+  $FutureProviderElement<AgentSettings> $createElement(
     $ProviderPointer pointer,
   ) => $FutureProviderElement(pointer);
 
   @override
-  FutureOr<Map<String, dynamic>> create(Ref ref) {
+  FutureOr<AgentSettings> create(Ref ref) {
     final argument = this.argument as String;
     return agentSettings(ref, argument);
   }
@@ -402,10 +353,10 @@ final class AgentSettingsProvider
   }
 }
 
-String _$agentSettingsHash() => r'2e6a82c6682dab47e0bf20bcf9ec756ea82f1d1f';
+String _$agentSettingsHash() => r'54e897aefbbb3ea5caaf8d2a96a0688214be21ba';
 
 final class AgentSettingsFamily extends $Family
-    with $FunctionalFamilyOverride<FutureOr<Map<String, dynamic>>, String> {
+    with $FunctionalFamilyOverride<FutureOr<AgentSettings>, String> {
   AgentSettingsFamily._()
     : super(
         retry: null,

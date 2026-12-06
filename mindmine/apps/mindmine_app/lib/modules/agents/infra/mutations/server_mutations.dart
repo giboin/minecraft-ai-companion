@@ -2,9 +2,10 @@ import 'dart:async';
 
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter_riverpod/experimental/mutation.dart';
-import 'package:mindmine/modules/agents/domain/models/agent_creation.dart';
-import 'package:mindmine/modules/agents/domain/models/profile_pick.dart';
+import 'package:mindmine/modules/agents/domain/models/agent_reply.dart';
+import 'package:mindmine/modules/agents/infra/adapters/agent_reply_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/game_world_adapter.dart';
+import 'package:mindmine/modules/agents/infra/adapters/profile_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/setting_spec_adapter.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 
@@ -18,8 +19,9 @@ enum ServerCommand {
 }
 
 final serverCommandMutation = Mutation<void>();
-final createAgentMutation = Mutation<AgentCreation>();
-final joinWorldMutation = Mutation<AgentCreation>();
+final createAgentMutation = Mutation<AgentReply>();
+final joinWorldMutation = Mutation<AgentReply>();
+final renameAgentMutation = Mutation<AgentReply>();
 
 Future<void> runServerCommand(MutationTarget target, ServerCommand command) {
   return serverCommandMutation.run(target, (tsx) async {
@@ -28,52 +30,67 @@ Future<void> runServerCommand(MutationTarget target, ServerCommand command) {
 }
 
 // ignore: mindmine_lints/avoid_comments, a workaround
-// A server that stops before its answer gives no refusal: the view shows
-// one all the same.
-Future<AgentCreation> _requestAgent(
+// A server that stops before its answer gives no reply: the view shows a
+// refusal all the same.
+Future<AgentReply> _requestReply(
   MutationTransaction tsx,
   String event,
-  Map<String, dynamic> settings,
+  IList<Object> arguments,
 ) async {
   final service = tsx.get(mindServerServiceProvider);
   if (!service.isConnected) return const .refused(refusalReason: null);
   try {
-    final response = await service.request(event, [settings].lock);
-
-    return switch (response) {
-      {'success': true} => const .created(),
-      {'error': final String error} => .refused(refusalReason: error),
-      _ => const .refused(refusalReason: null),
-    };
+    return adaptAgentReply(await service.request(event, arguments));
   } on TimeoutException {
     return const .refused(refusalReason: null);
   }
 }
 
-Future<AgentCreation> runCreateAgent(
+Future<AgentReply> runCreateAgent(
   MutationTarget target, {
   required Map<String, dynamic> settings,
-  required PickedProfile? profile,
+  required String name,
+  required String persona,
 }) {
   return createAgentMutation.run(
     target,
-    (tsx) => _requestAgent(tsx, 'create-agent', {
-      ...settings,
-      profileSettingKey: ?profile?.json,
-    }),
+    (tsx) => _requestReply(
+      tsx,
+      'create-agent',
+      [
+        {
+          ...settings,
+          profileSettingKey: buildNewProfile(name: name, persona: persona),
+        },
+      ].lock,
+    ),
   );
 }
 
-Future<AgentCreation> runJoinWorld(
+Future<AgentReply> runRenameAgent(
+  MutationTarget target, {
+  required String agentName,
+  required String newName,
+}) {
+  return renameAgentMutation.run(
+    target,
+    (tsx) => _requestReply(tsx, 'rename-agent', [agentName, newName].lock),
+  );
+}
+
+Future<AgentReply> runJoinWorld(
   MutationTarget target, {
   required String host,
   required int port,
 }) {
   return joinWorldMutation.run(
     target,
-    (tsx) => _requestAgent(tsx, 'join-world', {
-      worldHostKey: host,
-      worldPortKey: port,
-    }),
+    (tsx) => _requestReply(
+      tsx,
+      'join-world',
+      [
+        {worldHostKey: host, worldPortKey: port},
+      ].lock,
+    ),
   );
 }

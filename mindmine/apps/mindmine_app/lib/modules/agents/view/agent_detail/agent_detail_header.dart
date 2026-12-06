@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/agents/domain/models/agent.dart';
 import 'package:mindmine/modules/agents/infra/mutations/agent_mutations.dart';
+import 'package:mindmine/modules/agents/view/agent_detail/agent_name_editor.dart';
 import 'package:mindmine/modules/agents/view/agent_presence_style.dart';
 import 'package:mindmine/modules/agents/view/confirm_dialog.dart';
 import 'package:mindmine/modules/agents/view/route_opener.dart';
@@ -15,9 +16,14 @@ const _pillAlpha = 0.14;
 const _pillBorderAlpha = 0.25;
 
 class AgentDetailHeader extends ConsumerWidget {
-  const AgentDetailHeader({required this.agent, super.key});
+  const AgentDetailHeader({
+    required this.agent,
+    required this.onRenamed,
+    super.key,
+  });
 
   final Agent agent;
+  final ValueChanged<String> onRenamed;
 
   void _run(WidgetRef ref, AgentCommand command) =>
       unawaited(runAgentCommand(ref, command: command, agentName: agent.name));
@@ -55,11 +61,9 @@ class AgentDetailHeader extends ConsumerWidget {
           mainAxisSize: .min,
           children: [
             Flexible(
-              child: Text(
-                agentName,
-                style: theme.textStyles.headline(),
-                maxLines: 1,
-                overflow: .ellipsis,
+              child: AgentNameEditor(
+                agentName: agentName,
+                onRenamed: onRenamed,
               ),
             ),
             const AppGap.g3(),

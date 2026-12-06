@@ -1,13 +1,13 @@
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mindmine/modules/agents/domain/models/agent_creation.dart';
-import 'package:mindmine/modules/agents/domain/models/profile_pick.dart';
+import 'package:mindmine/modules/agents/domain/models/agent_reply.dart';
 import 'package:mindmine/modules/agents/infra/mutations/server_mutations.dart';
 
 import '../../../../helpers/mocks.dart';
 import '../../../../helpers/provider_container.dart';
 
-const _profile = PickedProfile(name: 'andy', json: {'name': 'andy'});
+FakeMindServerService _serverAnswering(String event, Object response) =>
+    FakeMindServerService(responses: IMap({event: response}));
 
 void main() {
   group('runServerCommand', () {
@@ -26,20 +26,17 @@ void main() {
   });
 
   group('runCreateAgent', () {
-    test('sends the settings with the profile', () async {
-      final server = FakeMindServerService(
-        responses: const IMapConst({
-          'create-agent': {'success': true},
-        }),
-      );
+    test('sends the settings with the name and the persona', () async {
+      final server = _serverAnswering('create-agent', {'success': true});
 
       final creation = await runCreateAgent(
         buildContainerOf(server),
         settings: const {'port': 25565},
-        profile: _profile,
+        name: 'max',
+        persona: ' A quiet companion. ',
       );
 
-      expect(creation, equals(const AgentCreation.created()));
+      expect(creation, equals(const AgentReply.accepted()));
       expect(
         server.emittedEvents,
         equals([
@@ -47,7 +44,30 @@ void main() {
             'create-agent',
             {
               'port': 25565,
-              'profile': {'name': 'andy'},
+              'profile': {'name': 'max', 'persona': 'A quiet companion.'},
+            },
+          ],
+        ]),
+      );
+    });
+
+    test('leaves an empty persona to the server', () async {
+      final server = _serverAnswering('create-agent', {'success': true});
+
+      await runCreateAgent(
+        buildContainerOf(server),
+        settings: const {},
+        name: 'max',
+        persona: '',
+      );
+
+      expect(
+        server.emittedEvents,
+        equals([
+          [
+            'create-agent',
+            {
+              'profile': {'name': 'max'},
             },
           ],
         ]),
@@ -55,42 +75,72 @@ void main() {
     });
 
     test('gives the reason of a refusal of the server', () async {
-      final server = FakeMindServerService(
-        responses: const IMapConst({
-          'create-agent': {'success': false, 'error': 'Agent already exists'},
-        }),
-      );
+      final server = _serverAnswering('create-agent', {
+        'success': false,
+        'error': 'Spawn failed',
+      });
 
       final creation = await runCreateAgent(
         buildContainerOf(server),
         settings: const {},
-        profile: _profile,
+        name: 'max',
+        persona: '',
       );
 
       expect(
         creation,
-        equals(
-          const AgentCreation.refused(refusalReason: 'Agent already exists'),
-        ),
+        equals(const AgentReply.refused(refusalReason: 'Spawn failed')),
       );
+    });
+  });
+
+  group('runRenameAgent', () {
+    test('sends the old and the new name', () async {
+      final server = _serverAnswering('rename-agent', {'success': true});
+
+      final renaming = await runRenameAgent(
+        buildContainerOf(server),
+        agentName: 'andy',
+        newName: 'max',
+      );
+
+      expect(renaming, equals(const AgentReply.accepted()));
+      expect(
+        server.emittedEvents,
+        equals([
+          ['rename-agent', 'andy', 'max'],
+        ]),
+      );
+    });
+
+    test('gives a name refusal of the server', () async {
+      final server = _serverAnswering('rename-agent', {
+        'success': false,
+        'reason': 'name_invalid',
+        'error': 'A name has 3 to 16 letters, digits or underscores.',
+      });
+
+      final renaming = await runRenameAgent(
+        buildContainerOf(server),
+        agentName: 'andy',
+        newName: 'a b',
+      );
+
+      expect(renaming.nameRefusal, equals(NameRefusal.invalid));
     });
   });
 
   group('runJoinWorld', () {
     test('sends the address of the world', () async {
-      final server = FakeMindServerService(
-        responses: const IMapConst({
-          'join-world': {'success': true},
-        }),
-      );
+      final server = _serverAnswering('join-world', {'success': true});
 
-      final creation = await runJoinWorld(
+      final join = await runJoinWorld(
         buildContainerOf(server),
         host: '127.0.0.1',
         port: 55916,
       );
 
-      expect(creation, equals(const AgentCreation.created()));
+      expect(join, equals(const AgentReply.accepted()));
       expect(
         server.emittedEvents,
         equals([
@@ -101,48 +151,17 @@ void main() {
         ]),
       );
     });
-  });
 
-  group('runCreateAgent with no profile', () {
-    test('sends the settings only', () async {
-      final server = FakeMindServerService(
-        responses: const IMapConst({
-          'create-agent': {'success': true},
-        }),
-      );
-
-      await runCreateAgent(
-        buildContainerOf(server),
-        settings: const {'port': 25565},
-        profile: null,
-      );
-
-      expect(
-        server.emittedEvents,
-        equals([
-          [
-            'create-agent',
-            {'port': 25565},
-          ],
-        ]),
-      );
-    });
-  });
-
-  group('runJoinWorld with no server', () {
-    test('gives a refusal', () async {
+    test('gives a refusal with no server', () async {
       final server = FakeMindServerService(isConnected: false);
 
-      final creation = await runJoinWorld(
+      final join = await runJoinWorld(
         buildContainerOf(server),
         host: '127.0.0.1',
         port: 55916,
       );
 
-      expect(
-        creation,
-        equals(const AgentCreation.refused(refusalReason: null)),
-      );
+      expect(join, equals(const AgentReply.refused(refusalReason: null)));
     });
   });
 }

@@ -249,30 +249,9 @@
     "@createAgentTitle": {
         "description": "Title of the agent creation dialog"
     },
-    "createAgentHint": "Renseignez les réglages. Choisissez un profil pour remplacer le profil par défaut.",
+    "createAgentHint": "Donnez-lui un nom et une personnalité. Les autres réglages ont une valeur par défaut.",
     "@createAgentHint": {
         "description": "Hint of the agent creation dialog"
-    },
-    "profileNotPicked": "Profil : par défaut",
-    "@profileNotPicked": {
-        "description": "Profile status"
-    },
-    "profilePicked": "Profil : {name}",
-    "@profilePicked": {
-        "description": "Profile status",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
-    "profileInvalid": "Le profil n'est pas un objet JSON.",
-    "@profileInvalid": {
-        "description": "Error of the profile file"
-    },
-    "pickProfile": "Choisir un profil",
-    "@pickProfile": {
-        "description": "Button that opens the file dialog"
     },
     "createAgent": "Créer le bot",
     "@createAgent": {
@@ -302,10 +281,6 @@
     "settingsLoadError": "Le MindServer n'a pas donné les réglages.",
     "@settingsLoadError": {
         "description": "Error of a settings dialog"
-    },
-    "profileWithoutName": "sans nom",
-    "@profileWithoutName": {
-        "description": "Name shown for a profile that has no name"
     },
     "agentCreationRefused": "Le MindServer n'a pas créé le bot.",
     "@agentCreationRefused": {
@@ -551,5 +526,68 @@
     "welcomeTitle": "Bienvenue dans MindMine",
     "welcomeHint": "Trois choses à préparer avant que votre bot entre en jeu.",
     "setupStepServer": "Serveur",
-    "setupStepServerHint": "Le serveur des bots démarre tout seul quand le modèle est prêt."
+    "setupStepServerHint": "Le serveur des bots démarre tout seul quand le modèle est prêt.",
+    "profileName": "Nom",
+    "@profileName": {
+        "description": "Label of the name field of a new agent"
+    },
+    "profileNameHint": "Le nom du bot dans le jeu et dans MindMine.",
+    "@profileNameHint": {
+        "description": "Help of the name field of a new agent"
+    },
+    "persona": "Personnalité",
+    "@persona": {
+        "description": "Label of the persona field of an agent"
+    },
+    "personaHint": "Comment le bot parle et se comporte. Vide : la personnalité par défaut.",
+    "@personaHint": {
+        "description": "Help of the persona field of an agent"
+    },
+    "personaExample": "Un compagnon calme qui parle peu.",
+    "@personaExample": {
+        "description": "Example in the empty persona field"
+    },
+    "advancedSettings": "Réglages avancés",
+    "@advancedSettings": {
+        "description": "Button that shows or hides the settings of the MindServer"
+    },
+    "nameInvalid": "Un nom a de 3 à 16 lettres, chiffres ou tirets bas.",
+    "@nameInvalid": {
+        "description": "Error of a name that the game refuses"
+    },
+    "nameTaken": "Un bot s'appelle déjà {name}.",
+    "@nameTaken": {
+        "description": "Error of a name that another agent has",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "renameOf": "Modifier le nom de {name}",
+    "@renameOf": {
+        "description": "Label of the button that changes the name of an agent",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "renameField": "Nouveau nom de {name}",
+    "@renameField": {
+        "description": "Label of the field of the new name of an agent",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "renameHint": "Valider pour redémarrer le bot avec son nouveau nom. Pour le jeu, c'est un autre joueur : il repart du point d'apparition, sans son inventaire.",
+    "@renameHint": {
+        "description": "Help under the field of the new name of an agent"
+    },
+    "agentRenameRefused": "Le MindServer n'a pas renommé le bot.",
+    "@agentRenameRefused": {
+        "description": "Error when the server refuses a new name with no reason"
+    }
 }

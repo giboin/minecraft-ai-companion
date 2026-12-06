@@ -1,5 +1,6 @@
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mindmine/modules/agents/domain/models/agent_settings.dart';
 import 'package:mindmine/modules/agents/infra/agents_providers.dart';
 
 import '../../../helpers/agent_fixtures.dart';
@@ -86,7 +87,12 @@ void main() {
 
       expect(
         await container.read(agentSettingsProvider('andy').future),
-        equals(andySettingsJson),
+        equals(
+          const AgentSettings(
+            values: andySettingsJson,
+            persona: 'A cheerful companion.',
+          ),
+        ),
       );
     });
   });

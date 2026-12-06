@@ -25,6 +25,19 @@ extension on WidgetTester {
     return server;
   }
 
+  Future<void> enterPort(String port) async {
+    await tap(find.text(l10n.advancedSettings));
+    await pumpAndSettle();
+    await enterText(
+      find.descendant(
+        of: find.byKey(const ValueKey('port')),
+        matching: find.byType(TextField),
+      ),
+      port,
+    );
+    await pump();
+  }
+
   bool isEnabled(String buttonLabel) =>
       widget<ButtonStyleButton>(
         find.ancestor(
@@ -71,14 +84,7 @@ void main() {
     ) async {
       final server = await tester.pumpAgentSettingsDialog(variant);
 
-      await tester.enterText(
-        find.descendant(
-          of: find.byKey(const ValueKey('port')),
-          matching: find.byType(TextField),
-        ),
-        '25565',
-      );
-      await tester.pump();
+      await tester.enterPort('25565');
       await tester.tap(find.text(tester.l10n.applyAndRestart));
       await tester.pumpAndSettle();
 
@@ -93,8 +99,36 @@ void main() {
               'port': 25565,
               'load_memory': true,
               'only_chat_with': <Object?>[],
-              'profile': {'name': 'andy'},
+              'profile': {'name': 'andy', 'persona': 'A cheerful companion.'},
             },
+          ],
+        ]),
+      );
+    });
+
+    testAdaptiveWidgets('applies a new persona', (tester, variant) async {
+      final server = await tester.pumpAgentSettingsDialog(variant);
+      expect(find.text('A cheerful companion.'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'A cheerful companion.'),
+        'A quiet companion.',
+      );
+      await tester.pump();
+      expect(find.text(tester.l10n.settingsChangedCount(1)), findsOneWidget);
+      await tester.tap(find.text(tester.l10n.applyAndRestart));
+      await tester.pumpAndSettle();
+
+      expect(
+        server.emittedEvents,
+        equals([
+          [
+            'set-agent-settings',
+            'andy',
+            containsPair('profile', {
+              'name': 'andy',
+              'persona': 'A quiet companion.',
+            }),
           ],
         ]),
       );
@@ -106,14 +140,7 @@ void main() {
     ) async {
       await tester.pumpAgentSettingsDialog(variant);
 
-      await tester.enterText(
-        find.descendant(
-          of: find.byKey(const ValueKey('port')),
-          matching: find.byType(TextField),
-        ),
-        '25565',
-      );
-      await tester.pump();
+      await tester.enterPort('25565');
       await tester.tap(find.text(tester.l10n.discardChanges));
       await tester.pump();
 

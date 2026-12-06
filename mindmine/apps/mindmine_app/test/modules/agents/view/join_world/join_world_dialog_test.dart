@@ -2,12 +2,12 @@ import 'package:adaptive_test/adaptive_test.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mindmine/modules/agents/view/join_world_dialog.dart';
+import 'package:mindmine/modules/agents/view/join_world/join_world_dialog.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 
-import '../../../helpers/mocks.dart';
-import '../../../helpers/pump_app.dart';
-import '../../../helpers/tester_localizations.dart';
+import '../../../../helpers/mocks.dart';
+import '../../../../helpers/pump_app.dart';
+import '../../../../helpers/tester_localizations.dart';
 
 const _world = {
   'host': '127.0.0.1',

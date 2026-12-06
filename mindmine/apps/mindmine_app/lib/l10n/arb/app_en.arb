@@ -47,18 +47,13 @@
     "cancel": "Cancel",
     "close": "Close",
     "createAgentTitle": "Create bot",
-    "createAgentHint": "Set the settings. Select a profile to replace the default profile.",
-    "profileNotPicked": "Profile: default",
-    "profilePicked": "Profile: {name}",
-    "profileInvalid": "The profile is not a JSON object.",
-    "pickProfile": "Select Profile",
+    "createAgentHint": "Give it a name and a personality. The other settings have a default value.",
     "createAgent": "Create bot",
     "agentSettingsTitle": "{name} Settings",
     "agentSettingsHint": "Change the settings. Then apply them to restart the bot.",
     "discardChanges": "Discard Changes",
     "applyAndRestart": "Apply & Restart",
     "settingsLoadError": "The MindServer did not give the settings.",
-    "profileWithoutName": "no name",
     "agentCreationRefused": "The MindServer did not create the bot.",
     "modelSetupTitle": "Local model",
     "@modelSetupTitle": {
@@ -300,5 +295,68 @@
     "welcomeTitle": "Welcome to MindMine",
     "welcomeHint": "Three things to prepare before your bot joins the game.",
     "setupStepServer": "Server",
-    "setupStepServerHint": "The server of the bots starts by itself when the model is ready."
+    "setupStepServerHint": "The server of the bots starts by itself when the model is ready.",
+    "profileName": "Name",
+    "@profileName": {
+        "description": "Label of the name field of a new agent"
+    },
+    "profileNameHint": "The name of the bot in the game and in MindMine.",
+    "@profileNameHint": {
+        "description": "Help of the name field of a new agent"
+    },
+    "persona": "Personality",
+    "@persona": {
+        "description": "Label of the persona field of an agent"
+    },
+    "personaHint": "How the bot talks and behaves. Empty: the default personality.",
+    "@personaHint": {
+        "description": "Help of the persona field of an agent"
+    },
+    "personaExample": "A calm companion who talks little.",
+    "@personaExample": {
+        "description": "Example in the empty persona field"
+    },
+    "advancedSettings": "Advanced settings",
+    "@advancedSettings": {
+        "description": "Button that shows or hides the settings of the MindServer"
+    },
+    "nameInvalid": "A name has 3 to 16 letters, digits or underscores.",
+    "@nameInvalid": {
+        "description": "Error of a name that the game refuses"
+    },
+    "nameTaken": "A bot is already named {name}.",
+    "@nameTaken": {
+        "description": "Error of a name that another agent has",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "renameOf": "Change the name of {name}",
+    "@renameOf": {
+        "description": "Label of the button that changes the name of an agent",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "renameField": "New name of {name}",
+    "@renameField": {
+        "description": "Label of the field of the new name of an agent",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "renameHint": "Press Enter to restart the bot with its new name. For the game it is another player: it starts again at the spawn point, with no inventory.",
+    "@renameHint": {
+        "description": "Help under the field of the new name of an agent"
+    },
+    "agentRenameRefused": "The MindServer did not rename the bot.",
+    "@agentRenameRefused": {
+        "description": "Error when the server refuses a new name with no reason"
+    }
 }

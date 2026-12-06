@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import * as mindcraft from './mindcraft.js';
 import { findServers, getServer as findWorld, OLDEST_VERSION } from './mcserver.js';
 import { readFileSync } from 'fs';
+import { nameRefusal, moveBotFolder } from './agent_name.ts';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Mindserver is:
@@ -20,6 +21,8 @@ let io;
 let server;
 const agent_connections = {};
 const agent_listeners = [];
+// The names of the agents that are being created or renamed: a second request on one of them waits for the first.
+const busy_names = new Set();
 
 // One scan of the ports at a time, shared by the clients that ask while it runs.
 const LOCAL_HOST = '127.0.0.1';
@@ -168,6 +171,13 @@ export function createMindServer(host_public = false, port = 8080) {
             } catch (error) {
                 callback({ worlds: [], error: String(error) });
             }
+        });
+
+        socket.on('rename-agent', async (agentName, newName, callback) => {
+            const reply = await renameAgent(agentName, newName);
+            // the answer first: the client that asked follows the agent to its new name before the list changes
+            callback(reply);
+            agentsStatusUpdate();
         });
 
         socket.on('get-settings', (agentName, callback) => {
@@ -329,21 +339,47 @@ async function createAgent(settings) {
             delete settings[key];
         }
     }
-    const name = settings.profile?.name;
-    if (!name) {
-        console.error('Agent name is required in profile');
-        return { success: false, error: 'Agent name is required in profile' };
-    }
-    if (name in agent_connections) {
-        return { success: false, error: 'Agent already exists' };
-    }
-    const returned = await mindcraft.createAgent(settings);
+    // a client may give only what the player chose (a name, a persona): the rest of the profile is the default one
+    settings.profile = { ...structuredClone(settings_spec.profile.default), ...settings.profile };
+    const name = settings.profile.name;
+    const refusal = nameRefusal(name, [...Object.keys(agent_connections), ...busy_names]);
+    if (refusal) return refusal;
+    busy_names.add(name);
+    const returned = await mindcraft.createAgent(settings).finally(() => busy_names.delete(name));
     if (!returned.success && agent_connections[name]) {
         mindcraft.destroyAgent(name);
         delete agent_connections[name];
     }
     agentsStatusUpdate();
     return { success: returned.success, error: returned.error };
+}
+
+// The agent leaves the game and comes back under its new name, with its settings and its memory.
+async function renameAgent(oldName, newName) {
+    const agent = agent_connections[oldName];
+    if (!agent) return { success: false, reason: 'not_found', error: `Agent '${oldName}' not found.` };
+    if (newName === oldName) return { success: true, error: null };
+    if (busy_names.has(oldName)) return { success: false, error: `${oldName} is starting or being renamed.` };
+    const others = [...Object.keys(agent_connections), ...busy_names].filter(name => name !== oldName);
+    const refusal = nameRefusal(newName, others);
+    if (refusal) return refusal;
+    busy_names.add(oldName).add(newName);
+    try {
+        await mindcraft.renameAgent(oldName, newName, () => {
+            moveBotFolder(oldName, newName);
+            delete agent_connections[oldName];
+            agent.settings = { ...agent.settings, profile: { ...agent.settings.profile, name: newName } };
+            agent.in_game = false;
+            agent.socket = null;
+            agent_connections[newName] = agent;
+        });
+    } catch (error) {
+        return { success: false, error: error.message };
+    } finally {
+        busy_names.delete(oldName);
+        busy_names.delete(newName);
+    }
+    return { success: true, error: null };
 }
 
 function agentsStatusUpdate(socket) {

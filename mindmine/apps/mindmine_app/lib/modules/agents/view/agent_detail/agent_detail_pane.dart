@@ -3,7 +3,7 @@ import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/agents/domain/models/agent.dart';
 import 'package:mindmine/modules/agents/view/agent_detail/agent_detail.dart';
 import 'package:mindmine/modules/agents/view/agent_detail/agent_message_bar.dart';
-import 'package:mindmine/modules/agents/view/join_world_button.dart';
+import 'package:mindmine/modules/agents/view/join_world/join_world_button.dart';
 import 'package:mindmine/shared/view/title_bar_inset.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
@@ -11,11 +11,13 @@ class AgentDetailPane extends StatelessWidget {
   const AgentDetailPane({
     required this.agent,
     required this.leading,
+    required this.onAgentRenamed,
     super.key,
   });
 
   final Agent? agent;
   final Widget? leading;
+  final ValueChanged<String> onAgentRenamed;
 
   @override
   Widget build(BuildContext context) {
@@ -65,7 +67,11 @@ class AgentDetailPane extends StatelessWidget {
                       ),
                     )
                   else
-                    AgentDetail(key: ValueKey(agent.name), agent: agent),
+                    AgentDetail(
+                      key: ValueKey(agent.name),
+                      agent: agent,
+                      onRenamed: onAgentRenamed,
+                    ),
                 ],
               ),
             ),

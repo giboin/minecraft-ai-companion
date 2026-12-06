@@ -5,11 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/experimental/mutation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mindmine/l10n/l10n.dart';
-import 'package:mindmine/modules/agents/domain/models/agent_creation.dart';
+import 'package:mindmine/modules/agents/domain/models/agent_reply.dart';
 import 'package:mindmine/modules/agents/domain/models/game_world.dart';
 import 'package:mindmine/modules/agents/infra/agents_providers.dart';
 import 'package:mindmine/modules/agents/infra/mutations/server_mutations.dart';
-import 'package:mindmine/modules/agents/view/join_world_address_form.dart';
+import 'package:mindmine/modules/agents/view/join_world/join_world_address_form.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/settings_dialog_frame.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
@@ -23,7 +23,7 @@ class JoinWorldDialog extends ConsumerWidget {
     int port,
   ) async {
     final join = await runJoinWorld(ref, host: host, port: port);
-    if (join.isCreated && context.mounted) Navigator.of(context).pop();
+    if (join.isAccepted && context.mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -36,7 +36,7 @@ class JoinWorldDialog extends ConsumerWidget {
     final (isJoining, error) = switch (creation) {
       MutationPending() => (true, null),
       MutationSuccess(
-        value: AgentCreation(isCreated: false, :final refusalReason),
+        value: AgentReply(isAccepted: false, :final refusalReason),
       ) =>
         (false, refusalReason ?? l10n.agentCreationRefused),
       MutationIdle() || MutationSuccess() || MutationError() => (false, null),

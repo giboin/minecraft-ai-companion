@@ -1,15 +1,32 @@
-import 'dart:convert';
+import 'package:mindmine/modules/agents/domain/models/agent_settings.dart';
+import 'package:mindmine/modules/agents/infra/adapters/setting_spec_adapter.dart';
 
-import 'package:mindmine/modules/agents/domain/models/profile_pick.dart';
+const _nameKey = 'name';
+const personaKey = 'persona';
 
-ProfilePick adaptProfilePick(String text) {
-  try {
-    final json = jsonDecode(text);
-    if (json is! Map<String, dynamic>) return const InvalidProfile();
-    final name = json['name'];
+Map<String, dynamic> buildNewProfile({
+  required String name,
+  required String persona,
+}) => {_nameKey: name, personaKey: ?_personaOrNull(persona)};
 
-    return PickedProfile(name: name is String ? name : null, json: json);
-  } on FormatException {
-    return const InvalidProfile();
-  }
+Map<String, dynamic> buildChangedProfile(
+  AgentSettings savedSettings, {
+  required String persona,
+}) {
+  final savedProfile = switch (savedSettings.values[profileSettingKey]) {
+    final Map<String, dynamic> profile => profile,
+    _ => const <String, dynamic>{},
+  };
+
+  return {
+    for (final entry in savedProfile.entries)
+      if (entry.key != personaKey) entry.key: entry.value,
+    personaKey: ?_personaOrNull(persona),
+  };
+}
+
+String? _personaOrNull(String persona) {
+  final trimmed = persona.trim();
+
+  return trimmed.isEmpty ? null : trimmed;
 }

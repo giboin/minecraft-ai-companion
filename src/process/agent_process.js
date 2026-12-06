@@ -76,6 +76,16 @@ export class AgentProcess {
         this.process.kill('SIGINT');
     }
 
+    // Resolves once the process is gone, with whether it was running: a rename moves the memory of the agent,
+    // which a living process still writes.
+    stopAndWait() {
+        if (!this.running || !this.process || this.process.exitCode !== null) return Promise.resolve(false);
+        return new Promise((resolve) => {
+            this.process.once('exit', () => resolve(true));
+            this.stop();
+        });
+    }
+
     forceRestart() {
         // Asked twice before the first stop ended (two clients, a button pressed again): one restart, not two agents.
         if (this.restarting) return;

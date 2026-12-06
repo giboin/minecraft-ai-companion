@@ -1,8 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mindmine/modules/agents/domain/models/agent_settings.dart';
 import 'package:mindmine/modules/agents/infra/mutations/agent_mutations.dart';
 
 import '../../../../helpers/agent_fixtures.dart';
 import '../../../../helpers/provider_container.dart';
+
+const _andySettings = AgentSettings(
+  values: andySettingsJson,
+  persona: 'A cheerful companion.',
+);
 
 void main() {
   group('runAgentCommand', () {
@@ -103,14 +109,15 @@ void main() {
   });
 
   group('runApplyAgentSettings', () {
-    test('sends the settings with the saved profile of the agent', () async {
+    test('sends the settings with the saved profile and the persona', () async {
       final server = buildFakeMindServerService();
 
       await runApplyAgentSettings(
         buildContainerOf(server),
         agentName: 'andy',
-        savedSettings: andySettingsJson,
+        savedSettings: _andySettings,
         settings: const {'port': 25565},
+        persona: ' A quiet companion. ',
       );
 
       expect(
@@ -121,6 +128,31 @@ void main() {
             'andy',
             {
               'port': 25565,
+              'profile': {'name': 'andy', 'persona': 'A quiet companion.'},
+            },
+          ],
+        ]),
+      );
+    });
+
+    test('drops an empty persona for the default one', () async {
+      final server = buildFakeMindServerService();
+
+      await runApplyAgentSettings(
+        buildContainerOf(server),
+        agentName: 'andy',
+        savedSettings: _andySettings,
+        settings: const {},
+        persona: '  ',
+      );
+
+      expect(
+        server.emittedEvents,
+        equals([
+          [
+            'set-agent-settings',
+            'andy',
+            {
               'profile': {'name': 'andy'},
             },
           ],

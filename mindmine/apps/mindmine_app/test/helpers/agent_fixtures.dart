@@ -14,7 +14,7 @@ const settingSpecsText = '''
 ''';
 
 const andySettingsJson = <String, dynamic>{
-  'profile': {'name': 'andy'},
+  'profile': {'name': 'andy', 'persona': 'A cheerful companion.'},
   'host': '127.0.0.1',
   'port': 55916,
   'load_memory': true,
@@ -65,7 +65,16 @@ FakeMindServerService buildFakeMindServerService({bool isConnected = true}) =>
       texts: const IMapConst({'/settings_spec.json': settingSpecsText}),
       responses: const IMapConst({
         'get-settings': {'settings': andySettingsJson},
-        'create-agent': {'success': false, 'error': 'Agent already exists'},
+        'create-agent': {
+          'success': false,
+          'reason': 'name_taken',
+          'error': 'An agent is already named andy.',
+        },
+        'rename-agent': {
+          'success': false,
+          'reason': 'name_taken',
+          'error': 'An agent is already named bob.',
+        },
       }),
     );
 

@@ -28,6 +28,9 @@ class AgentsScreen extends ConsumerStatefulWidget {
 class _AgentsScreenState extends ConsumerState<AgentsScreen> {
   String? _selectedAgentName;
 
+  void _selectAgent(String agentName) =>
+      setState(() => _selectedAgentName = agentName);
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -42,13 +45,18 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
       builder: (_, constraints) {
         final isWide =
             constraints.maxWidth >= sidebarWidth + _detailMinimumWidth;
+        final detailPane = AgentDetailPane(
+          agent: selectedAgent,
+          leading: isWide ? null : const AgentsDrawerBar(),
+          onAgentRenamed: _selectAgent,
+        );
         final sidebarPanel = _SidebarPanel(
           child: Builder(
             builder: (context) => AgentsSidebar(
               agents: agents,
               selectedAgentName: selectedAgent?.name,
               onAgentSelected: (agentName) {
-                setState(() => _selectedAgentName = agentName);
+                _selectAgent(agentName);
                 Scaffold.maybeOf(context)?.closeDrawer();
               },
               modelStatus: widget.modelStatus,
@@ -74,18 +82,10 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
                     crossAxisAlignment: .stretch,
                     children: [
                       SizedBox(width: sidebarWidth, child: sidebarPanel),
-                      Expanded(
-                        child: AgentDetailPane(
-                          agent: selectedAgent,
-                          leading: null,
-                        ),
-                      ),
+                      Expanded(child: detailPane),
                     ],
                   )
-                : AgentDetailPane(
-                    agent: selectedAgent,
-                    leading: const AgentsDrawerBar(),
-                  ),
+                : detailPane,
           ),
         );
       },

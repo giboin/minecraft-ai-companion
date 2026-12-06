@@ -1,7 +1,7 @@
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mindmine/modules/agents/view/join_world_dialog.dart';
+import 'package:mindmine/modules/agents/view/join_world/join_world_dialog.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/agent_settings_dialog.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/create_agent_dialog.dart';
 import 'package:mindmine/modules/bot_server/infra/bot_server_providers.dart';
@@ -98,6 +98,17 @@ final _screenStates = <String, Future<void> Function(WidgetTester tester)>{
   },
   'agent settings dialog': (tester) async {
     await tester.pumpApp(const AgentSettingsDialog(agentName: 'andy'));
+    await tester.pumpAndSettle();
+  },
+  'agent settings dialog with the advanced settings': (tester) async {
+    await tester.pumpApp(const AgentSettingsDialog(agentName: 'andy'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(tester.l10n.advancedSettings));
+    await tester.pumpAndSettle();
+  },
+  'agent name editor': (tester) async {
+    await _pumpAgents(tester);
+    await tester.tap(find.byTooltip(tester.l10n.renameOf('andy')));
     await tester.pumpAndSettle();
   },
   'model setup screen': (tester) async {

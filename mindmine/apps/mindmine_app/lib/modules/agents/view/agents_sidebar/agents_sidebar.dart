@@ -6,7 +6,7 @@ import 'package:mindmine/modules/agents/domain/models/agent.dart';
 import 'package:mindmine/modules/agents/view/agents_menu.dart';
 import 'package:mindmine/modules/agents/view/agents_sidebar/agent_list_tile.dart';
 import 'package:mindmine/modules/agents/view/agents_sidebar/sidebar_tile_label.dart';
-import 'package:mindmine/modules/agents/view/join_world_button.dart';
+import 'package:mindmine/modules/agents/view/join_world/join_world_button.dart';
 import 'package:mindmine/modules/agents/view/route_opener.dart';
 import 'package:mindmine/modules/agents/view/server_status_badge.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/create_agent_dialog.dart';

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mindmine/l10n/l10n.dart';
-import 'package:mindmine/modules/agents/view/join_world_dialog.dart';
+import 'package:mindmine/modules/agents/view/join_world/join_world_dialog.dart';
 import 'package:mindmine/modules/agents/view/route_opener.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 

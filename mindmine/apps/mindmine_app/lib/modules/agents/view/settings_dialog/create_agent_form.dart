@@ -2,20 +2,23 @@ import 'dart:async';
 
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/experimental/mutation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mindmine/l10n/l10n.dart';
-import 'package:mindmine/modules/agents/domain/models/agent_creation.dart';
-import 'package:mindmine/modules/agents/domain/models/profile_pick.dart';
+import 'package:mindmine/modules/agents/domain/models/agent_reply.dart';
 import 'package:mindmine/modules/agents/domain/models/setting_input.dart';
 import 'package:mindmine/modules/agents/domain/models/setting_spec.dart';
 import 'package:mindmine/modules/agents/domain/usecases/build_setting_inputs.dart';
 import 'package:mindmine/modules/agents/domain/usecases/parse_setting_inputs.dart';
-import 'package:mindmine/modules/agents/infra/mutations/pick_profile.dart';
 import 'package:mindmine/modules/agents/infra/mutations/server_mutations.dart';
+import 'package:mindmine/modules/agents/view/agent_reply_text.dart';
+import 'package:mindmine/modules/agents/view/settings_dialog/profile_fields.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/settings_dialog_frame.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/settings_form.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
+
+const _noName = '';
 
 class CreateAgentForm extends ConsumerStatefulWidget {
   const CreateAgentForm({required this.specs, super.key});
@@ -27,56 +30,88 @@ class CreateAgentForm extends ConsumerStatefulWidget {
 }
 
 class _CreateAgentFormState extends ConsumerState<CreateAgentForm> {
+  final _nameController = TextEditingController();
+  final _personaController = TextEditingController();
   IMap<String, SettingInput>? _editedInputs;
-  ProfilePick? _profilePick;
+  AgentReply? _refusalReply;
+  String _refusedName = _noName;
+  String _typedName = _noName;
 
-  IMap<String, SettingInput> get _defaultInputs =>
-      buildSettingInputs(widget.specs, const {});
+  late final _defaultInputs = buildSettingInputs(widget.specs, const {});
 
   IMap<String, SettingInput> get _inputs => _editedInputs ?? _defaultInputs;
 
-  Future<void> _pickProfile() async {
-    final profilePick = await runPickProfile(ref);
-    if (profilePick == null || !mounted) return;
-    setState(() => _profilePick = profilePick);
+  @override
+  void initState() {
+    super.initState();
+    _nameController.addListener(_readTypedName);
   }
 
-  Future<void> _createAgent(PickedProfile? profile) async {
+  void _readTypedName() {
+    final typedName = _nameController.text.trim();
+    if (typedName == _typedName) return;
+    setState(() => _typedName = typedName);
+  }
+
+  @override
+  void dispose() {
+    _nameController
+      ..removeListener(_readTypedName)
+      ..dispose();
+    _personaController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _createAgent() async {
+    final l10n = context.l10n;
+    final view = View.of(context);
+    final textDirection = Directionality.of(context);
+    final name = _typedName;
     final creation = await runCreateAgent(
       ref,
       settings: parseSettingInputs(widget.specs, _inputs),
-      profile: profile,
+      name: name,
+      persona: _personaController.text,
     );
-    if (creation.isCreated && mounted) Navigator.of(context).pop();
+    if (!creation.isAccepted) {
+      unawaited(
+        SemanticsService.sendAnnouncement(
+          view,
+          creation.refusalText(
+            l10n,
+            name: name,
+            unknownRefusal: l10n.agentCreationRefused,
+          ),
+          textDirection,
+        ),
+      );
+    }
+    if (!mounted) return;
+    if (creation.isAccepted) return Navigator.of(context).pop();
+    setState(() {
+      _refusalReply = creation;
+      _refusedName = name;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = context.l10n;
-    final profilePick = _profilePick;
-    final creation = ref.watch(createAgentMutation);
-    final (profile, profileStatus) = switch (profilePick) {
-      PickedProfile(:final name) => (
-        profilePick,
-        l10n.profilePicked(name ?? l10n.profileWithoutName),
-      ),
-      InvalidProfile() || null => (null, l10n.profileNotPicked),
-    };
-    final (canCreate, error) = switch ((profilePick, creation)) {
-      (InvalidProfile(), _) => (false, l10n.profileInvalid),
-      (_, MutationPending()) => (false, null),
-      (
-        _,
-        MutationSuccess(
-          value: AgentCreation(isCreated: false, :final refusalReason),
-        ),
-      ) =>
-        (true, refusalReason ?? l10n.agentCreationRefused),
-      (_, MutationIdle() || MutationSuccess() || MutationError()) => (
-        true,
-        null,
-      ),
+    final isCreating = ref.watch(createAgentMutation) is MutationPending;
+    final refusalReply = _refusalReply;
+    final refusal = refusalReply?.refusalText(
+      l10n,
+      name: _refusedName,
+      unknownRefusal: l10n.agentCreationRefused,
+    );
+    final (otherRefusal, nameRefusal) = switch ((
+      refusalReply?.nameRefusal,
+      _typedName == _refusedName,
+    )) {
+      (null, _) => (refusal, null),
+      (_, true) => (null, refusal),
+      (_, false) => (null, null),
     };
 
     return SettingsDialogFrame(
@@ -84,21 +119,26 @@ class _CreateAgentFormState extends ConsumerState<CreateAgentForm> {
       hint: l10n.createAgentHint,
       actions: [
         OutlinedButton(
-          onPressed: () => unawaited(_pickProfile()),
-          child: Text(l10n.pickProfile),
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
         ),
         FilledButton(
-          onPressed: canCreate ? () => unawaited(_createAgent(profile)) : null,
+          onPressed: _typedName.isNotEmpty && !isCreating
+              ? () => unawaited(_createAgent())
+              : null,
           child: Text(l10n.createAgent),
         ),
       ].lock,
       body: Column(
         crossAxisAlignment: .stretch,
         children: [
-          Text(profileStatus, style: theme.textStyles.bodyStrong()),
-          const AppGap.g3(),
           Expanded(
             child: SettingsForm(
+              profile: ProfileFields(
+                nameController: _nameController,
+                nameError: nameRefusal,
+                personaController: _personaController,
+              ),
               specs: widget.specs,
               inputs: _inputs,
               savedInputs: _defaultInputs,
@@ -107,10 +147,10 @@ class _CreateAgentFormState extends ConsumerState<CreateAgentForm> {
               ),
             ),
           ),
-          if (error != null) ...[
+          if (otherRefusal != null) ...[
             const AppGap.g2(),
             Text(
-              error,
+              otherRefusal,
               style: theme.textStyles.body(color: theme.colors.destructive),
             ),
           ],

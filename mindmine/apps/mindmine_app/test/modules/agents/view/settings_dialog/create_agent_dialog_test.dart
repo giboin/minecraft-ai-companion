@@ -1,7 +1,6 @@
 import 'package:adaptive_test/adaptive_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mindmine/modules/agents/infra/agents_providers.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/create_agent_dialog.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 
@@ -11,24 +10,27 @@ import '../../../../helpers/pump_app.dart';
 import '../../../../helpers/tester_localizations.dart';
 
 extension on WidgetTester {
-  Future<FakeMindServerService> pumpDialogAndPickProfile(
+  Future<FakeMindServerService> pumpCreateAgentDialog(
     WindowConfigData variant,
-    String profileText,
   ) async {
     final server = buildFakeMindServerService();
     await pumpApp(
       const CreateAgentDialog(),
       windowConfig: variant,
-      overrides: [
-        mindServerServiceProvider.overrideWithValue(server),
-        profileFileReaderProvider.overrideWithValue(() async => profileText),
-      ],
+      overrides: [mindServerServiceProvider.overrideWithValue(server)],
     );
-    await pumpAndSettle();
-    await tap(find.text(l10n.pickProfile));
     await pumpAndSettle();
 
     return server;
+  }
+
+  Future<void> enterProfile({
+    required String name,
+    required String persona,
+  }) async {
+    await enterText(find.widgetWithText(TextField, l10n.profileName), name);
+    await enterText(find.widgetWithText(TextField, l10n.persona), persona);
+    await pump();
   }
 
   bool get canCreateAgent =>
@@ -39,35 +41,35 @@ extension on WidgetTester {
 
 void main() {
   group('CreateAgentDialog', () {
-    testAdaptiveWidgets('renders the settings with the default profile', (
+    testAdaptiveWidgets('asks a name before it creates the bot', (
       tester,
       variant,
     ) async {
-      await tester.pumpApp(const CreateAgentDialog(), windowConfig: variant);
-      await tester.pumpAndSettle();
+      await tester.pumpCreateAgentDialog(variant);
 
-      expect(tester.canCreateAgent, isTrue);
+      expect(tester.canCreateAgent, isFalse);
       await tester.expectGolden<CreateAgentDialog>(variant);
     });
 
-    testAdaptiveWidgets('refuses a profile that is not a JSON object', (
+    testAdaptiveWidgets('shows the settings under the advanced settings', (
       tester,
       variant,
     ) async {
-      await tester.pumpDialogAndPickProfile(variant, '["andy"]');
+      await tester.pumpCreateAgentDialog(variant);
+      expect(find.byKey(const ValueKey('port')), findsNothing);
 
-      expect(find.text(tester.l10n.profileInvalid), findsOneWidget);
-      expect(tester.canCreateAgent, isFalse);
+      await tester.tap(find.text(tester.l10n.advancedSettings));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('port')), findsOneWidget);
     });
 
     testAdaptiveWidgets(
-      'sends the profile and shows the refusal of the server',
+      'sends the profile and shows a name refusal of the server',
       (tester, variant) async {
-        final server = await tester.pumpDialogAndPickProfile(
-          variant,
-          '{"name": "andy"}',
-        );
-        expect(find.text(tester.l10n.profilePicked('andy')), findsOneWidget);
+        final server = await tester.pumpCreateAgentDialog(variant);
+        await tester.enterProfile(name: ' andy ', persona: 'A calm bot.');
+        expect(tester.canCreateAgent, isTrue);
 
         await tester.tap(find.text(tester.l10n.createAgent).last);
         await tester.pumpAndSettle();
@@ -82,12 +84,24 @@ void main() {
                 'port': 55916,
                 'load_memory': false,
                 'only_chat_with': <Object?>[],
-                'profile': {'name': 'andy'},
+                'profile': {'name': 'andy', 'persona': 'A calm bot.'},
               },
             ]),
           ),
         );
-        expect(find.text('Agent already exists'), findsOneWidget);
+        expect(find.text(tester.l10n.nameTaken('andy')), findsOneWidget);
+
+        await tester.enterText(
+          find.widgetWithText(TextField, tester.l10n.profileName),
+          'max',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(tester.l10n.nameTaken('andy')), findsNothing);
+        await tester.enterText(
+          find.widgetWithText(TextField, tester.l10n.profileName),
+          'andy',
+        );
+        await tester.pumpAndSettle();
         await tester.expectGolden<CreateAgentDialog>(
           variant,
           suffix: 'refused',

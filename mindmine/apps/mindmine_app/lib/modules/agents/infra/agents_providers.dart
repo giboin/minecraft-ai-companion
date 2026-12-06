@@ -2,14 +2,15 @@ import 'dart:async';
 
 import 'package:async/async.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mindmine/modules/agents/domain/models/agent.dart';
+import 'package:mindmine/modules/agents/domain/models/agent_settings.dart';
 import 'package:mindmine/modules/agents/domain/models/agent_state.dart';
 import 'package:mindmine/modules/agents/domain/models/game_world.dart';
 import 'package:mindmine/modules/agents/domain/models/setting_spec.dart';
 import 'package:mindmine/modules/agents/infra/adapters/agent_adapter.dart';
+import 'package:mindmine/modules/agents/infra/adapters/agent_settings_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/agent_state_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/game_world_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/setting_spec_adapter.dart';
@@ -18,21 +19,6 @@ import 'package:mindmine/shared/services/mind_server/mind_server_service.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'agents_providers.g.dart';
-
-typedef ProfileFileReader = Future<String?> Function();
-
-@riverpod
-ProfileFileReader profileFileReader(Ref _) => _readPickedProfileFile;
-
-Future<String?> _readPickedProfileFile() async {
-  final file = await openFile(
-    acceptedTypeGroups: const [
-      XTypeGroup(label: 'JSON', extensions: ['json']),
-    ],
-  );
-
-  return file?.readAsString();
-}
 
 // ignore: mindmine_lints/avoid_comments, a workaround
 // The server sends the agents at each connection only: the provider stays
@@ -107,14 +93,12 @@ Future<IList<GameWorld>> gameWorlds(Ref ref) async {
 }
 
 @riverpod
-Future<Map<String, dynamic>> agentSettings(Ref ref, String agentName) async {
+Future<AgentSettings> agentSettings(Ref ref, String agentName) async {
   final service = ref.watch(mindServerServiceProvider);
-  final response = await service.request('get-settings', [agentName].lock);
 
-  return switch (response) {
-    {'settings': final Map<String, dynamic> settings} => settings,
-    _ => const {},
-  };
+  return adaptAgentSettings(
+    await service.request('get-settings', [agentName].lock),
+  );
 }
 
 @riverpod

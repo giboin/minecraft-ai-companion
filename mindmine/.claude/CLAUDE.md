@@ -41,8 +41,9 @@ when you read or change a file that they cover.
   commands. It makes no decision of the bot and it knows no rule of the game.
 - **one contract** The socket events and the HTTP routes of the MindServer
   are the only link. The app does not import, read or write a file of the
-  bot (`src/`, `bots/`, the profiles, `settings.js`). One exception: a
-  profile file that the player selects goes to the server as it is.
+  bot (`src/`, `bots/`, the profiles, `settings.js`). The app sends only the
+  parts of a profile that the player types (a name, a persona): the server
+  completes the rest.
 - **missing data** When the app needs a value or a command that the server
   does not give, add an event or a route to the MindServer. Do not compute
   the value in Dart and do not copy a table of the bot.

@@ -1,5 +1,7 @@
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter_riverpod/experimental/mutation.dart';
+import 'package:mindmine/modules/agents/domain/models/agent_settings.dart';
+import 'package:mindmine/modules/agents/infra/adapters/profile_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/setting_spec_adapter.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_service.dart';
@@ -86,8 +88,9 @@ void _sendAsAdministrator(
 Future<void> runApplyAgentSettings(
   MutationTarget target, {
   required String agentName,
-  required Map<String, dynamic> savedSettings,
+  required AgentSettings savedSettings,
   required Map<String, dynamic> settings,
+  required String persona,
 }) {
   return applyAgentSettingsMutation.run(target, (tsx) async {
     tsx
@@ -98,8 +101,10 @@ Future<void> runApplyAgentSettings(
             agentName,
             {
               ...settings,
-              profileSettingKey:
-                  savedSettings[profileSettingKey] ?? const <String, dynamic>{},
+              profileSettingKey: buildChangedProfile(
+                savedSettings,
+                persona: persona,
+              ),
             },
           ].lock,
         );

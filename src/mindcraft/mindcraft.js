@@ -95,6 +95,25 @@ export function stopAgent(agentName) {
     }
 }
 
+// Stops the process of the agent and gives it the new name; it starts again only if it ran.
+// Between the two, the MindServer moves the settings and the memory to the new name.
+export async function renameAgent(oldName, newName, moveAgent) {
+    const old = agent_processes[oldName];
+    const wasRunning = old ? await old.stopAndWait() : false;
+    try {
+        moveAgent();
+    } catch (error) {
+        // the memory could not move (a file still open): the agent keeps its name and plays on
+        if (wasRunning) old.start(true, null, old.count_id);
+        throw error;
+    }
+    delete agent_processes[oldName];
+    const agentProcess = new AgentProcess(newName, mindserver_port);
+    agentProcess.count_id = old?.count_id ?? agent_count++;
+    agent_processes[newName] = agentProcess;
+    if (wasRunning) agentProcess.start(true, null, agentProcess.count_id);
+}
+
 export function destroyAgent(agentName) {
     if (agent_processes[agentName]) {
         agent_processes[agentName].stop();
