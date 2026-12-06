@@ -122,15 +122,6 @@ export function familyNamed(raw: string, data: GameData): Family | undefined {
     return all.get(name) ?? all.get(name.replace(/s$/, '')) ?? all.get(name.replace(/es$/, ''));
 }
 
-/** Interchangeable variants of an item (all logs, all planks), or the item alone. */
-export function variantsOf(item: ItemName, data: GameData): readonly ItemName[] {
-    const all = groups(data);
-    for (const group of Object.values(all)) {
-        if (group.includes(item)) return group;
-    }
-    return [item];
-}
-
 function normalize(raw: string): string {
     return raw
         .trim()

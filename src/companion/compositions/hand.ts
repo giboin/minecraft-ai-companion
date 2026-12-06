@@ -2,7 +2,6 @@ import { Vec3 as Vec3Class } from 'vec3';
 import * as skills from '../../agent/library/skills.js';
 import * as bricks from '../bricks/index.ts';
 import type { BlockName, ItemName, MobName, Position } from '../types.ts';
-import type { PlannedCell } from '../shapes.ts';
 import { type CompanionBot, SCAN_RANGE, besideCell, workable, held, isLiquid, markUnreachable, nearestInSight } from './shared.ts';
 import { walk } from './sail.ts';
 import { HUNT_RANGE, nearestMob } from './hunt.ts';

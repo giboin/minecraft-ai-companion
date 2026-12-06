@@ -82,10 +82,6 @@ function addAgent(settings) {
     agent_processes[settings.profile.name] = agentProcess;
 }
 
-export function getAgentProcess(agentName) {
-    return agent_processes[agentName];
-}
-
 // One companion plays at a time when a client starts it: two in the same world do not answer the player. Every start
 // of a client goes through here, so a client only has to start the one it wants. Which one plays is kept, for a world joined after a restart.
 function playAlone(agentName) {

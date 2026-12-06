@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { containerId, itemsOf, MAX_CONTAINERS, mayTake, otherHalf, ruleFor, withOpened, withPlaced } from './chests.ts';
-import type { ContainerRecord } from './types.ts';
+import { containerId, itemsOf, MAX_CONTAINERS, mayTake, otherHalf, withOpened, withPlaced } from './chests.ts';
+import type { AccessRule, ContainerRecord, Position } from './types.ts';
 
 const at = (x: number, z: number, y = 64) => ({ x, y, z });
 const chest = (x: number, z: number, block = 'chest') => ({ block, at: at(x, z), dimension: 'overworld' });
 const nothing = new Set<string>();
+const ruleFor = (item: string | null, area: { dimension: string; at: Position; radius: number } | null, allowed: boolean): AccessRule => ({ item, area, allowed });
 
 test('open by default: everything may be taken, unless a rule says no', () => {
     assert.equal(mayTake([], true, nothing, chest(0, 0), 'diamond'), true);

@@ -3,7 +3,7 @@
 // engine does with a plan before its first action: keep to the course taken, and the orderings left.
 import type { StepInfo } from '../types.ts';
 import { indexOf } from './knowledge.ts';
-import { type Action, AIR, cellAt, type Condition, count, holds, type Knowledge, neighbours, type Pos, type State } from './model.ts';
+import { type Action, type Condition, count, holds, type Knowledge, neighbours, type Pos, type State } from './model.ts';
 import { LEFT_BY_SOMEONE, operatorOf } from './operators.ts';
 import { relevantKinds } from './perception.ts';
 

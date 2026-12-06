@@ -58,22 +58,6 @@ export function getBlockAtPosition(bot, x=0, y=0, z=0) {
 }
 
 
-export function getSurroundingBlocks(bot) {
-    /**
-     * Get the surrounding blocks from the bot's environment.
-     * @param {Bot} bot - The bot to get the block for.
-     * @returns {string[]} - A list of block results as strings.
-     * @example
-     **/
-    // Create a list of block position results that can be unpacked.
-    let res = [];
-    res.push(`Block Below: ${getBlockAtPosition(bot, 0, -1, 0).name}`);
-    res.push(`Block at Legs: ${getBlockAtPosition(bot, 0, 0, 0).name}`);
-    res.push(`Block at Head: ${getBlockAtPosition(bot, 0, 1, 0).name}`);
-
-    return res;
-}
-
 
 export function getFirstBlockAboveHead(bot, ignore_types=null, distance=32) {
      /**
@@ -214,50 +198,6 @@ export function getNearbyPlayers(bot, maxDistance) {
     return res;
 }
 
-// Helper function to get villager profession from metadata
-export function getVillagerProfession(entity) {
-    // Villager profession mapping based on metadata
-    const professions = {
-        0: 'Unemployed',
-        1: 'Armorer',
-        2: 'Butcher', 
-        3: 'Cartographer',
-        4: 'Cleric',
-        5: 'Farmer',
-        6: 'Fisherman',
-        7: 'Fletcher',
-        8: 'Leatherworker',
-        9: 'Librarian',
-        10: 'Mason',
-        11: 'Nitwit',
-        12: 'Shepherd',
-        13: 'Toolsmith',
-        14: 'Weaponsmith'
-    };
-    
-    if (entity.metadata && entity.metadata[18]) {
-        // Check if metadata[18] is an object with villagerProfession property
-        if (typeof entity.metadata[18] === 'object' && entity.metadata[18].villagerProfession !== undefined) {
-            const professionId = entity.metadata[18].villagerProfession;
-            const level = entity.metadata[18].level || 1;
-            const professionName = professions[professionId] || 'Unknown';
-            return `${professionName} L${level}`;
-        }
-        // Fallback for direct profession ID
-        else if (typeof entity.metadata[18] === 'number') {
-            const professionId = entity.metadata[18];
-            return professions[professionId] || 'Unknown';
-        }
-    }
-    
-    // If we can't determine profession but it's an adult villager
-    if (entity.metadata && entity.metadata[16] !== 1) { // Not a baby
-        return 'Adult';
-    }
-    
-    return 'Unknown';
-}
-
 
 export function getInventoryCounts(bot) {
     /**
@@ -281,32 +221,6 @@ export function getInventoryCounts(bot) {
     return inventory;
 }
 
-
-export function getCraftableItems(bot) {
-    /**
-     * Get a list of all items that can be crafted with the bot's current inventory.
-     * @param {Bot} bot - The bot to get the craftable items for.
-     * @returns {string[]} - A list of all items that can be crafted.
-     * @example
-     * let craftableItems = world.getCraftableItems(bot);
-     **/
-    let table = getNearestBlock(bot, 'crafting_table');
-    if (!table) {
-        for (const item of bot.inventory.items()) {
-            if (item != null && item.name === 'crafting_table') {
-                table = item;
-                break;
-            }
-        }
-    }
-    let res = [];
-    for (const item of mc.getAllItems()) {
-        let recipes = bot.recipesFor(item.id, null, 1, table);
-        if (recipes.length > 0)
-            res.push(item.name);
-    }
-    return res;
-}
 
 
 export function getPosition(bot) {
@@ -340,15 +254,6 @@ export function getNearbyEntityTypes(bot) {
     return found;
 }
 
-export function isEntityType(name) {
-    /**
-     * Check if a given name is a valid entity type.
-     * @param {string} name - The name of the entity type to check.
-     * @returns {boolean} - True if the name is a valid entity type, false otherwise.
-     */
-    return mc.getEntityId(name) !== null;
-}
-
 export function getNearbyPlayerNames(bot) {
     /**
      * Get a list of all nearby player names.
@@ -367,25 +272,6 @@ export function getNearbyPlayerNames(bot) {
     return found;
 }
 
-
-export function getNearbyBlockTypes(bot, distance=16) {
-    /**
-     * Get a list of all nearby block names.
-     * @param {Bot} bot - The bot to get nearby blocks for.
-     * @param {number} distance - The maximum distance to search, default 16.
-     * @returns {string[]} - A list of all nearby blocks.
-     * @example
-     * let blocks = world.getNearbyBlockTypes(bot);
-     **/
-    let blocks = getNearestBlocks(bot, null, distance);
-    let found = [];
-    for (let i = 0; i < blocks.length; i++) {
-        if (!found.includes(blocks[i].name)) {
-            found.push(blocks[i].name);
-        }
-    }
-    return found;
-}
 
 export async function isClearPath(bot, target) {
     /**

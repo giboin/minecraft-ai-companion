@@ -95,7 +95,6 @@ The app works with its defaults. To go further:
 | Other models and bot profiles | [doc/models-and-profiles.md](doc/models-and-profiles.md): hosted APIs, persona and prompts, embeddings, voice |
 | Playing on an online server | [doc/online-servers.md](doc/online-servers.md) |
 | Running the bot in Docker | [doc/docker.md](doc/docker.md) |
-| Benchmark tasks | [doc/benchmark-tasks.md](doc/benchmark-tasks.md), [minecollab.md](minecollab.md) |
 | Troubleshooting | [FAQ.md](FAQ.md) |
 
 ## How it is made

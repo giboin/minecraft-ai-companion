@@ -103,8 +103,3 @@ export function chestContents(items: Readonly<Record<string, number>>): string {
     const shown = stacks.slice(0, LISTED).map(([item, count]) => `${count} ${item.replaceAll('_', ' ')}`);
     return stacks.length > LISTED ? `${shown.join(', ')} and ${stacks.length - LISTED} more kinds` : shown.join(', ');
 }
-
-/** A rule over the containers near a spot, and/or one item. */
-export function ruleFor(item: string | null, area: { dimension: string; at: Position; radius: number } | null, allowed: boolean): AccessRule {
-    return { item, area, allowed };
-}

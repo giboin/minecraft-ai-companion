@@ -492,7 +492,4 @@ function removeListener(listener_socket) {
         listenerInterval = null;
     }
 }
-
-// Optional: export these if you need access to them from other files
-export const getIO = () => io;
 export const getServer = () => server;

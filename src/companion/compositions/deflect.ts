@@ -20,8 +20,6 @@ const STRIKE = 6;
 const AIM_FROM = 16;
 /** Who shoots which ball, among those that can be struck. */
 const SHOOTERS: Readonly<Record<string, string>> = { fireball: 'ghast' };
-/** Ticks before the same ball is struck again: a blow that landed has sent it away, one that did not is worth another. */
-const RETRY_TICKS = 4;
 /** The furthest a shooter is looked for. */
 const SHOOTER_RANGE = 100;
 /**
