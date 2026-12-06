@@ -17,7 +17,6 @@ import { Monitor } from '../companion/monitor/monitor.ts';
 import type { ProgressLines } from '../companion/progress.ts';
 import { Prompter } from '../models/prompter.js';
 import { initBot } from '../utils/mcdata.js';
-import { handleEnglishTranslation, handleTranslation } from '../utils/translator.js';
 import { ActionManager } from './action_manager.js';
 import { handleDisconnection, log, validateNameFormat } from './connection_handler.js';
 import { History } from './history.js';
@@ -320,22 +319,20 @@ export class Agent {
             await this.look(message.trim());
             return;
         }
-        // Debug commands (!obtain…) carry item ids: they must not go through the translator.
-        const text = message.trim().startsWith('!') ? message : await handleEnglishTranslation(message);
-        await this.companion.onPlayerMessage(source, text);
+        await this.companion.onPlayerMessage(source, message);
     }
 
     async openChat(message: string): Promise<void> {
         if (this.shut_up) return;
         // newlines are interpreted as separate chats, which triggers spam filters. replace them with spaces
-        const translated = (await handleTranslation(message)).trim().replaceAll('\n', ' ');
+        const line = message.trim().replaceAll('\n', ' ');
         if (settings.only_chat_with.length > 0) {
-            for (const username of settings.only_chat_with) this.bot.whisper(username, translated);
+            for (const username of settings.only_chat_with) this.bot.whisper(username, line);
             return;
         }
         if (settings.speak) speak(message, this.profile.speak_model);
-        if (settings.chat_ingame) this.bot.chat(translated);
-        sendOutputToServer(this.name, translated);
+        if (settings.chat_ingame) this.bot.chat(line);
+        sendOutputToServer(this.name, line);
     }
 
     // ---- actions -----------------------------------------------------------------

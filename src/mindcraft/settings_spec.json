@@ -19,12 +19,6 @@
         "description": "Picks up the conversation and the unfinished tasks where it left them. Off: starts with a fresh conversation. Places and notes are kept either way.",
         "default": false
     },
-    "language": {
-        "type": "string",
-        "label": "Chat language",
-        "description": "The language you talk to it in, as a code (fr, es, de...). Messages go through Google Translate. en: no translation.",
-        "default": "en"
-    },
     "only_chat_with": {
         "type": "array",
         "label": "Only listen to",
