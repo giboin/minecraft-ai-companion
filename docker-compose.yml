@@ -11,14 +11,3 @@ services:
       - 8080 # Mindserver port
     extra_hosts:
     - "host.docker.internal:host-gateway"
-
-  viaproxy: #use this service to connect to an unsupported minecraft server versions. more info: ./services/viaproxy/README.md
-    image: ghcr.io/viaversion/viaproxy:latest
-    volumes:
-      - ./services/viaproxy:/app/run
-    ports:
-      - "25568:25568"
-    profiles:
-      - viaproxy
-    stdin_open: true
-    tty: true
