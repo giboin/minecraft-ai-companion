@@ -33,6 +33,7 @@
         "name": "App: update goldens",
         "type": "dart",
         "request": "launch",
+        "program": "${file}",
         "args": [
           "--update-goldens"
         ],
