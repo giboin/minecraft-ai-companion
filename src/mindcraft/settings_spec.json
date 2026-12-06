@@ -24,7 +24,7 @@
     "port": {
         "type": "number",
         "description": "The minecraft server port to connect to. -1 for auto-detect.",
-        "default": 55916
+        "default": -1
     },
     "auth": {
         "type": "string",

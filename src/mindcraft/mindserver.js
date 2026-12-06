@@ -140,7 +140,8 @@ export function createMindServer(host_public = false, port = 8080) {
         });
 
         // One click for a player: the agents go to this world. With no agent yet, the default one is made.
-        // An agent that exists is moved: a world opened to LAN again has a new port, and the same companion.
+        // The agents that exist are moved: a world opened to LAN again has a new port, and the same companions.
+        // Only one plays (startAgent stops the others): the one in game, else the first.
         socket.on('join-world', async (world, callback) => {
             try {
                 // asked first: a world closed since it was listed is told to the player, not found out by a dying agent
@@ -153,9 +154,9 @@ export function createMindServer(host_public = false, port = 8080) {
                 for (const name of names) {
                     const agent = agent_connections[name];
                     agent.setSettings({ ...agent.settings, host: server.host, port: server.port, minecraft_version: server.version });
-                    // started again whether it runs or not: it reads its settings when it starts
-                    mindcraft.startAgent(name);
                 }
+                // started again whether it runs or not: it reads its settings when it starts
+                mindcraft.startAgent(names.find(name => agent_connections[name].in_game) ?? names[0]);
                 callback({ success: true, error: null });
             } catch (error) {
                 callback({ success: false, error: error.message });
@@ -341,6 +342,15 @@ async function createAgent(settings) {
     }
     // a client may give only what the player chose (a name, a persona): the rest of the profile is the default one
     settings.profile = { ...structuredClone(settings_spec.profile.default), ...settings.profile };
+    // The agents play one world (join-world moves them all): a new one goes where the others are, not to the
+    // port of the spec, which a world opened to LAN again has long left.
+    const companions = Object.values(agent_connections);
+    const world = (companions.find(agent => agent.in_game) ?? companions[0])?.settings;
+    if (world) {
+        settings.host = world.host;
+        settings.port = world.port;
+        settings.minecraft_version = world.minecraft_version;
+    }
     const name = settings.profile.name;
     const refusal = nameRefusal(name, [...Object.keys(agent_connections), ...busy_names]);
     if (refusal) return refusal;

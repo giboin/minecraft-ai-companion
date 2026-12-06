@@ -60,6 +60,7 @@ export async function createAgent(settings) {
         }
 
         const agentProcess = new AgentProcess(agent_name, mindserver_port);
+        stopOthers(agent_name);
         agentProcess.start(load_memory, init_message, agentIndex);
         agent_processes[settings.profile.name] = agentProcess;
     } catch (error) {
@@ -80,8 +81,17 @@ export function getAgentProcess(agentName) {
     return agent_processes[agentName];
 }
 
+// One companion plays at a time: two in the same world do not answer the player. Every start goes through here,
+// so a client only has to start the one it wants.
+function stopOthers(agentName) {
+    for (const name in agent_processes) {
+        if (name !== agentName) agent_processes[name].stop();
+    }
+}
+
 export function startAgent(agentName) {
     if (agent_processes[agentName]) {
+        stopOthers(agentName);
         agent_processes[agentName].forceRestart();
     }
     else {
