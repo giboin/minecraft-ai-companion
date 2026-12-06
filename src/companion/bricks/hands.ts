@@ -353,7 +353,7 @@ export function installHands(bot: BrickBot): void {
             await cutLoose(bot);
             // Marking time on the spot (a way the path-finder keeps trying and never takes) is given
             // up as a failed walk, so that whoever asked can try another way. Not when following or
-            // keeping away from something: standing still beside it is the point.
+            // keeping away from someone: standing still beside them is the point.
             let stalled = false;
             let mark = bot.entity.position.clone();
             let markedAt = Date.now();
@@ -363,7 +363,9 @@ export function installHands(bot: BrickBot): void {
                 markedAt = Date.now();
             };
             bot.on('diggingCompleted', dugOne);
-            const watch = /Follow|Invert/.test(kind)
+            // Away from a fixed cell is no such thing: marking time there is a walk that goes nowhere.
+            const inner = (goal as { goal?: { constructor?: { name?: string } } } | undefined)?.goal?.constructor?.name ?? '';
+            const watch = /Follow/.test(kind) || (/Invert/.test(kind) && /Follow/.test(inner))
                 ? null
                 : setInterval(() => {
                       const at = bot.entity.position;

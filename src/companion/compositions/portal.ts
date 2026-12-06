@@ -3,6 +3,8 @@ import * as bricks from '../bricks/index.ts';
 import type { FailureCode, Position } from '../types.ts';
 import { Vec3 } from 'vec3';
 import { useOnBlock } from './hand.ts';
+import { walk } from './sail.ts';
+import { staircaseBottom, tunnel } from './tunnel.ts';
 import { type CompanionBot, dimensionOf, held, wait } from './shared.ts';
 
 // ---- cross ---------------------------------------------------------------------------
@@ -82,6 +84,52 @@ const FRAME_REACH = 3;
 /** Tries on one frame before it is given up: out of reach from every side the walk found. */
 const TRIES_A_FRAME = 2;
 
+/** Stretches of a staircase at most on the way down to a portal room. */
+const MAX_STRETCHES = 16;
+/** Close enough in height to a portal room for the walk to dig its way along: no lake left over it. */
+const LEVEL_SLACK = 6;
+
+/**
+ * Get within reach of a frame deep underground. A walk first, digging as it goes; when it ends short and the frame lies
+ * well below, a staircase heads down towards it, dug from dry ground (a portal room under a lake is no rare thing), and
+ * the walk is tried again from its bottom.
+ */
+async function reach(bot: CompanionBot, frame: Position): Promise<boolean> {
+    const level = () => bot.entity.position.y <= frame.y + LEVEL_SLACK;
+    if ((await walk(bot, { cell: frame, within: 3 })).ok) return true;
+    // Once the staircase is started, the walk waits for its bottom: tried from a landing high up, it takes the shortest way
+    // it knows, back to the bottom of the lake, and the next stretch starts over from the shore.
+    // A stretch that leaves the bot where it was has seen the frame from there (the walk's turn) or can go no further.
+    for (let stretch = 0; stretch < MAX_STRETCHES && !bot.interrupt_code && !level(); stretch++) {
+        const before = bot.entity.position.clone();
+        if ((await tunnel(bot, ['end_portal_frame'], frame.y, frame)) === 'unreachable') return false;
+        if (bot.entity.position.distanceTo(before) < 1) break;
+    }
+    if (bot.interrupt_code) return false;
+    await stepAside(bot, frame);
+    return (await walk(bot, { cell: frame, within: 3 })).ok;
+}
+
+/** How far to the side of a staircase the way back past it runs: a wall of one block left between the two. */
+const ASIDE = 2;
+
+/**
+ * A staircase that went down away from the goal (away from a lake over it) leaves the goal behind: the walk there, digging
+ * its way back and down, cut under the steps and took away the way up. First a few blocks to the side, the goal's side.
+ */
+async function stepAside(bot: CompanionBot, goal: Position): Promise<void> {
+    const bottom = staircaseBottom(bot);
+    if (!bottom) return;
+    const here = bot.entity.position.floored();
+    if (Math.abs(here.x - bottom.cell.x) + Math.abs(here.z - bottom.cell.z) > 1 || Math.abs(here.y - bottom.cell.y) > 1) return;
+    const { forward } = bottom;
+    const ahead = (goal.x - here.x) * forward.x + (goal.z - here.z) * forward.z;
+    if (ahead > 0) return;
+    const right = { x: -forward.z, z: forward.x };
+    const side = (goal.x - here.x) * right.x + (goal.z - here.z) * right.z >= 0 ? right : { x: -right.x, z: -right.z };
+    await walk(bot, { cell: { x: here.x + side.x * ASIDE, y: here.y, z: here.z + side.z * ASIDE }, within: 0 });
+}
+
 /** The frames of the End portal round this middle that have no eye yet, nearest the bot first. */
 function emptyFrames(bot: CompanionBot, middle: Position): Vec3[] {
     const id = bot.registry.blocksByName.end_portal_frame?.id;
@@ -108,7 +156,9 @@ export async function fillFrame(bot: CompanionBot, middle: Position): Promise<Fa
             return undefined;
         }
         tries.set(next.toString(), (tries.get(next.toString()) ?? 0) + 1);
-        await useOnBlock(bot, 'ender_eye', { at: { x: next.x, y: next.y, z: next.z } });
+        const at = { x: next.x, y: next.y, z: next.z };
+        if (!(await reach(bot, at)) && bot.interrupt_code) return undefined;
+        await useOnBlock(bot, 'ender_eye', { at });
     }
     const left = emptyFrames(bot, middle).length;
     if (left === 0) {

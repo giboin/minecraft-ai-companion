@@ -36,6 +36,11 @@ interface Bottom {
     forward: { x: number; z: number };
 }
 const bottoms = new WeakMap<CompanionBot, Bottom>();
+
+/** The bottom of the staircase dug last and the way it went down, if there is one: the way back up, not to be dug under. */
+export function staircaseBottom(bot: CompanionBot): Bottom | undefined {
+    return bottoms.get(bot);
+}
 /** How far from the old staircase going back down it beats digging a new one. */
 const BOTTOM_REACH = 48;
 
@@ -77,14 +82,22 @@ async function dropRubble(bot: CompanionBot): Promise<void> {
 /** What a missing step is made of: the rubble a dig leaves in the bags. */
 const FILLERS = ['cobblestone', 'cobbled_deepslate', 'dirt', 'stone', 'deepslate', 'andesite', 'diorite', 'granite', 'tuff'];
 
-/** How far from water or lava a staircase starts. */
+/** How far from water or lava a staircase starts, when no dry ground is found to start it from. */
 const DRY_DISTANCE = 6;
+/** How far round the bot dry ground is looked for: across a lake, to its shore. */
+const DRY_RADIUS = 40;
+/** And how far up or down from the bot's height: the shore of a lake is above its bottom. */
+const DRY_RISE = 16;
+const DRY_DROP = 4;
 
-/** Water or lava within two blocks of a cell, and down to the depth of the first steps. */
-function liquidAround(bot: CompanionBot, at: Position): Position | null {
+/** How far from any water the ground a staircase starts from lies: a few blocks back from the shore, so that the first steps down do not open into the lake. */
+const SHORE_CLEARANCE = 4;
+
+/** Water or lava within `reach` blocks of a cell (two by default), and down to the depth of the first steps. */
+function liquidAround(bot: CompanionBot, at: Position, reach = 2): Position | null {
     for (let dy = -3; dy <= 1; dy++) {
-        for (let dx = -2; dx <= 2; dx++) {
-            for (let dz = -2; dz <= 2; dz++) {
+        for (let dx = -reach; dx <= reach; dx++) {
+            for (let dz = -reach; dz <= reach; dz++) {
                 const cell = { x: at.x + dx, y: at.y + dy, z: at.z + dz };
                 if (isLiquid(bot.blockAt(new Vec3(cell.x, cell.y, cell.z)))) return cell;
             }
@@ -94,11 +107,44 @@ function liquidAround(bot: CompanionBot, at: Position): Position | null {
 }
 
 /**
+ * The nearest spot to stand on with no water or lava within a few blocks (`SHORE_CLEARANCE`), ring by ring round `from`:
+ * the nearest shore, a few steps back from it, where a staircase can start. Null when there is none within reach.
+ */
+function dryGround(bot: CompanionBot, from: Position): Position | null {
+    const standable = (cell: Position) => {
+        const at = (dy: number) => bot.blockAt(new Vec3(cell.x, cell.y + dy, cell.z));
+        const feetBlock = at(0);
+        const head = at(1);
+        return at(-1)?.boundingBox === 'block' && feetBlock?.boundingBox === 'empty' && head?.boundingBox === 'empty' && !isLiquid(feetBlock) && !isLiquid(head);
+    };
+    for (let ring = 1; ring <= DRY_RADIUS; ring++) {
+        let best: { cell: Position; away: number } | null = null;
+        for (let dx = -ring; dx <= ring; dx++) {
+            for (let dz = -ring; dz <= ring; dz++) {
+                if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
+                // The highest standing spot of the column within the band: the ground, not a cave under it.
+                for (let y = from.y + DRY_RISE; y >= from.y - DRY_DROP; y--) {
+                    const cell = { x: from.x + dx, y, z: from.z + dz };
+                    if (!standable(cell)) continue;
+                    const away = Math.hypot(dx, dz);
+                    if (!liquidAround(bot, cell, SHORE_CLEARANCE) && (!best || away < best.away)) best = { cell, away };
+                    break;
+                }
+            }
+        }
+        if (best) return best.cell;
+    }
+    return null;
+}
+
+/**
  * Look for ore the way a miner does. Above the level where it is found, go down a
  * staircase; once there, dig a gallery two blocks high, in long legs three blocks apart.
- * One call does a stretch of it and returns as soon as one of the blocks is close by.
+ * One call does a stretch of it and returns as soon as one of the blocks is close by. `toward`: a
+ * spot known to lie down there (a portal room under the column the seed gave), which a new
+ * staircase heads for instead of the way the bot faces.
  */
-export async function tunnel(bot: CompanionBot, searchFor: readonly BlockName[], level: number): Promise<FailureCode | undefined> {
+export async function tunnel(bot: CompanionBot, searchFor: readonly BlockName[], level: number, toward?: Position): Promise<FailureCode | undefined> {
     // Found means what the engine will see once this returns: a block beside water does not count.
     // Stopping on one the engine then ignores sends it back here at once, for ever.
     const found = () => searchFor.map(name => nearestInSight(bot, workable(name), TUNNEL_SIGHT)).find(spot => spot !== undefined);
@@ -204,6 +250,8 @@ export async function tunnel(bot: CompanionBot, searchFor: readonly BlockName[],
     if (found()) return report('looking around');
     await dropRubble(bot);
     let start = feet();
+    // The way the staircase goes is kept from one stretch to the next: one that left the water goes on away from it.
+    let heading = false;
     // Back from a trip up (wood, food): down the staircase already dug rather than a new one.
     const bottom = bottoms.get(bot);
     if (
@@ -215,20 +263,42 @@ export async function tunnel(bot: CompanionBot, searchFor: readonly BlockName[],
         try {
             await skills.goToPosition(bot, bottom.cell.x, bottom.cell.y, bottom.cell.z, 1);
             gallery.forward = bottom.forward;
+            heading = true;
             start = feet();
         } catch {
             // The way down is gone (filled, flooded): a new staircase from here.
         }
         if (start.y > bottom.cell.y + 2) bottoms.delete(bot);
+    } else if (bottom && start.y === bottom.cell.y && Math.hypot(start.x - bottom.cell.x, start.z - bottom.cell.z) <= 1) {
+        // Standing on the last step of the staircase: the next stretch goes on the same way.
+        gallery.forward = bottom.forward;
+        heading = true;
     }
     if (start.y > level + LEVEL_SLACK) {
         // Going down from the open: remembered as the way back up.
         if (!isUnderground(bot)) entrances.set(bot, start);
-        // A staircase started by a pond meets its water on every side: a few steps away from it first.
-        const wet = liquidAround(bot, start);
-        if (wet) {
-            await bricks.goTo(bot, { awayFrom: wet, distance: DRY_DISTANCE }, bricks.LIGHT_FOOTED);
+        // A staircase started by a pond meets its water on every side: on dry ground first, the
+        // nearest there is (the shore, from the bottom of a lake), else a few steps away from the water.
+        // Down from there, away from the water: towards a goal across it (a portal room under a lake), the staircase would
+        // go under its bed and open into it. The rest of the way is dug level at the bottom, well under the water.
+        if (liquidAround(bot, start) && !bot.interrupt_code) {
+            const wetStart = start;
+            const dry = dryGround(bot, start);
+            const walked = dry ? await bricks.goTo(bot, { cell: dry, within: 1 }, bricks.LIGHT_FOOTED) : null;
+            const wet = liquidAround(bot, feet());
+            if (!walked?.ok && wet && !bot.interrupt_code) await bricks.goTo(bot, { awayFrom: wet, distance: DRY_DISTANCE }, bricks.LIGHT_FOOTED);
             start = feet();
+            const dx = start.x - wetStart.x;
+            const dz = start.z - wetStart.z;
+            if (dx !== 0 || dz !== 0) {
+                gallery.forward = Math.abs(dx) > Math.abs(dz) ? { x: Math.sign(dx), z: 0 } : { x: 0, z: Math.sign(dz) };
+                heading = true;
+            }
+        }
+        if (toward && !heading) {
+            const dx = toward.x - start.x;
+            const dz = toward.z - start.z;
+            if (dx !== 0 || dz !== 0) gallery.forward = Math.abs(dx) > Math.abs(dz) ? { x: Math.sign(dx), z: 0 } : { x: 0, z: Math.sign(dz) };
         }
         // One block forward and one block down per step, counted from where the stretch starts.
         const steps = Math.min(DESCENT_STEPS, start.y - level);
