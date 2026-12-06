@@ -139,12 +139,12 @@
             }
         }
     },
-    "stopAction": "Arrêter les tâches",
-    "@stopAction": {
+    "stopTasks": "Arrêter les tâches",
+    "@stopTasks": {
         "description": "Button that stops the action of an agent"
     },
-    "stopActionOf": "Arrêter les tâches de {name}",
-    "@stopActionOf": {
+    "stopTasksOf": "Arrêter les tâches de {name}",
+    "@stopTasksOf": {
         "description": "Accessibility label",
         "placeholders": {
             "name": {
@@ -550,6 +550,6 @@
     },
     "welcomeTitle": "Bienvenue dans MindMine",
     "welcomeHint": "Trois choses à préparer avant que votre bot entre en jeu.",
-    "setupStepBot": "Serveur",
-    "setupStepBotHint": "Le serveur des bots démarre tout seul quand le modèle est prêt."
+    "setupStepServer": "Serveur",
+    "setupStepServerHint": "Le serveur des bots démarre tout seul quand le modèle est prêt."
 }

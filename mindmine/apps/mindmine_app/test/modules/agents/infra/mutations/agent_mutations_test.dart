@@ -59,7 +59,7 @@ void main() {
 
       await runAgentOrder(
         buildContainerOf(server),
-        order: .stopAction,
+        order: .stopTasks,
         agentName: 'andy',
       );
 

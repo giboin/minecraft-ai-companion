@@ -3,6 +3,24 @@ import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/agents/view/destructive_button.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
+Future<bool> showConfirmDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String confirmLabel,
+}) async {
+  final isConfirmed = await showDialog<bool>(
+    context: context,
+    builder: (_) => ConfirmDialog(
+      title: title,
+      message: message,
+      confirmLabel: confirmLabel,
+    ),
+  );
+
+  return isConfirmed ?? false;
+}
+
 class ConfirmDialog extends StatelessWidget {
   const ConfirmDialog({
     required this.title,

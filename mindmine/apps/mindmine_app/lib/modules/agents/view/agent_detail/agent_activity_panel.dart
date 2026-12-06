@@ -71,31 +71,29 @@ class AgentActivityPanel extends ConsumerWidget {
               children: [
                 FilledButton(
                   onPressed: agent.isInGame
-                      ? () => _order(ref, .stopAction)
+                      ? () => _order(ref, .stopTasks)
                       : null,
                   child: Text(
-                    l10n.stopAction,
-                    semanticsLabel: l10n.stopActionOf(agent.name),
+                    l10n.stopTasks,
+                    semanticsLabel: l10n.stopTasksOf(agent.name),
                   ),
                 ),
-                OutlinedButton(
-                  onPressed: agent.isInGame
-                      ? () => _order(ref, .stayStill)
-                      : null,
-                  child: Text(
+                for (final (order, label, semanticsLabel) in [
+                  (
+                    AgentOrder.stayStill,
                     l10n.stayStill,
-                    semanticsLabel: l10n.stayStillOf(agent.name),
+                    l10n.stayStillOf(agent.name),
                   ),
-                ),
-                OutlinedButton(
-                  onPressed: agent.isInGame
-                      ? () => _order(ref, .moveFreely)
-                      : null,
-                  child: Text(
+                  (
+                    AgentOrder.moveFreely,
                     l10n.moveFreely,
-                    semanticsLabel: l10n.moveFreelyOf(agent.name),
+                    l10n.moveFreelyOf(agent.name),
                   ),
-                ),
+                ])
+                  OutlinedButton(
+                    onPressed: agent.isInGame ? () => _order(ref, order) : null,
+                    child: Text(label, semanticsLabel: semanticsLabel),
+                  ),
               ],
             ),
           ],

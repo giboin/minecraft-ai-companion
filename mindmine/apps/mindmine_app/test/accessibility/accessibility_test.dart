@@ -59,7 +59,7 @@ final _screenStates = <String, Future<void> Function(WidgetTester tester)>{
     await _pumpAgents(tester);
     await _openDrawerIfClosed(tester);
   },
-  'settings menu': (tester) async {
+  'server menu': (tester) async {
     await tester.pumpWholeApp();
     await tester.pumpAndSettle();
     await _openDrawerIfClosed(tester);

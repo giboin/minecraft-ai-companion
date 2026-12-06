@@ -101,15 +101,25 @@ class AgentDetailHeader extends ConsumerWidget {
             ),
             RouteOpener(
               openRoute: (context) async {
-                final isConfirmed = await showDialog<bool>(
-                  context: context,
-                  builder: (_) => ConfirmDialog(
-                    title: l10n.removeOf(agentName),
-                    message: l10n.removeConfirmMessage(agentName),
-                    confirmLabel: l10n.remove,
-                  ),
+                // ignore: mindmine_lints/avoid_comments, a workaround
+                // The header can leave the tree while the dialog is open (a
+                // resize, another bot): the container outlives it.
+                final container = ProviderScope.containerOf(
+                  context,
+                  listen: false,
                 );
-                if (isConfirmed ?? false) _run(ref, .remove);
+                final isConfirmed = await showConfirmDialog(
+                  context,
+                  title: l10n.removeOf(agentName),
+                  message: l10n.removeConfirmMessage(agentName),
+                  confirmLabel: l10n.remove,
+                );
+                if (!isConfirmed) return;
+                await runAgentCommand(
+                  container,
+                  command: .remove,
+                  agentName: agentName,
+                );
               },
               builder: (_, open) => OutlinedButton(
                 style: OutlinedButton.styleFrom(

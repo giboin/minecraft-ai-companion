@@ -119,12 +119,13 @@ class _StorageGrid extends StatelessWidget {
         switch (items.elementAtOrNull(slotIndex)) {
           MapEntry(key: final itemName, value: final count) => InventorySlot(
             size: slotSize,
-            label: itemName == mainHand
-                ? l10n.equipmentSlot(
-                    l10n.equipmentMainHand,
-                    l10n.itemCount(prettyItemName(itemName), count),
-                  )
-                : l10n.itemCount(prettyItemName(itemName), count),
+            label: switch (l10n.itemCount(prettyItemName(itemName), count)) {
+              final itemLabel when itemName == mainHand => l10n.equipmentSlot(
+                l10n.equipmentMainHand,
+                itemLabel,
+              ),
+              final itemLabel => itemLabel,
+            },
             isHeld: itemName == mainHand,
             count: count,
             child: ItemIcon(

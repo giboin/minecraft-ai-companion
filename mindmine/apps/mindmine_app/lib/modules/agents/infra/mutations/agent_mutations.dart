@@ -19,7 +19,7 @@ enum AgentCommand {
 }
 
 enum AgentOrder {
-  stopAction(IListConst(['!stop'])),
+  stopTasks(IListConst(['!stop'])),
   stayStill(IListConst(['!stop', '!stance stay'])),
   moveFreely(IListConst(['!stance free']));
 

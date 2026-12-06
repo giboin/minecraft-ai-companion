@@ -97,8 +97,8 @@ class ModelSetupScreen extends ConsumerWidget {
                     const AppGap.g3(),
                     SetupStep(
                       number: 2,
-                      title: l10n.setupStepBot,
-                      hint: l10n.setupStepBotHint,
+                      title: l10n.setupStepServer,
+                      hint: l10n.setupStepServerHint,
                       isCurrent: false,
                     ),
                     const AppGap.g3(),

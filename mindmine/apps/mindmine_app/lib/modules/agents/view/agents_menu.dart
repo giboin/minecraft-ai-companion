@@ -23,15 +23,14 @@ class AgentsMenu extends ConsumerWidget {
       case .disconnectAllAgents:
         await runServerCommand(ref, .disconnectAllAgents);
       case .fullShutdown:
-        final isConfirmed = await showDialog<bool>(
-          context: context,
-          builder: (dialogContext) => ConfirmDialog(
-            title: dialogContext.l10n.fullShutdown,
-            message: dialogContext.l10n.shutdownConfirmMessage,
-            confirmLabel: dialogContext.l10n.fullShutdown,
-          ),
+        final l10n = context.l10n;
+        final isConfirmed = await showConfirmDialog(
+          context,
+          title: l10n.fullShutdown,
+          message: l10n.shutdownConfirmMessage,
+          confirmLabel: l10n.fullShutdown,
         );
-        if (isConfirmed ?? false) await runServerCommand(ref, .shutdown);
+        if (isConfirmed) await runServerCommand(ref, .shutdown);
     }
   }
 

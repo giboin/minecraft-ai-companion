@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mindmine/l10n/l10n.dart';
+import 'package:mindmine/modules/agents/domain/usecases/parse_world_port.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 const _defaultHost = 'localhost';
 const _portWidth = 120.0;
-const _highestPort = 65535;
 
 class JoinWorldAddressForm extends StatefulWidget {
   const JoinWorldAddressForm({
@@ -50,13 +50,8 @@ class _JoinWorldAddressFormState extends State<JoinWorldAddressForm> {
           listenable: Listenable.merge([_hostController, _portController]),
           builder: (_, _) {
             final host = _hostController.text.trim();
-            final port = int.tryParse(_portController.text);
-            final onJoin =
-                widget.isJoining ||
-                    host.isEmpty ||
-                    port == null ||
-                    port < 1 ||
-                    port > _highestPort
+            final port = parseWorldPort(_portController.text);
+            final joinAddress = widget.isJoining || host.isEmpty || port == null
                 ? null
                 : () => widget.onJoin(host, port);
 
@@ -66,7 +61,7 @@ class _JoinWorldAddressFormState extends State<JoinWorldAddressForm> {
                 Expanded(
                   child: TextField(
                     controller: _hostController,
-                    onSubmitted: (_) => onJoin?.call(),
+                    onSubmitted: (_) => joinAddress?.call(),
                     decoration: InputDecoration(labelText: l10n.worldHost),
                   ),
                 ),
@@ -74,19 +69,19 @@ class _JoinWorldAddressFormState extends State<JoinWorldAddressForm> {
                   width: portWidth,
                   child: TextField(
                     controller: _portController,
-                    onSubmitted: (_) => onJoin?.call(),
+                    onSubmitted: (_) => joinAddress?.call(),
                     keyboardType: .number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                     decoration: InputDecoration(labelText: l10n.worldPortField),
                   ),
                 ),
                 FilledButton(
-                  onPressed: onJoin,
+                  onPressed: joinAddress,
                   child: Text(
                     l10n.worldJoin,
-                    semanticsLabel: l10n.worldJoinLabel(
-                      '$host:${_portController.text}',
-                    ),
+                    semanticsLabel: host.isEmpty || port == null
+                        ? l10n.worldJoin
+                        : l10n.worldJoinLabel('$host:$port'),
                   ),
                 ),
               ],

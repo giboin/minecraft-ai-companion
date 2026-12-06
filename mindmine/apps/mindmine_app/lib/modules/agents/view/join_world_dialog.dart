@@ -121,9 +121,12 @@ class JoinWorldDialog extends ConsumerWidget {
           ),
           if (error != null) ...[
             const AppGap.g2(),
-            Text(
-              error,
-              style: theme.textStyles.body(color: theme.colors.destructive),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                error,
+                style: theme.textStyles.body(color: theme.colors.destructive),
+              ),
             ),
           ],
         ],
