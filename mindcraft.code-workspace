@@ -1,0 +1,80 @@
+{
+  "folders": [
+    {
+      "path": "."
+    }
+  ],
+  "extensions": {
+    "recommendations": [
+      "dart-code.dart-code",
+      "dart-code.flutter",
+      "dbaeumer.vscode-eslint"
+    ]
+  },
+  "launch": {
+    "version": "0.2.0",
+    "configurations": [
+      {
+        "name": "App",
+        "request": "launch",
+        "type": "dart",
+        "cwd": "${workspaceFolder}/mindmine/apps/mindmine_app",
+        "program": "lib/main.dart"
+      },
+      {
+        "name": "App: update goldens",
+        "type": "dart",
+        "request": "launch",
+        "args": [
+          "--update-goldens"
+        ],
+        "codeLens": {
+          "for": [
+            "run-test",
+            "run-test-file"
+          ],
+          "title": "Update goldens"
+        }
+      },
+      {
+        "name": "Bot",
+        "type": "node",
+        "request": "launch",
+        "cwd": "${workspaceFolder}",
+        "program": "${workspaceFolder}/main.js",
+        "console": "integratedTerminal",
+        "skipFiles": [
+          "<node_internals>/**"
+        ]
+      },
+      {
+        "name": "Bot: tests of the current file",
+        "type": "node",
+        "request": "launch",
+        "cwd": "${workspaceFolder}",
+        "runtimeArgs": [
+          "--test",
+          "${file}"
+        ],
+        "console": "integratedTerminal",
+        "skipFiles": [
+          "<node_internals>/**"
+        ]
+      },
+      {
+        "name": "Bot: all tests",
+        "type": "node",
+        "request": "launch",
+        "cwd": "${workspaceFolder}",
+        "runtimeArgs": [
+          "--test",
+          "src/**/*.test.ts"
+        ],
+        "console": "integratedTerminal",
+        "skipFiles": [
+          "<node_internals>/**"
+        ]
+      }
+    ]
+  }
+}
