@@ -87,6 +87,15 @@ class AgentActivityPanel extends ConsumerWidget {
                     semanticsLabel: l10n.stayStillOf(agent.name),
                   ),
                 ),
+                OutlinedButton(
+                  onPressed: agent.isInGame
+                      ? () => _order(ref, .moveFreely)
+                      : null,
+                  child: Text(
+                    l10n.moveFreely,
+                    semanticsLabel: l10n.moveFreelyOf(agent.name),
+                  ),
+                ),
               ],
             ),
           ],

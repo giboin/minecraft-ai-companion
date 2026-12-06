@@ -6,7 +6,7 @@ import 'package:mindmine/modules/agents/domain/models/agent.dart';
 import 'package:mindmine/modules/agents/view/agents_menu.dart';
 import 'package:mindmine/modules/agents/view/agents_sidebar/agent_list_tile.dart';
 import 'package:mindmine/modules/agents/view/agents_sidebar/sidebar_tile_label.dart';
-import 'package:mindmine/modules/agents/view/join_world_dialog.dart';
+import 'package:mindmine/modules/agents/view/join_world_button.dart';
 import 'package:mindmine/modules/agents/view/route_opener.dart';
 import 'package:mindmine/modules/agents/view/server_status_badge.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/create_agent_dialog.dart';
@@ -92,16 +92,7 @@ class AgentsSidebar extends ConsumerWidget {
         ),
         const AppGap.g5(),
         const Spacer(),
-        RouteOpener(
-          openRoute: (context) => showDialog<void>(
-            context: context,
-            builder: (_) => const JoinWorldDialog(),
-          ),
-          builder: (_, open) => OutlinedButton(
-            onPressed: isOnline ? open : null,
-            child: Text(l10n.joinWorld),
-          ),
-        ),
+        const JoinWorldButton(isProminent: false),
         const AppGap.g3(),
         Padding(
           padding: .symmetric(horizontal: theme.spacing.s2),

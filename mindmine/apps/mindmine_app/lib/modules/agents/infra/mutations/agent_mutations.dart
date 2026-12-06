@@ -7,7 +7,10 @@ import 'package:mindmine/shared/services/mind_server/mind_server_service.dart';
 enum AgentCommand {
   connect('start-agent'),
   disconnect('stop-agent'),
-  restart('restart-agent'),
+  // ignore: mindmine_lints/avoid_comments, a workaround
+  // The server does not start again an agent that `restart-agent` stops
+  // in the first 10 seconds of its life: `start-agent` always does.
+  restart('start-agent'),
   remove('destroy-agent');
 
   const AgentCommand(this.event);
@@ -16,12 +19,13 @@ enum AgentCommand {
 }
 
 enum AgentOrder {
-  stopAction('!stop'),
-  stayStill('!stay(-1)');
+  stopAction(IListConst(['!stop'])),
+  stayStill(IListConst(['!stop', '!stance stay'])),
+  moveFreely(IListConst(['!stance free']));
 
-  const AgentOrder(this.message);
+  const AgentOrder(this.messages);
 
-  final String message;
+  final IList<String> messages;
 }
 
 final agentCommandMutation = Mutation<void>();
@@ -43,11 +47,12 @@ Future<void> runAgentOrder(
   required AgentOrder order,
   required String agentName,
 }) {
-  return runSendAgentMessage(
-    target,
-    agentName: agentName,
-    message: order.message,
-  );
+  return sendAgentMessageMutation.run(target, (tsx) async {
+    final service = tsx.get(mindServerServiceProvider);
+    for (final message in order.messages) {
+      _sendAsAdministrator(service, agentName: agentName, message: message);
+    }
+  });
 }
 
 Future<void> runSendAgentMessage(

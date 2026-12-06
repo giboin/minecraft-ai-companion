@@ -1,7 +1,6 @@
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mindmine/modules/agents/domain/models/agent_creation.dart';
-import 'package:mindmine/modules/agents/domain/models/game_world.dart';
 import 'package:mindmine/modules/agents/domain/models/profile_pick.dart';
 import 'package:mindmine/modules/agents/infra/mutations/server_mutations.dart';
 
@@ -87,12 +86,8 @@ void main() {
 
       final creation = await runJoinWorld(
         buildContainerOf(server),
-        const GameWorld(
-          host: '127.0.0.1',
-          port: 55916,
-          name: 'New World',
-          version: '1.21.8',
-        ),
+        host: '127.0.0.1',
+        port: 55916,
       );
 
       expect(creation, equals(const AgentCreation.created()));
@@ -140,12 +135,8 @@ void main() {
 
       final creation = await runJoinWorld(
         buildContainerOf(server),
-        const GameWorld(
-          host: '127.0.0.1',
-          port: 55916,
-          name: 'New World',
-          version: null,
-        ),
+        host: '127.0.0.1',
+        port: 55916,
       );
 
       expect(

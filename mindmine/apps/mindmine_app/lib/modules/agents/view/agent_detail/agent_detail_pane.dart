@@ -3,6 +3,7 @@ import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/agents/domain/models/agent.dart';
 import 'package:mindmine/modules/agents/view/agent_detail/agent_detail.dart';
 import 'package:mindmine/modules/agents/view/agent_detail/agent_message_bar.dart';
+import 'package:mindmine/modules/agents/view/join_world_button.dart';
 import 'package:mindmine/shared/view/title_bar_inset.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
@@ -44,12 +45,23 @@ class AgentDetailPane extends StatelessWidget {
                   if (agent == null)
                     Padding(
                       padding: theme.edgeInsets.p8,
-                      child: Text(
-                        l10n.agentsEmpty,
-                        textAlign: .center,
-                        style: theme.textStyles.body(
-                          color: theme.colors.mutedForeground,
-                        ),
+                      child: Column(
+                        spacing: theme.spacing.s3,
+                        children: [
+                          Text(
+                            l10n.agentsEmpty,
+                            textAlign: .center,
+                            style: theme.textStyles.title(),
+                          ),
+                          Text(
+                            l10n.agentsEmptyHint,
+                            textAlign: .center,
+                            style: theme.textStyles.body(
+                              color: theme.colors.mutedForeground,
+                            ),
+                          ),
+                          const JoinWorldButton(isProminent: true),
+                        ],
                       ),
                     )
                   else

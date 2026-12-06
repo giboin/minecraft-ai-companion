@@ -12,7 +12,7 @@
     "@serverOffline": {
         "description": "Badge when the app has no connection to the MindServer"
     },
-    "agentsEmpty": "Aucun agent connecté",
+    "agentsEmpty": "Aucun bot pour l'instant",
     "@agentsEmpty": {
         "description": "Text of the agents screen with no agent"
     },
@@ -139,11 +139,11 @@
             }
         }
     },
-    "stopAction": "Arrêter l'action",
+    "stopAction": "Arrêter les tâches",
     "@stopAction": {
         "description": "Button that stops the action of an agent"
     },
-    "stopActionOf": "Arrêter l'action de {name}",
+    "stopActionOf": "Arrêter les tâches de {name}",
     "@stopActionOf": {
         "description": "Accessibility label",
         "placeholders": {
@@ -221,11 +221,11 @@
             }
         }
     },
-    "newAgent": "Créer un agent personnalisé…",
+    "newAgent": "Créer un bot personnalisé…",
     "@newAgent": {
         "description": "Button that opens the agent creation dialog"
     },
-    "disconnectAllAgents": "Déconnecter tous les agents",
+    "disconnectAllAgents": "Déconnecter tous les bots",
     "@disconnectAllAgents": {
         "description": "Footer button"
     },
@@ -233,7 +233,7 @@
     "@fullShutdown": {
         "description": "Footer button and title of its confirmation dialog"
     },
-    "shutdownConfirmMessage": "Voulez-vous arrêter le MindServer ? Tous les agents s'arrêtent et le serveur se ferme.",
+    "shutdownConfirmMessage": "Voulez-vous arrêter le MindServer ? Tous les bots s'arrêtent et le serveur se ferme.",
     "@shutdownConfirmMessage": {
         "description": "Message of the shutdown confirmation dialog"
     },
@@ -245,7 +245,7 @@
     "@close": {
         "description": "Button that closes a dialog"
     },
-    "createAgentTitle": "Créer un agent",
+    "createAgentTitle": "Créer un bot",
     "@createAgentTitle": {
         "description": "Title of the agent creation dialog"
     },
@@ -274,7 +274,7 @@
     "@pickProfile": {
         "description": "Button that opens the file dialog"
     },
-    "createAgent": "Créer l'agent",
+    "createAgent": "Créer le bot",
     "@createAgent": {
         "description": "Button that creates the agent"
     },
@@ -287,7 +287,7 @@
             }
         }
     },
-    "agentSettingsHint": "Changez les réglages. Puis appliquez-les pour redémarrer l'agent.",
+    "agentSettingsHint": "Changez les réglages. Puis appliquez-les pour redémarrer le bot.",
     "@agentSettingsHint": {
         "description": "Hint of the settings dialog"
     },
@@ -307,7 +307,7 @@
     "@profileWithoutName": {
         "description": "Name shown for a profile that has no name"
     },
-    "agentCreationRefused": "Le MindServer n'a pas créé l'agent.",
+    "agentCreationRefused": "Le MindServer n'a pas créé le bot.",
     "@agentCreationRefused": {
         "description": "Error when the server refuses a new agent with no reason"
     },
@@ -315,7 +315,7 @@
     "@modelSetupTitle": {
         "description": "Title of the screen shown when the app has no model"
     },
-    "modelSetupHint": "MindMine n'a pas de modèle pour les agents. Téléchargez le modèle recommandé ou choisissez un fichier GGUF.",
+    "modelSetupHint": "MindMine n'a pas de modèle pour les bots. Téléchargez le modèle recommandé ou choisissez un fichier GGUF.",
     "@modelSetupHint": {
         "description": "Hint of the model setup screen"
     },
@@ -414,11 +414,11 @@
     "@modelRestart": {
         "description": "Button that starts the model server again after a failure"
     },
-    "botServerStarting": "Bot : démarrage…",
+    "botServerStarting": "Serveur : démarrage…",
     "@botServerStarting": {
         "description": "Status of the bot server while it starts"
     },
-    "botServerFailed": "Bot : arrêté. {reason}",
+    "botServerFailed": "Serveur : arrêté. {reason}",
     "@botServerFailed": {
         "description": "Status of the bot server with the last line of its log",
         "placeholders": {
@@ -508,11 +508,32 @@
             }
         }
     },
-    "settingsMenu": "Paramètres",
-    "@settingsMenu": {
+    "serverMenu": "Serveur",
+    "@serverMenu": {
         "description": "Tooltip of the menu with the advanced actions on the agents and the server"
     },
-    "agentsTitle": "Agents",
+    "agentsEmptyHint": "Ouvrez votre monde au LAN dans le jeu, puis rejoignez-le ici : un bot y entre.",
+    "moveFreely": "Bouger librement",
+    "moveFreelyOf": "Laisser {name} bouger librement",
+    "@moveFreelyOf": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "removeConfirmMessage": "{name} quitte le jeu et sort de la liste.",
+    "@removeConfirmMessage": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "worldAddressHint": "Ou donnez l'adresse du monde.",
+    "worldHost": "Adresse",
+    "worldPortField": "Port",
+    "agentsTitle": "Bots",
     "agentSettings": "Réglages",
     "equipmentOffHand": "main gauche",
     "lastMessageLabel": "Dernier message",
@@ -528,7 +549,7 @@
         }
     },
     "welcomeTitle": "Bienvenue dans MindMine",
-    "welcomeHint": "Trois choses à préparer avant que votre agent entre en jeu.",
-    "setupStepBot": "Bot",
-    "setupStepBotHint": "Le bot démarre tout seul quand le modèle est prêt."
+    "welcomeHint": "Trois choses à préparer avant que votre bot entre en jeu.",
+    "setupStepBot": "Serveur",
+    "setupStepBotHint": "Le serveur des bots démarre tout seul quand le modèle est prêt."
 }

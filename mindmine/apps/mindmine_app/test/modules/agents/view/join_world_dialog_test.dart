@@ -1,5 +1,6 @@
 import 'package:adaptive_test/adaptive_test.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mindmine/modules/agents/view/join_world_dialog.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
@@ -57,7 +58,7 @@ void main() {
       );
       await tester.expectGolden<JoinWorldDialog>(variant);
 
-      await tester.tap(find.text(tester.l10n.worldJoin));
+      await tester.tap(find.text(tester.l10n.worldJoin).first);
       await tester.pumpAndSettle();
 
       expect(
@@ -66,6 +67,36 @@ void main() {
           equals([
             'join-world',
             {'host': '127.0.0.1', 'port': 55916},
+          ]),
+        ),
+      );
+      expect(find.byType(JoinWorldDialog), findsNothing);
+    });
+
+    testAdaptiveWidgets('sends an agent to the address of the player', (
+      tester,
+      variant,
+    ) async {
+      final server = await tester.pumpDialog(
+        variant,
+        worlds: const [],
+        creation: const {'success': true},
+      );
+
+      await tester.enterText(
+        find.widgetWithText(TextField, tester.l10n.worldPortField),
+        '25565',
+      );
+      await tester.pump();
+      await tester.tap(find.text(tester.l10n.worldJoin));
+      await tester.pumpAndSettle();
+
+      expect(
+        server.emittedEvents,
+        contains(
+          equals([
+            'join-world',
+            {'host': 'localhost', 'port': 25565},
           ]),
         ),
       );
@@ -82,7 +113,7 @@ void main() {
         creation: const {'success': false, 'error': 'Agent already exists'},
       );
 
-      await tester.tap(find.text(tester.l10n.worldJoin));
+      await tester.tap(find.text(tester.l10n.worldJoin).first);
       await tester.pumpAndSettle();
 
       expect(find.text('Agent already exists'), findsOneWidget);

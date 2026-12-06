@@ -3,8 +3,17 @@ import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/agents/view/destructive_button.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
-class ShutdownConfirmDialog extends StatelessWidget {
-  const ShutdownConfirmDialog({super.key});
+class ConfirmDialog extends StatelessWidget {
+  const ConfirmDialog({
+    required this.title,
+    required this.message,
+    required this.confirmLabel,
+    super.key,
+  });
+
+  final String title;
+  final String message;
+  final String confirmLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -12,15 +21,15 @@ class ShutdownConfirmDialog extends StatelessWidget {
 
     return DialogBlur(
       child: AlertDialog(
-        title: Text(l10n.fullShutdown),
-        content: Text(l10n.shutdownConfirmMessage),
+        title: Text(title),
+        content: Text(message),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
             child: Text(l10n.cancel),
           ),
           DestructiveButton(
-            label: l10n.fullShutdown,
+            label: confirmLabel,
             onPressed: () => Navigator.of(context).pop(true),
           ),
         ],

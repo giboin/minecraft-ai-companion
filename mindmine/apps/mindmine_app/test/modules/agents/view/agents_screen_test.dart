@@ -95,6 +95,29 @@ void main() {
       );
     });
 
+    testAdaptiveWidgets('removes an agent only after a confirmation', (
+      tester,
+      variant,
+    ) async {
+      final server = await tester.pumpAgentsScreen(variant);
+      await tester.receiveAgents(server);
+      server.emittedEvents.clear();
+
+      await tester.tap(find.text(tester.l10n.remove));
+      await tester.pumpAndSettle();
+      expect(server.emittedEvents, isEmpty);
+
+      await tester.tap(find.text(tester.l10n.remove).last);
+      await tester.pumpAndSettle();
+
+      expect(
+        server.emittedEvents,
+        equals([
+          ['destroy-agent', 'andy'],
+        ]),
+      );
+    });
+
     testAdaptiveWidgets('forgets the agents when the connection stops', (
       tester,
       variant,
@@ -115,7 +138,7 @@ void main() {
       final server = await tester.pumpAgentsScreen(variant);
       server.emittedEvents.clear();
 
-      await tester.tap(find.byTooltip(tester.l10n.settingsMenu));
+      await tester.tap(find.byTooltip(tester.l10n.serverMenu));
       await tester.pumpAndSettle();
       await tester.tap(find.text(tester.l10n.fullShutdown));
       await tester.pumpAndSettle();

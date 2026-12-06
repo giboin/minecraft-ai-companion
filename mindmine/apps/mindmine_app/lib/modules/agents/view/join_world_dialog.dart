@@ -9,6 +9,7 @@ import 'package:mindmine/modules/agents/domain/models/agent_creation.dart';
 import 'package:mindmine/modules/agents/domain/models/game_world.dart';
 import 'package:mindmine/modules/agents/infra/agents_providers.dart';
 import 'package:mindmine/modules/agents/infra/mutations/server_mutations.dart';
+import 'package:mindmine/modules/agents/view/join_world_address_form.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/settings_dialog_frame.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
@@ -18,9 +19,10 @@ class JoinWorldDialog extends ConsumerWidget {
   Future<void> _joinWorld(
     BuildContext context,
     WidgetRef ref,
-    GameWorld world,
+    String host,
+    int port,
   ) async {
-    final join = await runJoinWorld(ref, world);
+    final join = await runJoinWorld(ref, host: host, port: port);
     if (join.isCreated && context.mounted) Navigator.of(context).pop();
   }
 
@@ -94,8 +96,14 @@ class JoinWorldDialog extends ConsumerWidget {
                         trailing: FilledButton(
                           onPressed: isJoining
                               ? null
-                              : () =>
-                                    unawaited(_joinWorld(context, ref, world)),
+                              : () => unawaited(
+                                  _joinWorld(
+                                    context,
+                                    ref,
+                                    world.host,
+                                    world.port,
+                                  ),
+                                ),
                           child: Text(
                             l10n.worldJoin,
                             semanticsLabel: l10n.worldJoinLabel(world.name),
@@ -104,6 +112,12 @@ class JoinWorldDialog extends ConsumerWidget {
                       );
                     },
                   ),
+          ),
+          const AppGap.g3(),
+          JoinWorldAddressForm(
+            isJoining: isJoining,
+            onJoin: (host, port) =>
+                unawaited(_joinWorld(context, ref, host, port)),
           ),
           if (error != null) ...[
             const AppGap.g2(),

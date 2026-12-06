@@ -63,16 +63,22 @@ final _screenStates = <String, Future<void> Function(WidgetTester tester)>{
     await tester.pumpWholeApp();
     await tester.pumpAndSettle();
     await _openDrawerIfClosed(tester);
-    await tester.tap(find.byTooltip(tester.l10n.settingsMenu));
+    await tester.tap(find.byTooltip(tester.l10n.serverMenu));
     await tester.pumpAndSettle();
   },
   'shutdown confirmation': (tester) async {
     await tester.pumpWholeApp();
     await tester.pumpAndSettle();
     await _openDrawerIfClosed(tester);
-    await tester.tap(find.byTooltip(tester.l10n.settingsMenu));
+    await tester.tap(find.byTooltip(tester.l10n.serverMenu));
     await tester.pumpAndSettle();
     await tester.tap(find.text(tester.l10n.fullShutdown));
+    await tester.pumpAndSettle();
+  },
+  'agent removal confirmation': (tester) async {
+    await _pumpAgents(tester);
+    await tester.ensureVisible(find.text(tester.l10n.remove));
+    await tester.tap(find.text(tester.l10n.remove));
     await tester.pumpAndSettle();
   },
   'agent creation dialog': (tester) async {

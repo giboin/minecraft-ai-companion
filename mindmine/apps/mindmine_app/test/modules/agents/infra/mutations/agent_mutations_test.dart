@@ -23,6 +23,23 @@ void main() {
       );
     });
 
+    test('restarts an agent with the event that starts it', () async {
+      final server = buildFakeMindServerService();
+
+      await runAgentCommand(
+        buildContainerOf(server),
+        command: .restart,
+        agentName: 'andy',
+      );
+
+      expect(
+        server.emittedEvents,
+        equals([
+          ['start-agent', 'andy'],
+        ]),
+      );
+    });
+
     test('sends nothing when the server is offline', () async {
       final server = buildFakeMindServerService(isConnected: false);
 
@@ -53,6 +70,32 @@ void main() {
             'send-message',
             'andy',
             {'from': 'ADMIN', 'message': '!stop'},
+          ],
+        ]),
+      );
+    });
+
+    test('stops the tasks before it tells the agent to stay', () async {
+      final server = buildFakeMindServerService();
+
+      await runAgentOrder(
+        buildContainerOf(server),
+        order: .stayStill,
+        agentName: 'andy',
+      );
+
+      expect(
+        server.emittedEvents,
+        equals([
+          [
+            'send-message',
+            'andy',
+            {'from': 'ADMIN', 'message': '!stop'},
+          ],
+          [
+            'send-message',
+            'andy',
+            {'from': 'ADMIN', 'message': '!stance stay'},
           ],
         ]),
       );

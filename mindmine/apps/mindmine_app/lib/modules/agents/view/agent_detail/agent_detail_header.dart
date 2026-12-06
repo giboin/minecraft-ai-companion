@@ -6,6 +6,7 @@ import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/agents/domain/models/agent.dart';
 import 'package:mindmine/modules/agents/infra/mutations/agent_mutations.dart';
 import 'package:mindmine/modules/agents/view/agent_presence_style.dart';
+import 'package:mindmine/modules/agents/view/confirm_dialog.dart';
 import 'package:mindmine/modules/agents/view/route_opener.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/agent_settings_dialog.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
@@ -98,14 +99,27 @@ class AgentDetailHeader extends ConsumerWidget {
                 semanticsLabel: connectionSemanticLabel,
               ),
             ),
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: theme.colors.destructive,
-              ),
-              onPressed: () => _run(ref, .remove),
-              child: Text(
-                l10n.remove,
-                semanticsLabel: l10n.removeOf(agentName),
+            RouteOpener(
+              openRoute: (context) async {
+                final isConfirmed = await showDialog<bool>(
+                  context: context,
+                  builder: (_) => ConfirmDialog(
+                    title: l10n.removeOf(agentName),
+                    message: l10n.removeConfirmMessage(agentName),
+                    confirmLabel: l10n.remove,
+                  ),
+                );
+                if (isConfirmed ?? false) _run(ref, .remove);
+              },
+              builder: (_, open) => OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: theme.colors.destructive,
+                ),
+                onPressed: open,
+                child: Text(
+                  l10n.remove,
+                  semanticsLabel: l10n.removeOf(agentName),
+                ),
               ),
             ),
           ],

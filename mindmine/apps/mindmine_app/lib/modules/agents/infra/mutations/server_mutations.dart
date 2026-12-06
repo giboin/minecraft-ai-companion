@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter_riverpod/experimental/mutation.dart';
 import 'package:mindmine/modules/agents/domain/models/agent_creation.dart';
-import 'package:mindmine/modules/agents/domain/models/game_world.dart';
 import 'package:mindmine/modules/agents/domain/models/profile_pick.dart';
 import 'package:mindmine/modules/agents/infra/adapters/game_world_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/setting_spec_adapter.dart';
@@ -65,12 +64,16 @@ Future<AgentCreation> runCreateAgent(
   );
 }
 
-Future<AgentCreation> runJoinWorld(MutationTarget target, GameWorld world) {
+Future<AgentCreation> runJoinWorld(
+  MutationTarget target, {
+  required String host,
+  required int port,
+}) {
   return joinWorldMutation.run(
     target,
     (tsx) => _requestAgent(tsx, 'join-world', {
-      worldHostKey: world.host,
-      worldPortKey: world.port,
+      worldHostKey: host,
+      worldPortKey: port,
     }),
   );
 }

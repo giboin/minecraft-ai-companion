@@ -108,6 +108,7 @@ class _StorageGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final mainHand = inventory.equipment.mainHand;
     final items = inventory.itemCounts.entries.sortedBy((item) => item.key);
     final slotCount = inventorySlotCount(
       storageSlots: inventory.storageSlots,
@@ -118,7 +119,13 @@ class _StorageGrid extends StatelessWidget {
         switch (items.elementAtOrNull(slotIndex)) {
           MapEntry(key: final itemName, value: final count) => InventorySlot(
             size: slotSize,
-            label: l10n.itemCount(prettyItemName(itemName), count),
+            label: itemName == mainHand
+                ? l10n.equipmentSlot(
+                    l10n.equipmentMainHand,
+                    l10n.itemCount(prettyItemName(itemName), count),
+                  )
+                : l10n.itemCount(prettyItemName(itemName), count),
+            isHeld: itemName == mainHand,
             count: count,
             child: ItemIcon(
               agentName: agentName,
@@ -126,7 +133,12 @@ class _StorageGrid extends StatelessWidget {
               size: slotSize * slotIconFactor,
             ),
           ),
-          null => InventorySlot(size: slotSize, label: null, child: null),
+          null => InventorySlot(
+            size: slotSize,
+            label: null,
+            isHeld: false,
+            child: null,
+          ),
         },
     ];
 

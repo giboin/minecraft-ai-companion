@@ -53,7 +53,7 @@ const agentStatesJson = <String, dynamic>{
         'chestplate': null,
         'leggings': null,
         'boots': null,
-        'mainHand': 'iron_shovel',
+        'mainHand': 'sand',
       },
     },
   },

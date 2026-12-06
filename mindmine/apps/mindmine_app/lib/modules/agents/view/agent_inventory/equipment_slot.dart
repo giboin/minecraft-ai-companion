@@ -37,6 +37,7 @@ class EquipmentSlot extends StatelessWidget {
         slotLabel,
         itemName == null ? l10n.equipmentNone : prettyItemName(itemName),
       ),
+      isHeld: false,
       child: itemName == null
           ? PixelIcon(sprite: ghostSprite, size: iconSize)
           : ItemIcon(agentName: agentName, itemName: itemName, size: iconSize),

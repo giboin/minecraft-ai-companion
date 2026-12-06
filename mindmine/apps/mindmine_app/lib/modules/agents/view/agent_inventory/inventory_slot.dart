@@ -3,12 +3,15 @@ import 'package:mindmine_theme/mindmine_theme.dart';
 
 const _countInset = 3.0;
 const _countShadowBlur = 2.0;
+const _heldAlpha = 0.22;
+const _heldBorderWidth = 2.0;
 
 class InventorySlot extends StatelessWidget {
   const InventorySlot({
     required this.size,
     required this.label,
     required this.child,
+    required this.isHeld,
     this.count,
     super.key,
   });
@@ -16,6 +19,7 @@ class InventorySlot extends StatelessWidget {
   final double size;
   final String? label;
   final Widget? child;
+  final bool isHeld;
   final int? count;
 
   @override
@@ -27,7 +31,15 @@ class InventorySlot extends StatelessWidget {
     final slot = SizedBox.square(
       dimension: size,
       child: DecoratedBox(
-        decoration: theme.surfaces.well(),
+        decoration: isHeld
+            ? theme.surfaces.well().copyWith(
+                color: theme.colors.primary.withValues(alpha: _heldAlpha),
+                border: .all(
+                  color: theme.colors.primaryHighlight,
+                  width: _heldBorderWidth,
+                ),
+              )
+            : theme.surfaces.well(),
         child: Stack(
           children: [
             if (child != null) Center(child: child),

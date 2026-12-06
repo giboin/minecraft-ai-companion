@@ -34,7 +34,7 @@ void main() {
                 chestplate: null,
                 leggings: null,
                 boots: null,
-                mainHand: 'iron_shovel',
+                mainHand: 'sand',
                 offHand: null,
               ),
             ),

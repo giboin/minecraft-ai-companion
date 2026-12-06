@@ -3,7 +3,7 @@
     "homeTitle": "MindMine",
     "serverOnline": "MindServer online",
     "serverOffline": "MindServer offline",
-    "agentsEmpty": "No agents connected",
+    "agentsEmpty": "No bot yet",
     "agentInGame": "in game",
     "agentOffline": "offline",
     "agentJoining": "joining…",
@@ -27,9 +27,9 @@
     "messageHint": "Message to {name}",
     "send": "Send",
     "sendTo": "Send to {name}",
-    "stopAction": "Stop Action",
-    "stopActionOf": "Stop the action of {name}",
-    "stayStill": "Stay Still",
+    "stopAction": "Stop tasks",
+    "stopActionOf": "Stop the tasks of {name}",
+    "stayStill": "Stay still",
     "stayStillOf": "Tell {name} to stay still",
     "restart": "Restart",
     "restartOf": "Restart {name}",
@@ -40,31 +40,31 @@
     "disconnectOf": "Disconnect {name}",
     "remove": "Remove",
     "removeOf": "Remove {name}",
-    "newAgent": "Create a custom agent…",
-    "disconnectAllAgents": "Disconnect All Agents",
+    "newAgent": "Create a custom bot…",
+    "disconnectAllAgents": "Disconnect All Bots",
     "fullShutdown": "Full Shutdown",
-    "shutdownConfirmMessage": "Do you want to shut down the MindServer? All the agents stop and the server closes.",
+    "shutdownConfirmMessage": "Do you want to shut down the MindServer? All the bots stop and the server closes.",
     "cancel": "Cancel",
     "close": "Close",
-    "createAgentTitle": "Create Agent",
+    "createAgentTitle": "Create Bot",
     "createAgentHint": "Set the settings. Select a profile to replace the default profile.",
     "profileNotPicked": "Profile: default",
     "profilePicked": "Profile: {name}",
     "profileInvalid": "The profile is not a JSON object.",
     "pickProfile": "Select Profile",
-    "createAgent": "Create Agent",
+    "createAgent": "Create Bot",
     "agentSettingsTitle": "{name} Settings",
-    "agentSettingsHint": "Change the settings. Then apply them to restart the agent.",
+    "agentSettingsHint": "Change the settings. Then apply them to restart the bot.",
     "discardChanges": "Discard Changes",
     "applyAndRestart": "Apply & Restart",
     "settingsLoadError": "The MindServer did not give the settings.",
     "profileWithoutName": "no name",
-    "agentCreationRefused": "The MindServer did not create the agent.",
+    "agentCreationRefused": "The MindServer did not create the bot.",
     "modelSetupTitle": "Local model",
     "@modelSetupTitle": {
         "description": "Title of the screen shown when the app has no model"
     },
-    "modelSetupHint": "MindMine has no model for the agents. Download the recommended model or select a GGUF file.",
+    "modelSetupHint": "MindMine has no model for the bots. Download the recommended model or select a GGUF file.",
     "@modelSetupHint": {
         "description": "Hint of the model setup screen"
     },
@@ -163,11 +163,11 @@
     "@modelRestart": {
         "description": "Button that starts the model server again after a failure"
     },
-    "botServerStarting": "Bot: start…",
+    "botServerStarting": "Server: start…",
     "@botServerStarting": {
         "description": "Status of the bot server while it starts"
     },
-    "botServerFailed": "Bot: stopped. {reason}",
+    "botServerFailed": "Server: stopped. {reason}",
     "@botServerFailed": {
         "description": "Status of the bot server with the last line of its log",
         "placeholders": {
@@ -257,11 +257,32 @@
             }
         }
     },
-    "settingsMenu": "Settings",
-    "@settingsMenu": {
+    "serverMenu": "Server",
+    "@serverMenu": {
         "description": "Tooltip of the menu with the advanced actions on the agents and the server"
     },
-    "agentsTitle": "Agents",
+    "agentsEmptyHint": "Open your world to LAN in the game, then join it here: a bot enters it.",
+    "moveFreely": "Move freely",
+    "moveFreelyOf": "Let {name} move freely",
+    "@moveFreelyOf": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "removeConfirmMessage": "{name} leaves the game and the list.",
+    "@removeConfirmMessage": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "worldAddressHint": "Or give the address of the world.",
+    "worldHost": "Address",
+    "worldPortField": "Port",
+    "agentsTitle": "Bots",
     "agentSettings": "Settings",
     "equipmentOffHand": "off hand",
     "lastMessageLabel": "Last message",
@@ -277,7 +298,7 @@
         }
     },
     "welcomeTitle": "Welcome to MindMine",
-    "welcomeHint": "Three things to prepare before your agent joins the game.",
-    "setupStepBot": "Bot",
-    "setupStepBotHint": "The bot starts by itself when the model is ready."
+    "welcomeHint": "Three things to prepare before your bot joins the game.",
+    "setupStepBot": "Server",
+    "setupStepBotHint": "The server of the bots starts by itself when the model is ready."
 }
