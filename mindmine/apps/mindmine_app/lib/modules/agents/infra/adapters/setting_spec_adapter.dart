@@ -19,11 +19,13 @@ IList<SettingSpec> adaptSettingSpecs(String text) {
 
 SettingSpec _adaptSettingSpec(String key, Object? json) {
   final spec = json is Map<String, dynamic> ? json : const <String, dynamic>{};
+  final label = spec['label'];
   final description = spec['description'];
   final options = spec['options'];
 
   return SettingSpec(
     key: key,
+    label: label is String ? label : key,
     type: switch (spec['type']) {
       'boolean' => .boolean,
       'number' => .number,

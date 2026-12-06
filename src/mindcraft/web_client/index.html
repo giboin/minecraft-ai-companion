@@ -558,7 +558,7 @@
                 const wrapper = document.createElement('div');
                 wrapper.className = 'setting-wrapper';
                 const label = document.createElement('label');
-                label.textContent = key;
+                label.textContent = cfg.label || key;
                 label.title = cfg.description || '';
                 let input;
                 switch (cfg.type) {
@@ -779,7 +779,7 @@
                 const wrapper = document.createElement('div');
                 wrapper.className = 'setting-wrapper';
                 const label = document.createElement('label');
-                label.textContent = key;
+                label.textContent = cfg.label || key;
                 label.title = cfg.description || '';
                 let input;
                 switch (cfg.type) {

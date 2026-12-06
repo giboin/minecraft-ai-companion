@@ -7,115 +7,146 @@
             "model": {
                 "api": "lmstudio",
                 "model": "andy-4.2",
-                "params": { "reasoning_effort": "none" }
+                "params": {
+                    "reasoning_effort": "none"
+                }
             }
         }
     },
-    "minecraft_version": {
-        "type": "string",
-        "description": "The version of Minecraft to use. Set to 'auto' to automatically detect the version.",
-        "default": "auto"
-    },
-    "host": {
-        "type": "string",
-        "description": "The minecraft server host address to connect to",
-        "default": "127.0.0.1"
-    },
-    "port": {
-        "type": "number",
-        "description": "The minecraft server port to connect to. -1 for auto-detect.",
-        "default": -1
-    },
-    "auth": {
-        "type": "string",
-        "description": "The authentication method to use",
-        "default": "offline",
-        "options": ["offline", "microsoft"]
-    },
-    "base_profile": {
-        "type": "string",
-        "description": "Allowed values: survival, assistant, creative, god_mode. Each has fine tuned settings for different game modes.",
-        "default": "survival",
-        "options": ["survival", "assistant", "creative", "god_mode"]
-    },
     "load_memory": {
         "type": "boolean",
-        "description": "Whether to load bot's previous memory",
-        "default": false
-    },
-    "init_message": {
-        "type": "string",
-        "description": "The initial message to send to the bot",
-        "default": "Respond with hello world and your name"
-    },
-    "only_chat_with": {
-        "type": "array",
-        "description": "List of agents to only chat with. If empty, the bot will chat publicly",
-        "default": []
-    },
-    "speak": {
-        "type": "boolean",
-        "description": "Whether to enable text-to-speech reading on the host machine",
+        "label": "Remember the last session",
+        "description": "Picks up the conversation and the unfinished tasks where it left them. Off: starts with a fresh conversation. Places and notes are kept either way.",
         "default": false
     },
     "language": {
         "type": "string",
-        "description": "The language to automatically translate to and from using google translate",
+        "label": "Chat language",
+        "description": "The language you talk to it in, as a code (fr, es, de...). Messages go through Google Translate. en: no translation.",
         "default": "en"
     },
-    "allow_vision": {
-        "type": "boolean",
-        "description": "Whether to allow vision capabilities",
-        "default": false
-    },
-    "max_messages": {
-        "type": "number",
-        "description": "Maximum number of recent messages to keep in context for LLM",
-        "default": 15
-    },
-    "narrate_behavior": {
-        "type": "boolean",
-        "description": "Whether to openly chat automatic behavior like 'Picking up item!'",
-        "default": true
-    },
-    "log_all_prompts": {
-        "type": "boolean",
-        "description": "Whether to log all prompts to file. Can be very verbose.",
-        "default": false
+    "only_chat_with": {
+        "type": "array",
+        "label": "Only listen to",
+        "description": "Player names it listens and whispers to. Empty: it listens to everyone and speaks in the public chat.",
+        "default": []
     },
     "chat_ingame": {
         "type": "boolean",
-        "description": "Whether to show bot's chat messages in game chat",
+        "label": "Talk in the game chat",
+        "description": "Off: its messages only show in the app.",
+        "default": true
+    },
+    "narrate_behavior": {
+        "type": "boolean",
+        "label": "Announce its reflexes",
+        "description": "Says in chat what it does on its own, like \"Picking up item!\".",
+        "default": true
+    },
+    "speak": {
+        "type": "boolean",
+        "label": "Read messages aloud",
+        "description": "Reads its messages aloud on this computer.",
+        "default": false
+    },
+    "bot_takes_from_chests": {
+        "type": "boolean",
+        "label": "Take from any chest",
+        "description": "May take items from the chests it has seen, unless you forbid it. Off: only from its own chests and those you open for it.",
+        "default": true
+    },
+    "wiki": {
+        "type": "boolean",
+        "label": "Look things up on the wiki",
+        "description": "Reads minecraft.wiki when a question needs it (how a mob breeds, what a structure holds...). Off: answers from what it knows.",
         "default": true
     },
     "seed_tools": {
         "type": "boolean",
-        "description": "Whether the companion may use the world seed to find slime chunks and generated structures (villages, fortresses...). Needs world_seed. The seed is not sent to clients by the server: it is read as given here.",
+        "label": "Use the world seed",
+        "description": "Finds slime chunks and structures (villages, fortresses...) from the seed. Needs the seed below.",
         "default": false
     },
     "world_seed": {
         "type": "string",
-        "description": "The seed of the world, as /seed shows it: a number, or the words typed when the world was created. Only used when seed_tools is on.",
+        "label": "World seed",
+        "description": "As /seed shows it: a number, or the words typed when the world was created.",
         "default": ""
     },
-    "wiki": {
+    "allow_vision": {
         "type": "boolean",
-        "description": "Whether the companion looks facts of the game up on minecraft.wiki when a message needs them (how a mob breeds, what a structure holds...). Pages are kept for a week in bots/_wiki. Off: it answers from what it knows.",
-        "default": true
-    },
-    "bot_takes_from_chests": {
-        "type": "boolean",
-        "description": "Whether the companion may take items out of the chests it has seen, unless the player forbade it. Off: it only takes from the chests it put down and from those the player opened to it. It puts into any chest either way.",
-        "default": true
+        "label": "Vision (!look)",
+        "description": "Type !look in chat: it takes a picture of what it sees and describes it. Needs a model that reads images.",
+        "default": false
     },
     "render_bot_view": {
         "type": "boolean",
-        "description": "Whether to render bot view for user observation. Does not give bot vision.",
+        "label": "Watch through its eyes",
+        "description": "Opens a page at http://localhost:3000 that shows what it sees. It does not see it itself.",
         "default": false
+    },
+    "base_profile": {
+        "type": "string",
+        "label": "Reflexes",
+        "description": "survival (or assistant, the same): it protects itself, gets unstuck and picks up items. creative: none of that. god_mode: it may also use cheat commands.",
+        "default": "survival",
+        "options": [
+            "survival",
+            "assistant",
+            "creative",
+            "god_mode"
+        ]
+    },
+    "init_message": {
+        "type": "string",
+        "label": "First instruction",
+        "description": "What it is told when it joins the world without memory. Its answer is its greeting.",
+        "default": "Respond with hello world and your name"
+    },
+    "host": {
+        "type": "string",
+        "label": "Server address",
+        "description": "Where the world is. 127.0.0.1: this computer.",
+        "default": "127.0.0.1"
+    },
+    "port": {
+        "type": "number",
+        "label": "Server port",
+        "description": "-1: finds by itself the world opened to LAN on this computer.",
+        "default": -1
+    },
+    "auth": {
+        "type": "string",
+        "label": "Account",
+        "description": "offline: no account, for a LAN world or an offline server. microsoft: logs in with a Minecraft account, for online servers.",
+        "default": "offline",
+        "options": [
+            "offline",
+            "microsoft"
+        ]
+    },
+    "minecraft_version": {
+        "type": "string",
+        "label": "Minecraft version",
+        "description": "auto: the version of the server.",
+        "default": "auto"
     },
     "spawn_timeout": {
         "type": "number",
-        "description": "Number of seconds allowed for the bot to spawn before throwing an error. Increase when spawning takes a while.",
+        "label": "Join timeout (seconds)",
+        "description": "How long it may take to appear in the world before giving up. Raise it for a slow server.",
         "default": 30
+    },
+    "max_messages": {
+        "type": "number",
+        "label": "Messages kept word for word",
+        "description": "Beyond this, the oldest are summed up. More: remembers details longer, but answers more slowly.",
+        "default": 15
+    },
+    "log_all_prompts": {
+        "type": "boolean",
+        "label": "Log every prompt",
+        "description": "For debugging: writes each exchange with the model to bots/<name>/logs. Large files.",
+        "default": false
     }
 }

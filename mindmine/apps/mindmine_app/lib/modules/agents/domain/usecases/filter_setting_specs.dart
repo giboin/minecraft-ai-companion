@@ -9,6 +9,7 @@ IList<SettingSpec> filterSettingSpecs(IList<SettingSpec> specs, String query) {
         (spec) => words.every(
           (word) =>
               spec.key.toLowerCase().contains(word) ||
+              spec.label.toLowerCase().contains(word) ||
               spec.description.toLowerCase().contains(word),
         ),
       )

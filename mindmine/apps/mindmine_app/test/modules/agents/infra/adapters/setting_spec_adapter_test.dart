@@ -7,7 +7,7 @@ import '../../../../helpers/agent_fixtures.dart';
 
 void main() {
   group('adaptSettingSpecs', () {
-    test('reads each setting but the profile', () {
+    test('reads the settings but the profile, the key when no label', () {
       expect(
         adaptSettingSpecs(settingSpecsText),
         equals(
@@ -15,6 +15,7 @@ void main() {
             SettingSpec(
               options: IListConst([]),
               key: 'host',
+              label: 'Server address',
               type: .string,
               description: 'The server host',
               defaultValue: '127.0.0.1',
@@ -22,6 +23,7 @@ void main() {
             SettingSpec(
               options: IListConst([]),
               key: 'port',
+              label: 'port',
               type: .number,
               description: 'The server port',
               defaultValue: 55916,
@@ -29,6 +31,7 @@ void main() {
             SettingSpec(
               options: IListConst([]),
               key: 'load_memory',
+              label: 'load_memory',
               type: .boolean,
               description: 'Load the memory',
               defaultValue: false,
@@ -36,6 +39,7 @@ void main() {
             SettingSpec(
               options: IListConst([]),
               key: 'only_chat_with',
+              label: 'only_chat_with',
               type: .array,
               description: 'Agents to chat with',
               defaultValue: <Object?>[],

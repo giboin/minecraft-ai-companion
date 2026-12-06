@@ -13,7 +13,7 @@ const settingSpecsText =
     "description": "The profile",
     "default": {"name": "andy", "persona": "$defaultPersona"}
   },
-  "host": {"type": "string", "description": "The server host", "default": "127.0.0.1"},
+  "host": {"type": "string", "label": "Server address", "description": "The server host", "default": "127.0.0.1"},
   "port": {"type": "number", "description": "The server port", "default": 55916},
   "load_memory": {"type": "boolean", "description": "Load the memory", "default": false},
   "only_chat_with": {"type": "array", "description": "Agents to chat with", "default": []}

@@ -86,7 +86,7 @@ class _SettingLabel extends StatelessWidget {
           spacing: theme.spacing.s2,
           runSpacing: theme.spacing.s1,
           children: [
-            Text(spec.key, style: theme.textStyles.bodyStrong()),
+            Text(spec.label, style: theme.textStyles.bodyStrong()),
             if (isChanged)
               DecoratedBox(
                 decoration: ShapeDecoration(

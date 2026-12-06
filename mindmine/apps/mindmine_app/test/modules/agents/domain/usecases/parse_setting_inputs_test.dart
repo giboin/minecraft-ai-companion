@@ -8,6 +8,7 @@ const _specs = IListConst([
   SettingSpec(
     options: IListConst([]),
     key: 'load_memory',
+    label: 'load_memory',
     type: .boolean,
     description: '',
     defaultValue: null,
@@ -15,6 +16,7 @@ const _specs = IListConst([
   SettingSpec(
     options: IListConst([]),
     key: 'port',
+    label: 'port',
     type: .number,
     description: '',
     defaultValue: 55916,
@@ -22,6 +24,7 @@ const _specs = IListConst([
   SettingSpec(
     options: IListConst([]),
     key: 'host',
+    label: 'host',
     type: .string,
     description: '',
     defaultValue: null,
@@ -29,6 +32,7 @@ const _specs = IListConst([
   SettingSpec(
     options: IListConst([]),
     key: 'only_chat_with',
+    label: 'only_chat_with',
     type: .array,
     description: '',
     defaultValue: null,

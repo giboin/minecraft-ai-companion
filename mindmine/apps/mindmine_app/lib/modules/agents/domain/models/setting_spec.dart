@@ -6,6 +6,7 @@ enum SettingType { boolean, number, string, array, object }
 class SettingSpec with EquatableMixin {
   const SettingSpec({
     required this.key,
+    required this.label,
     required this.type,
     required this.description,
     required this.defaultValue,
@@ -13,6 +14,7 @@ class SettingSpec with EquatableMixin {
   });
 
   final String key;
+  final String label;
   final SettingType type;
   final String description;
   // ignore: no-object-declaration, a default value is any JSON value
@@ -20,5 +22,12 @@ class SettingSpec with EquatableMixin {
   final IList<String> options;
 
   @override
-  List<Object?> get props => [key, type, description, defaultValue, options];
+  List<Object?> get props => [
+    key,
+    label,
+    type,
+    description,
+    defaultValue,
+    options,
+  ];
 }

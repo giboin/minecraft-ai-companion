@@ -5,6 +5,7 @@ import 'package:mindmine/modules/agents/domain/usecases/filter_setting_specs.dar
 
 const _host = SettingSpec(
   key: 'host',
+  label: 'Server address',
   type: .string,
   description: 'The server host',
   defaultValue: '127.0.0.1',
@@ -12,6 +13,7 @@ const _host = SettingSpec(
 );
 const _loadMemory = SettingSpec(
   key: 'load_memory',
+  label: 'load_memory',
   type: .boolean,
   description: 'Load the memory',
   defaultValue: false,
@@ -27,6 +29,10 @@ void main() {
 
     test('finds a setting by its key, in any case', () {
       expect(filterSettingSpecs(_specs, 'LOAD_'), equals([_loadMemory]));
+    });
+
+    test('finds a setting by its label', () {
+      expect(filterSettingSpecs(_specs, 'address'), equals([_host]));
     });
 
     test('finds a setting by its description', () {
