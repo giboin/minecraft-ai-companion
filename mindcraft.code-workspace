@@ -51,6 +51,9 @@
         "request": "launch",
         "cwd": "${workspaceFolder}",
         "program": "${workspaceFolder}/main.js",
+        "env": {
+          "PATH": "/opt/homebrew/bin:${env:PATH}"
+        },
         "console": "integratedTerminal",
         "skipFiles": [
           "<node_internals>/**"
@@ -65,6 +68,9 @@
           "--test",
           "${file}"
         ],
+        "env": {
+          "PATH": "/opt/homebrew/bin:${env:PATH}"
+        },
         "console": "integratedTerminal",
         "skipFiles": [
           "<node_internals>/**"
@@ -79,6 +85,9 @@
           "--test",
           "src/**/*.test.ts"
         ],
+        "env": {
+          "PATH": "/opt/homebrew/bin:${env:PATH}"
+        },
         "console": "integratedTerminal",
         "skipFiles": [
           "<node_internals>/**"
