@@ -1,6 +1,7 @@
 import { io } from 'socket.io-client';
 import { setSettings } from './settings.js';
 import { getFullState } from './library/full_state.js';
+import { describeView } from './vision/view.ts';
 
 // agent's individual connection to the mindserver
 // always connect to localhost
@@ -70,6 +71,16 @@ class MindServerProxy {
                 callback(state);
             } catch (error) {
                 console.error('Error getting full state:', error);
+                callback(null);
+            }
+        });
+
+        // what goes into a player's report of a strange behaviour (feedback.ts): the state and, as words, the view
+        this.socket.on('feedback-snapshot', (callback) => {
+            try {
+                callback({ state: getFullState(this.agent), view: describeView(this.agent.bot) });
+            } catch (error) {
+                console.error('Error getting the feedback snapshot:', error);
                 callback(null);
             }
         });

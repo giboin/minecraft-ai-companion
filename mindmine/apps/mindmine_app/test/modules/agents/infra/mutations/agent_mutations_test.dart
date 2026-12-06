@@ -1,8 +1,12 @@
+import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mindmine/modules/agents/domain/models/agent_reply.dart';
 import 'package:mindmine/modules/agents/domain/models/agent_settings.dart';
+import 'package:mindmine/modules/agents/infra/agents_providers.dart';
 import 'package:mindmine/modules/agents/infra/mutations/agent_mutations.dart';
 
 import '../../../../helpers/agent_fixtures.dart';
+import '../../../../helpers/mocks.dart';
 import '../../../../helpers/provider_container.dart';
 
 const _andySettings = AgentSettings(
@@ -158,6 +162,89 @@ void main() {
           ],
         ]),
       );
+    });
+  });
+
+  group('runOpenFeedbackIssue', () {
+    const issueUrl = 'https://github.com/owner/repo/issues/new?title=a';
+
+    Future<(AgentReply, List<Uri>)> openFeedbackIssue(
+      FakeMindServerService server, {
+      bool isOpened = true,
+    }) async {
+      final openedUris = <Uri>[];
+      final reply = await runOpenFeedbackIssue(
+        buildContainerOf(
+          server,
+          overrides: [
+            browserOpenerProvider.overrideWithValue((uri) async {
+              openedUris.add(uri);
+
+              return isOpened;
+            }),
+          ],
+        ),
+        agentName: 'andy',
+        description: '  It walks in circles. ',
+      );
+
+      return (reply, openedUris);
+    }
+
+    test(
+      'opens the issue that the server writes with the trimmed text',
+      () async {
+        final server = FakeMindServerService(
+          responses: const IMapConst({
+            'feedback-issue': {'url': issueUrl},
+          }),
+        );
+
+        final (reply, openedUris) = await openFeedbackIssue(server);
+
+        expect(reply, equals(const AgentReply.accepted()));
+        expect(openedUris, equals([Uri.parse(issueUrl)]));
+        expect(
+          server.emittedEvents,
+          equals([
+            ['feedback-issue', 'andy', 'It walks in circles.'],
+          ]),
+        );
+      },
+    );
+
+    test('refuses when the server writes no issue', () async {
+      final server = FakeMindServerService(
+        responses: const IMapConst({
+          'feedback-issue': {'error': 'Agent not found.'},
+        }),
+      );
+
+      final (reply, openedUris) = await openFeedbackIssue(server);
+
+      expect(reply.isAccepted, isFalse);
+      expect(openedUris, isEmpty);
+    });
+
+    test('refuses when the browser does not open', () async {
+      final server = FakeMindServerService(
+        responses: const IMapConst({
+          'feedback-issue': {'url': issueUrl},
+        }),
+      );
+
+      final (reply, _) = await openFeedbackIssue(server, isOpened: false);
+
+      expect(reply.isAccepted, isFalse);
+    });
+
+    test('refuses with no server', () async {
+      final (reply, openedUris) = await openFeedbackIssue(
+        FakeMindServerService(isConnected: false),
+      );
+
+      expect(reply.isAccepted, isFalse);
+      expect(openedUris, isEmpty);
     });
   });
 }

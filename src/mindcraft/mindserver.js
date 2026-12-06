@@ -8,6 +8,7 @@ import { findServers, getServer as findWorld, OLDEST_VERSION } from './mcserver.
 import { readFileSync } from 'fs';
 import { nameRefusal, moveBotFolder } from './agent_name.ts';
 import { saveAgent, forgetAgent } from './saved_agents.ts';
+import { feedbackIssueUrl, readRecentEvents } from './feedback.ts';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Mindserver is:
@@ -321,6 +322,29 @@ export function createMindServer(host_public = false, port = 8080) {
             const agentSocket = agent_connections[agentName]?.socket;
             if (!agentSocket) return callback({ ready: false });
             agentSocket.timeout(2000).emit('companion-ping', (err, status) => callback(err ? { ready: false } : status));
+        });
+
+        // A report of a strange behaviour: the address of a GitHub issue filled with the player's words, the state and
+        // view of the bot and its last events. The client opens it, and the player sends it from the browser.
+        socket.on('feedback-issue', async (agentName, description, callback) => {
+            const agent = agent_connections[agentName];
+            if (!agent) return callback({ error: `Agent '${agentName}' not found.` });
+            const snapshot = agent.in_game && agent.socket
+                ? await new Promise((resolve) => agent.socket.timeout(3000).emit('feedback-snapshot', (err, s) => resolve(err ? null : s)))
+                : null;
+            try {
+                const url = feedbackIssueUrl({
+                    agentName,
+                    description: typeof description === 'string' ? description : '',
+                    inGame: agent.in_game,
+                    settings: agent.settings,
+                    snapshot,
+                    events: readRecentEvents(agentName),
+                });
+                callback({ url });
+            } catch (error) {
+                callback({ error: error.message });
+            }
         });
 
         socket.on('listen-to-agents', () => {

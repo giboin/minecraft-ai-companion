@@ -358,5 +358,12 @@
     "agentRenameRefused": "The MindServer did not rename the bot.",
     "@agentRenameRefused": {
         "description": "Error when the server refuses a new name with no reason"
-    }
+    },
+    "feedbackTitle": "Report a problem",
+    "feedbackTitleOf": "Report a problem with {name}",
+    "feedbackHint": "Tell the maintainer of the bot when the bot does something strange.",
+    "feedbackNotice": "GitHub opens in your browser, with an issue for the maintainer of the bot. It contains your text. It contains the state of {name}: position, health, inventory and what it sees. It contains its last events, with your messages and the names of the players. A GitHub issue is public: read it before you send it with your account.",
+    "feedbackDescription": "What happened (optional)",
+    "feedbackOpen": "Open GitHub",
+    "feedbackRefused": "The MindServer did not write the issue, or the browser did not open."
 }

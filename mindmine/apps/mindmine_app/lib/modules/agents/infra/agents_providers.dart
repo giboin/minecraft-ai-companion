@@ -15,6 +15,7 @@ import 'package:mindmine/modules/agents/infra/adapters/agent_state_adapter.dart'
 import 'package:mindmine/modules/agents/infra/adapters/game_world_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/profile_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/setting_spec_adapter.dart';
+import 'package:mindmine/modules/agents/infra/browser_opener.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_service.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -110,6 +111,9 @@ Future<AgentSettings> agentSettings(Ref ref, String agentName) async {
     await service.request('get-settings', [agentName].lock),
   );
 }
+
+@riverpod
+BrowserOpener browserOpener(Ref _) => openInBrowser;
 
 @riverpod
 ImageProvider itemIcon(

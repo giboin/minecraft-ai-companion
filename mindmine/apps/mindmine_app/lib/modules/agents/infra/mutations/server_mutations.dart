@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter_riverpod/experimental/mutation.dart';
 import 'package:mindmine/modules/agents/domain/models/agent_reply.dart';
@@ -7,6 +5,7 @@ import 'package:mindmine/modules/agents/infra/adapters/agent_reply_adapter.dart'
 import 'package:mindmine/modules/agents/infra/adapters/game_world_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/profile_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/setting_spec_adapter.dart';
+import 'package:mindmine/modules/agents/infra/mind_server_answer.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 
 enum ServerCommand {
@@ -29,22 +28,12 @@ Future<void> runServerCommand(MutationTarget target, ServerCommand command) {
   });
 }
 
-// ignore: mindmine_lints/avoid_comments, a workaround
-// A server that stops before its answer gives no reply: the view shows a
-// refusal all the same.
 Future<AgentReply> _requestReply(
   MutationTransaction tsx,
   String event,
   IList<Object> arguments,
-) async {
-  final service = tsx.get(mindServerServiceProvider);
-  if (!service.isConnected) return const .refused(refusalReason: null);
-  try {
-    return adaptAgentReply(await service.request(event, arguments));
-  } on TimeoutException {
-    return const .refused(refusalReason: null);
-  }
-}
+) async =>
+    adaptAgentReply(await requestMindServerAnswer(tsx, event, arguments));
 
 Future<AgentReply> runCreateAgent(
   MutationTarget target, {

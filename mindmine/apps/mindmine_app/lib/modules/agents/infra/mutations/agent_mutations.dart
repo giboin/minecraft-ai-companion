@@ -1,8 +1,13 @@
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/experimental/mutation.dart';
+import 'package:mindmine/modules/agents/domain/models/agent_reply.dart';
 import 'package:mindmine/modules/agents/domain/models/agent_settings.dart';
+import 'package:mindmine/modules/agents/infra/adapters/feedback_issue_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/profile_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/setting_spec_adapter.dart';
+import 'package:mindmine/modules/agents/infra/agents_providers.dart';
+import 'package:mindmine/modules/agents/infra/mind_server_answer.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_service.dart';
 
@@ -33,6 +38,7 @@ enum AgentOrder {
 final agentCommandMutation = Mutation<void>();
 final sendAgentMessageMutation = Mutation<void>();
 final applyAgentSettingsMutation = Mutation<void>();
+final openFeedbackIssueMutation = Mutation<AgentReply>();
 
 Future<void> runAgentCommand(
   MutationTarget target, {
@@ -108,5 +114,29 @@ Future<void> runApplyAgentSettings(
             },
           ].lock,
         );
+  });
+}
+
+Future<AgentReply> runOpenFeedbackIssue(
+  MutationTarget target, {
+  required String agentName,
+  required String description,
+}) {
+  return openFeedbackIssueMutation.run(target, (tsx) async {
+    final issueUri = adaptFeedbackIssue(
+      await requestMindServerAnswer(
+        tsx,
+        'feedback-issue',
+        [agentName, description.trim()].lock,
+      ),
+    );
+    if (issueUri == null) return const .refused(refusalReason: null);
+    try {
+      final isOpened = await tsx.get(browserOpenerProvider)(issueUri);
+
+      return isOpened ? const .accepted() : const .refused(refusalReason: null);
+    } on PlatformException {
+      return const .refused(refusalReason: null);
+    }
   });
 }

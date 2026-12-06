@@ -589,5 +589,43 @@
     "agentRenameRefused": "Le MindServer n'a pas renommé le bot.",
     "@agentRenameRefused": {
         "description": "Error when the server refuses a new name with no reason"
+    },
+    "feedbackTitle": "Signaler un problème",
+    "@feedbackTitle": {
+        "description": "Button that opens the dialog to report a strange behaviour of an agent"
+    },
+    "feedbackTitleOf": "Signaler un problème de {name}",
+    "@feedbackTitleOf": {
+        "description": "Accessibility label",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "feedbackHint": "Dites au mainteneur du bot quand le bot fait quelque chose d'étrange.",
+    "@feedbackHint": {
+        "description": "Help under the title of the report dialog"
+    },
+    "feedbackNotice": "GitHub s'ouvre dans votre navigateur, avec une issue pour le mainteneur du bot. Elle contient votre texte. Elle contient l'état de {name} : position, vie, inventaire et ce qu'il voit. Elle contient ses derniers événements, avec vos messages et les noms des joueurs. Une issue GitHub est publique : lisez-la avant de l'envoyer avec votre compte.",
+    "@feedbackNotice": {
+        "description": "Warning of the data that the report sends to GitHub",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "feedbackDescription": "Ce qui s'est passé (facultatif)",
+    "@feedbackDescription": {
+        "description": "Label of the optional field of the report"
+    },
+    "feedbackOpen": "Ouvrir GitHub",
+    "@feedbackOpen": {
+        "description": "Button that opens the GitHub issue in the browser"
+    },
+    "feedbackRefused": "Le MindServer n'a pas écrit l'issue, ou le navigateur ne s'est pas ouvert.",
+    "@feedbackRefused": {
+        "description": "Error when the report does not open"
     }
 }

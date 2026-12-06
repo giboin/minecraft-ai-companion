@@ -1,6 +1,7 @@
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mindmine/modules/agents/view/feedback_dialog.dart';
 import 'package:mindmine/modules/agents/view/join_world/join_world_dialog.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/agent_settings_dialog.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/create_agent_dialog.dart';
@@ -79,6 +80,27 @@ final _screenStates = <String, Future<void> Function(WidgetTester tester)>{
     await _pumpAgents(tester);
     await tester.ensureVisible(find.text(tester.l10n.remove));
     await tester.tap(find.text(tester.l10n.remove));
+    await tester.pumpAndSettle();
+  },
+  'feedback dialog': (tester) async {
+    await tester.pumpApp(const FeedbackDialog(agentName: 'andy'));
+    await tester.pumpAndSettle();
+  },
+  'feedback dialog with a refusal': (tester) async {
+    await tester.pumpApp(
+      const FeedbackDialog(agentName: 'andy'),
+      overrides: [
+        mindServerServiceProvider.overrideWithValue(
+          FakeMindServerService(
+            responses: const IMapConst({
+              'feedback-issue': {'error': 'Agent not found.'},
+            }),
+          ),
+        ),
+      ],
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(tester.l10n.feedbackOpen));
     await tester.pumpAndSettle();
   },
   'agent creation dialog': (tester) async {

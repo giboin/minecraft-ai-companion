@@ -123,6 +123,7 @@ List<Override> _withDefaultOverrides(
     ),
     mindServerServiceProvider.overrideWithValue(buildFakeMindServerService()),
     itemIconProvider.overrideWith((_, _) => testItemIcon),
+    browserOpenerProvider.overrideWithValue((_) async => false),
     modelFilesServiceProvider.overrideWithValue(FakeModelFilesService()),
     modelServerServiceProvider.overrideWithValue(FakeModelServerService()),
     botServerServiceProvider.overrideWithValue(FakeBotServerService()),

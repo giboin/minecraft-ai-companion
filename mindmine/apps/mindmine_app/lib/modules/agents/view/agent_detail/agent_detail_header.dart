@@ -8,6 +8,7 @@ import 'package:mindmine/modules/agents/infra/mutations/agent_mutations.dart';
 import 'package:mindmine/modules/agents/view/agent_detail/agent_name_editor.dart';
 import 'package:mindmine/modules/agents/view/agent_presence_style.dart';
 import 'package:mindmine/modules/agents/view/confirm_dialog.dart';
+import 'package:mindmine/modules/agents/view/feedback_dialog.dart';
 import 'package:mindmine/modules/agents/view/route_opener.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/agent_settings_dialog.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
@@ -101,6 +102,19 @@ class AgentDetailHeader extends ConsumerWidget {
               child: Text(
                 connectionLabel,
                 semanticsLabel: connectionSemanticLabel,
+              ),
+            ),
+            RouteOpener(
+              openRoute: (context) => showDialog<void>(
+                context: context,
+                builder: (_) => FeedbackDialog(agentName: agentName),
+              ),
+              builder: (_, open) => OutlinedButton(
+                onPressed: open,
+                child: Text(
+                  l10n.feedbackTitle,
+                  semanticsLabel: l10n.feedbackTitleOf(agentName),
+                ),
               ),
             ),
             RouteOpener(
