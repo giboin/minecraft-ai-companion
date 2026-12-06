@@ -15,7 +15,7 @@
     "version": "0.2.0",
     "configurations": [
       {
-        "name": "App",
+        "name": "App: debug",
         "request": "launch",
         "type": "dart",
         "cwd": "${workspaceFolder}/mindmine/apps/mindmine_app",
