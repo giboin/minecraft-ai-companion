@@ -106,8 +106,12 @@ export interface Purpose {
     readonly of?: number;
 }
 
-/** A task as the executor runs it: names resolved, quantities and player filled in. */
-export type Task = Work & { readonly purpose?: Purpose };
+/**
+ * A task as the executor runs it: names resolved, quantities and player filled in. `id` is the number
+ * the model reads it by in [STATE] ("#4"), given once when it is queued and kept wherever it goes
+ * (the queue, the tasks put aside): a task taken back is the same task, with what it already settled.
+ */
+export type Task = Work & { readonly purpose?: Purpose; readonly id?: number };
 
 type Work =
     /**
@@ -126,7 +130,8 @@ type Work =
     | { readonly type: 'goto'; readonly place: string }
     /** Go to another world (the nether, the overworld) through a portal. */
     | { readonly type: 'travel'; readonly dimension: string }
-    | { readonly type: 'mark'; readonly place: string }
+    /** `at`: the spot named, when it is not where the bot stands at the time (the player's, a block they hit, coordinates). */
+    | { readonly type: 'mark'; readonly place: string; readonly at?: Position }
     /**
      * A rule on what may be taken out of chests (see chests.ts): an item anywhere, the chests around
      * a place, or both. `player` is whoever said it, for "this chest" (the one at their side).
@@ -243,7 +248,12 @@ export type DigLocation =
     | { readonly kind: 'player'; readonly player: string }
     | { readonly kind: 'place'; readonly place: string }
     /** Next to the nearest block among these (a tree, a chest…). */
-    | { readonly kind: 'block'; readonly blocks: readonly BlockName[] };
+    | { readonly kind: 'block'; readonly blocks: readonly BlockName[] }
+    /**
+     * An exact spot, fixed when the turn was checked: the one standing on the block a player hit, or
+     * coordinates the player gave. `facing` is the way the player looked as they hit it, null for coordinates.
+     */
+    | { readonly kind: 'spot'; readonly at: Position; readonly facing: Facing | null };
 
 /** What the bot does when it has no task. */
 export type Stance =
@@ -462,6 +472,11 @@ export interface WorldView {
     distanceToPlayer(player: string): number | null;
     /** Where a player in sight stands, null when the player is not around. */
     playerPosition(player: string): Position | null;
+    /**
+     * The block a player last started to break, the way they looked then, and how long ago (ms):
+     * the one gesture that names a block exactly. Null when they have hit none since the bot came.
+     */
+    struck(player: string): { readonly at: Position; readonly facing: Facing; readonly ago: number } | null;
     /** Nearest block among these within scan range, null when there is none. */
     nearestBlock(blocks: readonly BlockName[]): Position | null;
     /** How many creatures of a kind stand within `within` blocks of a position (of the bot when null), grown and young. */

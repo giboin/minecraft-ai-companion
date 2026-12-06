@@ -238,6 +238,25 @@ test('a room can be dug where the player stands, in a given direction', async ()
     assert.deepEqual([...game.dug].sort(), ['31,64,30', '31,65,30', '32,64,30', '32,65,30']);
 });
 
+test('a room shown by a spot starts on it, the way the player looked, wherever the bot stops beside it', async () => {
+    const { game, executor, reports } = setup();
+    game.inv = { stone_pickaxe: 1, stick: 2, crafting_table: 1 };
+    game.way = 'north';
+    await executor.submit('replace', [{ type: 'dig', room: { width: 1, length: 2, height: 2, depth: 0 }, where: { kind: 'spot', at: { x: 10, y: 64, z: 10 }, facing: 'east' }, direction: null, site: null }]);
+    await executor.settled();
+    assert.deepEqual(reports().map(r => r.outcome), ['done']);
+    // From (10, 64, 10), two blocks towards the east, two high.
+    assert.deepEqual([...game.dug].sort(), ['11,64,10', '11,65,10', '12,64,10', '12,65,10']);
+});
+
+test('a spot can be remembered under a name without going there', async () => {
+    const { game, executor, places } = setup();
+    await executor.submit('replace', [{ type: 'mark', place: 'well', at: { x: 5, y: 70, z: -8 } }]);
+    await executor.settled();
+    assert.deepEqual(places.get('well'), { x: 5, y: 70, z: -8 });
+    assert.deepEqual(game.here, { x: 0, y: 64, z: 0 });
+});
+
 test('a room next to the nearest tree, and the cases where the spot cannot be found', async () => {
     const { game, executor, reports } = setup();
     game.inv.stone_pickaxe = 1;

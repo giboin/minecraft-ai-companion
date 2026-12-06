@@ -1,5 +1,5 @@
 import { fieldWord } from './crops.ts';
-import type { ExecutorEvent, Stance, Task, TaskBlockReason, TaskReport } from './types.ts';
+import type { DigLocation, ExecutorEvent, Stance, Task, TaskBlockReason, TaskReport } from './types.ts';
 
 /** Chat lines said without the LLM. Each can be overridden in the profile under `progress_lines`. */
 export const DEFAULT_LINES = {
@@ -77,6 +77,22 @@ function itemsLabel(items: readonly string[] | 'all'): string {
     return items.length > 1 ? first.replace(/^.*_/, 'any ') : first;
 }
 
+/** Where a room or a build goes, as words that follow its description; nothing for where the bot stands. */
+function locationWords(where: DigLocation): string {
+    switch (where.kind) {
+        case 'here':
+            return '';
+        case 'player':
+            return ` where ${where.player} stands`;
+        case 'place':
+            return ` at ${where.place}`;
+        case 'block':
+            return ` next to the nearest ${itemsLabel(where.blocks)}`;
+        case 'spot':
+            return ` from ${where.at.x} ${where.at.y} ${where.at.z}`;
+    }
+}
+
 export function describeTask(task: Task): string {
     switch (task.type) {
         case 'obtain':
@@ -93,7 +109,7 @@ export function describeTask(task: Task): string {
         case 'travel':
             return `go to ${task.dimension.replaceAll('_', ' ')} through a portal`;
         case 'mark':
-            return `remember this place as ${task.place}`;
+            return task.at ? `remember ${task.at.x} ${task.at.y} ${task.at.z} as ${task.place}` : `remember this place as ${task.place}`;
         case 'locate':
             return `find the nearest ${task.what.replaceAll('_', ' ')} from the seed${task.y !== null ? ` and go there, down to y ${task.y}` : task.go ? ' and go there' : ''}`;
         case 'take':
@@ -130,18 +146,7 @@ export function describeTask(task: Task): string {
                         : shape.kind === 'single'
                           ? `place one ${task.block}`
                           : `build a ${task.block ? fieldWord(task.block) : task.block} ${shape.kind}`;
-            const { where } = task;
-            const spot =
-                where.kind === 'here'
-                    ? ''
-                    : where.kind === 'room'
-                      ? ' in the room'
-                      : where.kind === 'player'
-                        ? ` where ${where.player} stands`
-                        : where.kind === 'place'
-                          ? ` at ${where.place}`
-                          : ` next to the nearest ${itemsLabel(where.blocks)}`;
-            return what + spot;
+            return what + (task.where.kind === 'room' ? ' in the room' : locationWords(task.where));
         }
         case 'script':
             return task.label;
@@ -149,15 +154,7 @@ export function describeTask(task: Task): string {
             return `fill the room back in${task.materials ? ` with ${itemsLabel(task.materials)}` : ''}`;
         case 'dig': {
             const { width, length, height, depth } = task.room;
-            const { where } = task;
-            const spot =
-                where.kind === 'here'
-                    ? ''
-                    : where.kind === 'player'
-                      ? ` where ${where.player} stands`
-                      : where.kind === 'place'
-                        ? ` at ${where.place}`
-                        : ` next to the nearest ${itemsLabel(where.blocks)}`;
+            const spot = locationWords(task.where);
             const heading = task.direction ? `, heading ${task.direction}` : '';
             return `dig a ${width}x${length}x${height} room${depth > 0 ? ` ${depth} blocks down` : ''}${spot}${heading}`;
         }

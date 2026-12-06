@@ -788,7 +788,7 @@ export class Engine {
                 return this.pursue({ kind: 'near', to: { pos: target }, within: ARRIVAL_DISTANCE }, run, { subject: task.place });
             }
             case 'mark':
-                places.set(task.place, world.position(), world.whereabouts(), 'player');
+                places.set(task.place, task.at ?? world.position(), world.whereabouts(task.at), 'player');
                 return Promise.resolve('done');
             case 'reserve':
                 return Promise.resolve(this.reserve(task));
@@ -1087,7 +1087,9 @@ export class Engine {
         if (!site) {
             const arrival = await this.goToLocation(task.where, run);
             if (arrival !== 'done') return arrival;
-            site = { origin: world.position(), facing: task.direction ?? world.facing() };
+            // A spot shown exactly is where the room starts, whichever side of it the bot stopped on, and
+            // the way the player looked as they showed it is the way it goes, unless one was asked for.
+            site = task.where.kind === 'spot' ? { origin: { ...task.where.at }, facing: task.direction ?? task.where.facing ?? world.facing() } : { origin: world.position(), facing: task.direction ?? world.facing() };
             // Looked at again from where the bot actually stands: a room in the open air is not dug, nor reported dug.
             const open = underGround(task.room, site, coversOf(world));
             if (open) return blocked('open_ground', 'room', openGroundProblem(task.room, open));
@@ -1125,7 +1127,7 @@ export class Engine {
         } else {
             const arrival = await this.goToLocation(task.where, run);
             if (arrival !== 'done') return arrival;
-            frame = { origin: world.position(), facing: task.direction ?? world.facing() };
+            frame = task.where.kind === 'spot' ? { origin: { ...task.where.at }, facing: task.direction ?? task.where.facing ?? world.facing() } : { origin: world.position(), facing: task.direction ?? world.facing() };
             // "Right there": the frame sits on the spot that was named, not on where the bot stopped near it.
             const named = task.site?.exact ? this.spotOf(task.where) : null;
             if (named) frame = { origin: { x: Math.floor(named.x), y: Math.floor(named.y), z: Math.floor(named.z) }, facing: frame.facing };
@@ -1389,6 +1391,8 @@ export class Engine {
                 return places.get(where.place) ?? null;
             case 'block':
                 return world.nearestBlock(where.blocks);
+            case 'spot':
+                return where.at;
         }
     }
 
@@ -1414,6 +1418,10 @@ export class Engine {
                 subject = where.blocks[0] ?? 'block';
                 target = world.nearestBlock(where.blocks);
                 if (!target) return Promise.resolve(blocked('not_found', subject));
+                break;
+            case 'spot':
+                subject = `${where.at.x} ${where.at.y} ${where.at.z}`;
+                target = where.at;
                 break;
         }
         // A named place is a spot to stand on, not a neighbourhood: "inside" must not end up on the roof.

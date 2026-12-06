@@ -14,6 +14,7 @@ import { type Box, BUILD_LIMITS, type Shape, shapeCells, shapeProblem, toWorld }
 import { type PlaceFound, placeKey } from './places.ts';
 import type { TaskRequest, Turn } from './schema.ts';
 import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type DigLocation, type GameData, type ItemName, type Containers, type Position, type Seed, type Stance, type Task, type Whereabouts, type WorldView } from './types.ts';
+import { describeTask } from './progress.ts';
 
 export interface ValidationContext {
     readonly data: GameData;
@@ -46,6 +47,8 @@ export interface ValidationContext {
     /** The seed tools, when the player turned them on and gave the seed; left out, "locate" is refused. */
     readonly seed?: Seed | null;
     readonly searches?: { agreed(item: ItemName): boolean; offered(item: ItemName): void };
+    /** The tasks [STATE] numbers, in progress and put aside: what "resume" may take back. Left out, none. */
+    readonly numbered?: readonly Task[];
 }
 
 export type Validation =
@@ -73,7 +76,8 @@ const unknownItem = (name: string, suggestions: readonly string[]): string =>
 /** The worlds a portal leads to, by the names a player gives them. */
 const WORLDS: ReadonlyMap<string, string> = new Map([['nether', 'the_nether'], ['the_nether', 'the_nether'], ['le_nether', 'the_nether'], ['overworld', 'overworld'], ['the_overworld', 'overworld'], ['l_overworld', 'overworld']]);
 
-const HERE = new Set(['', 'here', 'ici', 'la', 'there']);
+// "There" is not here: it is a spot shown, the block hit (see HIT).
+const HERE = new Set(['', 'here', 'ici', 'la', 'là']);
 const AT_PLAYER = new Set(['player', 'me', 'moi', 'you', 'toi', 'your_feet', 'my_feet']);
 
 type PlaceResolution = { readonly ok: true; readonly place: string } | { readonly ok: false; readonly error: string; readonly unknown: boolean };
@@ -107,10 +111,40 @@ function resolvePlace(name: string, context: ValidationContext): PlaceResolution
     };
 }
 
-/** Where to dig: here, at the player, at a named place, or next to the nearest block of a kind. */
+/** Words for the block the player hit last. */
+const HIT = new Set(['hit', 'struck', 'hit_block', 'block_hit', 'the_block_i_hit', 'pointed', 'this_block', 'that_block', 'ce_bloc', 'there', 'over_there', 'la_bas', 'là_bas']);
+/**
+ * A hit older than this names nothing: the player has moved on, and a block shown for something
+ * else long ago would be taken for the one they mean now.
+ */
+export const HIT_FRESH_MS = 5 * 60_000;
+const HOW_TO_HIT = 'ask them to hit the block they mean: start breaking it and stop before it breaks (one that breaks at the first blow, like grass or a flower, shows nothing, nor does anything in creative mode), then to tell you again';
+
+/** Three whole numbers, as a player reads them off the debug screen: "120 64 -30", "120, 64, -30", "x:120 y:64 z:-30". */
+export function coordinatesIn(text: string): Position | null {
+    const numbers = text.replace(/[xyz]\s*[:=]/gi, ' ').trim().split(/[\s,;]+/);
+    if (numbers.length !== 3 || !numbers.every(number => /^-?\d+$/.test(number))) return null;
+    const [x, y, z] = numbers.map(Number) as [number, number, number];
+    return { x, y, z };
+}
+
+/** The spot standing on the block the player hit, or why there is none to go by. */
+function hitSpot(context: ValidationContext): DigLocation | string {
+    const { player, world } = context;
+    if (!player) return 'Nobody is talking to me, so no block was shown to me.';
+    const hit = world.struck(player);
+    if (!hit) return `${player} has not shown me any block. Send no task for it: ${HOW_TO_HIT}.`;
+    if (hit.ago > HIT_FRESH_MS) return `The last block ${player} hit was ${Math.round(hit.ago / 60_000)} minutes ago, too long to be the one they mean now. Send no task for it: ${HOW_TO_HIT}.`;
+    return { kind: 'spot', at: { x: hit.at.x, y: hit.at.y + 1, z: hit.at.z }, facing: hit.facing };
+}
+
+/** Where to dig: here, at the player, at a named place, next to the nearest block of a kind, or on a spot shown exactly. */
 function resolveDigLocation(at: string | null, context: ValidationContext): DigLocation | string {
     const name = placeKey(at ?? '');
     if (HERE.has(name)) return { kind: 'here' };
+    if (HIT.has(name)) return hitSpot(context);
+    const given = coordinatesIn(at ?? '');
+    if (given) return { kind: 'spot', at: given, facing: null };
     if (AT_PLAYER.has(name) || name === context.player?.toLowerCase()) {
         return context.player
             ? { kind: 'player', player: context.player }
@@ -125,7 +159,7 @@ function resolveDigLocation(at: string | null, context: ValidationContext): DigL
     if (place.ok) return { kind: 'place', place: place.place };
     if (blocks.length > 0) return { kind: 'block', blocks };
     if (!place.unknown) return place.error;
-    return `${place.error} "at" can also be null (where I stand), "player", or a block to dig next to, like "spruce_log" or "chest".`;
+    return `${place.error} "at" can also be null (where I stand), "player", "hit" (the block the player hit last), coordinates "x y z", or a block to dig next to, like "spruce_log" or "chest".`;
 }
 
 const AT_ROOM = new Set(['room', 'the_room', 'piece', 'la_piece', 'salle']);
@@ -592,7 +626,30 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
         }
         case 'mark': {
             const place = placeKey(request.place);
-            return place.length > 0 ? { type: 'mark', place } : 'mark needs a place name.';
+            if (place.length === 0) return 'mark needs a place name.';
+            if (request.at === null) return { type: 'mark', place };
+            const where = resolveDigLocation(request.at, context);
+            if (typeof where === 'string') return where;
+            switch (where.kind) {
+                case 'here':
+                    return { type: 'mark', place };
+                case 'spot':
+                    return { type: 'mark', place, at: where.at };
+                case 'player': {
+                    // Where they stand as they say it, not where they will have walked to by the time it is done.
+                    const at = world.playerPosition(where.player);
+                    return at ? { type: 'mark', place, at } : `${where.player} is not in sight, so I cannot tell where they stand.`;
+                }
+                default:
+                    return '"at" of a mark is null (where I stand), "player" (where the player stands), "hit" (the block the player hit last) or coordinates "x y z".';
+            }
+        }
+        case 'resume': {
+            const numbered = context.numbered ?? [];
+            const task = numbered.find(candidate => candidate.id === request.task);
+            if (task) return task;
+            const known = numbered.flatMap(candidate => (candidate.id === undefined ? [] : [`#${candidate.id} ${describeTask(candidate)}`]));
+            return `There is no task #${request.task} in progress or put aside. ${known.length > 0 ? `Those there are: ${known.join('; ')}.` : 'There is none.'} Send no "resume" for it: send the task again in full, or ask the player what they mean.`;
         }
         case 'locate': {
             const seed = context.seed;
@@ -729,10 +786,10 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             if (typeof where === 'string') return where;
             // Looked at from where the digging starts, when that is known now: a room has to be under ground.
             const { world } = context;
-            const origin = where.kind === 'here' ? world.position() : where.kind === 'player' ? world.playerPosition(where.player) : where.kind === 'place' ? (context.placeAt?.(where.place) ?? null) : null;
+            const origin = where.kind === 'here' ? world.position() : where.kind === 'player' ? world.playerPosition(where.player) : where.kind === 'place' ? (context.placeAt?.(where.place) ?? null) : where.kind === 'spot' ? where.at : null;
             if (origin) {
                 const start = { x: Math.floor(origin.x), y: Math.floor(origin.y), z: Math.floor(origin.z) };
-                const site = { origin: start, facing: request.direction ?? world.facing() };
+                const site = { origin: start, facing: request.direction ?? (where.kind === 'spot' ? where.facing : null) ?? world.facing() };
                 const solid = coversOf(world);
                 const open = underGround(room, site, solid);
                 if (open) return openGroundProblem(room, open);
@@ -764,6 +821,29 @@ function resolveStance(stance: Turn['stance'], player: string | null): Stance | 
 }
 
 /** Check a turn against the game before anything is said or done. No LLM involved. */
+/** Where a room or a build goes, when it names one spot whatever the bot does meanwhile: a block shown, coordinates, a place. */
+function fixedSpot(task: Task): string | null {
+    if (task.type !== 'dig' && task.type !== 'build') return null;
+    const { where } = task;
+    if (where.kind === 'spot') return `${where.at.x},${where.at.y},${where.at.z}`;
+    if (where.kind === 'place') return `place:${where.place}`;
+    return null;
+}
+
+/**
+ * A room or a build sent again on the very spot of one in progress or put aside: a small model asked
+ * to go on with something writes it anew, and a second room dug over the first is never what was meant.
+ */
+function sentAgain(tasks: readonly Task[], numbered: readonly Task[]): string | null {
+    for (const task of tasks) {
+        const spot = fixedSpot(task);
+        if (spot === null) continue;
+        const same = numbered.find(other => other.id !== undefined && other.type === task.type && fixedSpot(other) === spot);
+        if (same) return `#${same.id} ${describeTask(same)} is already there, begun or waiting: sending it again would start another one over it. To go on with it, send {"type":"resume","task":${same.id}} in its place, and the rest of the answer as it was.`;
+    }
+    return null;
+}
+
 export function validateTurn(turn: Turn, context: ValidationContext): Validation {
     const errors: string[] = [];
     const tasks: Task[] = [];
@@ -797,7 +877,10 @@ export function validateTurn(turn: Turn, context: ValidationContext): Validation
             continue;
         }
         const resolved = request.type === 'do' ? resolvePattern(request, { ...context, knownPlaces }) : resolveTask(request, { ...context, knownPlaces });
+        // Not a pattern: it is several tasks, and taking back one of them would not be taking it back.
+        const again = typeof resolved === 'string' || request.type === 'resume' || request.type === 'do' ? null : sentAgain(Array.isArray(resolved) ? resolved : [resolved], context.numbered ?? []);
         if (typeof resolved === 'string') errors.push(resolved);
+        else if (again) errors.push(again);
         else {
             kept.push(request);
             for (const task of Array.isArray(resolved) ? resolved : [resolved]) accept(task);

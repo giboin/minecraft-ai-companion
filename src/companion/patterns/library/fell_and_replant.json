@@ -1,7 +1,7 @@
 {
     "format": 1,
     "name": "fell_and_replant",
-    "doc": "Cut whole trees down and plant each one back where it stood: its sapling is looked for in its own leaves, then in the trees around.",
+    "doc": "Cut whole trees of any wood down and plant each one back where it stood. It counts trees: a number of logs, or logs of one wood, is an obtain of that log.",
     "example": "cut down a few trees and replant them",
     "params": {
         "trees": { "default": 3, "min": 1, "max": 10, "doc": "How many trees." }

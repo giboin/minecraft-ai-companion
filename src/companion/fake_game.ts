@@ -4,6 +4,7 @@ import { cropKind } from './crops.ts';
 import { inBiome } from './scarce.ts';
 import { createGameData } from './game_data.ts';
 import type { PlannedCell } from './shapes.ts';
+import type { Facing } from './room.ts';
 import { itemsOf, mayTake, withOpened, withPlaced } from './chests.ts';
 import type { ContainerHooks } from './compositions/guard_store.ts';
 import type { AccessRule, BlockName, ContainerRecord, ContainerSeen, Containers, ItemName, Position, SkillOutcome, Skills, Stump, WorldView } from './types.ts';
@@ -379,6 +380,11 @@ export class FakeGame implements Skills, WorldView {
     }
     playerPosition(player: string) {
         return this.player?.name === player ? this.playerAt : null;
+    }
+    /** The block each player last started to break, as a test sets it. */
+    hits = new Map<string, { at: Position; facing: Facing; ago: number }>();
+    struck(player: string) {
+        return this.hits.get(player) ?? null;
     }
     health = 20;
     air = 20;

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { data, FakeGame } from './fake_game.ts';
 import type { Turn } from './schema.ts';
-import { validateTurn } from './validate.ts';
+import type { Task } from './types.ts';
+import { coordinatesIn, HIT_FRESH_MS, validateTurn } from './validate.ts';
 
 const dig = (depth: number, direction: 'north' | 'south' | 'east' | 'west' | null = null): Turn => ({
     queue: 'replace',
@@ -43,4 +44,63 @@ test('the canopy of a tree is no ceiling: a pit under the leaves is still in the
     // Standing on a mound, the room six blocks down would be level with the ground, under a roof of leaves.
     for (let x = -3; x <= 3; x++) for (let z = -12; z <= 0; z++) game.placed.set(`${x},67,${z}`, 'birch_leaves');
     assert.match(check(game, dig(6, 'north')), /would not be under ground/);
+});
+
+const digAt = (at: string): Turn => ({ queue: 'replace', tasks: [{ type: 'dig', width: 1, length: 2, height: 2, depth: 0, at, direction: null }], stance: 'keep', remember: [], reply: '' });
+
+function resolved(game: FakeGame, turn: Turn, numbered: readonly Task[] = []): readonly Task[] | string {
+    const validation = validateTurn(turn, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, numbered });
+    return validation.ok ? validation.tasks : validation.errors.join(' ');
+}
+
+test('the block the player hit is where a room starts: on top of it, the way they looked', () => {
+    const game = new FakeGame();
+    game.here = { x: 0, y: 40, z: 0 };
+    // Nothing shown yet: the model is told to ask for it, and how.
+    assert.match(String(resolved(game, digAt('hit'))), /louis has not shown me any block\. Send no task for it: ask them to hit the block they mean: start breaking it and stop before it breaks/);
+    game.hits.set('louis', { at: { x: 3, y: 39, z: 4 }, facing: 'east', ago: 1000 });
+    const [task] = resolved(game, digAt('hit')) as Task[];
+    assert.deepEqual(task?.type === 'dig' && task.where, { kind: 'spot', at: { x: 3, y: 40, z: 4 }, facing: 'east' });
+    // Shown long ago, it names nothing now.
+    game.hits.set('louis', { at: { x: 3, y: 39, z: 4 }, facing: 'east', ago: HIT_FRESH_MS + 60_000 });
+    assert.match(String(resolved(game, digAt('hit'))), /too long to be the one they mean now/);
+});
+
+test('coordinates are a spot, however the player writes them', () => {
+    assert.deepEqual(coordinatesIn('120 64 -30'), { x: 120, y: 64, z: -30 });
+    assert.deepEqual(coordinatesIn('120, 64, -30'), { x: 120, y: 64, z: -30 });
+    assert.deepEqual(coordinatesIn('x:120 y:64 z:-30'), { x: 120, y: 64, z: -30 });
+    assert.equal(coordinatesIn('home'), null);
+    assert.equal(coordinatesIn('12 64'), null);
+    const game = new FakeGame();
+    game.here = { x: 0, y: 40, z: 0 };
+    const [task] = resolved(game, digAt('2 40 3')) as Task[];
+    assert.deepEqual(task?.type === 'dig' && task.where, { kind: 'spot', at: { x: 2, y: 40, z: 3 }, facing: null });
+});
+
+test('a mark names a spot as it is now: where the player stands, a block hit, coordinates', () => {
+    const game = new FakeGame();
+    const mark = (at: string | null): Turn => ({ queue: 'append', tasks: [{ type: 'mark', place: 'well', at }], stance: 'keep', remember: [], reply: '' });
+    assert.deepEqual(resolved(game, mark(null)), [{ type: 'mark', place: 'well' }]);
+    assert.deepEqual(resolved(game, mark('player')), [{ type: 'mark', place: 'well', at: game.playerAt }]);
+    assert.deepEqual(resolved(game, mark('5 70 -8')), [{ type: 'mark', place: 'well', at: { x: 5, y: 70, z: -8 } }]);
+    assert.match(String(resolved(game, mark('chest'))), /"at" of a mark is null/);
+});
+
+test('a task is taken back by its number, as it stands; a number that names none says which there are', () => {
+    const game = new FakeGame();
+    const started: Task = { type: 'dig', room: { width: 3, length: 3, height: 2, depth: 0 }, where: { kind: 'here' }, direction: null, site: { origin: { x: 7, y: 40, z: 2 }, facing: 'west' }, id: 4 };
+    const resume = (task: number): Turn => ({ queue: 'replace', tasks: [{ type: 'resume', task }], stance: 'keep', remember: [], reply: '' });
+    assert.deepEqual(resolved(game, resume(4), [started]), [started]);
+    assert.match(String(resolved(game, resume(9), [started])), /There is no task #9 in progress or put aside\. Those there are: #4 dig a 3x3x2 room\./);
+});
+
+test('a room sent again on the spot of one begun is refused, and the way to go on with it is said', () => {
+    const game = new FakeGame();
+    game.here = { x: 0, y: 40, z: 0 };
+    game.hits.set('louis', { at: { x: 3, y: 39, z: 4 }, facing: 'east', ago: 1000 });
+    const begun: Task = { type: 'dig', room: { width: 1, length: 2, height: 2, depth: 0 }, where: { kind: 'spot', at: { x: 3, y: 40, z: 4 }, facing: 'east' }, direction: null, site: { origin: { x: 3, y: 40, z: 4 }, facing: 'east' }, id: 1 };
+    assert.match(String(resolved(game, digAt('hit'), [begun])), /^#1 dig a 1x2x2 room from 3 40 4 is already there, begun or waiting: .* send \{"type":"resume","task":1\} in its place, and the rest of the answer as it was\.$/);
+    // Elsewhere, it is another room.
+    assert.equal(typeof resolved(game, digAt('2 40 -3'), [begun]), 'object');
 });

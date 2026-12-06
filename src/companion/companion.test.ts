@@ -233,7 +233,7 @@ test('a new message aborts the answer being generated', async () => {
 
 test('facts and places survive a restart', async () => {
     const first = setup();
-    first.model.script = [turn({ tasks: [{ type: 'mark', place: 'Base' }], queue: 'append', remember: ['Their name is Louis'], reply: 'Noted.' }), turn({ reply: 'Marked.' })];
+    first.model.script = [turn({ tasks: [{ type: 'mark', place: 'Base', at: null }], queue: 'append', remember: ['Their name is Louis'], reply: 'Noted.' }), turn({ reply: 'Marked.' })];
     first.game.here = { x: 5, y: 70, z: 9 };
     await first.companion.onPlayerMessage('louis', 'my name is Louis, my base is here');
     await until(() => first.said.includes('Marked.'), 'the report');
@@ -287,7 +287,7 @@ test('a finished task does not let the model start something nobody asked for', 
 test('the report of tasks done is held to a turn with nothing new in it: no task, or the handing over of what was obtained', async () => {
     const tasksOf = (schema: object) => (schema as { properties: { tasks: { maxItems?: number; items: { properties?: { type: { const: string } } } } } }).properties.tasks;
     const marked = setup();
-    marked.model.script = [turn({ queue: 'replace', tasks: [{ type: 'mark', place: 'home' }], reply: 'Noted.' }), turn({ reply: 'Home it is.' })];
+    marked.model.script = [turn({ queue: 'replace', tasks: [{ type: 'mark', place: 'home', at: null }], reply: 'Noted.' }), turn({ reply: 'Home it is.' })];
     await marked.companion.onPlayerMessage('louis', 'this is home');
     await until(() => marked.said.includes('Home it is.'), 'the report');
     assert.deepEqual([tasksOf(marked.model.schemas[0]!).maxItems, tasksOf(marked.model.schemas[1]!).maxItems], [undefined, 0]);
@@ -482,7 +482,73 @@ test('a task keeps what it answers, saved with the queue, and the model reads it
         { asked: 'get me some wood', by: 'louis', nth: 1, of: 2 },
         { asked: 'get me some wood', by: 'louis', nth: 2, of: 2 },
     ]);
-    assert.match(model.calls[1]!.turns.at(-1)!.content, /Current task: obtain 3 any log \(task 1 of 2, asked by louis: "get me some wood"\), then: give 3 any log to louis\. Right now: looking further away for oak log\./);
+    assert.match(model.calls[1]!.turns.at(-1)!.content, /Current task: #1 obtain 3 any log \(task 1 of 2, asked by louis: "get me some wood"\), then: #2 give 3 any log to louis\. Right now: looking further away for oak log\./);
+});
+
+test('a task cut short by another request is put aside, and taken back where it stood', async () => {
+    const { game, model, said, companion, memory, events } = setup();
+    // No tree in sight, and the search held until the bot is told to stop: the task is under way when the player cuts in.
+    game.hidden.set('oak_log', 6);
+    game.player!.distance = 3;
+    const explore = game.explore.bind(game);
+    let searching = false;
+    let release = (): void => {};
+    game.explore = async () => {
+        searching = true;
+        await new Promise<void>(resolve => (release = resolve));
+        return explore();
+    };
+    const stop = game.stop.bind(game);
+    game.stop = () => {
+        release();
+        return stop();
+    };
+    model.script = [
+        turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'wood', count: 3 }], reply: 'Looking for trees.' }),
+        turn({ queue: 'replace', tasks: [{ type: 'come' }], reply: 'Coming.' }),
+        turn({ reply: 'Here I am.' }),
+        turn({ queue: 'replace', tasks: [{ type: 'resume', task: 1 }], reply: 'Back to the wood.' }),
+        turn({ reply: 'Got the wood.' }),
+    ];
+    await companion.onPlayerMessage('louis', 'get some wood');
+    await until(() => searching, 'the search under way');
+    await companion.onPlayerMessage('louis', 'come here first');
+    await until(() => said.includes('Here I am.'), 'the report of the come');
+    // Not dropped: kept as it stood, with what it was at, and said to the model by its number.
+    assert.deepEqual(memory.aside().map(entry => [entry.task.id, entry.task.type, entry.note]), [[1, 'obtain', 'looking further away for oak log']]);
+    assert.match(model.calls[2]!.turns.at(-1)!.content, /Put aside when the player asked for something else, most recent first: #1 obtain 3 any log \(looking further away for oak log when put aside\)\./);
+
+    game.explore = explore;
+    await companion.onPlayerMessage('louis', 'now go on with the wood');
+    await until(() => said.includes('Got the wood.'), 'the wood');
+    assert.equal(game.inv.oak_log, 3);
+    assert.deepEqual(memory.aside(), []);
+    // The same task, with the words that started it: "go on" says nothing of what it is.
+    const finished = events.flatMap(event => (event.type === 'task_finished' ? [event.report.task] : []));
+    assert.deepEqual(finished.map(task => [task.id, task.type, task.purpose?.asked]), [[2, 'come', 'come here first'], [1, 'obtain', 'get some wood']]);
+});
+
+test('a stop puts the work aside too, and a number that names nothing is refused with those there are', async () => {
+    const { game, said, companion, memory } = setup();
+    game.hidden.set('oak_log', 6);
+    let release = (): void => {};
+    const explore = game.explore.bind(game);
+    game.explore = async () => {
+        await new Promise<void>(resolve => (release = resolve));
+        return explore();
+    };
+    const stop = game.stop.bind(game);
+    game.stop = () => {
+        release();
+        return stop();
+    };
+    await companion.onPlayerMessage('louis', '!obtain wood 3');
+    await until(() => said.some(line => line.startsWith('OK')), 'the command taken');
+    await companion.onPlayerMessage('louis', '!stop');
+    await until(() => said.includes('Stopped.'), 'the stop');
+    assert.deepEqual(memory.aside().map(entry => entry.task.id), [1]);
+    await companion.onPlayerMessage('louis', '!resume 7');
+    assert.match(said.at(-1)!, /There is no task #7 in progress or put aside\. Those there are: #1 obtain 3 any log\./);
 });
 
 test('an answer to what a refusal made the bot ask is not read on its own', async () => {

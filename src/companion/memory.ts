@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname } from 'node:path';
 import { findPlace, type PlaceFound, placeKey, placesView, SAME_LANDMARK, type Site, siteAt, siteByKey, siteLabel, sitesOf } from './places.ts';
 import { ENDER, itemsOf, mayTake as mayTakeFrom, withOpened, withPlaced } from './chests.ts';
-import type { AccessRule, ContainerRecord, ContainerSeen, Containers, ExecutorState, Landmark, Places, Position, RoomRecord, Rooms, TaskReport, Whereabouts } from './types.ts';
+import type { AccessRule, ContainerRecord, ContainerSeen, Containers, ExecutorState, Landmark, Places, Position, RoomRecord, Rooms, Task, TaskReport, Whereabouts } from './types.ts';
 
 export const MAX_FACTS = 30;
 export const CONSOLIDATED_FACTS = 15;
@@ -15,6 +15,8 @@ const MAX_RULES = 50;
 const MAX_DEATHS = 10;
 const MAX_SEARCHES = 50;
 const MAX_UNREPORTED = 30;
+/** Tasks put aside beyond this many: the oldest is dropped, a player rarely comes back to the sixth thing they cut short. */
+const MAX_ASIDE = 5;
 /** Where a place written before dimensions were remembered most likely is. */
 const OLD_DIMENSION = 'overworld';
 
@@ -33,6 +35,13 @@ interface Offer extends Whereabouts {
 interface SearchOffer {
     readonly item: string;
     readonly agreed: boolean;
+}
+
+/** A task the player cut short with another request: kept as it stood, to be taken back. */
+export interface AsideEntry {
+    readonly task: Task;
+    /** Where it stood when it was put aside, in words ("digging, 44 blocks to go"); absent when nothing was said yet. */
+    readonly note?: string;
 }
 
 interface Stored {
@@ -59,6 +68,10 @@ interface Stored {
     searches: SearchOffer[];
     /** The tasks that ended and that the player has not been told about yet. */
     unreported: TaskReport[];
+    /** Tasks cut short by another request, most recent first: "resume" takes them back. */
+    aside: AsideEntry[];
+    /** The last number given to a task: each task queued gets the next one, never given twice. */
+    tasks: number;
 }
 
 const empty = (): Stored => ({
@@ -76,6 +89,8 @@ const empty = (): Stored => ({
     deaths: [],
     searches: [],
     unreported: [],
+    aside: [],
+    tasks: 0,
 });
 
 const factKey = (fact: string) => fact.trim().toLowerCase().replace(/[\s.!]+/g, ' ').trim();
@@ -365,6 +380,37 @@ export class Memory implements Places, Rooms, Containers {
         this.data.executor = { queue: [], stance: { kind: 'free' } };
         this.data.searches = [];
         this.data.unreported = [];
+        this.data.aside = [];
+        this.write();
+    }
+
+    // ---- tasks put aside -----------------------------------------------------------
+
+    /** Numbers the tasks that have none yet, from the counter kept here so that a restart never gives a number twice. */
+    numbered(tasks: readonly Task[]): Task[] {
+        if (tasks.every(task => task.id !== undefined)) return [...tasks];
+        const result = tasks.map(task => (task.id !== undefined ? task : { ...task, id: ++this.data.tasks }));
+        this.write();
+        return result;
+    }
+
+    aside(): readonly AsideEntry[] {
+        return this.data.aside;
+    }
+
+    /** Puts tasks aside, ahead of those already there; a task put aside twice is kept once, as it stands now. */
+    putAside(entries: readonly AsideEntry[]): void {
+        if (entries.length === 0) return;
+        const ids = new Set(entries.map(entry => entry.task.id));
+        this.data.aside = [...entries, ...this.data.aside.filter(entry => !ids.has(entry.task.id))].slice(0, MAX_ASIDE);
+        this.write();
+    }
+
+    /** Takes off the list the tasks that were queued again. */
+    takeBack(ids: ReadonlySet<number>): void {
+        const left = this.data.aside.filter(entry => entry.task.id === undefined || !ids.has(entry.task.id));
+        if (left.length === this.data.aside.length) return;
+        this.data.aside = left;
         this.write();
     }
 

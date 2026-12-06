@@ -37,7 +37,9 @@ export const TASK_REQUESTS = [
     Type.Object({ type: Type.Literal('store'), item: Type.String(), count: Count, into: Type.Union([Type.String(), Type.Null()]) }, strict),
     Type.Object({ type: Type.Literal('come') }, strict),
     Type.Object({ type: Type.Literal('goto'), place: Type.String() }, strict),
-    Type.Object({ type: Type.Literal('mark'), place: Type.String() }, strict),
+    Type.Object({ type: Type.Literal('mark'), place: Type.String(), at: Type.Union([Type.String(), Type.Null()]) }, strict),
+    // A task in progress or put aside, by the number [STATE] gives it: taken back with what it already did.
+    Type.Object({ type: Type.Literal('resume'), task: Type.Integer({ minimum: 1 }) }, strict),
     Type.Object({ type: Type.Literal('locate'), what: Type.String(), go: Type.Boolean(), y: Count }, strict),
     Type.Object({ type: Type.Literal('take'), item: Type.Union([Type.String(), Type.Null()]), count: Count, place: Type.Union([Type.String(), Type.Null()]) }, strict),
     Type.Object({ type: Type.Literal('reserve'), item: Type.Union([Type.String(), Type.Null()]), place: Type.Union([Type.String(), Type.Null()]), allowed: Type.Boolean() }, strict),

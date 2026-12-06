@@ -16,6 +16,7 @@ export const BLANK_WORLD: WorldView = {
     position: () => ({ x: 0, y: 64, z: 0 }),
     distanceToPlayer: () => null,
     playerPosition: () => null,
+    struck: () => null,
     nearestBlock: () => null,
     // "Is there any way at all": there are animals somewhere.
     creatures: () => ({ adults: 2, young: 0 }),

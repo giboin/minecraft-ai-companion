@@ -11,6 +11,7 @@ import { airToSpare, CLEARING, enforceCaution, HAZARD, installHands, lightAround
 import { cropKind } from './crops.ts';
 import * as gestures from './compositions.ts';
 import type { CompanionBot } from './compositions.ts';
+import type { Facing } from './room.ts';
 import type {
     BlockLookup,
     BlockName,
@@ -232,9 +233,41 @@ function memo(ask: (name: string) => boolean): { has(name: string): boolean } {
     };
 }
 
+/** mineflayer: yaw 0 looks north (-z) and grows counter-clockwise. */
+function facingOf(yaw: number): Facing {
+    const dx = -Math.sin(yaw);
+    const dz = -Math.cos(yaw);
+    if (Math.abs(dx) > Math.abs(dz)) return dx > 0 ? 'east' : 'west';
+    return dz > 0 ? 'south' : 'north';
+}
+
+type Hit = { readonly at: Position; readonly facing: Facing; readonly time: number };
+const hitsByBot = new WeakMap<object, Map<string, Hit>>();
+
+/**
+ * The blocks players start to break, as the server shows them to the bot: a block being broken is
+ * drawn cracking for everyone around (within 32 blocks), with its exact position and who breaks it.
+ * Started and given up at once, it is how a player shows the bot one block without breaking it. A block
+ * that breaks at the first blow (grass, flowers, anything in creative) shows no crack, and names nothing.
+ */
+function watchHits(bot: CompanionBot): Map<string, Hit> {
+    const known = hitsByBot.get(bot);
+    if (known) return known;
+    const hits = new Map<string, Hit>();
+    hitsByBot.set(bot, hits);
+    const events = bot as unknown as { on(event: 'blockBreakProgressObserved', listener: (block: { position: Vec3 }, stage: number, entity?: { type?: string; username?: string; yaw: number }) => void): void };
+    events.on('blockBreakProgressObserved', (block, _stage, entity) => {
+        if (entity?.type !== 'player' || !entity.username) return;
+        const { x, y, z } = block.position;
+        hits.set(entity.username, { at: { x, y, z }, facing: facingOf(entity.yaw), time: Date.now() });
+    });
+    return hits;
+}
+
 export function createWorldView(agent: AgentHandle): WorldView {
     const { bot } = agent;
     let sight: { at: string; until: number; value: Surroundings } | null = null;
+    const hits = watchHits(bot);
     return {
         // Main inventory and hotbar only: worn armor is not something to craft with or hand over.
         inventory(): Inventory {
@@ -287,6 +320,10 @@ export function createWorldView(agent: AgentHandle): WorldView {
             const { x, y, z } = entity.position;
             return { x: Math.floor(x), y: Math.floor(y + 0.5), z: Math.floor(z) };
         },
+        struck(player) {
+            const hit = hits.get(player);
+            return hit ? { at: hit.at, facing: hit.facing, ago: Date.now() - hit.time } : null;
+        },
         nearestBlock(blocks) {
             const ids = blocks.flatMap(name => bot.registry.blocksByName[name]?.id ?? []);
             const [nearest] = bot.findBlocks({ matching: ids, maxDistance: gestures.SCAN_RANGE, count: 1 });
@@ -316,13 +353,7 @@ export function createWorldView(agent: AgentHandle): WorldView {
         nicheNear: () => gestures.findNiche(bot) !== null,
         chestNearby: () => gestures.containersInRange(bot).length > 0,
         containersAround: (near, radius) => gestures.containersNear(bot, near ? new Vec3(near.x, near.y, near.z) : null, radius),
-        facing() {
-            // mineflayer: yaw 0 looks north (-z) and grows counter-clockwise.
-            const dx = -Math.sin(bot.entity.yaw);
-            const dz = -Math.cos(bot.entity.yaw);
-            if (Math.abs(dx) > Math.abs(dz)) return dx > 0 ? 'east' : 'west';
-            return dz > 0 ? 'south' : 'north';
-        },
+        facing: () => facingOf(bot.entity.yaw),
         blockAt: position => bot.blockAt(new Vec3(position.x, position.y, position.z))?.name ?? null,
         openSpace: (from, limit) => gestures.openSpace(bot, from, limit),
         solidCount: cells => cells.filter(cell => gestures.isDiggable(bot, cell)).length,

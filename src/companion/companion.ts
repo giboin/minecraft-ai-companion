@@ -120,8 +120,11 @@ const JOURNAL_SHOWN = 5;
 /** How much of what the player said is kept with the tasks it started. */
 const ASKED_LENGTH = 120;
 
-/** A task without what it is part of: two requests for the same thing are the same task. */
-const bare = ({ purpose: _purpose, ...work }: Task): string => JSON.stringify(work);
+/** A task without what it is part of nor its number: two requests for the same thing are the same task. */
+const bare = ({ purpose: _purpose, id: _id, ...work }: Task): string => JSON.stringify(work);
+
+/** A task as [STATE] lists it: by its number, which is what "resume" names it by. */
+const numberedTask = (task: Task): string => `${task.id !== undefined ? `#${task.id} ` : ''}${describeTask(task)}`;
 
 /**
  * True when the player's last message comes after an answer the validator refused: the bot was
@@ -639,6 +642,7 @@ export class Companion {
             .join(', ');
         const { queue, stance } = this.executor.state();
         const [current, ...queued] = queue;
+        const aside = this.options.memory.aside();
         const surroundings = world.surroundings();
         const near = surroundings.nearbyBlocks;
         // One look for all of them: asked one by one, each name is a pass over the world, and a crop
@@ -658,7 +662,9 @@ export class Companion {
             `[STATE] Health ${vitals.health}/20, food ${vitals.food}/20, ${vitals.night ? 'night' : 'day'}. Position ${position.x} ${position.y} ${position.z}.`,
             `Inventory: ${inventory || 'empty'}.`,
             // The task, then what it is part of (the goal), then where the engine is inside it (the step).
-            `Current task: ${current ? `${describeTask(current)}${describePurpose(current) ? ` (${describePurpose(current)})` : ''}` : 'none'}${queued.length > 0 ? `, then: ${queued.map(describeTask).join('; ')}` : ''}.${current ? describeActivity(this.activity, current, Date.now()) : ''}`,
+            `Current task: ${current ? `${numberedTask(current)}${describePurpose(current) ? ` (${describePurpose(current)})` : ''}` : 'none'}${queued.length > 0 ? `, then: ${queued.map(numberedTask).join('; ')}` : ''}.${current ? describeActivity(this.activity, current, Date.now()) : ''}`,
+            // Said only when there is something: most turns have nothing put aside, and the line would be noise.
+            ...(aside.length > 0 ? [`Put aside when the player asked for something else, most recent first: ${aside.map(entry => `${numberedTask(entry.task)}${entry.note ? ` (${entry.note} when put aside)` : ''}`).join('; ')}.`] : []),
             `Stance: ${describeStance(stance)}.`,
             `In sight: ${inSight || 'nothing notable'}.`,
             `You are at: ${this.options.memory.view(position, world.whereabouts()).here ?? 'no place you know'}.`,
@@ -686,6 +692,7 @@ export class Companion {
             seed: this.options.seed ?? null,
             containers: memory,
             placeAt: place => memory.get(place),
+            numbered: [...this.executor.state().queue, ...memory.aside().map(entry => entry.task)],
             ...(typed ? {} : { searches: { agreed: item => memory.searchAgreed(item), offered: item => memory.offerSearch(item) } }),
             ...(patterns ? { patterns } : {}),
         });
@@ -763,13 +770,37 @@ export class Companion {
             tasks = tasks.filter(task => !queued.has(bare(task)));
         }
         // Each task keeps what it answers: the player's words and its rank among the tasks they came to.
+        // A task taken back keeps those of the request that started it: "go on" says nothing of what it is.
         const asked = trigger.kind === 'player' ? this.lastAsked() : null;
-        tasks = tasks.map((task, index) => ({ ...task, purpose: { ...task.purpose, ...asked, nth: index + 1, of: tasks.length } }));
+        tasks = tasks.map((task, index) => (task.id !== undefined ? task : { ...task, purpose: { ...task.purpose, ...asked, nth: index + 1, of: tasks.length } }));
         if (queueMode === 'replace' || tasks.length > 0) {
             this.debugOrigin = false;
-            await this.executor.submit(queueMode === 'replace' ? 'replace' : 'append', tasks);
+            await this.queue(queueMode === 'replace' ? 'replace' : 'append', tasks, trigger.kind === 'player');
         }
         await history.save();
+    }
+
+    /**
+     * Queues tasks, each with a number. What a player's new request cuts short is put aside, not
+     * dropped: an interruption is safe, and "resume" takes the work back where it stood (a room keeps
+     * its site, a build its cells). Reports and deaths replace the queue with what it already held.
+     */
+    private async queue(mode: 'replace' | 'append', tasks: readonly Task[], byPlayer: boolean): Promise<void> {
+        const { memory } = this.options;
+        const { queue } = this.executor.state();
+        // A task taken back from the queue itself is queued as it stands now, with what it settled since the turn was checked.
+        const latest = new Map(queue.flatMap(task => (task.id === undefined ? [] : [[task.id, task] as const])));
+        const numbered = memory.numbered(tasks).map(task => (task.id !== undefined ? (latest.get(task.id) ?? task) : task));
+        const ids = new Set(numbered.flatMap(task => (task.id === undefined ? [] : [task.id])));
+        if (mode === 'replace' && byPlayer) {
+            const current = queue[0];
+            const doing = current && this.activity?.task === describeTask(current) ? this.activity.doing : undefined;
+            const cut = queue.filter(task => task.id === undefined || !ids.has(task.id)).map(task => ({ task, ...(task === current && doing ? { note: doing } : {}) }));
+            // Not in the journal: the list is the truth, and a line saying so would still be read once the task is taken back.
+            memory.putAside(cut);
+        }
+        await this.executor.submit(mode, numbered);
+        memory.takeBack(ids);
     }
 
     /** The last thing a player said, cut short, and who said it: read from the conversation, which a restart keeps. */
@@ -832,8 +863,18 @@ export class Companion {
                 tasks.push({ type: 'store', item: first, count, into: null });
                 break;
             case 'goto':
-            case 'mark':
                 tasks.push({ type: command, place: first });
+                break;
+            case 'mark':
+                // !mark <name> [player|hit|x y z]
+                tasks.push({ type: 'mark', place: first, at: args.slice(1).join(' ') || null });
+                break;
+            case 'resume':
+                if (!/^\d+$/.test(first)) {
+                    this.say('Usage: !resume <number of the task, as !state gives it>');
+                    return;
+                }
+                tasks.push({ type: 'resume', task: Number(first) });
                 break;
             case 'come':
             case 'explore':
@@ -946,7 +987,7 @@ export class Companion {
                 this.say(this.stateText().replaceAll('\n', ' '));
                 return;
             default:
-                this.say('Commands: !obtain !search !breed !herd !give !store !come !goto !mark !explore !dig !build !do !stance !stop !plan !state !say !brick');
+                this.say('Commands: !obtain !search !breed !herd !give !store !come !goto !mark !resume !explore !dig !build !do !stance !stop !plan !state !say !brick');
                 return;
         }
 
@@ -957,7 +998,7 @@ export class Companion {
         }
         this.debugOrigin = true;
         if (validation.stance) await this.executor.setStance(validation.stance);
-        if (queue === 'replace' || validation.tasks.length > 0) await this.executor.submit(queue, validation.tasks);
+        if (queue === 'replace' || validation.tasks.length > 0) await this.queue(queue, validation.tasks, true);
         this.say(command === 'stop' ? 'Stopped.' : `OK: ${text}`);
     }
 }
