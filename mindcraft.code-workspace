@@ -22,6 +22,14 @@
         "program": "lib/main.dart"
       },
       {
+        "name": "App: release",
+        "request": "launch",
+        "type": "dart",
+        "flutterMode": "release",
+        "cwd": "${workspaceFolder}/mindmine/apps/mindmine_app",
+        "program": "lib/main.dart"
+      },
+      {
         "name": "App: update goldens",
         "type": "dart",
         "request": "launch",
