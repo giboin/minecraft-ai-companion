@@ -2,6 +2,7 @@ import { createMindServer, registerAgent, numStateListeners } from './mindserver
 import { AgentProcess } from '../process/agent_process.js';
 import { getServer, UNPLAYED_VERSION } from './mcserver.js';
 import open from 'open';
+import { savedAgents } from './saved_agents.ts';
 
 let mindserver;
 let connected = false;
@@ -17,6 +18,7 @@ export async function init(host_public=false, port=8080, auto_open_ui=true) {
     mindserver = createMindServer(host_public, port);
     mindserver_port = port;
     connected = true;
+    for (const settings of savedAgents()) addAgent(settings);
     if (auto_open_ui) {
         setTimeout(() => {
             // check if browser listener is already open
@@ -75,6 +77,16 @@ export async function createAgent(settings) {
         success: true,
         error: null
     };
+}
+
+// An agent the MindServer kept from an earlier run comes back stopped: the world it played has likely closed,
+// or opened again to LAN on another port. It starts when a client asks (join-world, start-agent).
+function addAgent(settings) {
+    const count_id = agent_count++;
+    registerAgent(settings, 3000 + count_id, true);
+    const agentProcess = new AgentProcess(settings.profile.name, mindserver_port);
+    agentProcess.count_id = count_id;
+    agent_processes[settings.profile.name] = agentProcess;
 }
 
 export function getAgentProcess(agentName) {

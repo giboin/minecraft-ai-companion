@@ -7,6 +7,7 @@ import * as mindcraft from './mindcraft.js';
 import { findServers, getServer as findWorld, OLDEST_VERSION } from './mcserver.js';
 import { readFileSync } from 'fs';
 import { nameRefusal, moveBotFolder } from './agent_name.ts';
+import { saveAgent, forgetAgent } from './saved_agents.ts';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Mindserver is:
@@ -31,20 +32,23 @@ let worlds_scan = null;
 const settings_spec = JSON.parse(readFileSync(path.join(__dirname, 'settings_spec.json'), 'utf8'));
 
 class AgentConnection {
-    constructor(settings, viewer_port) {
+    constructor(settings, viewer_port, saved) {
         this.socket = null;
         this.settings = settings;
+        // made by a client, so kept in bots/ (saved_agents.ts); an agent of a profile file is not
+        this.saved = saved;
         this.in_game = false;
         this.full_state = null;
         this.viewer_port = viewer_port;
     }
     setSettings(settings) {
         this.settings = settings;
+        if (this.saved) saveAgent(settings);
     }
 }
 
-export function registerAgent(settings, viewer_port) {
-    let agentConnection = new AgentConnection(settings, viewer_port);
+export function registerAgent(settings, viewer_port, saved = false) {
+    let agentConnection = new AgentConnection(settings, viewer_port, saved);
     agent_connections[settings.profile.name] = agentConnection;
 }
 
@@ -258,6 +262,7 @@ export function createMindServer(host_public = false, port = 8080) {
             if (agent_connections[agentName]) {
                 mindcraft.destroyAgent(agentName);
                 delete agent_connections[agentName];
+                forgetAgent(agentName);
             }
             agentsStatusUpdate();
         });
@@ -360,6 +365,11 @@ async function createAgent(settings) {
         mindcraft.destroyAgent(name);
         delete agent_connections[name];
     }
+    // saved as soon as it is made: the MindServer may stop before the agent plays
+    if (returned.success) {
+        agent_connections[name].saved = true;
+        saveAgent(agent_connections[name].settings);
+    }
     agentsStatusUpdate();
     return { success: returned.success, error: returned.error };
 }
@@ -378,7 +388,7 @@ async function renameAgent(oldName, newName) {
         await mindcraft.renameAgent(oldName, newName, () => {
             moveBotFolder(oldName, newName);
             delete agent_connections[oldName];
-            agent.settings = { ...agent.settings, profile: { ...agent.settings.profile, name: newName } };
+            agent.setSettings({ ...agent.settings, profile: { ...agent.settings.profile, name: newName } });
             agent.in_game = false;
             agent.socket = null;
             agent_connections[newName] = agent;
