@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import minecraftData from 'minecraft-data';
 import { Vec3 } from 'vec3';
 import { installHands, permitted, Refused, refusals } from './hands.ts';
-import { breakingOut, CLEARING, enforceCaution, HAZARD, keepOwnBlocks } from './rules.ts';
+import { breakingOut, BURROW, CLEARING, enforceCaution, HAZARD, keepOwnBlocks } from './rules.ts';
 import type { BrickBot } from './types.ts';
 
 enforceCaution();
@@ -398,4 +398,35 @@ test("enclosure: a fence, a wall or a gate is not broken on the way, even the bo
     const mine = world({ '3,64,0': 'oak_fence' });
     mine.light.sky = 0;
     assert.equal(await mine.dig(3, 64, 0), null);
+});
+
+test('way back: no hole is dug too deep to climb out of, whoever asks, unless digging in to hide or a shape asked for', async () => {
+    // A field of stone four deep round the bot, a hole one deep in it two blocks east.
+    const field = () => {
+        const blocks: Record<string, string> = {};
+        for (let x = -4; x <= 4; x++) for (let y = 60; y <= 63; y++) for (let z = -4; z <= 4; z++) blocks[`${x},${y},${z}`] = 'stone';
+        delete blocks['2,63,0'];
+        return world(blocks);
+    };
+    const { dig } = field();
+    assert.match((await dig(2, 62, 0)) ?? '', /^way back: that stone is not dug: /);
+    // Widening the hole is no deeper: dug.
+    assert.equal(await dig(3, 63, 0), null);
+    for (const permit of [BURROW, CLEARING]) {
+        const asked = field();
+        let refused: string | null = 'not run';
+        await permitted(asked.bot, permit, async () => {
+            refused = await asked.dig(2, 62, 0);
+        });
+        assert.equal(refused, null, permit);
+    }
+    // Nor does the path-finder plan a step that digs it.
+    const planned = field();
+    const moves = [
+        { x: 2, y: 62, z: 0, toBreak: [new Vec3(2, 62, 0)], toPlace: [] },
+        { x: 3, y: 63, z: 1, toBreak: [new Vec3(3, 63, 1)], toPlace: [] },
+    ];
+    const walk = { blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>(), exclusionAreasStep: [], exclusionAreasPlace: [], getNeighbors: (_node: unknown) => moves };
+    planned.bot.pathfinder.setMovements(walk as never);
+    assert.deepEqual(walk.getNeighbors(null).map(move => move.z), [1]);
 });

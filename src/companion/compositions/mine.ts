@@ -5,7 +5,7 @@ import * as skills from '../../agent/library/skills.js';
 import { mustCollectManually } from '../../utils/mcdata.js';
 import { type Crop, CROPS, leavesOf } from '../crops.ts';
 import type { BlockName, ItemName, Stump } from '../types.ts';
-import { type CompanionBot, SCAN_RANGE, held, inSight, isExposed, isUnreachable, markUnreachable, movementsForMining, safeToMine } from './shared.ts';
+import { type CompanionBot, SCAN_RANGE, held, inSight, isExposed, isUnreachable, markUnreachable, movementsForMining, safeToMine, wayBackStep } from './shared.ts';
 import { walk } from './sail.ts';
 
 // ---- mine ------------------------------------------------------------------------
@@ -20,6 +20,8 @@ const MINE_CANDIDATES = 128;
 const MINE_SCANNED = 4096;
 /** Steps aside off the ore stood on, before giving up on it. */
 const MAX_STEPS_OFF = 2;
+/** Steps dug beside a block before it is given up, when each still leaves its hole too deep to climb out of. */
+const MAX_STEPS_DOWN = 2;
 const MAX_PICKING_ROUNDS = 12;
 const MAX_MINE_FAILURES = 5;
 /** Extra "distance" given to a block buried in rock, and to each level of height difference. */
@@ -311,13 +313,15 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
     const skipped = new Set<string>();
     let failures = 0;
     let steppedOff = 0;
+    // Steps dug beside each block that wanted one: a step that changes nothing is not dug again and again.
+    const steps = new Map<string, number>();
 
     let felling: Felling | null = null;
     // What the bot had put down before this: anything more is this gesture's scaffolding.
     const ownBefore = new Set(bricks.ownBlocksOf(bot));
     while ((held(bot, item) - start < count || felling) && !bot.interrupt_code) {
         const here = bot.entity.position;
-        let best: { block: Block; score: number } | undefined;
+        let best: { block: Block; score: number; stepFor?: Vec3 } | undefined;
         let standingOn: Vec3 | undefined;
         if (felling) {
             // The rest of the tree first, from the bottom up.
@@ -354,7 +358,11 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
             if (!inSight(bot, position, here)) continue;
             if (++considered > MINE_CANDIDATES) break;
             if (!safeToMine(bot, position)) continue;
-            const block = bot.blockAt(position);
+            // Down a vein, the hole would grow too deep to climb out of: a step beside it first, then the block itself.
+            const step = wayBackStep(bot, position);
+            const stepsDug = steps.get(position.toString()) ?? 0;
+            if (step && stepsDug >= MAX_STEPS_DOWN) continue;
+            const block = bot.blockAt(step ?? position);
             if (!block) continue;
             const underFeet =
                 position.y < here.y && Math.floor(here.x) === position.x && Math.floor(here.z) === position.z;
@@ -369,7 +377,7 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
                 (isExposed(bot, position) ? 0 : BURIED_PENALTY) +
                 (bot.blockAt(position.offset(0, 1, 0))?.name === 'water' ? SUBMERGED_PENALTY : 0) +
                 (underFeet ? UNDER_FEET_PENALTY : 0);
-            if (!best || score < best.score) best = { block, score };
+            if (!best || score < best.score) best = { block, score, stepFor: step ? position : undefined };
         }
         // Standing on the only one: a step aside, and it is in front of the feet instead. Seen from
         // above it counts as found (the tunnel stops for it), so it has to be taken.
@@ -397,6 +405,22 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
                 // From the bottom up, whichever log was come across first: the one in sight may be the top.
                 continue;
             }
+        }
+        if (best.stepFor) {
+            const wanted = best.stepFor;
+            const step = best.block.position;
+            steps.set(wanted.toString(), (steps.get(wanted.toString()) ?? 0) + 1);
+            console.log(`[mine] step at ${step} first, out of the hole ${wanted} would leave`);
+            await walk(bot, { cell: { x: step.x, y: step.y, z: step.z }, within: 3 });
+            // Never from on top of it.
+            const now = bot.entity.position;
+            if (Math.floor(now.x) === step.x && Math.floor(now.z) === step.z && Math.floor(now.y - 0.01) === step.y) await walk(bot, { awayFrom: step, distance: 2 }, bricks.LIGHT_FOOTED);
+            const broken = await bricks.breakBlock(bot, { x: step.x, y: step.y, z: step.z });
+            if (!broken.ok) {
+                skipped.add(wanted.toString());
+                if (++failures >= MAX_MINE_FAILURES) break;
+            }
+            continue;
         }
         console.log(`[mine] ${best.block.name} at ${best.block.position} from ${here.floored()}, score ${best.score.toFixed(1)}, have ${held(bot, item) - start}/${count}`);
         await bot.tool.equipForBlock(best.block);

@@ -37,10 +37,6 @@ interface Bottom {
 }
 const bottoms = new WeakMap<CompanionBot, Bottom>();
 
-/** The bottom of the staircase dug last and the way it went down, if there is one: the way back up, not to be dug under. */
-export function staircaseBottom(bot: CompanionBot): Bottom | undefined {
-    return bottoms.get(bot);
-}
 /** How far from the old staircase going back down it beats digging a new one. */
 const BOTTOM_REACH = 48;
 

@@ -13,6 +13,7 @@ import { FIRE_REACH } from '../fire.ts';
 import { type Act, addRule, hasPermit, type Movements, type Rule } from './hands.ts';
 import { DARK, lightAround, skyAround } from './light.ts';
 import { isYoung, runningWater } from './senses.ts';
+import { type CellView, cutsWayBack, MAX_DROP, stepBeside } from './wayback.ts';
 import type { BrickBot } from './types.ts';
 
 const UP = new Vec3(0, 1, 0);
@@ -134,6 +135,70 @@ export const caveIn: Rule = {
         const overhead = block.position.x === feet.x && block.position.z === feet.z && block.position.y > feet.y;
         const above = nameAt(bot, block.position.plus(UP));
         return overhead && above !== null && FALLS.test(above) ? `${above} would come down on me` : null;
+    },
+};
+
+/** The world as the walk back up reads it: the blocks the bot sees now. */
+const cellsOf = (bot: BrickBot): CellView => (x, y, z) => bot.blockAt(new Vec3(x, y, z));
+
+/** Who may dig a way away: one digging in to hide (the hole is meant to be shut), a shape the player asked for (its stairs, if any, are its own). */
+const freeToCut = (bot: BrickBot): boolean => hasPermit(bot, BURROW) || hasPermit(bot, CLEARING);
+
+/**
+ * Why digging this block would take the way back up away, in the words of the `way back` rule; null when it would not.
+ * What the bot looks for to mine (compositions/shared.ts) asks too, so that it never goes for a block the rule refuses.
+ */
+export function cutsWayBackAt(bot: BrickBot, block: { readonly position: Vec3 }): string | null {
+    return cutsWayBack(cellsOf(bot), block.position);
+}
+
+/** The step to dig first so that this block no longer cuts the way back, if there is one (see `stepBeside`). */
+export function stepBesideAt(bot: BrickBot, block: { readonly position: Vec3 }): Vec3 | null {
+    const step = stepBeside(cellsOf(bot), block.position);
+    return step ? new Vec3(step.x, step.y, step.z) : null;
+}
+
+/** The rules of movement already told to keep the way back: the same ones may be handed over again. */
+const keptWayBack = new WeakSet<object>();
+/** How long the answers about a block are kept while the path-finder works a way out: the world hardly changes meanwhile. */
+const WAY_BACK_MEMORY_MS = 1000;
+
+/**
+ * Wherever the bot digs, it can climb back out: no block is dug that is the floor of a way up (the
+ * steps of a staircase, dug under on the way back along it), nor one that leaves a hole too deep to
+ * jump out of. A small walk round the block, with it and without it, tells (wayback.ts). Told to
+ * the path-finder too, which otherwise plans its way right under the stairs it came down by.
+ */
+export const wayBack: Rule = {
+    name: 'way back',
+    before(bot, act) {
+        const block = dig(act);
+        if (!block || freeToCut(bot)) return null;
+        const why = cutsWayBackAt(bot, block);
+        return why ? `that ${block.name} is not dug: ${why}` : null;
+    },
+    movements(bot, movements) {
+        if (keptWayBack.has(movements) || typeof movements.getNeighbors !== 'function') return;
+        keptWayBack.add(movements);
+        const view = cellsOf(bot);
+        let memory = { at: 0, cuts: new Map<string, boolean>() };
+        const getNeighbors = movements.getNeighbors.bind(movements);
+        movements.getNeighbors = node => {
+            const moves = getNeighbors(node);
+            if (freeToCut(bot)) return moves;
+            if (Date.now() - memory.at > WAY_BACK_MEMORY_MS) memory = { at: Date.now(), cuts: new Map() };
+            return moves.filter(move => {
+                const broken = move.toBreak as unknown as readonly Vec3[];
+                return !broken.some(block => {
+                    // What the same step breaks with it counts as gone: the head cell is dug before the feet.
+                    const others = broken.filter(other => other !== block);
+                    const key = `${block.x},${block.y},${block.z}|${others.map(other => `${other.x},${other.y},${other.z}`).join(';')}`;
+                    let cuts = memory.cuts.get(key);
+                    if (cuts === undefined) memory.cuts.set(key, (cuts = cutsWayBack(view, block, others) !== null));
+                    return cuts;
+                });
+            });
+        };
     },
 };
 
@@ -540,8 +605,7 @@ export const trample: Rule = {
     },
 };
 
-/** How far the bot lets itself fall, from the cell of its feet to the block it lands on. Three blocks do no harm. */
-export const MAX_DROP = 3;
+export { MAX_DROP };
 const AVOIDED = ['magma_block', 'cactus', 'sweet_berry_bush', 'campfire', 'soul_campfire', 'powder_snow', 'wither_rose', 'fire', 'soul_fire'];
 
 /** Walk like someone who minds the fall: no long drop, no leap of faith into water, no jump over a gap, nothing that burns or stings underfoot. */
@@ -696,7 +760,7 @@ export const torch: Rule = {
 };
 
 /** The rules of caution, in the order they are asked. */
-export const CAUTION: readonly Rule[] = [reach, footing, flood, caveIn, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, breeders, hazard, elsewhere, carefulWalk, thrift, afloat, trample, wary, torch, replant];
+export const CAUTION: readonly Rule[] = [reach, footing, flood, caveIn, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, breeders, hazard, elsewhere, wayBack, carefulWalk, thrift, afloat, trample, wary, torch, replant];
 
 let enforced = false;
 

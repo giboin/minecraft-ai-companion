@@ -4,7 +4,7 @@ import type { FailureCode, Position } from '../types.ts';
 import { Vec3 } from 'vec3';
 import { useOnBlock } from './hand.ts';
 import { walk } from './sail.ts';
-import { staircaseBottom, tunnel } from './tunnel.ts';
+import { tunnel } from './tunnel.ts';
 import { type CompanionBot, dimensionOf, held, wait } from './shared.ts';
 
 // ---- cross ---------------------------------------------------------------------------
@@ -105,29 +105,9 @@ async function reach(bot: CompanionBot, frame: Position): Promise<boolean> {
         if ((await tunnel(bot, ['end_portal_frame'], frame.y, frame)) === 'unreachable') return false;
         if (bot.entity.position.distanceTo(before) < 1) break;
     }
+    // From the bottom, the way to the frame may lead back under the steps: the `way back` rule keeps the walk beside them.
     if (bot.interrupt_code) return false;
-    await stepAside(bot, frame);
     return (await walk(bot, { cell: frame, within: 3 })).ok;
-}
-
-/** How far to the side of a staircase the way back past it runs: a wall of one block left between the two. */
-const ASIDE = 2;
-
-/**
- * A staircase that went down away from the goal (away from a lake over it) leaves the goal behind: the walk there, digging
- * its way back and down, cut under the steps and took away the way up. First a few blocks to the side, the goal's side.
- */
-async function stepAside(bot: CompanionBot, goal: Position): Promise<void> {
-    const bottom = staircaseBottom(bot);
-    if (!bottom) return;
-    const here = bot.entity.position.floored();
-    if (Math.abs(here.x - bottom.cell.x) + Math.abs(here.z - bottom.cell.z) > 1 || Math.abs(here.y - bottom.cell.y) > 1) return;
-    const { forward } = bottom;
-    const ahead = (goal.x - here.x) * forward.x + (goal.z - here.z) * forward.z;
-    if (ahead > 0) return;
-    const right = { x: -forward.z, z: forward.x };
-    const side = (goal.x - here.x) * right.x + (goal.z - here.z) * right.z >= 0 ? right : { x: -right.x, z: -right.z };
-    await walk(bot, { cell: { x: here.x + side.x * ASIDE, y: here.y, z: here.z + side.z * ASIDE }, within: 0 });
 }
 
 /** The frames of the End portal round this middle that have no eye yet, nearest the bot first. */

@@ -3,7 +3,7 @@ import { Vec3 as Vec3Class, type Vec3 } from 'vec3';
 import pathfinder from 'mineflayer-pathfinder';
 import { type Crop, cropKind, type Stage, stageOf } from '../crops.ts';
 import type { BrickBot } from '../bricks/types.ts';
-import { letsLiquidIn } from '../bricks/rules.ts';
+import { cutsWayBackAt, letsLiquidIn, stepBesideAt } from '../bricks/rules.ts';
 import type { BlockName, ItemName, Position } from '../types.ts';
 
 export type CompanionBot = BrickBot;
@@ -243,16 +243,31 @@ export function movementsForMining(bot: CompanionBot): InstanceType<typeof pathf
 
 /**
  * False for a block whose breaking would let a liquid in, in the words of the `flood` rule itself
- * (`letsLiquidIn`): what the bot sees as fit to mine and what its hands agree to break are one answer.
+ * (`letsLiquidIn`), or take the way back up away (the `way back` rule) with no step to dig beside it first
+ * (`wayBackStep`): what the bot sees as fit to mine and what its hands agree to break are one answer.
  */
 export function safeToMine(bot: CompanionBot, position: Vec3): boolean {
     const block = bot.blockAt(position);
     if (block === null || letsLiquidIn(bot, block) !== null) return false;
+    if (cutsWayBackAt(bot, block) !== null && wayBackStep(bot, position) === null) return false;
     const movements = movementsForMining(bot);
     // Liquids are judged above; the rest (what may not be broken, what would fall) is the path-finder's.
     movements.dontCreateFlow = false;
     // The pathfinder types this parameter as its own enriched block; a plain block is what it reads.
     return movements.safeToBreak(block as unknown as Parameters<typeof movements.safeToBreak>[0]);
+}
+
+/**
+ * The block to dig before this one, when this one would leave a hole too deep to climb out of: a
+ * step beside it, which leaves the way back. Null when the block is fine as it is, or when no step
+ * would do (and none that the rules would refuse in turn).
+ */
+export function wayBackStep(bot: CompanionBot, position: Vec3): Vec3 | null {
+    const block = bot.blockAt(position);
+    if (block === null || cutsWayBackAt(bot, block) === null) return null;
+    const step = stepBesideAt(bot, block);
+    const stepBlock = step ? bot.blockAt(step) : null;
+    return stepBlock && letsLiquidIn(bot, stepBlock) === null ? step : null;
 }
 
 export function blockInRange(bot: CompanionBot, block: BlockName, range: number): boolean {
