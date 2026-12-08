@@ -968,7 +968,9 @@ export class Companion {
                 this.say(
                     result.ok
                         ? `Plan: ${result.actions.map(action => describeAction(action, know)).join(' > ') || 'nothing to do'}`
-                        : `No plan: nothing gives ${result.stuck.kind === 'has' ? result.stuck.items[0] : result.stuck.kind}`,
+                        : result.stuck.kind === 'sees'
+                          ? `No plan: none of ${result.stuck.what.join(', ')} in sight (a search would have to find one)`
+                          : `No plan: nothing gives ${result.stuck.kind === 'has' ? result.stuck.items[0] : result.stuck.kind}`,
                 );
                 return;
             }

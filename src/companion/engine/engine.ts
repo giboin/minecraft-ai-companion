@@ -418,7 +418,7 @@ export class Engine {
         const fiery = dimension === 'the_nether' && threats.some(threat => menaceOf(threat.kind).fiery);
         const fireproof = fiery ? world.fireResistance() === 'active' : undefined;
         const cover = fiery && !fireproof ? this.coverNear() : undefined;
-        return { health: world.vitals().health, armor, weapon, ...(bow ? { bow } : {}), threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null, niche, ...(fireproof !== undefined ? { fireproof } : {}), ...(cover !== undefined ? { cover } : {}), ...(this.hunting.length > 0 ? { hunting: this.hunting } : {}) };
+        return { health: world.vitals().health, armor, weapon, ...(bow ? { bow } : {}), ...((worn.shield ?? 0) > 0 ? { shield: true } : {}), threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null, niche, ...(fireproof !== undefined ? { fireproof } : {}), ...(cover !== undefined ? { cover } : {}), ...(this.hunting.length > 0 ? { hunting: this.hunting } : {}) };
     }
     /** The creatures the hunt under way goes after. */
     private hunting: readonly string[] = [];
@@ -544,7 +544,11 @@ export class Engine {
             // A fight is not seen through whatever happens: hurt, or with more of them coming, the
             // decision changes, and the blows stop there.
             const watch = setInterval(() => {
-                if (respond(this.situation()).do !== 'fight' && this.deps.world.threats(ALERT).length > 0) void skills.stop();
+                const now = respond(this.situation());
+                if (now.do !== 'fight' && this.deps.world.threats(ALERT).length > 0) {
+                    console.log(`[defense] fight broken off: ${now.do}${'why' in now ? `, ${now.why}` : ''}`);
+                    void skills.stop();
+                }
             }, FIGHT_WATCH_MS);
             try {
                 outcome = await this.gesture(run, () => skills.fight(response.within), true);

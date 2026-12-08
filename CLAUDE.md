@@ -106,7 +106,9 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   is struck with the best blade, the shield up between blows. The shield is shared (`shield.ts`): the fight, the reflex
   against what flies and the one against a swelling creeper each ask for it by name, and the hands lower it to draw or strike.
   With a bow, a creeper or a witch (`shot` in `threats.ts`) is shot from afar instead of making the bot dig in; an
-  enderman or a breeze is `arrowproof`. What shoots and with what is the `launchers` table of `knowledge.ts`.
+  enderman or a breeze is `arrowproof`. What shoots and with what is the `launchers` table of `knowledge.ts`. Something
+  that comes within arm's reach during a draw cuts it short for the blade. The loot is picked up where each one fell (and
+  under it). A hunt for a monster's drop (a blaze's rod, `scarce.ts`) fights it the same way.
 - **A far search heads for the habitat, then spirals.** `scarce.ts` gives each rarity a `habitat` (biome words, or a structure the seed
   knows): the engine's own reading of its `where` sentence, which the wiki cannot be (the engine never reads it). `headForHabitat`
   (engine) goes there first: with the seed, the nearest such biome (of the dimension the bot is in) or structure whatever the distance (`Seed.biome`, `seed.ts`), else

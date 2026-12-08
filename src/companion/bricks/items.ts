@@ -21,18 +21,26 @@ export async function hold(bot: BrickBot, item: string, where: Wear = 'hand'): P
 
 /**
  * Brick 9: use what is in hand on nothing in particular. `eat` is held until the item is
- * finished (food, potion); `press` is held for `ms` then released (draw a bow, raise a
+ * finished (food, potion); `press` is held for `ms` (or until `signal` aborts) then released (draw a bow, raise a
  * shield, cast or reel in a fishing rod with a short press).
  */
-export async function useItem(bot: BrickBot, how: 'eat' | 'press', ms = 250): Promise<Done> {
+export async function useItem(bot: BrickBot, how: 'eat' | 'press', ms = 250, signal?: AbortSignal): Promise<Done> {
     if (!bot.heldItem) return failed('no_item', 'nothing in hand');
     try {
         if (how === 'eat') {
             await bot.consume();
         } else {
             bot.activateItem();
-            await sleep(ms);
+            // A press can be let go of early: a bow loosed before it is fully drawn.
+            await new Promise<void>(resolve => {
+                const timer = setTimeout(resolve, ms);
+                signal?.addEventListener('abort', () => {
+                    clearTimeout(timer);
+                    resolve();
+                }, { once: true });
+            });
             bot.deactivateItem();
+            if (signal?.aborted) return failed('interrupted', 'let go early');
         }
         return done;
     } catch (err) {

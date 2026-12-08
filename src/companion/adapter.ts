@@ -140,12 +140,12 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         takeCover: () => act('cover', MINUTES.short, async () => ((await gestures.takeCover(bot)) ? undefined : 'unsafe')),
         drinkFireResistance: () => act('drink', MINUTES.short, async () => ((await gestures.drinkFireResistance(bot)) ? undefined : 'unsafe')),
         fight: range =>
-            act('fight', MINUTES.short, () => {
+            act('fight', MINUTES.short, async () => {
                 // Mindcraft's own reflexes of combat stand back while the fight is on, as its own fighting skill had them do.
                 const modes = (bot as unknown as { modes?: { pause(mode: string): void } }).modes;
                 modes?.pause('self_defense');
                 modes?.pause('cowardice');
-                return gestures.fight(bot, range, isHostile);
+                await gestures.fight(bot, range, isHostile);
             }),
         flee: distance =>
             act('flee', MINUTES.short, async () => {

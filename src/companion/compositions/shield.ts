@@ -9,6 +9,8 @@ import type { CompanionBot } from './shared.ts';
 
 /** Balls this close and coming at the bot are met. */
 const RAISE_FROM = 14;
+/** A missile this close to the eyes is the bot's own, just loosed: a shield takes longer than that to come up anyway. */
+const OWN_ARROW = 2;
 /** Ticks after the last ball before the shield comes down. */
 const HOLD_TICKS = 10;
 /** What flies at the bot and a shield stops: a blaze's ball, an arrow, a ghast's fireball. */
@@ -114,7 +116,8 @@ export function watchMissiles(bot: CompanionBot): void {
             if (entity.name === 'creeper' && entity.position.distanceTo(bot.entity.position) <= BLAST_FROM && swelling(bot, entity)) creeper = entity;
             if (incoming || !MISSILES.has(entity.name) || !entity.velocity) continue;
             const away = entity.position.minus(eye);
-            if (away.norm() > RAISE_FROM || entity.velocity.dot(away) >= 0) continue;
+            // Closer than this it is the bot's own arrow leaving the bow (or too late to raise anything anyway).
+            if (away.norm() > RAISE_FROM || away.norm() < OWN_ARROW || entity.velocity.dot(away) >= 0) continue;
             incoming = entity;
         }
         // A blast is met face on: the shield only covers the front, and the bot keeps turned to it until it is over.

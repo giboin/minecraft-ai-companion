@@ -72,6 +72,12 @@ test('with a bow, what is not to be stood next to is shot from afar, and still r
     assert.equal(decide({ bow: true, threats: [at('creeper', 5)] }).do, 'retreat');
     // What is too big for an arrow is no lighter for one.
     assert.equal(decide({ bow: true, threats: [at('ravager', 10)] }).do, 'shelter');
+    // A shield and a bow: a skeleton and a zombie together are one fight, not a reason to dig in.
+    assert.equal(decide({ threats: [at('skeleton', 10), at('zombie', 11)] }).do, 'shelter');
+    assert.equal(decide({ bow: true, shield: true, threats: [at('skeleton', 10), at('zombie', 11)] }).do, 'fight');
+    // A shooter that fires from further than a monster is noticed is shot back at, with a bow; without one it is still too far.
+    assert.equal(decide({ bow: true, threats: [at('skeleton', 16)] }).do, 'fight');
+    assert.equal(decide({ threats: [at('skeleton', 16)] }).do, 'nothing');
     // What walks up is shot on its way in.
     assert.equal(decide({ bow: true, threats: [at('zombie', 10)] }).do, 'fight');
 });

@@ -28,6 +28,8 @@ export interface Situation {
     readonly weapon: number;
     /** A bow and arrows are carried: what is not to be stood next to can be shot from where the bot stands. */
     readonly bow?: boolean;
+    /** A shield is in the off-hand: blows and arrows from the front are blocked. */
+    readonly shield?: boolean;
     readonly threats: readonly { readonly kind: string; readonly distance: number; /** A neutral mob that has been provoked: it is then a melee enemy like any other. */ readonly angry?: boolean }[];
     /** What armor is worn, by name. */
     readonly worn?: readonly string[];
@@ -134,8 +136,9 @@ export function respond(situation: Situation): Response {
     // the retreat above takes over, the bow again after.
     const shot = (threat: { readonly kind: string; readonly distance: number }) => situation.bow === true && menaceOfThreat(threat).shot === true && threat.distance > BLAST;
     const load = fightable.filter(threat => !shot(threat)).reduce((sum, threat) => sum + menaceOfThreat(threat).weight, 0);
-    // An armed bot takes on two ordinary monsters; each piece of armor is worth half a monster more.
-    const capacity = situation.weapon < ARMED ? 0 : 2 + situation.armor / 2;
+    // An armed bot takes on two ordinary monsters; each piece of armor is worth half a monster more, a shield one (it blocks
+    // what comes from the front, blows and arrows alike), a bow half (one of them is shot on its way in).
+    const capacity = situation.weapon < ARMED ? 0 : 2 + situation.armor / 2 + (situation.shield ? 1 : 0) + (situation.bow ? 0.5 : 0);
     // More than can be handled is hidden from as soon as it is on its way: digging in takes a few
     // seconds, which are not there once they have arrived.
     if (load > capacity) {
@@ -143,7 +146,8 @@ export function respond(situation: Situation): Response {
     }
     // What can be handled is left alone until it comes within reach; something that shoots is within reach from further off,
     // and so is everything for a bow: an arrow or two on the way in is that much less to strike.
-    const close = around.filter(threat => threat.distance <= (situation.bow || menaceOfThreat(threat).manner === 'ranged' ? ALERT : CLOSE));
+    // With a bow, a shooter is answered as far off as it is a threat at all: a blaze fires from further than a monster is noticed.
+    const close = coming.filter(threat => threat.distance <= (situation.bow && shoots(threat) ? HORIZON : situation.bow || shoots(threat) ? ALERT : CLOSE));
     if (close.length === 0) return { do: 'nothing' };
     // The fight looks as far as what set it off: a shooter at ten blocks is no one to be found within eight.
     const reach = Math.max(FIGHT_REACH, ...close.map(threat => Math.ceil(threat.distance) + 1));

@@ -2,6 +2,8 @@ import type { Entity } from 'prismarine-entity';
 import * as skills from '../../agent/library/skills.js';
 import * as bricks from '../bricks/index.ts';
 import type { ItemName, MobName } from '../types.ts';
+import { MENACES } from '../threats.ts';
+import { fight } from './fight.ts';
 import { type CompanionBot, goals, held, wait } from './shared.ts';
 
 // ---- hunt ------------------------------------------------------------------------
@@ -61,7 +63,11 @@ export async function hunt(bot: CompanionBot, mobs: readonly MobName[], item: It
         console.log(`[hunt] ${prey.name} at ${prey.position.floored()}, have ${held(bot, item) - start}/${count}`);
         let killed = false;
         try {
-            if (await approach(bot, prey)) {
+            // A monster (a blaze, an enderman) is fought as the bot defends itself: shot from afar, struck with the shield up.
+            if (Object.hasOwn(MENACES, prey.name ?? '')) {
+                await fight(bot, HUNT_RANGE, entity => entity.id === prey.id);
+                killed = !isAlive(bot, prey);
+            } else if (await approach(bot, prey)) {
                 // Kills the animal, then walks over its drops.
                 await skills.attackEntity(bot, prey, true);
                 killed = !isAlive(bot, prey);
@@ -80,5 +86,5 @@ export async function hunt(bot: CompanionBot, mobs: readonly MobName[], item: It
         }
         await wait(250);
     }
-    skills.log(bot, `Killed ${kills} animal(s), collected ${held(bot, item) - start} ${item}.`);
+    skills.log(bot, `Killed ${kills} creature(s), collected ${held(bot, item) - start} ${item}.`);
 }

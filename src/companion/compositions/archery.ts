@@ -79,7 +79,7 @@ export function elevation(across: number, rise: number): { pitch: number; ticks:
  * tick. The flight time and the lead are worked out together: where it will be depends on how long the
  * arrow takes, and that on how far it is.
  */
-export function aim(from: Vec3, target: Vec3, drift: Vec3 = new Vec3(0, 0, 0)): Aim | null {
+export function aim(from: Vec3, target: Vec3, drift: Vec3 = new Vec3(0, 0, 0), flying = false): Aim | null {
     const eye = from.offset(0, EYE, 0);
     let ahead = target;
     let found: { pitch: number; ticks: number } | null = null;
@@ -88,11 +88,17 @@ export function aim(from: Vec3, target: Vec3, drift: Vec3 = new Vec3(0, 0, 0)): 
         const dz = ahead.z - eye.z;
         found = elevation(Math.max(Math.hypot(dx, dz), 0.1), ahead.y - eye.y);
         if (!found) return null;
-        // What walks keeps to the ground: only its drift across is followed.
-        ahead = target.offset(drift.x * found.ticks, 0, drift.z * found.ticks);
+        // What walks keeps to the ground: only its drift across is followed. What flies (a blaze bobbing) drifts up and down too.
+        ahead = target.offset(drift.x * found.ticks, flying ? drift.y * found.ticks : 0, drift.z * found.ticks);
     }
     if (!found) return null;
     return { yaw: Math.atan2(-(ahead.x - eye.x), -(ahead.z - eye.z)), pitch: found.pitch, ticks: found.ticks };
+}
+
+/** Nothing solid under it: it flies (a blaze, a phantom) or falls, and its drift up or down is part of where it will be. */
+function airborne(bot: CompanionBot, target: Entity): boolean {
+    const below = bot.blockAt(target.position.offset(0, -0.5, 0));
+    return !below || below.boundingBox !== 'block';
 }
 
 /** A bow and something for it to shoot are carried. */
@@ -115,9 +121,11 @@ export function inSight(bot: CompanionBot, target: Entity): boolean {
 
 /**
  * Draw the bow and loose one arrow at a creature. The bow is taken in hand, the shield lowered for the
- * draw, and the aim kept on the creature until the string is let go.
+ * draw, and the aim kept on the creature until the string is let go. `danger` is asked on every tick of
+ * the draw: when it says so (something came within arm's reach), the string is let go at once, drawn or
+ * not, and the hands are free for a blade.
  */
-export async function shoot(bot: CompanionBot, target: Entity): Promise<bricks.Done> {
+export async function shoot(bot: CompanionBot, target: Entity, danger?: () => boolean): Promise<bricks.Done> {
     if (!canShoot(bot)) return bricks.failed('no_item', 'a bow and arrows');
     if (bot.entities[target.id] === undefined) return bricks.failed('no_target');
     if (target.position.distanceTo(bot.entity.position) > BOW_RANGE || !aim(bot.entity.position, target.position)) return bricks.failed('out_of_reach');
@@ -127,7 +135,9 @@ export async function shoot(bot: CompanionBot, target: Entity): Promise<bricks.D
     let last = target.position.clone();
     let drift = new Vec3(0, 0, 0);
     let lost = false;
+    const cut = new AbortController();
     const follow = () => {
+        if (!cut.signal.aborted && danger?.()) cut.abort();
         if (bot.entities[target.id] === undefined) {
             lost = true;
             return;
@@ -135,13 +145,13 @@ export async function shoot(bot: CompanionBot, target: Entity): Promise<bricks.D
         const now = target.position;
         drift = drift.scaled(0.7).plus(now.minus(last).scaled(0.3));
         last = now.clone();
-        const at = aim(bot.entity.position, now.offset(0, (target.height ?? 1.8) * 0.5, 0), drift);
+        const at = aim(bot.entity.position, now.offset(0, (target.height ?? 1.8) * 0.5, 0), drift, airborne(bot, target));
         if (at) void bot.look(at.yaw, at.pitch, true);
     };
     follow();
     bot.on('physicsTick', follow);
     try {
-        const loosed = await handsFree(bot, () => bricks.useItem(bot, 'press', DRAW_MS));
+        const loosed = await handsFree(bot, () => bricks.useItem(bot, 'press', DRAW_MS, cut.signal));
         if (!loosed.ok) return loosed;
     } finally {
         bot.removeListener('physicsTick', follow);

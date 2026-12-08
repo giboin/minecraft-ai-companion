@@ -143,6 +143,8 @@ export const SCARCE: readonly Scarce[] = [
     ...elsewhere(FORTRESS_BLOCKS, 'a fortress in the Nether', 'the_nether', undefined, FORTRESS),
     ...elsewhere(BASTION_BLOCKS, 'a bastion in the Nether', 'the_nether', undefined, { structure: 'bastion_remnant' }),
     ...elsewhere(END_BLOCKS, 'the End', 'the_end'),
+    // Flies about a fortress of the Nether and shoots fire: what brewing and eyes of ender start from.
+    { kind: 'blaze', item: 'blaze_rod', mob: true, health: 20, where: 'a fortress in the Nether', world: 'the_nether', habitat: FORTRESS },
     // Out in the dark anywhere, never many at once; struck, it turns and teleports about. What eyes of ender are made of.
     { kind: 'enderman', item: 'ender_pearl', mob: true, health: 40, where: 'the dark at night, anywhere, a few at a time' },
 ];
