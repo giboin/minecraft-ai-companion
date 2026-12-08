@@ -2,9 +2,10 @@ import type { Entity } from 'prismarine-entity';
 import { trace } from '../bricks/trace.ts';
 import type { CompanionBot } from './shared.ts';
 
-// A shield in the off-hand, raised when a fireball is flying at the bot: a reflex of the body like
-// deflect.ts, on every tick of the physics, doing nothing while no ball is in the air. The shield is
-// raised facing the shooter (it only covers what is in front) and lowered a moment after the last ball.
+// A shield in the off-hand, raised by whoever needs it: a reflex of the body against what flies at the bot
+// (a ball, an arrow) and against a creeper about to blow up, and the fight between two blows. Each asks for it
+// under its own name and it comes down once nobody asks any more. The hands do one thing at a time: while
+// they draw a bow or strike, the shield is down whoever asks, and goes back up after.
 
 /** Balls this close and coming at the bot are met. */
 const RAISE_FROM = 14;
@@ -12,52 +13,142 @@ const RAISE_FROM = 14;
 const HOLD_TICKS = 10;
 /** What flies at the bot and a shield stops: a blaze's ball, an arrow, a ghast's fireball. */
 const MISSILES = new Set(['small_fireball', 'arrow', 'fireball']);
-const SHOOTERS = new Set(['blaze', 'skeleton', 'wither_skeleton', 'stray', 'ghast']);
+const SHOOTERS = new Set(['blaze', 'skeleton', 'wither_skeleton', 'stray', 'bogged', 'pillager', 'ghast']);
+/**
+ * A creeper this close that has started to swell blows up before it can be outrun: a shield turned to it
+ * takes the whole blast. Further off, the engine's retreat is the answer (defense.ts).
+ */
+const BLAST_FROM = 5;
 
-const installed = new WeakSet<object>();
+interface Guard {
+    /** Who wants it up. */
+    readonly holders: Set<string>;
+    raised: boolean;
+    /** The hands are doing something else (drawing a bow, striking): the shield waits. */
+    busy: number;
+}
+
+const guards = new WeakMap<object, Guard>();
+const guardOf = (bot: CompanionBot): Guard => {
+    let guard = guards.get(bot);
+    if (!guard) guards.set(bot, (guard = { holders: new Set(), raised: false, busy: 0 }));
+    return guard;
+};
 
 export const hasShield = (bot: CompanionBot): boolean => bot.inventory?.slots?.[45]?.name === 'shield';
+
+/** Bring the shield to where it should be: up when someone asks and the hands are free. */
+function settle(bot: CompanionBot, guard: Guard): void {
+    // While the hands are busy, what they hold is theirs to let go of: lowering here would loose the bow.
+    if (guard.busy > 0) return;
+    const wanted = guard.holders.size > 0 && hasShield(bot);
+    if (wanted === guard.raised) return;
+    if (wanted) bot.activateItem(true);
+    else bot.deactivateItem();
+    guard.raised = wanted;
+}
+
+/** Ask for the shield up, under a name. True when it is up (there is one, and the hands are free). */
+export function raiseShield(bot: CompanionBot, who: string): boolean {
+    const guard = guardOf(bot);
+    guard.holders.add(who);
+    settle(bot, guard);
+    return guard.raised;
+}
+
+/** Stop asking for it. It comes down when nobody asks any more. */
+export function lowerShield(bot: CompanionBot, who: string): void {
+    const guard = guardOf(bot);
+    if (!guard.holders.delete(who)) return;
+    settle(bot, guard);
+}
+
+export const shieldRaised = (bot: CompanionBot): boolean => guardOf(bot).raised;
+
+/**
+ * Do something with the hands (draw a bow, strike): the shield comes down first, since the game uses one hand
+ * at a time, and goes back up after if anyone still asks for it.
+ */
+export async function handsFree<T>(bot: CompanionBot, gesture: () => Promise<T>): Promise<T> {
+    const guard = guardOf(bot);
+    if (guard.raised) {
+        bot.deactivateItem();
+        guard.raised = false;
+    }
+    guard.busy++;
+    try {
+        return await gesture();
+    } finally {
+        guard.busy--;
+        settle(bot, guard);
+    }
+}
+
+/**
+ * Is this creeper about to blow up? It swells as it closes in (`swell_dir`), or it was lit (`is_ignited`, flint
+ * and steel): the game says so in its metadata, at the places its data gives those names.
+ */
+function swelling(bot: CompanionBot, creeper: Entity): boolean {
+    const keys = (bot.registry.entitiesByName.creeper as { metadataKeys?: readonly string[] } | undefined)?.metadataKeys ?? [];
+    const metadata = (creeper.metadata as unknown[] | undefined) ?? [];
+    const swell = metadata[keys.indexOf('swell_dir')];
+    return (typeof swell === 'number' && swell > 0) || metadata[keys.indexOf('is_ignited')] === true;
+}
+
+const installed = new WeakSet<object>();
 
 export function watchMissiles(bot: CompanionBot): void {
     if (installed.has(bot)) return;
     installed.add(bot);
-    let raised = false;
     let lastBall = 0;
     let tick = 0;
+    let blast = false;
     bot.on('physicsTick', () => {
         tick++;
-        if (!hasShield(bot)) {
-            raised = false;
-            return;
-        }
+        if (!hasShield(bot)) return;
         const eye = bot.entity.position.offset(0, 1.62, 0);
         let incoming: Entity | null = null;
-        for (const ball of Object.values(bot.entities)) {
-            if (!ball.name || !MISSILES.has(ball.name) || !ball.velocity) continue;
-            const away = ball.position.minus(eye);
-            if (away.norm() > RAISE_FROM || ball.velocity.dot(away) >= 0) continue;
-            incoming = ball;
-            break;
+        let creeper: Entity | null = null;
+        for (const entity of Object.values(bot.entities)) {
+            if (!entity.name) continue;
+            if (entity.name === 'creeper' && entity.position.distanceTo(bot.entity.position) <= BLAST_FROM && swelling(bot, entity)) creeper = entity;
+            if (incoming || !MISSILES.has(entity.name) || !entity.velocity) continue;
+            const away = entity.position.minus(eye);
+            if (away.norm() > RAISE_FROM || entity.velocity.dot(away) >= 0) continue;
+            incoming = entity;
+        }
+        // A blast is met face on: the shield only covers the front, and the bot keeps turned to it until it is over.
+        if (creeper) {
+            void bot.lookAt(creeper.position.offset(0, 0.9, 0), true);
+            if (!blast) {
+                blast = true;
+                if (raiseShield(bot, 'blast')) trace(bot, { type: 'shield', missile: 'creeper', distance: Math.round(creeper.position.distanceTo(bot.entity.position) * 10) / 10 });
+            }
+        } else if (blast) {
+            blast = false;
+            lowerShield(bot, 'blast');
         }
         if (incoming) {
+            const first = tick - lastBall > HOLD_TICKS;
             lastBall = tick;
-            if (!raised) {
-                raised = true;
+            if (first) {
                 // Face where it came from: the shield covers the front.
                 const shooter = Object.values(bot.entities)
                     .filter(entity => entity.name && SHOOTERS.has(entity.name) && entity.position.distanceTo(incoming!.position) < 60)
                     .sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))[0];
-                if (shooter) void bot.lookAt(shooter.position.offset(0, (shooter.height ?? 1.8) / 2, 0), true);
-                bot.activateItem(true);
-                trace(bot, { type: 'shield', missile: incoming.name ?? '', distance: Math.round(incoming.position.distanceTo(eye) * 10) / 10 });
+                if (shooter && !creeper) void bot.lookAt(shooter.position.offset(0, (shooter.height ?? 1.8) / 2, 0), true);
+                // While a bow is drawn it stays down: the trace only tells of a shield really raised.
+                if (raiseShield(bot, 'missile')) trace(bot, { type: 'shield', missile: incoming.name ?? '', distance: Math.round(incoming.position.distanceTo(eye) * 10) / 10 });
             }
-        } else if (raised && tick - lastBall > HOLD_TICKS) {
-            raised = false;
-            bot.deactivateItem();
+        } else if (tick - lastBall === HOLD_TICKS + 1) {
+            lowerShield(bot, 'missile');
         }
     });
-    // A new world, a death: nothing is raised any more.
+    // A new world, a death: nothing is raised any more, and nobody asks.
     bot.on('death', () => {
-        raised = false;
+        const guard = guardOf(bot);
+        guard.holders.clear();
+        guard.raised = false;
+        blast = false;
     });
 }

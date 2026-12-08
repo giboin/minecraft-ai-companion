@@ -27,5 +27,7 @@ export { cross, fillFrame } from './compositions/portal.ts';
 export { darkCells, quell } from './compositions/spawner.ts';
 export { findCover, takeCover } from './compositions/cover.ts';
 export { watchMissiles } from './compositions/shield.ts';
+export { fight } from './compositions/fight.ts';
+export { canShoot } from './compositions/archery.ts';
 export { drinkFireResistance, fireResistance } from './compositions/potion.ts';
 export { dimensionOf } from './compositions/shared.ts';

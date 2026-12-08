@@ -2,7 +2,7 @@
 // the bot is and what it faces. No LLM, no game: a situation in, a response out, with the
 // reason, so that it can be tested, logged and argued with.
 //
-//   fight     armed, in good health, and not outnumbered
+//   fight     armed, in good health, and not outnumbered; with a bow, what is not to be stood next to is shot
 //   retreat   something not to be stood next to is close: distance first
 //   withdraw  where digging in is no cover (the nether): leave by the portal, when one is known
 //   shelter   hurt, bare-handed or outnumbered: dig in, close the hole, wait; decided while
@@ -26,6 +26,8 @@ export interface Situation {
     readonly armor: number;
     /** Damage of the best weapon carried; 1 with bare hands. */
     readonly weapon: number;
+    /** A bow and arrows are carried: what is not to be stood next to can be shot from where the bot stands. */
+    readonly bow?: boolean;
     readonly threats: readonly { readonly kind: string; readonly distance: number; /** A neutral mob that has been provoked: it is then a melee enemy like any other. */ readonly angry?: boolean }[];
     /** What armor is worn, by name. */
     readonly worn?: readonly string[];
@@ -128,7 +130,10 @@ export function respond(situation: Situation): Response {
     const fightable = coming.filter(threat => menaceOfThreat(threat).manner !== 'deflect');
     if (fightable.length === 0) return { do: 'nothing' };
     const names = [...new Set(fightable.map(threat => threat.kind))].join(', ');
-    const load = fightable.reduce((sum, threat) => sum + menaceOfThreat(threat).weight, 0);
+    // With a bow, a creeper at a safe distance is no weight on a fight: it is shot before it gets near, and when it does
+    // the retreat above takes over, the bow again after.
+    const shot = (threat: { readonly kind: string; readonly distance: number }) => situation.bow === true && menaceOfThreat(threat).shot === true && threat.distance > BLAST;
+    const load = fightable.filter(threat => !shot(threat)).reduce((sum, threat) => sum + menaceOfThreat(threat).weight, 0);
     // An armed bot takes on two ordinary monsters; each piece of armor is worth half a monster more.
     const capacity = situation.weapon < ARMED ? 0 : 2 + situation.armor / 2;
     // More than can be handled is hidden from as soon as it is on its way: digging in takes a few
@@ -136,8 +141,9 @@ export function respond(situation: Situation): Response {
     if (load > capacity) {
         return hide(situation, situation.weapon < ARMED ? `${names} around and no weapon` : `${names} around: ${load} to take on, ${capacity} is what I can handle`, fightable.filter(shoots));
     }
-    // What can be handled is left alone until it comes within reach; something that shoots is within reach from further off.
-    const close = around.filter(threat => threat.distance <= (menaceOfThreat(threat).manner === 'ranged' ? ALERT : CLOSE));
+    // What can be handled is left alone until it comes within reach; something that shoots is within reach from further off,
+    // and so is everything for a bow: an arrow or two on the way in is that much less to strike.
+    const close = around.filter(threat => threat.distance <= (situation.bow || menaceOfThreat(threat).manner === 'ranged' ? ALERT : CLOSE));
     if (close.length === 0) return { do: 'nothing' };
     // The fight looks as far as what set it off: a shooter at ten blocks is no one to be found within eight.
     const reach = Math.max(FIGHT_REACH, ...close.map(threat => Math.ceil(threat.distance) + 1));

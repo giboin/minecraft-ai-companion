@@ -2,7 +2,7 @@ import { Vec3 as Vec3Class } from 'vec3';
 import * as skills from '../../agent/library/skills.js';
 import * as bricks from '../bricks/index.ts';
 import type { FailureCode } from '../types.ts';
-import { type CompanionBot, held, wait } from './shared.ts';
+import { type CompanionBot, bestBlade, held, wait } from './shared.ts';
 import { isDiggable } from './dig.ts';
 
 // ---- surface ---------------------------------------------------------------------
@@ -262,7 +262,7 @@ const BLOW_PAUSE_MS = 650;
 const STRIKE_WAIT_MS = 6000;
 
 /** How far the nearest point of a creature's hitbox is from the eyes: tall things are reached by their legs as well as by their heads. */
-function reachTo(eyes: Vec3Class, entity: { position: Vec3Class; height: number; width?: number }): number {
+export function reachTo(eyes: Vec3Class, entity: { position: Vec3Class; height: number; width?: number }): number {
     const { position, height } = entity;
     const above = Math.max(position.y - eyes.y, 0, eyes.y - (position.y + height));
     const across = Math.max(0, Math.hypot(position.x - eyes.x, position.z - eyes.z) - (entity.width ?? 0.6) / 2);
@@ -275,8 +275,8 @@ function reachTo(eyes: Vec3Class, entity: { position: Vec3Class; height: number;
  * nothing left to strike, or when nothing has come within reach for a few seconds.
  */
 export async function strikeFromCover(bot: CompanionBot, isEnemy: (entity: { name?: string }) => boolean, stopBelow = 0): Promise<void> {
-    const sword = bot.inventory.items().filter(stack => stack.name.endsWith('_sword')).sort((a, b) => a.name.localeCompare(b.name)).pop();
-    if (sword) await bricks.hold(bot, sword.name);
+    const blade = bestBlade(bot);
+    if (blade) await bricks.hold(bot, blade);
     let idleSince = Date.now();
     let struck = 0;
     while (!bot.interrupt_code && bot.health >= stopBelow && Date.now() - idleSince < STRIKE_WAIT_MS) {

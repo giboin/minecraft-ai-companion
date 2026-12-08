@@ -101,6 +101,12 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   engine is doing): the server only sends a ball's position every ten ticks, so it is extrapolated from its velocity. A ghast is `deflect` in `threats.ts`: neither fought nor fled while the bot is healthy; hurt, it leaves by a portal. Armor that is
   carried is put on (`armor.ts`, knowledge as a table); in the nether a golden piece goes first and stays on, and then piglins
   (`calmedBy` in `threats.ts`) are no threat.
+- **A fight is a blade, a shield and a bow.** The fight the engine asks for is `compositions/fight.ts`: what is far off is
+  shot when a bow and arrows are carried (`archery.ts` works the aim out from the game's rules of flight), what comes close
+  is struck with the best blade, the shield up between blows. The shield is shared (`shield.ts`): the fight, the reflex
+  against what flies and the one against a swelling creeper each ask for it by name, and the hands lower it to draw or strike.
+  With a bow, a creeper or a witch (`shot` in `threats.ts`) is shot from afar instead of making the bot dig in; an
+  enderman or a breeze is `arrowproof`. What shoots and with what is the `launchers` table of `knowledge.ts`.
 - **A far search heads for the habitat, then spirals.** `scarce.ts` gives each rarity a `habitat` (biome words, or a structure the seed
   knows): the engine's own reading of its `where` sentence, which the wiki cannot be (the engine never reads it). `headForHabitat`
   (engine) goes there first: with the seed, the nearest such biome (of the dimension the bot is in) or structure whatever the distance (`Seed.biome`, `seed.ts`), else

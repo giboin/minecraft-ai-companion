@@ -17,6 +17,11 @@ const WEAPONS: Readonly<Record<string, number>> = {
     netherite_sword: 8,
 };
 
+// What shoots, and what it shoots: compositions/archery.ts draws it.
+const LAUNCHERS: Readonly<Record<string, readonly string[]>> = {
+    bow: ['arrow', 'spectral_arrow', 'tipped_arrow'],
+};
+
 // What the smelting skill accepts as fuel, with the number of items one unit smelts.
 const FUELS: readonly { readonly match: (item: string) => boolean; readonly smelts: number }[] = [
     { match: item => item === 'coal' || item === 'charcoal', smelts: 8 },
@@ -123,6 +128,7 @@ function build(data: GameData): Knowledge {
     const mobs: Record<string, Mob> = {};
     for (const [kind, dropped] of Object.entries(mobDrops)) mobs[kind] = { health: ANIMAL_HEALTH[kind] ?? SCARCE.find(rare => rare.kind === kind)?.health ?? DEFAULT_HEALTH, drops: dropped };
     const weapons = Object.fromEntries(Object.entries(WEAPONS).filter(([item]) => data.hasItem(item)));
+    const launchers = Object.fromEntries(Object.entries(LAUNCHERS).filter(([item]) => data.hasItem(item)).map(([item, ammo]) => [item, ammo.filter(shot => data.hasItem(shot))] as const));
     const underground: Record<string, number> = {};
     for (const [ore, level] of Object.entries(ORE_LEVELS)) {
         for (const block of [ore, `deepslate_${ore}`]) if (data.isBlock(block)) underground[block] = level;
@@ -159,7 +165,7 @@ function build(data: GameData): Knowledge {
     const wetBeside = grown.filter(crop => crop.wetBeside).map(crop => crop.block);
     const foods = Object.fromEntries(Object.entries(FOODS).filter(([item]) => data.hasItem(item)));
     const livestock = Object.fromEntries(LIVESTOCK.map(kept => [kept.mob, kept.food.filter(food => data.hasItem(food))] as const).filter(([, food]) => food.length > 0));
-    return { recipes, drops, mobs, weapons, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, sownBack, wetBeside, foods, fuels, underground, passable, livestock };
+    return { recipes, drops, mobs, weapons, launchers, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, sownBack, wetBeside, foods, fuels, underground, passable, livestock };
 }
 
 // ---- lookups ---------------------------------------------------------------------

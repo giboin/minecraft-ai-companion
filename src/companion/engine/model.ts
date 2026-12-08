@@ -257,6 +257,8 @@ export interface Knowledge {
     readonly mobs: Readonly<Record<string, Mob>>;
     /** Damage per hit; a bare hand does 1. */
     readonly weapons: Readonly<Record<string, number>>;
+    /** What shoots from afar -> what it shoots (a bow, arrows): one carried with something for it is a fight that keeps its distance. */
+    readonly launchers?: Readonly<Record<string, readonly string[]>>;
     /** Output -> the items that smelt into it. */
     readonly smelting: Readonly<Record<string, readonly string[]>>;
     readonly uses: readonly BlockUse[];

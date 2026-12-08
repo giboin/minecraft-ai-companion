@@ -19,6 +19,10 @@ export interface Menace {
     readonly fiery?: true;
     /** Too tall (three blocks) to follow into a gap two blocks high: once angry, the bot hides from it in one, whatever it carries. */
     readonly tall?: boolean;
+    /** Not to be stood next to, but an arrow reaches it: one who carries a bow shoots it from afar rather than run from it. */
+    readonly shot?: true;
+    /** An arrow does not touch it (it slips away, or turns it aside): a bow is no use against it. */
+    readonly arrowproof?: true;
 }
 
 const ORDINARY: Menace = { manner: 'melee', weight: 1 };
@@ -40,8 +44,8 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     pillager: { manner: 'ranged', weight: 1.5 },
     blaze: { manner: 'ranged', weight: 2, fiery: true },
     phantom: { manner: 'ranged', weight: 1.5 },
-    creeper: { manner: 'keep_away', weight: 3 },
-    witch: { manner: 'keep_away', weight: 2 },
+    creeper: { manner: 'keep_away', weight: 3, shot: true },
+    witch: { manner: 'keep_away', weight: 2, shot: true },
     ravager: { manner: 'keep_away', weight: 5 },
     // Its fireballs are struck back by a reflex of the body (compositions/deflect.ts); no sword reaches it, and running only gives it more time.
     ghast: { manner: 'deflect', weight: 3 },
@@ -55,16 +59,16 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     guardian: { manner: 'ranged', weight: 2 },
     elder_guardian: { manner: 'ranged', weight: 5 },
     // Fangs from the ground and vexes through the walls: not a fight for a sword alone, and no use running.
-    evoker: { manner: 'keep_away', weight: 3 },
+    evoker: { manner: 'keep_away', weight: 3, shot: true },
     vex: { manner: 'melee', weight: 1.5 },
     illusioner: { manner: 'ranged', weight: 2.5 },
-    breeze: { manner: 'ranged', weight: 2.5 },
+    breeze: { manner: 'ranged', weight: 2.5, arrowproof: true },
     endermite: { manner: 'melee', weight: 0.5 },
     shulker: { manner: 'ranged', weight: 2 },
     wither: { manner: 'keep_away', weight: 12 },
     ender_dragon: { manner: 'keep_away', weight: 20 },
     // Neutral: they only turn on whoever strikes them (or, for an enderman, meets their eyes). The bot never starts it.
-    enderman: { manner: 'leave_alone', weight: 3, tall: true },
+    enderman: { manner: 'leave_alone', weight: 3, tall: true, arrowproof: true },
     zombified_piglin: { manner: 'leave_alone', weight: 2 },
     // The game data files it under mobs; it follows a player about and is never an enemy.
     allay: { manner: 'leave_alone', weight: 0 },

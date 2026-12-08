@@ -65,6 +65,17 @@ test('what blows up is kept at a distance, whatever the bot carries', () => {
     assert.equal(decide({ threats: [at('creeper', 9)] }).do, 'shelter');
 });
 
+test('with a bow, what is not to be stood next to is shot from afar, and still run from when it comes close', () => {
+    assert.deepEqual(decide({ bow: true, threats: [at('creeper', 9)] }), { do: 'fight', within: 10, why: 'creeper within reach, armed' });
+    // A bow and no blade: the creeper alone is still a fight from afar.
+    assert.equal(decide({ bow: true, weapon: 1, threats: [at('creeper', 11)] }).do, 'fight');
+    assert.equal(decide({ bow: true, threats: [at('creeper', 5)] }).do, 'retreat');
+    // What is too big for an arrow is no lighter for one.
+    assert.equal(decide({ bow: true, threats: [at('ravager', 10)] }).do, 'shelter');
+    // What walks up is shot on its way in.
+    assert.equal(decide({ bow: true, threats: [at('zombie', 10)] }).do, 'fight');
+});
+
 test('what shoots is dealt with from further off than what has to walk up', () => {
     assert.equal(decide({ threats: [at('skeleton', 10)] }).do, 'fight');
     assert.equal(decide({ weapon: 1, threats: [at('skeleton', 10)] }).do, 'shelter');

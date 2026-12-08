@@ -332,3 +332,19 @@ export function besideCell(bot: CompanionBot, cell: Position, not: Position | nu
     }
     return null;
 }
+
+/** Worst to best: what a blade is made of. */
+const BLADE_TIERS = ['wooden', 'golden', 'stone', 'copper', 'iron', 'diamond', 'netherite'];
+/**
+ * The best blade carried: a sword, else an axe (it hits as hard, but slower), else nothing. A pickaxe or a shovel hits
+ * barely harder than a fist and wears out on what it is not made for.
+ */
+export function bestBlade(bot: CompanionBot): ItemName | null {
+    const rank = (name: string) => {
+        const found = /^([a-z]+)_(sword|axe)$/.exec(name);
+        if (!found) return -1;
+        return (found[2] === 'sword' ? 100 : 0) + BLADE_TIERS.indexOf(found[1]!);
+    };
+    const best = bot.inventory.items().map(stack => stack.name).filter(name => rank(name) >= 0).sort((a, b) => rank(b) - rank(a))[0];
+    return best ?? null;
+}

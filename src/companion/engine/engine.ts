@@ -406,6 +406,7 @@ export class Engine {
         const carried = { ...world.inventory() };
         const worn = world.worn();
         const weapon = Object.entries(this.know.weapons).reduce((best, [item, damage]) => ((carried[item] ?? 0) + (worn[item] ?? 0) > 0 ? Math.max(best, damage) : best), 1);
+        const bow = Object.entries(this.know.launchers ?? {}).some(([launcher, ammo]) => (carried[launcher] ?? 0) > 0 && ammo.some(shot => (carried[shot] ?? 0) > 0));
         const armor = Object.keys(worn).filter(item => /_(helmet|chestplate|leggings|boots)$/.test(item)).length;
         const threats = world.threats(HORIZON).map(threat => ({ kind: threat.kind, angry: threat.angry, distance: Math.hypot(threat.position.x - here.x, threat.position.y - here.y, threat.position.z - here.z) }));
         const { dimension } = world.whereabouts();
@@ -417,7 +418,7 @@ export class Engine {
         const fiery = dimension === 'the_nether' && threats.some(threat => menaceOf(threat.kind).fiery);
         const fireproof = fiery ? world.fireResistance() === 'active' : undefined;
         const cover = fiery && !fireproof ? this.coverNear() : undefined;
-        return { health: world.vitals().health, armor, weapon, threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null, niche, ...(fireproof !== undefined ? { fireproof } : {}), ...(cover !== undefined ? { cover } : {}), ...(this.hunting.length > 0 ? { hunting: this.hunting } : {}) };
+        return { health: world.vitals().health, armor, weapon, ...(bow ? { bow } : {}), threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null, niche, ...(fireproof !== undefined ? { fireproof } : {}), ...(cover !== undefined ? { cover } : {}), ...(this.hunting.length > 0 ? { hunting: this.hunting } : {}) };
     }
     /** The creatures the hunt under way goes after. */
     private hunting: readonly string[] = [];
