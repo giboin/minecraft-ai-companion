@@ -4,7 +4,7 @@ import * as bricks from '../bricks/index.ts';
 import * as skills from '../../agent/library/skills.js';
 import { BIOME_HEIGHTS, inBiome } from '../scarce.ts';
 import type { Position } from '../types.ts';
-import { type CompanionBot, dimensionOf, NEIGHBOURS, SCAN_RANGE, blockInRange, entrances, goals, isLiquid, isUnderground, workable } from './shared.ts';
+import { type CompanionBot, dimensionOf, NEIGHBOURS, SCAN_RANGE, blockInRange, entrances, forgetSeen, goals, isLiquid, isUnderground, lastSeen, workable } from './shared.ts';
 
 /** How far off the top of the staircase dug down may be and still be the way back up. */
 const ENTRANCE_REACH = 256;
@@ -149,6 +149,32 @@ export function restartSpiral(bot: CompanionBot): void {
     spirals.delete(bot);
 }
 
+/** How far a spot used before is still worth walking back to rather than looking around afresh. */
+const REMEMBERED_RANGE = 160;
+
+/**
+ * Walk back to the nearest spot where one of the blocks was used, not too far. True when one of them is in sight once there;
+ * a spot with nothing of it left is forgotten.
+ */
+async function backToWhereSeen(bot: CompanionBot, searchFor: readonly string[], found: () => string | undefined): Promise<boolean> {
+    const here = bot.entity.position;
+    const spots = searchFor
+        .map(block => ({ kind: workable(block), at: lastSeen(bot, workable(block)) }))
+        .flatMap(({ kind, at }) => (at ? [{ kind, at, far: here.distanceTo(new Vec3Class(at.x, at.y, at.z)) }] : []))
+        // Explored for, it is out of sight from here, close or not (water down in a hollow): unless the bot stands on the spot.
+        .filter(spot => spot.far > 4 && spot.far <= REMEMBERED_RANGE)
+        .sort((a, b) => a.far - b.far);
+    const spot = spots[0];
+    if (!spot) return false;
+    skills.log(bot, `Going back to where I found ${spot.kind.split(':')[0]}.`);
+    // A way it knows to be there: dug or built if need be, as any walk with a purpose.
+    await bricks.goTo(bot, { cell: spot.at, within: 4 });
+    if (bot.interrupt_code) return false;
+    const sighted = found();
+    if (!sighted) forgetSeen(bot, spot.kind);
+    return sighted !== undefined;
+}
+
 /** One hop of an outward spiral, cut short as soon as one of the blocks or animals is in range. */
 export async function explore(bot: CompanionBot, searchFor: readonly string[], kind: 'blocks' | 'mobs'): Promise<void> {
     const found = () =>
@@ -173,6 +199,9 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
         else await climbOut(bot);
         if (bot.interrupt_code || found()) return;
     }
+
+    // Back where one of them was used before, now out of sight from here: the river the last bucket was filled at.
+    if (kind === 'blocks' && (await backToWhereSeen(bot, searchFor, found))) return;
 
     const here = bot.entity.position;
     let spiral = spirals.get(bot);

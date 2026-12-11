@@ -28,3 +28,11 @@ test('a shield carried goes to the off-hand, once', () => {
     assert.deepEqual(nextPiece({ shield: 1 }, {}, false), { item: 'shield', slot: 'off-hand' });
     assert.equal(nextPiece({ shield: 1 }, { shield: 1 }, false), null);
 });
+
+test('in the End a carved pumpkin carried goes on the head, before a helmet, and stays on', () => {
+    assert.deepEqual(nextPiece({ carved_pumpkin: 1, diamond_helmet: 1 }, {}, false, true), { item: 'carved_pumpkin', slot: 'head' });
+    assert.deepEqual(nextPiece({ carved_pumpkin: 1 }, { diamond_helmet: 1 }, false, true), { item: 'carved_pumpkin', slot: 'head' });
+    assert.equal(nextPiece({ diamond_helmet: 1 }, { carved_pumpkin: 1 }, false, true), null);
+    // Out of the End, the helmet is worn again.
+    assert.deepEqual(nextPiece({ diamond_helmet: 1 }, { carved_pumpkin: 1 }, false, false), { item: 'diamond_helmet', slot: 'head' });
+});

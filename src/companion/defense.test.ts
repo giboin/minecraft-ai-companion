@@ -9,7 +9,8 @@ import type { BrickBot } from './bricks/types.ts';
 import { DEATHS_TOO_MANY, DEATHS_WINDOW_MS, recentDeaths } from './companion.ts';
 import { respond, type Situation } from './defense.ts';
 import { menaceOf } from './threats.ts';
-import { isAngry, provokedBy } from './bricks/anger.ts';
+import { isAngry, provokedBy, watchAnger } from './bricks/anger.ts';
+import { EventEmitter } from 'node:events';
 import { isHostile } from '../utils/mcdata.js';
 
 enforceCaution();
@@ -121,6 +122,36 @@ test('the neutral mobs beside the bot when it is hurt turn angry, unless an ordi
     assert.deepEqual(provokedBy(crowded as never), []);
 });
 
+test('the game names who struck: the dragon\'s breath blames no enderman beside the bot, an enderman\'s blow blames that one', () => {
+    const at = (x: number, name: string) => ({ name, type: 'hostile', position: new Vec3(x, 64, 0) });
+    const bot = Object.assign(new EventEmitter(), { health: 20, entity: { position: new Vec3(0, 64, 0) }, entities: { 1: at(2, 'enderman'), 2: at(3, 'enderman'), 3: at(30, 'ender_dragon') } });
+    watchAnger(bot as never);
+    bot.emit('entityHurt', bot.entity, bot.entities[3]);
+    bot.health = 14;
+    bot.emit('health');
+    assert.equal(isAngry(bot.entities[1]), false);
+    bot.emit('entityHurt', bot.entity, bot.entities[2]);
+    bot.health = 7;
+    bot.emit('health');
+    assert.equal(isAngry(bot.entities[1]), false);
+    assert.equal(isAngry(bot.entities[2]), true);
+});
+
+test('a screaming enderman is angry with the bot only with its head turned to it: one that screams at the dragon is calm to it', () => {
+    // The bot at the origin; the yaw of a look towards -z is 0, as the bot's own.
+    const bot = Object.assign(new EventEmitter(), { health: 20, entity: { position: new Vec3(0, 64, 0) }, entities: {} });
+    watchAnger(bot as never);
+    const screaming = (x: number, z: number, headYaw: number) => ({ name: 'enderman', type: 'hostile', position: new Vec3(x, 64, z), yaw: headYaw, headYaw, metadata: Object.assign([], { 17: true }) });
+    // Ten blocks south of the bot, looking north at it.
+    assert.equal(isAngry(screaming(0, 10, 0)), true);
+    // The same, looking east (at the dragon, say).
+    assert.equal(isAngry(screaming(0, 10, -Math.PI / 2)), false);
+    // Looking at the bot from too far to matter yet.
+    assert.equal(isAngry(screaming(0, 40, 0)), false);
+    // Not screaming at all.
+    assert.equal(isAngry({ ...screaming(0, 10, 0), metadata: [] }), false);
+});
+
 test('the fight reaches as far as the shooter that set it off', () => {
     assert.deepEqual(decide({ threats: [at('skeleton', 11)] }), { do: 'fight', within: 12, why: 'skeleton within reach, armed' });
     assert.equal((decide({ threats: [at('zombie', 3)] }) as { within: number }).within, 8);
@@ -138,9 +169,10 @@ test('an angry enderman: a wall to dig into if there is one, else struck first; 
     assert.equal(decide({ world: 'the_nether', portal: 20, niche: true, threats: [angry] }).do, 'withdraw');
 });
 
-test('the scream of an enderman is its anger, for the old skills as well', () => {
-    const calm = { name: 'enderman', type: 'hostile', metadata: [] as unknown[] };
-    const screaming = { name: 'enderman', type: 'hostile', metadata: [...Array(17).fill(null), true] as unknown[] };
+test('the scream of an enderman turned to the bot is its anger, for the old skills as well', () => {
+    watchAnger(Object.assign(new EventEmitter(), { health: 20, entity: { position: new Vec3(0, 64, 0) }, entities: {} }) as never);
+    const calm = { name: 'enderman', type: 'hostile', position: new Vec3(0, 64, 5), yaw: 0, metadata: [] as unknown[] };
+    const screaming = { ...calm, metadata: [...Array(17).fill(null), true] as unknown[] };
     assert.equal(isHostile(calm as never), false);
     assert.equal(isHostile(screaming as never), true);
 });

@@ -1,12 +1,22 @@
 import type { Block } from 'prismarine-block';
+import type { Entity } from 'prismarine-entity';
 import { Vec3 as Vec3Class, type Vec3 } from 'vec3';
 import pathfinder from 'mineflayer-pathfinder';
-import { type Crop, cropKind, type Stage, stageOf } from '../crops.ts';
+import { type Crop, cropKind, footSide, ofPlant, type Stage, stageOf } from '../crops.ts';
 import type { BrickBot } from '../bricks/types.ts';
-import { cutsWayBackAt, letsLiquidIn, stepBesideAt } from '../bricks/rules.ts';
+import { cutsWayBackAt, letsLiquidIn, stepBesideAt, sweepsWrongly as sweptWrongly } from '../bricks/rules.ts';
+export { torchWall } from '../bricks/blocks.ts';
 import type { BlockName, ItemName, Position } from '../types.ts';
 
 export type CompanionBot = BrickBot;
+
+/** A number of a creature's metadata, by the name the game data gives it (health, the dragon's phase, a cloud's radius); undefined when not told. */
+export function metadataOf(bot: CompanionBot, entity: Entity, name: string): number | undefined {
+    const keys = (bot.registry.entitiesByName[entity.name ?? ''] as { metadataKeys?: readonly string[] } | undefined)?.metadataKeys;
+    const index = keys?.indexOf(name) ?? -1;
+    const value = index >= 0 ? (entity.metadata as unknown[] | undefined)?.[index] : undefined;
+    return typeof value === 'number' ? value : undefined;
+}
 
 export const { goals } = pathfinder;
 export const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -48,7 +58,9 @@ export function cropsAt(bot: CompanionBot, crop: Crop, stage: Stage, range: numb
     if (ids.length === 0) return [];
     return bot
         .findBlocks({ matching: ids, maxDistance: range, count: FIELD_CANDIDATES })
-        .filter(position => stageOf(crop, { age: ageAt(bot, position), onItsOwnKind: bot.blockAt(position.offset(0, -1, 0))?.name === crop.block, berries: String(bot.blockAt(position)?.getProperties().berries) === 'true' }) === stage);
+        // Not one the bot could not get to lately (on a cliff): the next plan goes for another, or for another way.
+        .filter(position => !isUnreachable(bot, position))
+        .filter(position => stageOf(crop, { age: ageAt(bot, position), onItsOwnKind: ofPlant(crop, bot.blockAt(position.offset(0, footSide(crop), 0))?.name), berries: String(bot.blockAt(position)?.getProperties().berries) === 'true' }) === stage);
 }
 
 /** How long a block the bot could not get to stays out of its sight. */
@@ -140,7 +152,11 @@ export function nearestOfEach(bot: CompanionBot, kinds: readonly BlockName[], ra
     for (let cx = (point.x >> 4) - span; cx <= (point.x >> 4) + span; cx++) {
         for (let cz = (point.z >> 4) - span; cz <= (point.z >> 4) + span; cz++) {
             for (let sy = 0; sy < sectionsHigh; sy++) {
-                const near = Math.hypot(gap(point.x, cx * 16), gap(point.y, sy * 16 + minY), gap(point.z, cz * 16));
+                // Nothing further up or down than that is ever in sight (inSight): reading those sections, on every
+                // kind of block a plan may want, held the process up for seconds while a turn was checked.
+                const rise = gap(point.y, sy * 16 + minY);
+                if (rise > SIGHT_HEIGHT) continue;
+                const near = Math.hypot(gap(point.x, cx * 16), rise, gap(point.z, cz * 16));
                 if (near <= range) sections.push({ cx, sy, cz, near });
             }
         }
@@ -166,6 +182,7 @@ export function nearestOfEach(bot: CompanionBot, kinds: readonly BlockName[], ra
             if (kind === undefined || !open.has(kind)) continue;
             const x = cx * 16 + (index & 15);
             const y = sy * 16 + minY + (index >> 8);
+            if (Math.abs(y - point.y) > SIGHT_HEIGHT) continue;
             const z = cz * 16 + ((index >> 4) & 15);
             const distance = Math.hypot(x - point.x, y - point.y, z - point.z);
             if (distance <= range) candidates.push({ kind, x, y, z, distance });
@@ -192,6 +209,26 @@ export function nearestOfEach(bot: CompanionBot, kinds: readonly BlockName[], ra
     }
     for (const [kind, held] of best) if (held.distance !== Infinity) found.set(kind, held.at);
     return found;
+}
+
+/** Where each kind of block was last used, and in which world: as a player remembers the river they filled their bucket at. */
+const seenLast = new WeakMap<CompanionBot, Map<BlockName, { at: Position; dimension: string }>>();
+
+export function remember(bot: CompanionBot, kind: BlockName, at: Position): void {
+    let spots = seenLast.get(bot);
+    if (!spots) seenLast.set(bot, (spots = new Map()));
+    spots.set(kind, { at: { x: at.x, y: at.y, z: at.z }, dimension: dimensionOf(bot) });
+}
+
+/** Where a kind was last used in this world, or undefined. */
+export function lastSeen(bot: CompanionBot, kind: BlockName): Position | undefined {
+    const spot = seenLast.get(bot)?.get(kind);
+    return spot && spot.dimension === dimensionOf(bot) ? spot.at : undefined;
+}
+
+/** Nothing of it is left where it was seen: no going back there. */
+export function forgetSeen(bot: CompanionBot, kind: BlockName): void {
+    seenLast.get(bot)?.delete(kind);
 }
 
 /** How many levels above or below the bot an exposed block still counts as seen: not the bottom of a cave sixty blocks down. */
@@ -330,7 +367,8 @@ export const MAX_LOOKS = 12;
 
 /**
  * Where to stand right beside a cell, outside it: on the ground next to it, at its level or a
- * step above, with room for the body. Null when there is no such spot (`not` is one to skip).
+ * step above, else on the rim two above, with room for the body. Null when there is no such spot
+ * (`not` is one to skip).
  */
 export function besideCell(bot: CompanionBot, cell: Position, not: Position | null = null): Position | null {
     const free = (p: Position) => {
@@ -338,11 +376,14 @@ export function besideCell(bot: CompanionBot, cell: Position, not: Position | nu
         return block !== null && block.boundingBox === 'empty' && !isLiquid(block);
     };
     const solid = (p: Position) => bot.blockAt(new Vec3Class(p.x, p.y, p.z))?.boundingBox === 'block';
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        for (const dy of [0, 1]) {
-            const feet = { x: cell.x + dx, y: cell.y + dy, z: cell.z + dz };
-            if (not && feet.x === not.x && feet.y === not.y && feet.z === not.z) continue;
-            if (solid({ ...feet, y: feet.y - 1 }) && free(feet) && free({ ...feet, y: feet.y + 1 })) return feet;
+    // The rim of a hole two deep last (the bottom of a pond): from there the look still goes down into it.
+    for (const rise of [[0, 1], [2]]) {
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+            for (const dy of rise) {
+                const feet = { x: cell.x + dx, y: cell.y + dy, z: cell.z + dz };
+                if (not && feet.x === not.x && feet.y === not.y && feet.z === not.z) continue;
+                if (solid({ ...feet, y: feet.y - 1 }) && free(feet) && free({ ...feet, y: feet.y + 1 })) return feet;
+            }
         }
     }
     return null;
@@ -362,4 +403,35 @@ export function bestBlade(bot: CompanionBot): ItemName | null {
     };
     const best = bot.inventory.items().map(stack => stack.name).filter(name => rank(name) >= 0).sort((a, b) => rank(b) - rank(a))[0];
     return best ?? null;
+}
+
+/** Ticks a leap is given to come down before its blow is given up: a jump tops out after six. */
+const LEAP_TICKS = 14;
+
+/** Would a full blow of `blade` sweep what must not be struck (a calm enderman beside the target, a player)? */
+export const sweepsWrongly = (bot: CompanionBot, target: { readonly id: number; readonly position: Vec3; readonly width?: number; readonly height?: number }, blade: string | null): boolean =>
+    blade !== null && blade.endsWith('_sword') && sweptWrongly(bot, target, blade) !== undefined;
+
+/**
+ * A blow struck on the way down from a jump, as a player strikes when a sword's sweep would catch what must not be struck: in the
+ * air the sword does not sweep, and a blow on the way down is a critical one, half as strong again. The legs are the blow's for
+ * the moment of it (the path-finder stopped; whoever walks takes it up again). Null when the bot could not leave the ground (a
+ * ceiling, water): no blow then.
+ */
+export async function leap<T>(bot: CompanionBot, blow: () => Promise<T>): Promise<T | null> {
+    bot.pathfinder.setGoal(null);
+    // A blow on the run knocks back instead of landing a critical one.
+    bot.setControlState('sprint', false);
+    bot.setControlState('jump', true);
+    try {
+        for (let tick = 0; tick < LEAP_TICKS && !bot.interrupt_code; tick++) {
+            await bot.waitForTicks(1);
+            if (bot.entity.onGround) continue;
+            bot.setControlState('jump', false);
+            if (bot.entity.velocity.y < 0) return await blow();
+        }
+        return null;
+    } finally {
+        bot.setControlState('jump', false);
+    }
 }

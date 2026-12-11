@@ -46,6 +46,9 @@ export const TASK_REQUESTS = [
     Type.Object({ type: Type.Literal('explore') }, strict),
     Type.Object({ type: Type.Literal('search'), item: Type.String(), count: Count }, strict),
     Type.Object({ type: Type.Literal('breed'), animal: Type.String(), count: Count }, strict),
+    // "as_is": the player said to go as the bot is, without getting ready first (threats.ts, provisions; the boss's blade).
+    // "risky": the player, told of a risk the fight runs (a column to climb over a fall that kills), said to take it.
+    Type.Object({ type: Type.Literal('kill'), mob: Type.String(), count: Count, as_is: Type.Boolean(), risky: Type.Boolean() }, strict),
     Type.Object({ type: Type.Literal('herd'), animal: Type.String(), count: Count, to: Type.String() }, strict),
     Type.Object(
         {
@@ -157,6 +160,23 @@ export interface TurnLimits {
     readonly noTasks?: boolean;
     /** The stance stays as it is. */
     readonly keepStance?: boolean;
+    /** No risk was told to the player, so none can have been agreed to: a kill's "risky" is false. */
+    readonly noRisk?: boolean;
+}
+
+/**
+ * The tasks with a kill's "risky" held to false. Offered the choice before any risk was told, the model took it on every
+ * first try at the dragon, and the turn was refused and written again.
+ */
+function withoutRisk(items: TSchema): TSchema {
+    const variants = (items as { anyOf?: TSchema[] }).anyOf ?? [items];
+    return Type.Union(
+        variants.map(variant => {
+            const properties = (variant as TObject).properties;
+            if ((properties?.type as { const?: string } | undefined)?.const !== 'kill') return variant;
+            return Type.Object({ ...properties, risky: Type.Literal(false) }, strict);
+        }),
+    );
 }
 
 /**
@@ -168,7 +188,7 @@ export function narrowTurn(base: typeof TurnSchema, limits: TurnLimits): typeof 
     return Type.Object(
         {
             queue: limits.queue ? Type.Union(limits.queue.map(mode => Type.Literal(mode))) : queue,
-            tasks: limits.noTasks ? Type.Array(tasks.items, { maxItems: 0 }) : tasks,
+            tasks: limits.noTasks ? Type.Array(tasks.items, { maxItems: 0 }) : limits.noRisk ? Type.Array(withoutRisk(tasks.items)) : tasks,
             stance: limits.keepStance ? Type.Literal('keep') : stance,
             remember,
             reply,

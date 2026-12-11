@@ -17,9 +17,12 @@ export function actionKey(action: Action): string {
             return `${action.op}:${action.item}`;
         case 'smelt':
             return `smelt:${action.output}`;
+        case 'slay':
+            return `slay:${action.mob}`;
         case 'give':
         case 'store':
         case 'take':
+        case 'gather':
             return `${action.op}:${action.item}`;
         case 'place':
         case 'dig':
@@ -115,6 +118,8 @@ export function describeAction(action: Action, know: Knowledge): string {
             return `smelt ${action.output} x${action.count}`;
         case 'hunt':
             return `hunt ${action.item} x${action.count}`;
+        case 'slay':
+            return `kill ${action.mob.replaceAll('_', ' ')} x${action.count}`;
         case 'explore':
             return action.what.length > 0 ? `explore for ${action.what[0]}` : 'explore';
         case 'prospect':
@@ -139,6 +144,8 @@ export function describeAction(action: Action, know: Knowledge): string {
             return `cross a portal to ${action.dimension.replaceAll('_', ' ')}`;
         case 'fill':
             return `put ${action.eyes} eye(s) of ender in the End portal`;
+        case 'topple':
+            return `bring the ${action.block.replaceAll('_', ' ')} down onto a ${action.onto} and pick it up`;
         case 'delve':
             return 'go down into the stronghold';
         case 'give':
@@ -146,6 +153,8 @@ export function describeAction(action: Action, know: Knowledge): string {
             return `${action.op} ${action.item} x${action.count}`;
         case 'take':
             return `take ${action.item} x${action.count} from a chest`;
+        case 'gather':
+            return `pick up ${action.item} x${action.count} lying around`;
         case 'herd':
             return `herd ${action.mob} x${action.count}`;
         case 'breed':
@@ -166,6 +175,7 @@ export function subjectOf(action: Action, fallback: string | undefined, know: Kn
         case 'give':
         case 'store':
         case 'take':
+        case 'gather':
             return action.item;
         case 'smelt':
             return action.output;
@@ -173,9 +183,12 @@ export function subjectOf(action: Action, fallback: string | undefined, know: Kn
             return action.to !== 'self' && 'player' in action.to ? action.to.player : 'there';
         case 'herd':
         case 'breed':
+        case 'slay':
             return action.mob;
         case 'fill':
             return 'end portal';
+        case 'topple':
+            return action.block;
         default:
             return fallback ?? 'it';
     }
@@ -202,6 +215,8 @@ export function searchFor(
     state: State,
     know: Knowledge,
 ): { kinds: readonly string[]; what: 'blocks' | 'mobs'; level: number | null } {
+    // What is to be killed is looked for as itself, and nothing else does instead.
+    if (action.op === 'slay') return { kinds: [action.mob], what: 'mobs', level: null };
     const usedOn = action.op === 'use' && action.at === null ? know.uses[action.use]?.on : undefined;
     const named =
         action.op === 'explore' || action.op === 'prospect'

@@ -1,0 +1,15 @@
+diff --git a/node_modules/prismarine-biome/index.js b/node_modules/prismarine-biome/index.js
+index 8b0de9d..e2df98a 100644
+--- a/node_modules/prismarine-biome/index.js
++++ b/node_modules/prismarine-biome/index.js
+@@ -10,8 +10,8 @@ const emptyBiome = {
+ 
+ function loader (registryOrVersion) {
+   const registry = typeof registryOrVersion === 'string' ? require('prismarine-registry')(registryOrVersion) : registryOrVersion
+-  const biomes = registry.biomes
++  // Read at each call: from 1.20.5 the server sends its biomes after login (registry_data), and the registry then holds a new array.
+   return function Biome (id) {
+-    return biomes?.[id] || { ...emptyBiome, id }
++    return registry.biomes?.[id] || { ...emptyBiome, id }
+   }
+ }

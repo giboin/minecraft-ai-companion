@@ -13,6 +13,7 @@ import type pathfinder from 'mineflayer-pathfinder';
 import type { Block } from 'prismarine-block';
 import type { Entity } from 'prismarine-entity';
 import type { Vec3 } from 'vec3';
+import { whenPut } from './blocks.ts';
 import { forgetLight } from './light.ts';
 import { holdFor, toolFor } from './tools.ts';
 import { cellOf, trace } from './trace.ts';
@@ -24,7 +25,13 @@ export type Movements = InstanceType<typeof pathfinder.Movements>;
 export type Act =
     | { readonly kind: 'dig'; readonly block: Block }
     /** Put the held item down against a face of a block. */
-    | { readonly kind: 'place'; readonly against: Block; readonly face: Vec3 }
+    | {
+          readonly kind: 'place';
+          readonly against: Block;
+          readonly face: Vec3;
+          /** The path-finder wrote its placeholder (stone, state 1) into the cell first: that is not the block coming. */
+          readonly marked?: boolean;
+      }
     /** Click a block: a door, a lever, a chest, or the held item applied to it. */
     | { readonly kind: 'activate'; readonly block: Block }
     /** Use the held item on nothing in particular: eat, empty a bucket, draw a bow. */
@@ -107,6 +114,9 @@ export const refusals = (bot: BrickBot): { readonly count: number; readonly last
 /** How many times in a row the same act is refused before whoever keeps asking is stopped. */
 const STUBBORN = 3;
 const STUBBORN_WINDOW_MS = 15_000;
+
+/** Whether the rules would let an act through, asked beforehand: nothing is refused, logged or counted. */
+const allowed = (bot: BrickBot, act: Act): boolean => rules.every(rule => !rule.before?.(bot, act));
 
 function refusal(bot: BrickBot, act: Act): Refused | null {
     for (const rule of rules) {
@@ -217,7 +227,8 @@ export function installHands(bot: BrickBot): void {
         const original = owner[name];
         if (typeof original !== 'function') return;
         owner[name] = ((...args: unknown[]) => {
-            const act = describe(...args);
+            const described = describe(...args);
+            const act = described?.kind === 'place' && described.face && overwritten?.key === keyOf(described.against.position.plus(described.face)) ? { ...described, marked: true } : described;
             const refused = act ? refusal(bot, act) : null;
             if (refused) return settles ? Promise.reject(refused) : undefined;
             // A block is broken with what it calls for, whoever asks: see tools.ts.
@@ -226,9 +237,15 @@ export function installHands(bot: BrickBot): void {
             // would take the pickaxe back in hand, and the rule would put down the pickaxe.
             const first = act && settles ? settled(bot) : null;
             if (act?.kind === 'dig' && settles) {
-                return (first ?? Promise.resolve()).then(() => holding(act.block)).then(() => landed(bot)).then(() => {
-                    trace(bot, { type: 'dug', block: act.block.name, at: cellOf(act.block) ?? '?', holding: bot.heldItem?.name ?? 'nothing' });
-                    return go(act, args);
+                return (first ?? Promise.resolve()).then(() => holding(act.block)).then(() => landed(bot)).then(async () => {
+                    // Written once the block is broken: a dig the path-finder starts and drops when its path fails
+                    // is no block dug, and twenty of them in a row read as the same block dug over and over.
+                    const tool = bot.heldItem?.name ?? 'nothing';
+                    // Its name as it was: once broken, the block the game updates in place is air.
+                    const name = act.block.name;
+                    const result = await go(act, args);
+                    trace(bot, { type: 'dug', block: name, at: cellOf(act.block) ?? '?', holding: tool });
+                    return result;
                 });
             }
             return first ? first.then(() => go(act, args)) : go(act, args);
@@ -242,8 +259,27 @@ export function installHands(bot: BrickBot): void {
                 const at = act.against.position.plus(act.face);
                 const caller = (new Error().stack ?? '').split('\n').slice(2).find(line => !line.includes('hands.ts'))?.trim() ?? '?';
                 const was = overwritten?.key === keyOf(at) ? overwritten.was : (bot.blockAt?.(at)?.name ?? '?');
-                console.log(`[hand] ${bot.heldItem?.name ?? 'nothing'} put at ${at.x},${at.y},${at.z} (was ${was}), by ${caller}`);
-                trace(bot, { type: 'placed', item: bot.heldItem?.name ?? 'nothing', at: `${at.x},${at.y},${at.z}`, was, by: caller });
+                const item = bot.heldItem?.name ?? 'nothing';
+                // Written once the block is there, as a dig is once broken: a block the game refused (put where the bot still
+                // stood, pillaring up a trunk) read as the same block put down three times over, with nothing broken in between.
+                Promise.resolve(result).then(
+                    () =>
+                        whenPut(
+                            bot,
+                            at,
+                            // What came is what was put down: the hand may have changed since it was asked (an axe, put away for the block).
+                            put => {
+                                const what = put ?? item;
+                                // The cell held that block already: asked again into it, the game put nothing down.
+                                if (what === was) return;
+                                console.log(`[hand] ${what} put at ${at.x},${at.y},${at.z} (was ${was}), by ${caller}`);
+                                trace(bot, { type: 'placed', item: what, at: `${at.x},${at.y},${at.z}`, was, by: caller });
+                            },
+                            'trace',
+                            act.marked,
+                        ),
+                    () => {},
+                );
             }
             if (settles) {
                 return Promise.resolve(result).then(async value => {
@@ -413,7 +449,9 @@ async function cutLoose(bot: BrickBot): Promise<void> {
     const feet = bot.entity.position.floored();
     for (const dy of [0, 1]) {
         const block = bot.blockAt(feet.offset(0, dy, 0));
-        if (!block || !ENTANGLING.test(block.name)) continue;
+        // Not the foot of a plant left to grow back: the walk is tried caught in it, rather than asking in vain at every walk,
+        // each refusal counted against the walk itself.
+        if (!block || !ENTANGLING.test(block.name) || !allowed(bot, { kind: 'dig', block })) continue;
         try {
             await bot.dig(block, true);
         } catch {

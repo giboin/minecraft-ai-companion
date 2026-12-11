@@ -4,9 +4,10 @@ import * as skills from '../../agent/library/skills.js';
 import * as bricks from '../bricks/index.ts';
 import { menaceOf } from '../threats.ts';
 import { canShoot, inSight, shoot } from './archery.ts';
+import { dodging } from './breath.ts';
 import { reachTo, STRIKE_REACH } from './shelter.ts';
 import { handsFree, lowerShield, raiseShield } from './shield.ts';
-import { type CompanionBot, bestBlade, goals, wait } from './shared.ts';
+import { type CompanionBot, bestBlade, goals, leap, metadataOf, sweepsWrongly, wait } from './shared.ts';
 
 // The fight the engine asks for when it decides to stand (defense.ts): the monsters within a range, the
 // nearest first, until none is left. As a player fights: what is still far off is shot when a bow is carried,
@@ -46,12 +47,7 @@ function swingMs(blade: string | null): number {
 }
 
 /** The health of a creature, as its metadata tells it (mineflayer keeps none for anyone but the bot); undefined when unknown. */
-function healthOf(bot: CompanionBot, entity: Entity): number | undefined {
-    const keys = (bot.registry.entitiesByName[entity.name ?? ''] as { metadataKeys?: readonly string[] } | undefined)?.metadataKeys;
-    const index = keys?.indexOf('health') ?? -1;
-    const value = index >= 0 ? (entity.metadata as unknown[] | undefined)?.[index] : undefined;
-    return typeof value === 'number' ? value : undefined;
-}
+const healthOf = (bot: CompanionBot, entity: Entity): number | undefined => metadataOf(bot, entity, 'health');
 
 const alive = (bot: CompanionBot, entity: Entity) => bot.entities[entity.id] !== undefined;
 const eyes = (bot: CompanionBot) => bot.entity.position.offset(0, 1.62, 0);
@@ -73,17 +69,20 @@ function nearestEnemy(bot: CompanionBot, range: number, isEnemy: (entity: Entity
     );
 }
 
+/** Never walked up to: what is not to be stood next to (a creeper), and what the reflexes of the body deal with (a ghast, the dragon). */
+const keptOff = (enemy: Entity): boolean => ['keep_away', 'deflect'].includes(menaceOf(enemy.name ?? '').manner);
+
 /** Should this one be shot rather than struck, from where the bot stands? */
 function toShoot(bot: CompanionBot, enemy: Entity, from = SHOOT_FROM): boolean {
     const menace = menaceOf(enemy.name ?? '');
     if (menace.arrowproof || !canShoot(bot) || !inSight(bot, enemy)) return false;
-    return menace.manner === 'keep_away' || reachTo(eyes(bot), enemy) > from;
+    return keptOff(enemy) || reachTo(eyes(bot), enemy) > from;
 }
 
 /** Some enemy that is not to be kept away from is within arm's reach, or nearly: no time for a bow. */
 function pressed(bot: CompanionBot, isEnemy: (entity: Entity) => boolean): boolean {
     const eye = eyes(bot);
-    return Object.values(bot.entities).some(entity => entity !== bot.entity && isEnemy(entity) && menaceOf(entity.name ?? '').manner !== 'keep_away' && reachTo(eye, entity) <= TOO_CLOSE);
+    return Object.values(bot.entities).some(entity => entity !== bot.entity && isEnemy(entity) && !keptOff(entity) && reachTo(eye, entity) <= TOO_CLOSE);
 }
 
 /**
@@ -92,15 +91,26 @@ function pressed(bot: CompanionBot, isEnemy: (entity: Entity) => boolean): boole
  */
 async function strike(bot: CompanionBot, enemy: Entity, isEnemy: (entity: Entity) => boolean): Promise<{ blows: number; reached: boolean }> {
     const blade = bestBlade(bot);
+    // A blade just taken in hand has its swing to make before its first blow is a full one.
+    const drawn = blade !== null && bot.heldItem?.name !== blade;
     if (blade) await bricks.hold(bot, blade);
     const swing = swingMs(blade);
     let blows = 0;
-    let lastBlow = 0;
+    let lastBlow = drawn ? Date.now() : 0;
     let closest = Infinity;
     let progress = Date.now();
-    bot.pathfinder.setGoal(new goals.GoalFollow(enemy, 1.5), true);
+    // On foot: a path-finder that bridges or digs its way after the enemy takes a block or a pick in hand for it, and every change
+    // of hand leaves the blade's next blow without its strength (measured: eleven blows did not kill an enderman the bot chased
+    // across the End with cobblestone in its bags; eight kill it standing).
+    bot.pathfinder.setMovements(bricks.movementsFor(bot, bricks.LIGHT_FOOTED));
+    const follow = () => bot.pathfinder.setGoal(new goals.GoalFollow(enemy, 1.5), true);
+    follow();
     try {
-        while (alive(bot, enemy) && !bot.interrupt_code) {
+        // One that stops being an enemy on the way (calmed, or where the fight may not follow it) is let go.
+        while (alive(bot, enemy) && isEnemy(enemy) && !bot.interrupt_code) {
+            // A reflex of the body that took the legs (a dodge of the dragon's breath) dropped the chase: taken up again once it is
+            // over, or the bot stands where the dodge left it while the enemy hits it.
+            if (!bot.pathfinder.goal && !dodging(bot)) follow();
             const reach = reachTo(eyes(bot), enemy);
             if (reach < closest - 0.5) [closest, progress] = [reach, Date.now()];
             if (reach > STRIKE_REACH && Date.now() - progress > STALL_MS) return { blows, reached: false };
@@ -108,10 +118,15 @@ async function strike(bot: CompanionBot, enemy: Entity, isEnemy: (entity: Entity
             if (toShoot(bot, enemy, BACK_TO_BOW) && !pressed(bot, isEnemy)) break;
             if (reach <= GUARD_FROM) raiseShield(bot, 'fight');
             else lowerShield(bot, 'fight');
+            // Anything else taken in hand meanwhile (a reflex: the bucket of a fall) and the blade back: its swing starts over.
+            if (blade && bot.heldItem?.name !== blade) {
+                if ((await bricks.hold(bot, blade)).ok) lastBlow = Date.now();
+            }
             if (reach <= STRIKE_REACH && Date.now() - lastBlow >= swing) {
-                const struck = await handsFree(bot, () => bricks.attack(bot, enemy));
+                // A calm one beside it (an enderman by the dragon): struck from a jump, where the sword does not sweep.
+                const struck = sweepsWrongly(bot, enemy, blade) ? await handsFree(bot, () => leap(bot, () => bricks.attack(bot, enemy))) : await handsFree(bot, () => bricks.attack(bot, enemy));
                 lastBlow = Date.now();
-                if (struck.ok) blows++;
+                if (struck?.ok) blows++;
             }
             await wait(TICK_MS);
         }
@@ -180,7 +195,7 @@ export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: 
             if (toShoot(bot, enemy) && !pressed(bot, isEnemy)) {
                 bot.pathfinder.setGoal(null);
                 const health = healthOf(bot, enemy);
-                const shot = await shoot(bot, enemy, () => pressed(bot, isEnemy));
+                const shot = await shoot(bot, enemy, { danger: () => pressed(bot, isEnemy) });
                 // Let go because something came close: the blade, at once, for the nearest.
                 if (!shot.ok && shot.why === 'interrupted') continue;
                 if (shot.ok) arrows++;
@@ -192,7 +207,7 @@ export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: 
                 const missed = hit ? 0 : (misses.get(enemy.id) ?? 0) + 1;
                 misses.set(enemy.id, missed);
                 if (!shot.ok || missed >= MISSES) {
-                    if (menaceOf(enemy.name ?? '').manner === 'keep_away') skipped.add(enemy.id);
+                    if (keptOff(enemy)) skipped.add(enemy.id);
                     else {
                         const { blows: dealt, reached } = await strike(bot, enemy, isEnemy);
                         blows += dealt;
@@ -202,7 +217,7 @@ export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: 
                 continue;
             }
             // What blows up or poisons is never walked up to: without a bow it is left to the engine's retreat.
-            if (menaceOf(enemy.name ?? '').manner === 'keep_away') {
+            if (keptOff(enemy)) {
                 skipped.add(enemy.id);
                 continue;
             }

@@ -6,6 +6,7 @@ import { mustCollectManually } from '../../utils/mcdata.js';
 import { type Crop, CROPS, leavesOf } from '../crops.ts';
 import type { BlockName, ItemName, Stump } from '../types.ts';
 import { type CompanionBot, SCAN_RANGE, held, inSight, isExposed, isUnreachable, markUnreachable, movementsForMining, safeToMine, wayBackStep } from './shared.ts';
+import { climbDown, SCAFFOLD } from './pillar.ts';
 import { walk } from './sail.ts';
 
 // ---- mine ------------------------------------------------------------------------
@@ -158,8 +159,7 @@ async function collect(bot: CompanionBot, target: Block, stop: () => boolean = (
     return !ended;
 }
 
-/** What the path-finder pillars up with, and how many of them make a climb to the top of a tree. */
-const SCAFFOLD: readonly ItemName[] = ['dirt', 'cobblestone'];
+/** How many blocks of scaffolding (pillar.ts) make a climb to the top of a tree. */
 const SCAFFOLD_BLOCKS = 8;
 /** Higher than this above the feet, a block is not broken from the ground. */
 const REACH_UP = 5;
@@ -183,13 +183,7 @@ async function scaffold(bot: CompanionBot): Promise<void> {
 async function takeDown(bot: CompanionBot, before: ReadonlySet<string>): Promise<void> {
     const mine = (x: number, y: number, z: number) => !before.has(`${x},${y},${z}`) && bricks.ownBlocksOf(bot).has(`${x},${y},${z}`) && SCAFFOLD.includes(bot.blockAt(new Vec3Class(x, y, z))?.name ?? '');
     // Standing on top of one: down it block by block, the way one comes down a pillar.
-    for (let down = 0; down < 32 && !bot.interrupt_code; down++) {
-        const { x, y, z } = bot.entity.position;
-        const under = { x: Math.floor(x), y: Math.floor(y - 0.01), z: Math.floor(z) };
-        if (!bot.entity.onGround || !mine(under.x, under.y, under.z)) break;
-        if (!(await bricks.breakBlock(bot, under)).ok) break;
-        await new Promise(resolve => setTimeout(resolve, 500));
-    }
+    await climbDown(bot, before);
     // The rest from the ground, the lowest first.
     const put = [...bricks.ownBlocksOf(bot)]
         .map(key => key.split(',').map(Number) as [number, number, number])
@@ -199,6 +193,10 @@ async function takeDown(bot: CompanionBot, before: ReadonlySet<string>): Promise
         if (bot.interrupt_code) return;
         const cell = { x, y, z };
         await walk(bot, { cell, within: 3 }, bricks.LIGHT_FOOTED);
+        // The walk may have ended on top of the very pillar (it is the nearest spot within reach): down it first, or its foot is
+        // broken from above and its top block is left in the air with the bot on it.
+        await climbDown(bot, before);
+        if (!mine(x, y, z)) continue;
         await bricks.breakBlock(bot, cell);
     }
 }
@@ -213,6 +211,9 @@ async function comeDown(bot: CompanionBot, logs: readonly Vec3[]): Promise<void>
     await walk(bot, { cell: { x: lowest.x, y: lowest.y, z: lowest.z }, within: 2 });
 }
 
+/** The price, to the path-finder, of digging the earth a felled tree is sown back on: past what it ever pays for a step. */
+const SOWN_GROUND = 1000;
+
 /** How far around the bot what fell to the ground is gone for. */
 const DROP_RANGE = 10;
 
@@ -223,17 +224,25 @@ const DROP_RANGE = 10;
  */
 async function gatherDropped(bot: CompanionBot, item: ItemName): Promise<void> {
     type Dropped = { name?: string; position: Vec3; id: number; getDroppedItem?: () => { name: string } | null };
+    let missed = unpicked.get(bot);
+    if (!missed) unpicked.set(bot, (missed = new Set()));
     for (let picked = 0; picked < 4 && !bot.interrupt_code; picked++) {
         const here = bot.entity.position;
         const lying = (Object.values(bot.entities) as unknown as Dropped[])
-            .filter(entity => entity.name === 'item' && entity.position.distanceTo(here) <= DROP_RANGE && entity.getDroppedItem?.()?.name === item)
+            .filter(entity => entity.name === 'item' && !missed.has(entity.id) && entity.position.distanceTo(here) <= DROP_RANGE && entity.getDroppedItem?.()?.name === item)
             .sort((a, b) => a.position.distanceTo(here) - b.position.distanceTo(here))[0];
         if (!lying) return;
         const walked = await walk(bot, { entity: lying as never, within: 0.5 }, bricks.LIGHT_FOOTED);
         if (!walked.ok) return;
         await new Promise(resolve => setTimeout(resolve, 300));
+        // Walked to and still there: it lies where no one can stand (in a block put down over it, at the bottom of a
+        // hole), and the walk says it arrived each time. It was gone for again after every leaf and every log, for minutes.
+        if (bot.entities[lying.id] !== undefined) missed.add(lying.id);
     }
 }
+
+/** The drops each bot walked to and could not pick up, by entity id: not gone for again. */
+const unpicked = new WeakMap<CompanionBot, Set<number>>();
 
 /** Leaves this far from a log of a tree, each way, are taken for its own. */
 const CROWN = 3;
@@ -252,7 +261,8 @@ export const inCrown = (leaf: { x: number; y: number; z: number }, logs: readonl
  */
 async function shakeDown(bot: CompanionBot, felled: Felling): Promise<void> {
     const { sapling, feet, logs } = felled;
-    const leaves = bot.registry.blocksByName[leavesOf(sapling)]?.id;
+    const leavesName = leavesOf(sapling);
+    const leaves = leavesName === null ? undefined : bot.registry.blocksByName[leavesName]?.id;
     const short = () => held(bot, sapling.seed) < feet.length;
     if (leaves === undefined || feet.length === 0) return;
     // Saplings the felling shook loose already lie about.
@@ -302,6 +312,8 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
         for (let round = 0; round < MAX_PICKING_ROUNDS && held(bot, item) - before < count && !bot.interrupt_code; round++) {
             if (!(await skills.collectBlock(bot, [...blocks], Math.max(4, count)))) break;
         }
+        // Picked one after the other, what fell is not waited for: a flower off tilled earth lies there once the last is picked.
+        if (held(bot, item) - before < count) await gatherDropped(bot, item);
         return;
     }
     const ids = blocks.flatMap(name => bot.registry.blocksByName[name]?.id ?? []);
@@ -317,6 +329,10 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
     const steps = new Map<string, number>();
 
     let felling: Felling | null = null;
+    // The earth a felled tree is sown back on is not dug on the way to its logs: the path-finder went down into the stump
+    // for the next log, and the sapling then had nothing to stand on.
+    const sownOn = (at: { x: number; y: number; z: number }) => felling?.feet.some(foot => foot.x === at.x && foot.y - 1 === at.y && foot.z === at.z) ?? false;
+    (movements.exclusionAreasBreak as unknown as ((block: Block | null) => number)[]).push(block => (block && sownOn(block.position) ? SOWN_GROUND : 0));
     // What the bot had put down before this: anything more is this gesture's scaffolding.
     const ownBefore = new Set(bricks.ownBlocksOf(bot));
     while ((held(bot, item) - start < count || felling) && !bot.interrupt_code) {
@@ -343,7 +359,8 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
             }
             if (!block) {
                 if (felled) await shakeDown(bot, tree);
-                await takeDown(bot, ownBefore);
+                // Earth put back under its foot is the ground the sapling goes on, not a pillar.
+                await takeDown(bot, new Set([...ownBefore, ...tree.feet.map(foot => `${foot.x},${foot.y - 1},${foot.z}`)]));
                 await clearFeet(bot, tree);
                 await replant(bot, tree);
                 felling = null;

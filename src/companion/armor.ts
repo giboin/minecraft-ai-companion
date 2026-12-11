@@ -1,6 +1,7 @@
 // What to wear. Armor is put on as soon as it is carried: nothing else makes use of it. One rule
 // of the nether on top: piglins leave alone whoever wears a piece of gold, so a golden piece that
-// is carried goes on (boots first: they give the least up), and then stays on.
+// is carried goes on (boots first: they give the least up), and then stays on. And one of the End: its endermen are many, and
+// turn on whoever meets their eyes; a carved pumpkin worn on the head hides the eyes, so one that is carried goes on there and stays.
 import type { Inventory } from './types.ts';
 
 /** Worst to best. */
@@ -14,6 +15,9 @@ export interface Piece {
     readonly slot: Slot;
 }
 
+/** Worn on the head, it keeps the endermen from turning on the bot when it looks at them. */
+const PUMPKIN = 'carved_pumpkin';
+
 const PIECE = /^(leather|golden|chainmail|iron|diamond|netherite)_(helmet|chestplate|leggings|boots)$/;
 
 function parse(item: string): { tier: number; piece: keyof typeof SLOTS } | null {
@@ -26,7 +30,7 @@ function parse(item: string): { tier: number; piece: keyof typeof SLOTS } | null
  * is a gesture, and what is worn changes what comes next. `carried` is the bags, `worn` the slots
  * of armor, `nether` that the piglins matter.
  */
-export function nextPiece(carried: Inventory, worn: Inventory, nether: boolean): Piece | null {
+export function nextPiece(carried: Inventory, worn: Inventory, nether: boolean, end = false): Piece | null {
     const wearing = Object.keys(worn).flatMap(item => {
         const found = parse(item);
         return found ? [{ item, ...found }] : [];
@@ -37,6 +41,8 @@ export function nextPiece(carried: Inventory, worn: Inventory, nether: boolean):
     });
     // A shield in the off-hand, for the fire of the nether and the arrows of the overworld (compositions/shield.ts raises it).
     if ((carried.shield ?? 0) > 0 && !(worn.shield ?? 0)) return { item: 'shield', slot: 'off-hand' };
+    const masked = end && (worn[PUMPKIN] ?? 0) > 0;
+    if (end && !masked && (carried[PUMPKIN] ?? 0) > 0) return { item: PUMPKIN, slot: 'head' };
     const golden = (tier: number) => TIERS[tier] === 'golden';
     // Gold first, when none is worn: it is what the piglins look at.
     if (nether && !wearing.some(piece => golden(piece.tier))) {
@@ -47,7 +53,7 @@ export function nextPiece(carried: Inventory, worn: Inventory, nether: boolean):
         const on = wearing.find(piece => piece.piece === name);
         // The one piece of gold that keeps the piglins calm is not traded for something better.
         const kept = nether && on !== undefined && golden(on.tier) && wearing.filter(piece => golden(piece.tier)).length === 1;
-        if (kept) continue;
+        if (kept || (masked && SLOTS[name] === 'head')) continue;
         const best = spare.filter(piece => piece.piece === name).sort((a, b) => b.tier - a.tier)[0];
         if (best && (!on || best.tier > on.tier)) return { item: best.item, slot: SLOTS[name] };
     }

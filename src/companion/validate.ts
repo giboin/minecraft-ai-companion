@@ -5,7 +5,9 @@ import { LIVESTOCK, type Livestock, livestockNamed, PEN_REACH, several } from '.
 import { END_PORTAL, knowledgeOf } from './engine/knowledge.ts';
 import { type Obstacle, obstacleTo, scarceBehind } from './engine/obstacle.ts';
 import { all, type Atom, has } from './engine/model.ts';
+import { foundIn } from './engine/operators.ts';
 import { type Scarce, whyBeyond } from './scarce.ts';
+import { MENACES, menaceOf } from './threats.ts';
 import { expand, missingParams, type PlainRequest } from './patterns/expand.ts';
 import { isChoice, isScript, type Pattern, rangeOf } from './patterns/schema.ts';
 import { chooseSite, CLEAR_LIMIT, terrainCells } from './site.ts';
@@ -47,6 +49,8 @@ export interface ValidationContext {
     /** The seed tools, when the player turned them on and gave the seed; left out, "locate" is refused. */
     readonly seed?: Seed | null;
     readonly searches?: { agreed(item: ItemName): boolean; offered(item: ItemName): void };
+    /** Risks a kill runs that the player was told of (a TASK BLOCKED), by creature. Left out, any risk is taken (a command typed by hand). */
+    readonly risks?: { told(mob: string): boolean };
     /** The tasks [STATE] numbers, in progress and put aside: what "resume" may take back. Left out, none. */
     readonly numbered?: readonly Task[];
 }
@@ -448,6 +452,15 @@ function sowing(block: BlockName, context: ValidationContext): string {
     return `{"type":"build","shape":"floor","block":"${block}",...}`;
 }
 
+/** What getting an item takes, somewhere along the way, is found nowhere in this world: no tree in the End for a torch. */
+function notInThisWorld(item: ItemName, what: readonly string[], dimension: string, context: ValidationContext): string {
+    const world = dimension.replace('the_', 'the ');
+    const onto = knowledgeOf(context.data).toppled[item];
+    const missing = onto ? `a ${onto}: the ${item.replaceAll('_', ' ')} is not mined, it is made to fall onto one` : `${what.join(' or ')} (for what it is made of, or the tool for it)`;
+    const why = onto ? `I carry none, and making one takes ${what.join(' or ')}, which walking about ${world} never finds` : `walking about ${world} never finds any`;
+    return `Getting "${item}" needs ${missing}. ${why}. Send no task: tell the player just that, and that it can be brought from the overworld.`;
+}
+
 /**
  * Why an item cannot be obtained, and above all what to ask for instead: the model reads this
  * and answers again, so a bare "no" only invites another wrong guess.
@@ -590,6 +603,54 @@ function resolvePattern(request: Extract<TaskRequest, { type: 'do' }>, context: 
     return expansion.errors.map(error => (error.path === '/args' ? error.message : `"${name}" cannot be done here (${error.path}): ${error.message}`)).join(' ');
 }
 
+/** A creature by the name the model gives it: "the dragon", "Zombies", "ender dragon". Null when the bot knows no such creature. */
+function mobNamed(name: string, context: ValidationContext): string | null {
+    const known = [...new Set([...Object.keys(MENACES), ...Object.keys(knowledgeOf(context.data).mobs)])];
+    const wanted = name.trim().toLowerCase().replace(/^(the|a|an|le|la|les|l')\s*/, '').replace(/[\s-]+/g, '_');
+    for (const word of [wanted, wanted.replace(/s$/, ''), wanted.replace(/es$/, '')]) {
+        if (known.includes(word)) return word;
+        // "dragon" is the ender_dragon: a word that ends exactly one kind is that kind.
+        const ending = known.filter(kind => kind.endsWith(`_${word}`) || kind.replaceAll('_', '') === word);
+        if (ending.length === 1) return ending[0]!;
+    }
+    return null;
+}
+
+/** Kill creatures of a kind, for the kill itself: checked like any task, the way to a creature that lives in a world of its own included. */
+function resolveKill(request: Extract<PlainRequest, { type: 'kill' }>, context: ValidationContext): Task | string {
+    const { world, data } = context;
+    const mob = mobNamed(request.mob, context);
+    if (mob === null) return `"${request.mob}" is no creature I know how to fight. For what an animal drops (leather, wool, meat), send "obtain" with the item instead.`;
+    if (request.count !== null && request.count < 1) return 'count for "kill" must be at least 1.';
+    const count = request.count ?? 1;
+    const { lair } = menaceOf(mob);
+    const name = mob.replaceAll('_', ' ');
+    const asIs = request.as_is === true;
+    const risky = request.risky === true;
+    if (risky && context.risks && !context.risks.told(mob)) {
+        return `"risky" is true only once a TASK BLOCKED told of a risk this fight runs and the player then said to take it; none was told yet. Send the "kill" again with "risky" false (a player who says to go with what you carry means "as_is").`;
+    }
+    const { result } = dryRun({ kind: 'slain', key: 'kill', mob, count, ...(asIs ? { asIs } : {}) }, world, data, false, context.containers, context.places, context.seed);
+    if (result.ok) return { type: 'kill', mob, count, ...(asIs ? { asIs } : {}), ...(risky ? { risky } : {}) };
+    const stuck = result.stuck;
+    if (stuck.kind === 'in' && lair === END_PORTAL.to) return `The ${name} lives in the End. ${noWayToTheEnd(stuck, context)}`;
+    // No blade good enough, nor a way to one: the fight is not proposed at all (operators.ts, slay).
+    if (stuck.kind === 'slain' || (stuck.kind === 'has' && stuck.items.some(item => item.endsWith('_sword')))) {
+        return `The ${name} is not fought with less than an iron sword, and I have none nor the iron for one. Send no task: tell the player, and ask for the sword or the iron, or whether to go as I am.`;
+    }
+    // What is carried into its lair (threats.ts) and that the bot has no way to get: the player is asked for it.
+    const provision = stuck.kind === 'has' ? menaceOf(mob).provisions?.find(({ items }) => items !== 'food' && items.some(item => stuck.items.includes(item))) : undefined;
+    if (provision && provision.items !== 'food') {
+        return `Before going to fight the ${name}, I carry ${provision.count} ${provision.items[0]!.replaceAll('_', ' ')} and I see no way to get them. Send no task: tell the player, and ask for them, or whether to go as I am.`;
+    }
+    if (lair !== undefined && world.whereabouts().dimension !== lair) {
+        const way = dryRun({ kind: 'in', dimension: lair }, world, data, false, context.containers, context.places, context.seed).result;
+        if (!way.ok && lair === END_PORTAL.to) return `The ${name} lives in the End. ${noWayToTheEnd(way.stuck, context)}`;
+    }
+    if (stuck.kind === 'sees') return `I see no ${name} around, and it is not something I find by walking about. Send no task: tell the player, or kill it once one is in sight.`;
+    return `I see no way to kill the ${name} from here (stuck on ${stuck.kind === 'has' ? stuck.items[0] : stuck.kind}). Send no task: tell the player.`;
+}
+
 export function resolveTask(request: PlainRequest, context: ValidationContext): Task | string {
     const { data, world, player } = context;
     switch (request.type) {
@@ -606,6 +667,8 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             if (!result.ok) {
                 const obstacle = obstacleTo(result.stuck, world, knowledgeOf(data));
                 if (obstacle) return standsInTheWay(first, obstacle, context);
+                const here = world.whereabouts().dimension;
+                if (result.stuck.kind === 'sees' && result.stuck.what.every(kind => !foundIn(here, kind))) return notInThisWorld(first, result.stuck.what, here, context);
                 const lacking = result.stuck.kind === 'has' ? (result.stuck.items[0] ?? first) : first;
                 return unobtainable(first, lacking, context);
             }
@@ -660,6 +723,11 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
                     if (searched.ok) [result, far] = [searched, true];
                 }
                 if (!result.ok && world === END_PORTAL.to) return noWayToTheEnd(result.stuck, context);
+                if (!result.ok && context.world.whereabouts().dimension === END_PORTAL.to) {
+                    return world === END_PORTAL.from
+                        ? 'The way out of the End is its exit portal, on the fountain in the middle of the island, and it only opens once the dragon is dead. Send no task: tell the player, and offer to kill the dragon first.'
+                        : `From the End, the only way is back to the overworld, through the exit portal. Send no task: tell the player.`;
+                }
                 if (!result.ok) return `I know of no portal to ${name} that I can walk to from here (none in sight, none remembered in this world). Send no task: tell the player, and offer to build one if you were taught a pattern for it, or to be shown the way.`;
                 return { type: 'travel', dimension: world, ...(far ? { far: true as const } : {}) };
             }
@@ -695,6 +763,10 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
         }
         case 'locate': {
             const seed = context.seed;
+            // What the seed finds lies in the overworld or the nether: from the End, a stronghold is the way that led here.
+            if (world.whereabouts().dimension === END_PORTAL.to) {
+                return `I am in the End already: the seed finds nothing here, and the ${END_PORTAL.structure} is the way in, not a place of this world. What is done here is a "kill" of its dragon while it lives, an "obtain" of what lies here (its egg once it is dead), or a "goto" of the overworld to go home.`;
+            }
             if (!seed) return 'The seed tools are off, so nothing can be found from the seed. Send no task; tell the player they can turn them on in the interface (seed_tools, and the seed of the world in world_seed).';
             const kinds = seed.kinds();
             const wanted = request.what.trim().toLowerCase().replace(/[\s-]+/g, '_');
@@ -783,6 +855,8 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             }
             return { type: 'breed', mob: animal.mob, pairs, ...(kept !== undefined ? { place: kept } : {}) };
         }
+        case 'kill':
+            return resolveKill(request, context);
         case 'herd': {
             const animal = livestockNamed(request.animal);
             if (!animal) return `"${request.animal}" is not an animal I know how to lead. I lead: ${LIVESTOCK.map(kept => kept.mob).join(', ')}.`;

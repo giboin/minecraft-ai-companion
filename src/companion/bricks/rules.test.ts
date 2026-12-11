@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import minecraftData from 'minecraft-data';
 import { Vec3 } from 'vec3';
 import { installHands, permitted, Refused, refusals } from './hands.ts';
-import { breakingOut, BURROW, CLEARING, enforceCaution, HAZARD, keepOwnBlocks } from './rules.ts';
+import { breakingOut, BURROW, CLEARING, DESCENT, enforceCaution, HAZARD, keepOwnBlocks, PORTAL } from './rules.ts';
 import type { BrickBot } from './types.ts';
 
 enforceCaution();
@@ -27,15 +27,16 @@ function world(blocks: Record<string, string> = {}) {
         // No sky light: rock overhead, well above anything a test puts down.
         const [name = 'air', level] = (map.get(keyOf(p)) ?? (light.sky === 0 && p.y >= 70 ? 'stone' : 'air')).split(':');
         const properties = level === undefined ? {} : { level: Number(level) };
-        return { name, position: p.floored(), boundingBox: EMPTY.has(name) ? 'empty' : 'block', light: light.block, skyLight: light.sky, getProperties: () => properties };
+        return { name, position: p.floored(), boundingBox: EMPTY.has(name) ? 'empty' : 'block', shapes: EMPTY.has(name) ? [] : [[0, 0, 0, 1, 1, 1]], light: light.block, skyLight: light.sky, getProperties: () => properties };
     };
     const items: { name: string; count: number }[] = [];
+    const refusedByGame = new Set<string>();
     const bot = {
         interrupt_code: false,
         output: '',
         entity: { position: new Vec3(0.5, 64, 0.5), onGround: true, isInWater: false },
         heldItem: null as { name: string } | null,
-        registry: { blocksByName: { ...OPTICS, stone: { id: 1, boundingBox: 'block' }, cobblestone: { id: 2, boundingBox: 'block' }, torch: { id: 3, boundingBox: 'empty', emitLight: 14 }, tnt: { id: 4, boundingBox: 'block' }, magma_block: { id: 5 }, cactus: { id: 6 } } },
+        registry: { blocksByName: { ...OPTICS, stone: { id: 1, boundingBox: 'block' }, cobblestone: { id: 2, boundingBox: 'block' }, torch: { id: 3, boundingBox: 'empty', emitLight: 14 }, tnt: { id: 4, boundingBox: 'block' }, magma_block: { id: 5 }, cactus: { id: 6 }, end_portal: { id: 7, boundingBox: 'empty' } } },
         inventory: { items: () => items },
         blockAt,
         /** The blocks of the map of these kinds near a point, as the game's search finds them. */
@@ -55,7 +56,8 @@ function world(blocks: Record<string, string> = {}) {
         },
         placeBlock: async (against: { position: Vec3 }, face: Vec3) => {
             calls.push(`place ${bot.heldItem?.name}`);
-            map.set(keyOf(against.position.plus(face)), bot.heldItem?.name ?? 'air');
+            // The game settles some placements without the block (the bot stood in the cell): nothing comes.
+            if (!refusedByGame.has(keyOf(against.position.plus(face)))) map.set(keyOf(against.position.plus(face)), bot.heldItem?.name ?? 'air');
         },
         activateBlock: async (block: { name: string }) => void calls.push(`activate ${block.name}`),
         activateItem: () => void calls.push(`use ${bot.heldItem?.name}`),
@@ -102,11 +104,11 @@ function world(blocks: Record<string, string> = {}) {
     const hold = (name: string) => {
         bot.heldItem = { name };
     };
-    return { bot: typed, calls, map, items, light, dig, place, at, hold };
+    return { bot: typed, calls, map, items, light, dig, place, at, hold, refusedByGame };
 }
 
 test('footing: the block stood on is not dug, the ones around it are', async () => {
-    const { dig, bot, calls } = world({ '1,63,0': 'stone', '0,62,0': 'stone' });
+    const { dig, bot, calls } = world({ '1,63,0': 'stone', '1,62,0': 'stone', '0,62,0': 'stone', '0,61,0': 'stone' });
     assert.equal(await dig(0, 63, 0), 'footing: I am standing on that stone');
     assert.equal(await dig(1, 63, 0), null);
     // Deeper in the same column is not the block that carries the bot.
@@ -173,6 +175,17 @@ test('belongings: what the bot put down stays its own after a restart', async ()
     assert.deepEqual(kept.at(-1), ['2,64,2']);
 });
 
+test('belongings: a placement the game did not carry out leaves the bot owning nothing there', async () => {
+    const { place, bot, refusedByGame } = world({ '2,63,2': 'stone', '3,63,2': 'stone' });
+    const kept: string[][] = [];
+    keepOwnBlocks(bot, { load: () => [], save: keys => void kept.push([...keys]) });
+    refusedByGame.add('2,64,2');
+    assert.equal(await place('cobblestone', [2, 63, 2], [0, 1, 0]), null);
+    assert.deepEqual(kept, []);
+    assert.equal(await place('cobblestone', [3, 63, 2], [0, 1, 0]), null);
+    assert.deepEqual(kept.at(-1), ['3,64,2']);
+});
+
 test('body: no solid block where the bot stands, a torch is fine, and climbing by jumping still works', async () => {
     const { place, bot } = world({ '1,64,0': 'stone' });
     assert.equal(await place('cobblestone', [0, 63, 0], [0, 1, 0]), 'body: I am standing where that cobblestone would go');
@@ -213,6 +226,25 @@ test('field: nothing goes down on tilled earth but the seed sown there', async (
     assert.equal(await world({ '3,63,0': 'grass_block', '4,63,0': 'farmland' }).place('crafting_table', [3, 63, 0], [0, 1, 0]), null);
 });
 
+test('field: no bridge across a pond of kelp the bot sowed, kelp still goes in, and the sea is crossed', async () => {
+    const pond = () => {
+        const made = world({ '3,62,0': 'dirt', '3,63,0': 'water', '4,63,0': 'kelp', '4,62,0': 'dirt' });
+        keepOwnBlocks(made.bot, { load: () => ['4,63,0'], save: () => {} });
+        return made;
+    };
+    assert.equal(await pond().place('dirt', [3, 62, 0], [0, 1, 0]), 'field: that water keeps a field moist, no place for dirt');
+    assert.equal(await pond().place('kelp', [3, 62, 0], [0, 1, 0]), null);
+    // Nor is its floor dug from under the kelp: it would come off.
+    assert.equal(await pond().dig(4, 62, 0), 'field: that dirt holds up the kelp I sowed');
+    // Before any kelp: the water it poured, as far as that runs.
+    const poured = world({ '3,62,0': 'dirt', '3,63,0': 'water', '9,63,0': 'water' });
+    keepOwnBlocks(poured.bot, { load: () => ['9,63,0'], save: () => {} });
+    assert.equal(await poured.place('dirt', [3, 62, 0], [0, 1, 0]), 'field: that water keeps a field moist, no place for dirt');
+    // The sea's kelp: nobody's pond.
+    assert.equal(await world({ '4,62,0': 'dirt', '4,63,0': 'kelp' }).dig(4, 62, 0), null);
+    assert.equal(await world({ '3,62,0': 'dirt', '3,63,0': 'water', '4,63,0': 'kelp' }).place('dirt', [3, 62, 0], [0, 1, 0]), null);
+});
+
 test('allies: a blow at a player or a villager does not land, and the brick can tell', () => {
     const { bot, calls } = world();
     bot.attack({ name: 'zombie', type: 'hostile', position: new Vec3(1, 64, 0) } as never);
@@ -222,6 +254,36 @@ test('allies: a blow at a player or a villager does not land, and the brick can 
     assert.deepEqual(calls, ['attack zombie']);
     assert.equal(refusals(bot).count, 3);
     assert.equal(refusals(bot).last?.message, 'allies: a wolf is not to be hurt');
+});
+
+test('sweep: a sword is not swung where its sweep would catch a calm enderman or a player; an angry one, an axe or a blow from a jump is no matter', () => {
+    const { bot, calls, hold } = world();
+    const creature = (id: number, name: string, x: number, extra: object = {}) => ({ id, name, type: name === 'player' ? 'player' : 'hostile', position: new Vec3(x, 64, 0.5), width: 0.6, height: name === 'enderman' ? 2.9 : 1.8, ...extra });
+    const zombie = creature(1, 'zombie', 2);
+    const entities: Record<number, object> = { 1: zombie, 2: creature(2, 'enderman', 3) };
+    Object.assign(bot, { entities, getControlState: () => false });
+    hold('diamond_sword');
+    bot.attack(zombie as never);
+    assert.equal(refusals(bot).last?.message, 'sweep: the sweep of the sword would catch a calm enderman');
+    // An axe does not sweep, nor a sword in the air.
+    hold('diamond_axe');
+    bot.attack(zombie as never);
+    hold('diamond_sword');
+    bot.entity.onGround = false;
+    bot.attack(zombie as never);
+    bot.entity.onGround = true;
+    // Struck already, it is an enemy: the sweep may catch it.
+    hold('diamond_sword');
+    entities[2] = creature(2, 'enderman', 3, { angryUntil: Date.now() + 10_000 });
+    bot.attack(zombie as never);
+    // Two blocks past the zombie, it is out of the sweep's box.
+    entities[2] = creature(2, 'enderman', 4.5);
+    bot.attack(zombie as never);
+    // Nor is a player ever caught by it.
+    entities[2] = creature(2, 'player', 2.8, { username: 'louis' });
+    bot.attack(zombie as never);
+    assert.equal(refusals(bot).last?.message, 'sweep: the sweep of the sword would catch louis');
+    assert.deepEqual(calls, ['attack zombie', 'attack zombie', 'attack zombie', 'attack zombie']);
 });
 
 test('hazard: fire, lava and explosives only when it was asked for', async () => {
@@ -253,11 +315,22 @@ test('careful walk: short drops, no leap into water, no jump over a gap, nothing
     // (No list of steps to keep off: the rule about tilled earth has nothing to add itself to, and says nothing.)
     bot.pathfinder.setMovements(movements as never);
     // A cactus is also something that grows: the way never goes through one by breaking it.
-    assert.deepEqual({ ...movements, blocksToAvoid: [...movements.blocksToAvoid], blocksCantBreak: [...movements.blocksCantBreak] }, { maxDropDown: 3, infiniteLiquidDropdownDistance: false, allowParkour: false, blocksToAvoid: [5, 6], blocksCantBreak: [6] });
+    assert.deepEqual({ ...movements, blocksToAvoid: [...movements.blocksToAvoid], blocksCantBreak: [...movements.blocksCantBreak] }, { maxDropDown: 3, infiniteLiquidDropdownDistance: false, allowParkour: false, blocksToAvoid: [5, 6, 7], blocksCantBreak: [6] });
     // Stricter rules than these are left as they are.
     const strict = { maxDropDown: 1, infiniteLiquidDropdownDistance: false, allowParkour: false, blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>() };
     bot.pathfinder.setMovements(strict as never);
     assert.equal(strict.maxDropDown, 1);
+});
+
+test('portals: no walk steps into one but the walk that goes through it', async () => {
+    const { bot } = world();
+    const walk = () => ({ blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>() });
+    const anyWalk = walk();
+    bot.pathfinder.setMovements(anyWalk as never);
+    assert.ok(anyWalk.blocksToAvoid.has(7));
+    const through = walk();
+    await permitted(bot, PORTAL, async () => bot.pathfinder.setMovements(through as never));
+    assert.ok(!through.blocksToAvoid.has(7));
 });
 
 test('thrift: a block put down to step on costs more than a step, whoever hands over the rules', () => {
@@ -320,6 +393,24 @@ test('footing: on top of a pillar the bot digs from under its feet, there being 
     // Over a void, never: the fall is not one block.
     const ledge = world({ '0,63,0': 'dirt' });
     assert.equal(await ledge.dig(0, 63, 0), 'footing: I am standing on that dirt');
+    // Its own block, coming down its column whose foot is gone: the descent weighed the fall.
+    ledge.map.set('0,63,0', 'air');
+    ledge.map.set('0,60,0', 'stone');
+    ledge.items.push({ name: 'dirt', count: 1 });
+    ledge.map.set('0,62,0', 'dirt');
+    assert.equal(await ledge.place('dirt', [0, 62, 0], [0, 1, 0]), null);
+    ledge.map.set('0,62,0', 'air');
+    assert.equal(await ledge.dig(0, 63, 0), 'footing: I am standing on that dirt');
+    assert.equal(await permitted(ledge.bot, DESCENT, () => ledge.dig(0, 63, 0)), null);
+});
+
+test('footing: up in a tree the bot comes down it from under its feet, a block of tree at a time', async () => {
+    // Standing on leaves among leaves, the trunk under them.
+    const crown = world({ '0,63,0': 'spruce_leaves', '1,63,0': 'spruce_leaves', '-1,63,0': 'spruce_leaves', '0,62,0': 'spruce_log' });
+    assert.equal(await crown.dig(0, 63, 0), null);
+    // Over the air under the canopy, the fall is not one block: no.
+    const edge = world({ '0,63,0': 'spruce_leaves', '1,63,0': 'spruce_leaves' });
+    assert.equal(await edge.dig(0, 63, 0), 'footing: I am standing on that spruce_leaves');
 });
 
 test('reach: nothing is broken from further than an arm reaches, the game would refuse it without a word', async () => {
@@ -340,6 +431,15 @@ test('torch: digging in the dark underground puts one down at the feet, and give
     assert.deepEqual(dark.calls, ['dig stone', 'place torch']);
     assert.equal(dark.map.get('0,64,0'), 'torch');
     assert.equal(dark.bot.heldItem?.name, 'iron_pickaxe');
+
+    // In a gallery, on its wall at head height rather than under the feet.
+    const gallery = world({ '2,64,0': 'stone', '0,65,1': 'stone', '0,64,1': 'stone' });
+    gallery.light.sky = 0;
+    gallery.items.push({ name: 'torch', count: 5 });
+    gallery.hold('iron_pickaxe');
+    await gallery.dig(2, 64, 0);
+    assert.equal(gallery.map.get('0,65,0'), 'torch');
+    assert.equal(gallery.map.get('0,64,0'), undefined);
 
     // Under the sky at night, in the light, or with no torch: nothing.
     const night = world({ '2,64,0': 'stone' });
@@ -429,4 +529,22 @@ test('way back: no hole is dug too deep to climb out of, whoever asks, unless di
     const walk = { blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>(), exclusionAreasStep: [], exclusionAreasPlace: [], getNeighbors: (_node: unknown) => moves };
     planned.bot.pathfinder.setMovements(walk as never);
     assert.deepEqual(walk.getNeighbors(null).map(move => move.z), [1]);
+});
+
+test('replant: a fungus picked is not put back, it would only be the one just picked', async () => {
+    const forest = world({ '2,63,0': 'warped_nylium', '2,64,0': 'warped_fungus' });
+    forest.items.push({ name: 'warped_fungus', count: 1 });
+    assert.equal(await forest.dig(2, 64, 0), null);
+    assert.equal(forest.map.get('2,64,0'), 'air');
+    assert.ok(!forest.calls.includes('place warped_fungus'), forest.calls.join());
+});
+
+test('chasm: the floor beside the feet is not dug out over a deep drop, over firm ground it is', async () => {
+    const edge = world({ '1,63,0': 'stone' });
+    assert.match((await edge.dig(1, 63, 0)) ?? '', /floor over a drop/);
+    const firm = world({ '1,63,0': 'stone', '1,62,0': 'stone' });
+    assert.equal(await firm.dig(1, 63, 0), null);
+    // Further off, it is mined from where the bot stands.
+    const far = world({ '3,63,0': 'stone' });
+    assert.equal(await far.dig(3, 63, 0), null);
 });

@@ -45,6 +45,11 @@ export interface Situation {
     readonly niche?: boolean;
     /** The creatures a hunt under way goes after: one of them that turns on the bot is the hunt going on, not a danger to answer. */
     readonly hunting?: readonly string[];
+    /**
+     * The creatures a fight under way deals with itself, hurt or not: the dragon and its endermen, in the End, where its own fight
+     * stands back to heal (dragon.ts). A hole dug beside a perched dragon is a death.
+     */
+    readonly owned?: readonly string[];
 }
 
 export type Response =
@@ -97,7 +102,8 @@ export function respond(situation: Situation): Response {
     };
     // Hurt, even the prey counts: the hunt gives way to the rules below.
     const hunted = (kind: string) => situation.health >= HURT && (situation.hunting ?? []).includes(kind);
-    const real = situation.threats.filter(threat => menaceOfThreat(threat).manner !== 'leave_alone' && !calm(threat.kind) && !hunted(threat.kind));
+    const owned = (kind: string) => (situation.owned ?? []).includes(kind);
+    const real = situation.threats.filter(threat => menaceOfThreat(threat).manner !== 'leave_alone' && !calm(threat.kind) && !hunted(threat.kind) && !owned(threat.kind));
     const coming = real.filter(threat => threat.distance <= HORIZON);
     const around = real.filter(threat => threat.distance <= ALERT);
     if (coming.length === 0) return { do: 'nothing' };

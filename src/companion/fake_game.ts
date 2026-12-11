@@ -47,6 +47,14 @@ export class FakeContainers implements Containers {
 }
 
 /** A world reduced to what the executor can observe: an inventory, blocks in sight, a player, a chest. */
+/** What bone meal makes of a block, in this world reduced to what the engine sees. */
+const BONE_MEALED: Readonly<Record<string, string>> = {
+    'crimson_fungus:ripe': 'crimson_stem',
+    'warped_fungus:ripe': 'warped_stem',
+    crimson_nylium: 'crimson_fungus:ripe',
+    warped_nylium: 'warped_fungus:ripe',
+};
+
 export class FakeGame implements Skills, WorldView {
     inv: Record<ItemName, number> = {};
     visible = new Set<BlockName>();
@@ -124,6 +132,17 @@ export class FakeGame implements Skills, WorldView {
         return this.attempt(`hunt ${item}`, () => {
             if (mobs.some(mob => this.mobs.has(mob))) this.add(item, count);
         });
+    }
+
+    /** What a kill finds: the creatures in sight die, as many as asked, and are no longer seen. */
+    slain: string[] = [];
+    slay(mob: string, count: number): Promise<SkillOutcome> {
+        this.calls.push(`slay ${mob}`);
+        if (this.interruptOnce.delete(`slay ${mob}`)) return Promise.resolve({ interrupted: true, log: '' });
+        if (!this.mobs.has(mob)) return Promise.resolve({ ...ok, killed: 0 });
+        this.mobs.delete(mob);
+        this.slain.push(mob);
+        return Promise.resolve({ ...ok, killed: count });
     }
 
     craft(item: ItemName, times: number) {
@@ -239,6 +258,14 @@ export class FakeGame implements Skills, WorldView {
             if (!this.chest || only) return;
             this.add(item, -count);
             this.chest[item] = (this.chest[item] ?? 0) + count;
+        });
+    }
+
+    gather(item: ItemName, count: number) {
+        return this.attempt(`gather ${item}`, () => {
+            const picked = Math.min(count, this.lyingItems[item] ?? 0);
+            this.add(item, picked);
+            this.lyingItems[item] = (this.lyingItems[item] ?? 0) - picked;
         });
     }
 
@@ -402,6 +429,15 @@ export class FakeGame implements Skills, WorldView {
                     this.add('water_bucket', -1);
                     this.add('bucket', 1);
                     this.visible.add('obsidian');
+                } else if (tool === 'bone_meal') {
+                    // A fungus grows into a huge one, nylium sprouts fungi: what the bone meal took to is seen at once.
+                    this.add('bone_meal', -1);
+                    const grown = target.kinds.find(kind => this.visible.has(kind))!;
+                    const into = BONE_MEALED[grown];
+                    if (into) this.visible.add(into);
+                    // On grass, grass and what the biome grows; on moss, more moss.
+                    if (grown === 'grass_block') for (const plant of ['short_grass', ...this.flowersOnGrass]) this.visible.add(plant);
+                    if (grown === 'moss_block') this.counts.moss_block = (this.counts.moss_block ?? 1) + 8;
                 }
                 return;
             }
@@ -473,6 +509,14 @@ export class FakeGame implements Skills, WorldView {
     endPortalAt(middle: Position, eyes: number): void {
         const ring = [-1, 0, 1].flatMap(d => [{ x: 2, z: d }, { x: -2, z: d }, { x: d, z: 2 }, { x: d, z: -2 }]);
         this.frames = ring.map((offset, index) => ({ at: { x: middle.x + offset.x, y: middle.y, z: middle.z + offset.z }, eye: index < eyes }));
+    }
+    topple(block: string, onto: string) {
+        return this.attempt(`topple ${block}`, () => {
+            if (!this.visible.has(block) || !this.inv[onto]) return;
+            this.visible.delete(block);
+            this.add(onto, -1);
+            this.add(block, 1);
+        });
     }
     fillFrame(_middle: Position) {
         return this.attempt('fill', () => {
@@ -613,6 +657,11 @@ export class FakeGame implements Skills, WorldView {
     chestNearby() {
         return this.chest !== null;
     }
+    /** What lies on the ground around, by item. */
+    lyingItems: Record<string, number> = {};
+    lying(items: readonly ItemName[]) {
+        return Object.fromEntries(items.flatMap(item => ((this.lyingItems[item] ?? 0) > 0 ? [[item, this.lyingItems[item]!]] : [])));
+    }
     /** Light everywhere before any torch: 0 underground. */
     ambient = 0;
     /** As the game has it: a torch gives 14, one level lost per block walked away from it. */
@@ -624,6 +673,18 @@ export class FakeGame implements Skills, WorldView {
             level = Math.max(level, 14 - Math.abs(position.x - x) - Math.abs(position.y - y) - Math.abs(position.z - z));
         }
         return level;
+    }
+    /** What bone meal brings up on grass here, past grass itself: the flowers of the biome, as the game picks them. */
+    flowersOnGrass: string[] = [];
+    /** How many blocks of a kind are in sight, for those counted; one when only seen. */
+    counts: Record<string, number> = {};
+    countBlocks(block: BlockName, max: number): number {
+        return Math.min(max, this.counts[block] ?? (this.visible.has(block) ? 1 : 0));
+    }
+    /** Cells of running water, as "x,y,z". */
+    running = new Set<string>();
+    flowing(position: Position): boolean {
+        return this.running.has(`${position.x},${position.y},${position.z}`);
     }
     /** The whole fake world is one biome, set by a test that tells places apart by it. */
     dimension = 'overworld';

@@ -4,6 +4,7 @@
 // Giving the bot a new capability means adding an operator here.
 import { cropSeenAs, kindOf } from '../crops.ts';
 import { scarceKind, whyBeyond } from '../scarce.ts';
+import { menaceOf } from '../threats.ts';
 import { own } from '../types.ts';
 import { END_ARRIVAL, END_PORTAL, indexOf, sturdyTools } from './knowledge.ts';
 import {
@@ -57,6 +58,7 @@ type Of<K extends Action['op']> = Extract<Action, { op: K }>;
 function soughtOnFoot(kind: string, s: State): boolean {
     // A portal room lies deep under a stronghold: the seed says where (delve), no walk about comes upon it.
     if (kind === END_PORTAL.frame) return false;
+    if (!foundIn(s.dimension, kind)) return false;
     const rare = scarceKind(kind);
     if (rare) return s.far === true && whyBeyond(rare, s.dimension) === undefined;
     const crop = cropSeenAs(kind);
@@ -70,9 +72,18 @@ const FIGHT_RANGE = 8;
 const TORCHES_FOR_A_GALLERY = 4;
 const FILLERS = ['dirt', 'cobblestone'];
 /** Blocks that only exist where someone left them, or in another dimension. */
-export const LEFT_BY_SOMEONE: ReadonlySet<string> = new Set(['cobblestone', 'cobbled_deepslate', 'blackstone', 'obsidian']);
+export const LEFT_BY_SOMEONE: ReadonlySet<string> = new Set(['cobblestone', 'cobbled_deepslate', 'blackstone', 'obsidian', 'carved_pumpkin']);
 /** Of those, what lies about naturally in another world: blackstone is the ground of the basalt deltas, and of the bastions. */
 const NATIVE_TO: Readonly<Record<string, string>> = { blackstone: 'the_nether' };
+/**
+ * A world that is made of a few blocks only: walking about it finds nothing else. The End is end stone, the obsidian of
+ * its pillars and the chorus that grows on the outer islands, with the purpur of the cities; no tree, no ore.
+ */
+const ONLY_BLOCKS_OF: Readonly<Record<string, ReadonlySet<string>>> = {
+    the_end: new Set(['end_stone', 'obsidian', 'chorus_plant', 'chorus_flower', 'purpur_block', 'purpur_pillar', 'end_rod']),
+};
+/** False for a block that walking about this world never finds: no tree in the End. */
+export const foundIn = (dimension: string, kind: string): boolean => ONLY_BLOCKS_OF[dimension]?.has(kind) ?? true;
 const leftBySomeone = (kind: string, s: State): boolean => LEFT_BY_SOMEONE.has(kind) && NATIVE_TO[kind] !== s.dimension;
 export const STATIONS: ReadonlySet<string> = new Set(['crafting_table', 'furnace']);
 const PROVISIONS = 3;
@@ -190,7 +201,13 @@ const mine: Operator<Of<'mine'>> = {
         const tools = indexOf(know).tools.get(action.block) ?? [];
         // The tool first, then the search: nobody goes down to the diamonds before having the pickaxe for them.
         // Any tool able to harvest the block will do: the planner takes the one that is easiest to get.
-        return { requires: [...toolKit(s, tools, know), { kind: 'sees', what: [action.block] }], consumes: {} };
+        const requires: Condition[] = [...toolKit(s, tools, know), { kind: 'sees', what: [action.block] }];
+        // What is made more of from one of its own (moss, with bone meal) is made plenty of before it is taken: the last one
+        // taken, there is nothing left to make more from.
+        if (know.uses.some(entry => entry.spreads !== undefined && entry.reveals === action.block && entry.on !== 'any' && entry.on.includes(action.block))) {
+            requires.push({ kind: 'plenty', what: action.block, count: action.count });
+        }
+        return { requires, consumes: {} };
     },
     // Among blocks in sight, the nearer one wins: stone next door rather than deepslate fifty levels down.
     // And a tree that will be sown back, its saplings being carried, is worth a few steps more than
@@ -299,6 +316,58 @@ const hunt: Operator<Of<'hunt'>> = {
     merge: (a, b) => (a.mob === b.mob && a.item === b.item && a.weapon === b.weapon ? { ...a, count: a.count + b.count } : null),
 };
 
+/**
+ * What is carried into a creature's lair (threats.ts), as conditions on what the bot holds. A provision is made up to its
+ * count when less than half of it is carried, as a player tops up before leaving home: a few arrows shot on the way to
+ * the stronghold sent the bot back up from its portal for flint and a chicken, and it never found the chicken.
+ */
+export function provisionsOf(mob: string, know: Knowledge, s?: State): Condition[] {
+    return (menaceOf(mob).provisions ?? []).flatMap(({ items, count: n }) => {
+        const kinds = items === 'food' ? Object.keys(know.foods) : items;
+        return s && held(s, kinds) * 2 >= n ? [] : [has(kinds, n)];
+    });
+}
+
+/** From this weight on (threats.ts), a creature is a boss: it is fought with a blade that hits for this much at least (iron). */
+const BOSS_WEIGHT = 10;
+const BOSS_BLADE = 6;
+const bladeCarried = (s: State, know: Knowledge): number => Math.max(1, ...Object.keys(know.weapons).map(weapon => (count(s, weapon) > 0 ? know.weapons[weapon]! : 1)));
+
+/**
+ * A creature killed for the kill itself, counted in the ledger. It is fought where it is seen; one that only lives in a world
+ * of its own (the dragon, in the End) is fought once there, where it always is: no looking about for it.
+ */
+const slay: Operator<Of<'slay'>> = {
+    propose(need, s, know) {
+        if (need.kind !== 'slain') return [];
+        const gap = need.count - (s.ledger[need.key] ?? 0);
+        // A creature of that weight (the dragon, the wither) is not taken on with less than a good blade: one is made first,
+        // unless the player said to go as the bot is.
+        const boss = menaceOf(need.mob).weight >= BOSS_WEIGHT && !need.asIs;
+        // As it is: with the blade it carries (null is the best of what is carried), nothing made first.
+        const choices = need.asIs ? [null] : weaponChoices(s, know).filter(weapon => !boss || (weapon === null ? bladeCarried(s, know) : know.weapons[weapon]!) >= BOSS_BLADE);
+        return choices.map(weapon => ({ op: 'slay' as const, key: need.key, mob: need.mob, count: gap, weapon, ...(need.asIs ? { asIs: true } : {}), ...(need.risky ? { risky: true } : {}) }));
+    },
+    needs(action, s, know) {
+        const { lair } = menaceOf(action.mob);
+        const requires: Condition[] = [];
+        // What is carried into the lair is gathered before the way there: asked first, it is fetched while still at home.
+        if (lair && s.dimension !== lair && !action.asIs) requires.push(...provisionsOf(action.mob, know, s));
+        // The blade too: a lair may have no tree nor ore to make one of (the End).
+        if (action.weapon !== null) requires.push(has([action.weapon], 1));
+        requires.push(lair ? { kind: 'in', dimension: lair } : { kind: 'sees', what: [action.mob] });
+        return { requires, consumes: {} };
+    },
+    // Paid in blows, as a hunt is: a better weapon is worth making for what takes many of them.
+    cost(action, s, know) {
+        const damage = action.weapon === null ? bladeCarried(s, know) : know.weapons[action.weapon]!;
+        return 1 + (action.count * menaceOf(action.mob).weight * 20) / damage * 0.25;
+    },
+    apply(action, s) {
+        bump(s, action.key, action.count);
+    },
+};
+
 const explore: Operator<Of<'explore'>> = {
     propose(need, s, know) {
         // Ore is not found by walking around: that is the prospector's job.
@@ -366,8 +435,11 @@ const place: Operator<Of<'place'>> = {
     },
     needs(action, s, know) {
         const requires: Condition[] = [];
-        // Whatever is in the way goes first.
-        if (cellAt(s, action.at) !== AIR) requires.push({ kind: 'block', at: action.at, blocks: [AIR] });
+        // Whatever is in the way goes first. What is only put down in water (kelp) goes into water.
+        // A liquid gives way to what is put into it, as in the game.
+        const room = know.submerged.includes(action.block) ? 'water' : AIR;
+        const now = cellAt(s, action.at);
+        if (now !== room && !(room === AIR && LIQUIDS.has(now))) requires.push({ kind: 'block', at: action.at, blocks: [room] });
         // A block needs something to rest against. Nothing provides it: a cell in mid-air waits
         // for its neighbours to be built, and is reported when it never gets one.
         requires.push({ kind: 'support', cell: action.at });
@@ -434,7 +506,21 @@ const dig: Operator<Of<'dig'>> = {
     propose: (need, s) => (need.kind === 'block' && need.blocks.includes(AIR) && cellAt(s, need.at) !== AIR ? [{ op: 'dig', at: need.at }] : []),
     needs(action, s, know) {
         const tools = sturdyTools(indexOf(know).tools.get(cellAt(s, action.at)) ?? []);
-        return { requires: toolKit(s, tools, know), consumes: {} };
+        const requires = toolKit(s, tools, know);
+        // Nothing is dug beside a liquid (it would run in): one the goal fills with something firm is filled first, and so is one
+        // a block off, on the level or the one above, whose water would run down into the hole by the cells beside it.
+        // A plant standing in water leaves the water when it goes: no hole opened, nothing to fill before.
+        const around: Pos[] = [];
+        if (know.submerged.includes(cellAt(s, action.at)) || LIQUIDS.has(cellAt(s, action.at))) return { requires, consumes: {} };
+        for (let dy = 0; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+            if (dx !== 0 || dy !== 0 || dz !== 0) around.push({ x: action.at.x + dx, y: action.at.y + dy, z: action.at.z + dz });
+        }
+        for (const side of around) {
+            const wanted = s.wanted[key(side)];
+            const there = cellAt(s, side);
+            if (wanted && (LIQUIDS.has(there) || know.submerged.includes(there)) && !wanted.includes(there)) requires.push({ kind: 'block', at: side, blocks: wanted });
+        }
+        return { requires, consumes: {} };
     },
     cost: () => 1,
     apply(action, s) {
@@ -493,13 +579,18 @@ const cross: Operator<Of<'cross'>> = {
         }
         const [portal] = s.portals;
         if (!portal) return [];
+        // The exit portal of the End sends whoever steps in back to the overworld, and nowhere else.
+        if (s.dimension === END_PORTAL.to) return need.dimension === END_PORTAL.from ? [{ op: 'cross', portal, dimension: need.dimension }] : [];
         if (SCALE[need.dimension] === undefined || SCALE[s.dimension] === undefined) return [];
         return [{ op: 'cross', portal, dimension: need.dimension }];
     },
     needs: action => {
-        const near: Condition = { kind: 'near', to: { pos: action.portal }, within: PORTAL_REACH };
+        // The End portal is stepped into from its frame, a block over it: near the portal itself, a walk stood in a shaft
+        // eight blocks over it, as close as it could get without the drop, and the crossing began from there.
+        const end = action.dimension === END_PORTAL.to;
+        const near: Condition = { kind: 'near', to: { pos: end ? { ...action.portal, y: action.portal.y + 1 } : action.portal }, within: PORTAL_REACH };
         // The End portal is only a way through once every eye is in its frame.
-        return { requires: action.dimension === END_PORTAL.to ? [{ kind: 'open', at: action.portal }, near] : [near], consumes: {} };
+        return { requires: end ? [{ kind: 'open', at: action.portal }, near] : [near], consumes: {} };
     },
     cost: () => 3,
     apply(action, s) {
@@ -507,6 +598,8 @@ const cross: Operator<Of<'cross'>> = {
             s.at = { ...END_ARRIVAL };
             s.endPortal = null;
             s.stronghold = null;
+        } else if (s.dimension === END_PORTAL.to) {
+            // Back where the bot last set its spawn: nobody knows where from here, the first plan there will.
         } else {
             const scale = (SCALE[s.dimension] ?? 1) / (SCALE[action.dimension] ?? 1);
             s.at = round({ x: s.at.x * scale, y: s.at.y, z: s.at.z * scale });
@@ -514,6 +607,25 @@ const cross: Operator<Of<'cross'>> = {
         s.dimension = action.dimension;
         // The portals known were those of the world left behind.
         s.portals = [];
+    },
+};
+
+/**
+ * A block that is not mined but brought down onto something carried (knowledge `toppled`): the dragon egg onto a torch.
+ * One at a time: there is one egg in a world.
+ */
+const topple: Operator<Of<'topple'>> = {
+    propose(need, s, know) {
+        if (need.kind !== 'has') return [];
+        return need.items.flatMap(item => {
+            const onto = know.toppled[item];
+            return onto === undefined ? [] : [{ op: 'topple' as const, block: item, onto }];
+        });
+    },
+    needs: action => ({ requires: [has([action.onto], 1), { kind: 'sees', what: [action.block] }], consumes: { [action.onto]: 1 } }),
+    cost: () => 2,
+    apply(action, s) {
+        add(s, action.block, 1);
     },
 };
 
@@ -628,6 +740,26 @@ const take: Operator<Of<'take'>> = {
     merge: (a, b) => (a.item === b.item && a.at.x === b.at.x && a.at.y === b.at.y && a.at.z === b.at.z ? { ...a, count: a.count + b.count } : null),
 };
 
+/**
+ * Picking up what lies on the ground: a flower that fell when its foot was broken, the drops of a block mined and left. A
+ * player walks over it before going for more; cheapest of all, it is right there.
+ */
+const gather: Operator<Of<'gather'>> = {
+    propose(need, s) {
+        if (need.kind !== 'has') return [];
+        const wanted = need.count - held(s, need.items);
+        if (wanted <= 0) return [];
+        return need.items.flatMap(item => ((s.lying?.[item] ?? 0) > 0 ? [{ op: 'gather' as const, item, count: Math.min(wanted, s.lying![item]!) }] : []));
+    },
+    needs: () => NOTHING,
+    cost: () => 0.3,
+    apply(action, s) {
+        add(s, action.item, action.count);
+        s.lying = { ...s.lying, [action.item]: Math.max(0, (s.lying?.[action.item] ?? 0) - action.count) };
+    },
+    merge: (a, b) => (a.item === b.item ? { ...a, count: a.count + b.count } : null),
+};
+
 // ---- bricks 4, 7 and 9: using what is in hand ------------------------------------
 // One operator per brick, whatever the item: what a hoe, a bucket or flint and steel does is
 // a line of the knowledge table.
@@ -647,6 +779,123 @@ function keeperOf(at: Pos, near: { readonly block: string; readonly within: numb
     return best;
 }
 
+/** How far a liquid poured runs on level ground. */
+const LIQUID_RUN = 8;
+
+/**
+ * What has to be done before a liquid is poured into a cell. Poured from a bucket held over it, nothing may cover the cell. What
+ * the goal puts under it goes first (kelp on the bottom of a pond, before the water over it). And nothing is dug beside a liquid,
+ * while what is dug beside it afterwards fills with it: every cell the goal changes within the run of the liquid, on its level
+ * and the one above, is past its digging first. On its level, a cell holds what is wanted there or what a use turns into it
+ * (earth, for tilled earth), or is left open when what is wanted there stands in the liquid anyway (the rest of a pond); above
+ * it, open will do (the plants' level of a field dug into snow: from beside a hole one block wide the bucket sees nothing of it).
+ */
+/** For each goal and level: how far each cell of a sheet of water is from the cells it is poured into. */
+const sheets = new WeakMap<object, Map<string, ReadonlyMap<string, number>>>();
+
+/**
+ * The two cells a cell of water `at` fills from by itself, two sources beside it: none when it has to be poured. Only from
+ * cells of the same sheet nearer to where it is poured than it, which keeps it from waiting on a cell that waits on it.
+ */
+function fedBy(at: Pos, s: State, know: Knowledge): Pos[] {
+    const wet = (p: Pos) => (s.wanted[key(p)] ?? []).some(block => LIQUIDS.has(block) || know.submerged.includes(block));
+    // What keeps a source under it: water, or the ground (not air, the water would fall).
+    const firm = (p: Pos) => {
+        const wanted = s.wanted[key(p)];
+        return wanted ? !wanted.includes(AIR) && !wet(p) : cellAt(s, p) !== AIR && !LIQUIDS.has(cellAt(s, p));
+    };
+    if (!wet(at)) return [];
+    const kind = wet({ ...at, y: at.y - 1 }) ? 'wet' : firm({ ...at, y: at.y - 1 }) ? 'firm' : null;
+    if (kind === null) return [];
+    const sheet = sheetAround(at, s, p => wet(p) && (kind === 'wet' ? wet({ ...p, y: p.y - 1 }) : firm({ ...p, y: p.y - 1 })), kind);
+    const here = sheet.get(key(at));
+    if (here === undefined) return [];
+    const nearer = neighbours(at).filter(p => p.y === at.y && (sheet.get(key(p)) ?? Infinity) < here);
+    return nearer.length >= 2 ? nearer.sort((a, b) => key(a).localeCompare(key(b))).slice(0, 2) : [];
+}
+
+/**
+ * How far each cell of the sheet of `at` is from the cells poured into. Over water (the surface of a pond) the only faces
+ * to pour against are the rims, and only those near a corner are in sight from another rim: the corners are poured and the
+ * rest is reckoned from them. Over firm ground (the bottom of a pond) every cell has its floor to pour against: the cells
+ * of one diagonal are poured, every other cell has two beside it one step nearer that diagonal, and fills by itself.
+ */
+function sheetAround(at: Pos, s: State, inSheet: (p: Pos) => boolean, kind: 'wet' | 'firm'): ReadonlyMap<string, number> {
+    let levels = sheets.get(s.wanted);
+    if (!levels) sheets.set(s.wanted, (levels = new Map()));
+    const found = levels.get(`${kind}:${key(at)}`);
+    if (found) return found;
+    const cells: Pos[] = [];
+    const seen = new Set([key(at)]);
+    for (const queue = [at]; queue.length > 0 && cells.length < MAX_SHEET; ) {
+        const cell = queue.shift()!;
+        cells.push(cell);
+        for (const side of neighbours(cell).filter(p => p.y === at.y)) {
+            if (seen.has(key(side)) || !inSheet(side)) continue;
+            seen.add(key(side));
+            queue.push(side);
+        }
+    }
+    const distance = new Map<string, number>();
+    if (kind === 'firm') {
+        const x0 = Math.min(...cells.map(cell => cell.x));
+        const z0 = Math.min(...cells.map(cell => cell.z));
+        for (const cell of cells) distance.set(key(cell), Math.abs(cell.x - x0 - (cell.z - z0)));
+    } else {
+        // Its corners: a cell with two neighbours in the sheet at most, not in a line (where a channel goes on).
+        const queue: Pos[] = [];
+        for (const cell of cells) {
+            const sides = neighbours(cell).filter(p => p.y === at.y && seen.has(key(p)));
+            const straight = sides.length === 2 && (sides[0]!.x === sides[1]!.x || sides[0]!.z === sides[1]!.z);
+            if (sides.length <= 2 && !straight) {
+                distance.set(key(cell), 0);
+                queue.push(cell);
+            }
+        }
+        while (queue.length > 0) {
+            const cell = queue.shift()!;
+            for (const side of neighbours(cell).filter(p => p.y === at.y && seen.has(key(p)))) {
+                if (distance.has(key(side))) continue;
+                distance.set(key(side), distance.get(key(cell))! + 1);
+                queue.push(side);
+            }
+        }
+    }
+    for (const cell of cells) levels.set(`${kind}:${key(cell)}`, distance);
+    return distance;
+}
+
+/** The most cells of a sheet of water worked out. */
+const MAX_SHEET = 1024;
+
+function beforePouring(at: Pos, s: State, know: Knowledge): Condition[] {
+    const requires: Condition[] = [];
+    const over = { x: at.x, y: at.y + 1, z: at.z };
+    if (cellAt(s, over) !== AIR && s.wanted[key(over)] === undefined) requires.push({ kind: 'block', at: over, blocks: [AIR] });
+    const below = { x: at.x, y: at.y - 1, z: at.z };
+    const under = s.wanted[key(below)];
+    if (under && !under.includes(cellAt(s, below))) requires.push({ kind: 'block', at: below, blocks: under });
+    // Most of the surface of a pond has nothing to pour it against that the bot can see: under it is a plant standing in
+    // water, and the one side that is firm is the rim, whose inner face is out of sight from the rim and out of reach from
+    // across. It fills by itself, as the game makes a source of what has two beside it, and so does the bottom: the bot
+    // pours a few cells and the rest follows from them (`fedBy`), as a player fills a pond, without a trip to the river for each.
+    for (const side of fedBy(at, s, know)) {
+        const wanted = s.wanted[key(side)]!;
+        if (!wanted.includes(cellAt(s, side))) requires.push({ kind: 'block', at: side, blocks: wanted });
+    }
+    for (const [cell, wanted] of Object.entries(s.wanted)) {
+        const [x = 0, y = 0, z = 0] = cell.split(',').map(Number);
+        if ((y !== at.y && y !== at.y + 1) || (x === at.x && y === at.y && z === at.z) || Math.max(Math.abs(x - at.x), Math.abs(z - at.z)) > LIQUID_RUN) continue;
+        const now = s.cells[cell] ?? AIR;
+        if (wanted.includes(now)) continue;
+        const open = y > at.y || wanted.some(block => LIQUIDS.has(block) || know.submerged.includes(block));
+        const worked = know.uses.flatMap(other => (other.change?.cell === 'itself' && other.on !== 'any' && other.change.into.some(block => wanted.includes(block)) ? other.on : []));
+        const ready = [...wanted, ...worked, ...(open ? [AIR] : [])];
+        if (!ready.includes(now)) requires.push({ kind: 'block', at: { x, y, z }, blocks: ready });
+    }
+    return requires;
+}
+
 const use: Operator<Of<'use'>> = {
     propose(need, s, know) {
         const found: Of<'use'>[] = [];
@@ -658,7 +907,11 @@ const use: Operator<Of<'use'>> = {
             // An item it gives, or a kind of block it brings about, from the nearest block of the right kind.
             const gives = need.kind === 'has' && need.items.some(item => (entry.gives[item] ?? 0) > 0);
             const reveals = need.kind === 'sees' && entry.reveals !== null && need.what.includes(entry.reveals);
-            if (!entry.change && (gives || reveals)) found.push({ op: 'use', use: index, at: null });
+            // More of a kind, from one of its own (moss spreading).
+            const spreads = need.kind === 'plenty' && entry.spreads !== undefined && entry.reveals === need.what;
+            // What only works in some biomes is not tried elsewhere.
+            const here = entry.biomes === undefined || (s.biome !== undefined && s.biome !== null && entry.biomes.includes(s.biome));
+            if (!entry.change && here && (gives || reveals || spreads)) found.push({ op: 'use', use: index, at: null });
         });
         return found;
     },
@@ -688,6 +941,7 @@ const use: Operator<Of<'use'>> = {
         } else if (cellAt(s, action.at) !== AIR) {
             requires.push({ kind: 'block', at: action.at, blocks: [AIR] });
         }
+        if (action.at !== null && entry.change?.cell === 'above' && entry.change.into.some(block => LIQUIDS.has(block))) requires.push(...beforePouring(action.at, s, know));
         return { requires, consumes: entry.takes };
     },
     cost: action => (action.at === null ? 2 : 1),
@@ -697,6 +951,7 @@ const use: Operator<Of<'use'>> = {
         for (const [item, n] of Object.entries(entry.gives)) add(s, item, n);
         if (action.at !== null && entry.change) s.cells[key(action.at)] = entry.change.into[0]!;
         if (entry.reveals !== null) s.assumed.push(entry.reveals);
+        if (entry.reveals !== null && entry.spreads !== undefined) s.many = { ...s.many, [entry.reveals]: (s.many?.[entry.reveals] ?? 0) + entry.spreads };
     },
 };
 
@@ -741,7 +996,7 @@ const consume: Operator<Of<'consume'>> = {
 
 /** The blocks that come from using an item, not from being put down. */
 const madeByUse = new WeakMap<Knowledge, Set<string>>();
-function isMadeByUse(block: string, know: Knowledge): boolean {
+export function isMadeByUse(block: string, know: Knowledge): boolean {
     let made = madeByUse.get(know);
     if (!made) madeByUse.set(know, (made = new Set(know.uses.flatMap(entry => entry.change?.into ?? []))));
     return made.has(block);
@@ -858,6 +1113,7 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     mine,
     smelt,
     hunt,
+    slay,
     explore,
     prospect,
     place,
@@ -868,12 +1124,14 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     give,
     store,
     take,
+    gather,
     use,
     useOnEntity,
     consume,
     surface,
     cross,
     fill,
+    topple,
     delve,
     fight,
     flee,

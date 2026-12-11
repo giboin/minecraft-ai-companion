@@ -3,7 +3,7 @@ import * as skills from '../../agent/library/skills.js';
 import type { PlannedCell } from '../shapes.ts';
 import * as bricks from '../bricks/index.ts';
 import type { FailureCode, Position } from '../types.ts';
-import { type CompanionBot, NEIGHBOURS, held, isLiquid } from './shared.ts';
+import { type CompanionBot, NEIGHBOURS, held, isLiquid, torchWall } from './shared.ts';
 import { isDiggable } from './dig.ts';
 import { FALLS } from '../bricks/rules.ts';
 
@@ -59,6 +59,8 @@ async function stepOff(bot: CompanionBot, toDig: ReadonlySet<string>): Promise<b
 
 /** How long a falling block takes to land in the cell under it, and how many to dig out in a row. */
 const SETTLE_MS = 600;
+/** How long running water is given to dry before a cell beside it is dug. */
+const DRYING_MS = 3000;
 const MAX_REFILLS = 8;
 
 function fallsInto(bot: CompanionBot, position: Vec3Class): boolean {
@@ -77,7 +79,10 @@ export async function build(bot: CompanionBot, cells: readonly PlannedCell[]): P
         const present = bot.blockAt(position);
         if (cell.block === 'air') {
             if (!isDiggable(bot, cell)) continue;
-            const liquid = NEIGHBOURS.map(([dx, dy, dz]) => bot.blockAt(position.offset(dx, dy, dz))).find(isLiquid);
+            // Running water that nothing feeds any more (the side that let it in was just filled) dries in a moment: waited out.
+            const wet = () => NEIGHBOURS.map(([dx, dy, dz]) => bot.blockAt(position.offset(dx, dy, dz))).find(isLiquid);
+            for (let waited = 0; waited < DRYING_MS && wet() && wet()!.name === 'water' && Number(wet()!.getProperties().level ?? 0) > 0; waited += 250) await bricks.wait(bot, 250);
+            const liquid = wet();
             if (liquid) {
                 skills.log(bot, `Stopped digging: ${liquid.name} next to x:${cell.x} y:${cell.y} z:${cell.z}.`);
                 return 'hazard';
@@ -113,6 +118,16 @@ export async function build(bot: CompanionBot, cells: readonly PlannedCell[]): P
         if (held(bot, cell.with ?? cell.block) === 0) {
             skills.log(bot, `Out of ${cell.with ?? cell.block}.`);
             break;
+        }
+        // A torch with no hold named hangs on a wall beside it when there is one: a player lights a gallery from its walls.
+        const wall = cell.block === 'torch' && cell.against === undefined && cell.facing === undefined ? torchWall(bot, cell) : null;
+        if (wall) {
+            await bricks.goTo(bot, { cell, within: 3 });
+            if ((await bricks.placeBlock(bot, cell.block, cell, undefined, wall)).ok) {
+                placed++;
+                continue;
+            }
+            // Refused by the game (the wall's face out of sight): on the floor as before.
         }
         if (cell.with !== undefined || cell.facing !== undefined || cell.against !== undefined) {
             // Put down with an item of another name (seeds for wheat), or facing a given way (a gate):

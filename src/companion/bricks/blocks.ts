@@ -3,11 +3,39 @@ import type { Block } from 'prismarine-block';
 import { Vec3 } from 'vec3';
 import type { Facing } from '../room.ts';
 import { yawToFace } from './orientation.ts';
+import { pouredOwn } from './rules.ts';
 import { type BrickBot, type Cell, type Done, done, failed, REACH, sleep } from './types.ts';
 
 const vec = (cell: Cell) => new Vec3(cell.x, cell.y, cell.z);
 const FACES: readonly Vec3[] = [new Vec3(0, -1, 0), new Vec3(0, 1, 0), new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
 export const TOP = new Vec3(0, 1, 0);
+
+/** A whole cube: what a torch hangs on. A fence, a slab or a pane is solid too, and holds none on its side. */
+function wholeCube(block: Block | null): boolean {
+    const shapes = block?.shapes;
+    if (block?.boundingBox !== 'block' || !shapes || shapes.length !== 1) return false;
+    const [x0, y0, z0, x1, y1, z1] = shapes[0]!;
+    return x0 === 0 && y0 === 0 && z0 === 0 && x1 === 1 && y1 === 1 && z1 === 1;
+}
+
+const SIDEWAYS = [
+    { x: 1, z: 0 },
+    { x: -1, z: 0 },
+    { x: 0, z: 1 },
+    { x: 0, z: -1 },
+];
+
+/**
+ * The wall beside a cell a torch hangs on, the way a player lights a corridor or a room: on the wall, not under their feet.
+ * The sides in `prefer` first (a gallery's walls rather than the rock ahead, dug next). Null when no side is a whole block.
+ */
+export function torchWall(bot: BrickBot, cell: Cell, prefer: readonly { x: number; z: number }[] = []): Cell | null {
+    for (const side of [...prefer, ...SIDEWAYS]) {
+        const wall = { x: cell.x + side.x, y: cell.y, z: cell.z + side.z };
+        if (wholeCube(bot.blockAt(new Vec3(wall.x, wall.y, wall.z)))) return wall;
+    }
+    return null;
+}
 
 /** The faces as the game numbers them: below, above, north, south, west, east. */
 const FACE_OF_NUMBER: readonly Vec3[] = [new Vec3(0, -1, 0), new Vec3(0, 1, 0), new Vec3(0, 0, -1), new Vec3(0, 0, 1), new Vec3(-1, 0, 0), new Vec3(1, 0, 0)];
@@ -239,6 +267,7 @@ export async function useOnBlock(bot: BrickBot, item: string, cell: Cell, face: 
                     if (stray) await scoop(bot, stray);
                     return failed('hidden', `the ${liquid} did not land at ${into.x},${into.y},${into.z}${stray ? ` but at ${stray}` : ''}`);
                 }
+                if (liquid === 'water') pouredOwn(bot, into);
             }
             // A bucket filled is one more in the bags; none means the click met something else.
             if (filling) {
@@ -275,3 +304,47 @@ export async function activateBlock(bot: BrickBot, cell: Cell): Promise<Done> {
         return failed('refused', err instanceof Error ? err.message : String(err));
     }
 }
+
+/** The state the path-finder writes into a cell before it places there (stone). */
+const PLACEHOLDER = 1;
+
+/** How long a block put down is waited for once the game was asked: its answer may come after the placement settled. */
+const PUT_WAIT_MS = 2000;
+
+/**
+ * `then` once the cell holds a block, or never. mineflayer settles a placement on the first change it is told of at the cell,
+ * and the path-finder's own mark of it (solid, before it places) is one: the game's block may come a moment later, or never
+ * when the game refused it. Pillaring up a trunk, two placements out of three settled that way, one of them for nothing.
+ */
+export function whenPut(bot: BrickBot, at: Vec3, then: (name: string | null) => void, by: string, marked = false): void {
+    // A body with no eyes on the world (a stub) is taken at its word.
+    if (typeof bot.blockAt !== 'function') return then(null);
+    const name = () => bot.blockAt(at)?.name ?? 'air';
+    // The path-finder's placeholder, when it wrote one, is no answer of the game's.
+    const there = () => !/(^|_)air$|^water$|^lava$/.test(name()) && !(marked && bot.blockAt(at)?.stateId === PLACEHOLDER);
+    if (there()) return then(name());
+    if (typeof bot.on !== 'function') return;
+    // One placement waited for per cell and per caller: the path-finder asks again before the game answered the first, and
+    // the one block that comes is the answer to the last, not to each.
+    let waiting = pending.get(bot);
+    if (!waiting) pending.set(bot, (waiting = new Map()));
+    const key = `${by}:${at}`;
+    waiting.get(key)?.();
+    const event = `blockUpdate:${at}` as 'blockUpdate';
+    const listener = () => {
+        if (!there()) return;
+        clear();
+        then(name());
+    };
+    const clear = () => {
+        clearTimeout(timer);
+        bot.removeListener(event, listener);
+        if (waiting.get(key) === clear) waiting.delete(key);
+    };
+    const timer = setTimeout(clear, PUT_WAIT_MS);
+    waiting.set(key, clear);
+    bot.on(event, listener);
+}
+
+/** The placements each bot is waiting on, by caller and cell: how to stop waiting for each. */
+const pending = new WeakMap<BrickBot, Map<string, () => void>>();

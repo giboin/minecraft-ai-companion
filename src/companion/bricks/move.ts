@@ -47,7 +47,11 @@ function goalFor(to: Destination): InstanceType<typeof goals.Goal> {
     return new goals.GoalInvert(new goals.GoalFollow(to.awayFromEntity, to.distance));
 }
 
-export async function goTo(bot: BrickBot, to: Destination, gait: Gait = DETERMINED): Promise<Done> {
+/** The price of a move that ends with the head under water, for a gait that keeps out of it: a long walk on land is cheaper. */
+const SUBMERGED_COST = 20;
+
+/** How the path-finder may get about with this gait. */
+export function movementsFor(bot: BrickBot, gait: Gait): InstanceType<typeof Movements> {
     const movements = new Movements(bot);
     movements.canDig = gait.dig;
     if (!gait.build) {
@@ -56,15 +60,34 @@ export async function goTo(bot: BrickBot, to: Destination, gait: Gait = DETERMIN
     }
     // Dearer than land, no more: sprinting through water is not far off the pace of a walk, and a price
     // of twenty left the path-finder giving its way over open water in short stretches.
-    if (!gait.swim) movements.liquidCost = 4;
+    if (!gait.swim) {
+        movements.liquidCost = 4;
+        // Under water is another matter: breath runs out. A walk to dry ground up a mountainside swam up a waterfall,
+        // twenty blocks with the head under, and was cut short out of breath three times over. A walk that keeps out
+        // of the water goes round on land when there is a way, and holds its breath only when there is none.
+        movements.submergedCost = SUBMERGED_COST;
+    }
     if (gait.flow) {
         movements.dontCreateFlow = false;
         breakingOut.add(movements);
     }
-    bot.pathfinder.setMovements(movements);
+    return movements;
+}
+
+export async function goTo(bot: BrickBot, to: Destination, gait: Gait = DETERMINED): Promise<Done> {
+    bot.pathfinder.setMovements(movementsFor(bot, gait));
+    // A walk is in one world: carried into another (a step into a portal on the way to its edge), its cell is somewhere
+    // else there. Left going, a walk to the End portal of the overworld bridged out over the void of the End, and fell.
+    let elsewhere = false;
+    const carried = () => {
+        elsewhere = true;
+        bot.pathfinder.setGoal(null);
+    };
+    bot.once('respawn', carried);
     try {
         const goal = goalFor(to);
         await bot.pathfinder.goto(goal);
+        if (elsewhere) return failed('no_way', 'came out in another world on the way');
         // The path-finder also resolves when it found no path at all, without a step: whoever
         // asked for a walk would then act from where it stood. A place is checked on arrival.
         if ('cell' in to || 'column' in to) {
@@ -77,8 +100,11 @@ export async function goTo(bot: BrickBot, to: Destination, gait: Gait = DETERMIN
         }
         return done;
     } catch (err) {
+        if (elsewhere) return failed('no_way', 'came out in another world on the way');
         if (bot.interrupt_code) return failed('interrupted');
         return failed('no_way', err instanceof Error ? err.message : String(err));
+    } finally {
+        bot.removeListener('respawn', carried);
     }
 }
 

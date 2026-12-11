@@ -99,6 +99,8 @@ const NOTABLE_BLOCKS: readonly (readonly [label: string, blocks: readonly string
     ['crafting table', ['crafting_table']],
     ['furnace', ['furnace']],
     ['chest', ['chest']],
+    // What the dragon leaves on its portal: one in a world, and a player who sees it knows it is there for the taking.
+    ['dragon egg', ['dragon_egg']],
 ];
 
 /** What is sown and reaped. Not saplings: what they become is a tree, said as such. */
@@ -413,6 +415,8 @@ export class Companion {
             this.options.memory.saveUnreported([...this.unreported, event.report]);
             // A task that ran into something scarce: the player is about to be told, which counts as the offer.
             if (event.report.outcome === 'blocked' && event.report.reason === 'scarce') this.options.memory.offerSearch(event.report.subject.split(',')[0] ?? '');
+            // A fight that met a risk the player has to agree to: the same, for the kill.
+            if (event.report.outcome === 'blocked' && event.report.reason === 'risky' && event.report.task.type === 'kill') this.options.memory.offerRisk(event.report.task.mob);
             void this.options.history.add('system', text);
             this.offerToName();
         } else if (event.type === 'queue_empty') {
@@ -470,13 +474,14 @@ export class Companion {
                     // A message that only stops what is under way has no use for a page of the wiki.
                     const reference = read?.reading === 'stop' ? null : looked;
                     trigger = { ...trigger, ...(read ? { read } : {}), reference };
-                    const limits = read ? limitsOf(read.reading, this.executor.state().queue.length > 0) : null;
+                    const allowed = read ? limitsOf(read.reading, this.executor.state().queue.length > 0) : null;
+                    const limits = allowed && !this.options.memory.anyRiskAgreed() ? { ...allowed, noRisk: true } : allowed;
                     // Held to what was read by the schema alone: a model that is not is asked again, never trusted to hold the line.
                     const started = Date.now();
                     const turn = await unlessAborted(
                         read && limits && read.reading !== 'unclear'
                             ? this.brain.think(this.thinkInput(read.reading, reference), controller.signal, narrowTurn(this.brain.turnSchema, limits), false)
-                            : this.brain.think(this.thinkInput(undefined, reference), controller.signal, this.reportTurn(trigger)),
+                            : this.brain.think(this.thinkInput(undefined, reference), controller.signal, this.reportTurn(trigger) ?? (this.options.memory.anyRiskAgreed() ? undefined : narrowTurn(this.brain.turnSchema, { noRisk: true }))),
                         controller.signal,
                     );
                     // A newer player message arrived while generating: this answer is stale.
@@ -693,7 +698,7 @@ export class Companion {
             containers: memory,
             placeAt: place => memory.get(place),
             numbered: [...this.executor.state().queue, ...memory.aside().map(entry => entry.task)],
-            ...(typed ? {} : { searches: { agreed: item => memory.searchAgreed(item), offered: item => memory.offerSearch(item) } }),
+            ...(typed ? {} : { searches: { agreed: item => memory.searchAgreed(item), offered: item => memory.offerSearch(item) }, risks: { told: mob => memory.riskAgreed(mob) } }),
             ...(patterns ? { patterns } : {}),
         });
     }
@@ -883,6 +888,10 @@ export class Companion {
             case 'breed':
                 tasks.push({ type: 'breed', animal: first, count });
                 break;
+            case 'kill':
+                // !kill <mob> [count] [as_is] [risky]
+                tasks.push({ type: 'kill', mob: first, count, as_is: args.includes('as_is'), risky: args.includes('risky') });
+                break;
             case 'herd':
                 // !herd <animal> <count> <place>
                 tasks.push({ type: 'herd', animal: first, count, to: args[2] ?? '' });
@@ -989,7 +998,7 @@ export class Companion {
                 this.say(this.stateText().replaceAll('\n', ' '));
                 return;
             default:
-                this.say('Commands: !obtain !search !breed !herd !give !store !come !goto !mark !resume !explore !dig !build !do !stance !stop !plan !state !say !brick');
+                this.say('Commands: !obtain !search !kill !breed !herd !give !store !come !goto !mark !resume !explore !dig !build !do !stance !stop !plan !state !say !brick');
                 return;
         }
 

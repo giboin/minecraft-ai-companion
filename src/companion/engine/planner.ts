@@ -3,7 +3,7 @@
 // on a simulated copy of the state, so that what one step uses up is no longer there for
 // the next. It knows no item, no mob and no block: all of that is in the operators.
 import { type Action, AIR, type Atom, atoms, type Condition, has, held, holds, type Knowledge, type State } from './model.ts';
-import { allOperators, operatorOf } from './operators.ts';
+import { allOperators, isMadeByUse, operatorOf } from './operators.ts';
 
 export type PlanResult =
     | { readonly ok: true; readonly actions: readonly Action[] }
@@ -160,6 +160,9 @@ export function plan(goal: Condition, state: State, know: Knowledge): PlanResult
             const demand = new Map<string, { blocks: readonly string[]; count: number }>();
             for (const atom of atoms(c)) {
                 if (atom.kind !== 'block' || atom.blocks.includes(AIR) || holds(atom, sim, know)) continue;
+                // Nor what a use can make there (water poured from a bucket, over the kelp of a pond): what else the cell
+                // would take (kelp grown up into it) is no item to carry, and gathering it would be for nothing.
+                if (atom.blocks.some(block => isMadeByUse(block, know))) continue;
                 // What is to be carried is what the block is put down with: seeds for wheat, not wheat.
                 const carried = atom.blocks.map(block => know.placedWith[block] ?? block);
                 const name = carried.join('|');

@@ -7,7 +7,7 @@ import { coversOf, type Facing, fillColumns, openGroundProblem, roomCells, roomF
 import { DARK } from '../bricks/light.ts';
 import { BUILD_LIMITS, darkFloors, type Frame, orderCells, type PlannedCell, shapeCells, spaceCells, torchCells, toWorld } from '../shapes.ts';
 import { PEN_REACH } from '../livestock.ts';
-import { CROPS } from '../crops.ts';
+import { CROPS, cropKind } from '../crops.ts';
 import { BROKEN_SPAWNERS, menaceOf } from '../threats.ts';
 import { ALERT, ARMED, HORIZON, respond, type Response, type Situation } from '../defense.ts';
 import { FAR_HOPS, habitatOf, inBiome } from '../scarce.ts';
@@ -64,7 +64,7 @@ export interface EngineDeps {
 /** Shortest pause between two gestures. The action manager kills the process on faster loops. */
 const STEP_PAUSE_MS = 500;
 /** What a plan does to get things: such a plan is worked out with what is in sight. */
-const FETCHES: ReadonlySet<string> = new Set(['explore', 'prospect', 'mine', 'hunt', 'put', 'craft', 'smelt', 'collect']);
+const FETCHES: ReadonlySet<string> = new Set(['explore', 'prospect', 'mine', 'hunt', 'slay', 'put', 'craft', 'smelt', 'collect']);
 const FAILURE_PAUSE_MS = 1500;
 /** Time left to a reflex of the body (drowning, fire) to take over after it interrupted a gesture. */
 const INTERRUPTION_PAUSE_MS = 1000;
@@ -418,7 +418,16 @@ export class Engine {
         const fiery = dimension === 'the_nether' && threats.some(threat => menaceOf(threat.kind).fiery);
         const fireproof = fiery ? world.fireResistance() === 'active' : undefined;
         const cover = fiery && !fireproof ? this.coverNear() : undefined;
-        return { health: world.vitals().health, armor, weapon, ...(bow ? { bow } : {}), ...((worn.shield ?? 0) > 0 ? { shield: true } : {}), threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null, niche, ...(fireproof !== undefined ? { fireproof } : {}), ...(cover !== undefined ? { cover } : {}), ...(this.hunting.length > 0 ? { hunting: this.hunting } : {}) };
+        // The creature a kill is for is no danger to run from for as long as the task is the one under way, between two of its steps
+        // too: a reflex that cut the fight short (fire at the feet) left the dragon a monster to run from, and the bot dug in from
+        // what it came to kill. In its lair (the dragon's End) its fight owns it, and what comes with it (`escort`: the endermen),
+        // hurt or not: that fight stands back to heal itself, where a hole dug beside the perched dragon was a death.
+        const head = this.queue[0];
+        const kill = head?.type === 'kill' ? head.mob : null;
+        const lair = kill !== null && dimension === menaceOf(kill).lair;
+        const owned = lair ? [kill, ...(menaceOf(kill).escort ?? [])] : [];
+        const hunting = kill !== null && !lair && !this.hunting.includes(kill) ? [...this.hunting, kill] : this.hunting;
+        return { health: world.vitals().health, armor, weapon, ...(bow ? { bow } : {}), ...((worn.shield ?? 0) > 0 ? { shield: true } : {}), threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null, niche, ...(fireproof !== undefined ? { fireproof } : {}), ...(cover !== undefined ? { cover } : {}), ...(hunting.length > 0 ? { hunting } : {}), ...(owned.length > 0 ? { owned } : {}) };
     }
     /** The creatures the hunt under way goes after. */
     private hunting: readonly string[] = [];
@@ -433,6 +442,12 @@ export class Engine {
     private coverUntil = 0;
     private coverFound = false;
 
+    /** The task under way is a kill in its creature's lair (the dragon's End): that fight looks after the bot by itself. */
+    private inLair(): boolean {
+        const head = this.queue[0];
+        return head?.type === 'kill' && this.deps.world.whereabouts().dimension === menaceOf(head.mob).lair;
+    }
+
     /** The nearest portal known in this world, to leave by. */
     private nearestPortal(): Pos | null {
         const { world, places } = this.deps;
@@ -446,7 +461,9 @@ export class Engine {
         if (this.dugIn) return 'dug in';
         if (Date.now() < this.calmUntil) return null;
         const state = this.perceive(VITALS);
-        const broken = VITALS.find(goal => !holds(goal, state, this.know));
+        // A fight in its creature's lair eats when it can (the dragon's stands back for it): hunger cut short its walk back to heal,
+        // and the bot sat down to eat beside the perched dragon, and died there. Breath is still the engine's.
+        const broken = VITALS.find(goal => !holds(goal, state, this.know) && (goal.kind === 'breath' || !this.inLair()));
         if (broken) return broken.kind === 'breath' ? `breath ${state.air}/20` : `${broken.kind} ${state.food}/20`;
         const response = respond(this.situation());
         return response.do === 'nothing' ? null : `${response.do}${'why' in response ? `: ${response.why}` : ''}`;
@@ -590,12 +607,14 @@ export class Engine {
     private async cross(action: Extract<Action, { op: 'cross' }>): Promise<SkillOutcome> {
         const { world, places, skills } = this.deps;
         const from = world.whereabouts().dimension;
-        // The End portal is remembered on this side alone: the way back from the End is not through it.
+        // The End portal is remembered on this side alone: the way back from the End is not through it. Nor is the exit portal
+        // a way to remember: it leads to wherever the bot's spawn is, and nothing comes out of it there.
         const end = action.dimension === END_PORTAL.to;
-        places.note?.(end ? 'end_portal' : 'nether_portal', action.portal, world.whereabouts(action.portal));
+        const leaving = from === END_PORTAL.to;
+        if (!leaving) places.note?.(end ? 'end_portal' : 'nether_portal', action.portal, world.whereabouts(action.portal));
         const outcome = await skills.cross(action.portal);
         const there = world.whereabouts();
-        if (there.dimension !== from && !end) {
+        if (there.dimension !== from && !end && !leaving) {
             const arrival = world.nearestBlock(['nether_portal']);
             if (arrival) places.note?.('nether_portal', arrival, world.whereabouts(arrival));
         }
@@ -645,7 +664,8 @@ export class Engine {
         if (Date.now() < this.nextDressing) return 'calm';
         const { world, skills } = this.deps;
         const nether = () => world.whereabouts().dimension === 'the_nether';
-        const piece = nextPiece(world.inventory(), world.worn(), nether());
+        const end = () => world.whereabouts().dimension === END_PORTAL.to;
+        const piece = nextPiece(world.inventory(), world.worn(), nether(), end());
         if (!piece) {
             this.nextDressing = Date.now() + ARMING_PAUSE_MS;
             return 'calm';
@@ -653,7 +673,7 @@ export class Engine {
         const outcome = await this.gesture(run, () => skills.wear(piece.item, piece.slot), true);
         if (!outcome) return 'cancelled';
         // A piece that did not go on is not tried again at once.
-        if (nextPiece(world.inventory(), world.worn(), nether())?.item === piece.item) this.nextDressing = Date.now() + ARMING_PAUSE_MS;
+        if (nextPiece(world.inventory(), world.worn(), nether(), end())?.item === piece.item) this.nextDressing = Date.now() + ARMING_PAUSE_MS;
         await this.sleep(STEP_PAUSE_MS);
         return 'acted';
     }
@@ -690,7 +710,9 @@ export class Engine {
         }
         const destroy = broken(spawner.mob);
         console.log(`[spawner] ${destroy ? 'breaking' : 'lighting'} the ${spawner.mob ?? 'unknown'} spawner at ${key(spawner.at)}${destroy ? '' : `: ${spawner.dark} dark cell(s)`}`);
-        const outcome = await this.gesture(run, () => skills.quell(spawner.at, destroy), true);
+        // Watched, as any chore is: what comes out of the spawner while it is lit is the alarm's business. Run as urgent (unwatched),
+        // the bot kept putting torches down while two zombies killed it.
+        const outcome = await this.gesture(run, () => skills.quell(spawner.at, destroy));
         if (!outcome) return 'cancelled';
         // Out of torches is no reason to give it up: it is lit once some are carried again.
         if (outcome.code && outcome.code !== 'missing_blocks') this.leftAlone.add(key(spawner.at));
@@ -879,6 +901,8 @@ export class Engine {
                 return this.pursue({ kind: 'explored', key: this.entry(), hops: 1 }, run);
             case 'search':
                 return this.pursue(has(task.items, task.count), run, { far: true });
+            case 'kill':
+                return this.pursue({ kind: 'slain', key: this.entry(), mob: task.mob, count: task.count, ...(task.asIs ? { asIs: true } : {}), ...(task.risky ? { risky: true } : {}) }, run, { subject: task.mob.replaceAll('_', ' ') });
             case 'breed':
                 return this.breed(task, run);
             case 'herd':
@@ -1013,6 +1037,11 @@ export class Engine {
         const { world, skills } = this.deps;
         let stalls = 0;
         for (let leg = 0; leg < MAX_LEGS; leg++) {
+            // What cut the last leg short is dealt with before the next: hunger stopped the walk every two seconds, and
+            // nothing between two legs ate.
+            let urgent = await this.survive(run);
+            while (urgent === 'acted') urgent = await this.survive(run);
+            if (urgent === 'cancelled') return 'cancelled';
             const here = world.position();
             const left = Math.hypot(spot.x - here.x, spot.z - here.z);
             if (left <= ARRIVAL_DISTANCE + 2) return 'done';
@@ -1612,7 +1641,9 @@ export class Engine {
             const failed = failures.get(attempt) ?? 0;
             // Using an item on the nearest block of a kind (a bucket on lava) is gathering too: when
             // the blocks in sight cannot be reached, more are looked for, as for ore.
-            const gathers = first.op === 'mine' || first.op === 'hunt' || (first.op === 'use' && first.at === null);
+            // What works by luck (bone meal) is tried again on the block in sight, not looked for elsewhere.
+            const luck = first.op === 'use' ? this.know.uses[first.use]?.tries : undefined;
+            const gathers = first.op === 'mine' || first.op === 'hunt' || first.op === 'slay' || (first.op === 'use' && first.at === null && luck === undefined);
             // Out of sight, or in sight but out of reach twice: look somewhere else.
             if (first.op === 'explore' || first.op === 'prospect' || (gathers && failed === MAX_STEP_FAILURES - 1)) {
                 // What was not found is what this search was for, not what the plan gathers later on.
@@ -1696,7 +1727,7 @@ export class Engine {
             } else if (outcome.interrupted) {
                 await this.sleep(STEP_PAUSE_MS);
             } else {
-                if (failed + 1 >= patience) {
+                if (failed + 1 >= (luck ?? patience)) {
                     // What only holds out of the light and will not take: the game finds the spot brighter than it looked from here.
                     if (first.op === 'place' && this.know.dim[first.block]) return blocked('too_bright', subjectOf(first, options.subject, this.know), outcome.log);
                     return blocked(first.op === 'move' ? 'unreachable' : 'step_failed', subjectOf(first, options.subject, this.know), outcome.log);
@@ -1717,6 +1748,13 @@ export class Engine {
      */
     private fingerprint(goal: Condition, state: State, action: Action): string {
         const where = action.op === 'move' ? [state.at, state.players] : null;
+        // What works by luck only used up what it takes when nothing came of it: no step forward. What it brings about is what tells.
+        const luck = action.op === 'use' ? this.know.uses[action.use] : undefined;
+        if (luck?.tries !== undefined) {
+            // Nor what it brought up beside (a dandelion, when a tulip was asked for), picked up on the way: only what the goal asks.
+            const made = luck.reveals === null ? null : this.deps.world.nearestBlock([cropKind(luck.reveals)?.crop.block ?? luck.reveals]);
+            return JSON.stringify([unmet(goal, state, this.know), state.ledger, made]);
+        }
         // The cell worked on, read from the world: tilled earth is no cell of the goal, the wheat on it is.
         const cell = 'at' in action && action.at !== null ? this.deps.world.blockAt(action.at) : null;
         return JSON.stringify([state.inventory, unmet(goal, state, this.know), state.ledger, where, cell]);
@@ -1746,6 +1784,21 @@ export class Engine {
                 return skills.hunt(prey, action.item, action.count).finally(() => {
                     this.hunting = [];
                 });
+            }
+            case 'slay': {
+                // What is gone after is no danger to run from while the bot is healthy: the fight is the task.
+                this.hunting = [action.mob];
+                return skills.slay(action.mob, action.count, action.risky === true).then(
+                    outcome => {
+                        this.hunting = [];
+                        if ((outcome.killed ?? 0) > 0) this.ledger[action.key] = (this.ledger[action.key] ?? 0) + (outcome.killed ?? 0);
+                        return outcome;
+                    },
+                    (err: unknown) => {
+                        this.hunting = [];
+                        throw err;
+                    },
+                );
             }
             case 'explore':
                 return skills.explore(action.what, 'blocks');
@@ -1798,6 +1851,8 @@ export class Engine {
                 return skills.store(action.item, action.count, action.at);
             case 'take':
                 return skills.take(action.item, action.count, action.at);
+            case 'gather':
+                return skills.gather(action.item, action.count);
             case 'use': {
                 const entry = this.know.uses[action.use];
                 if (!entry) return Promise.resolve({ interrupted: false, log: '' });
@@ -1822,7 +1877,15 @@ export class Engine {
             case 'cross':
                 return this.cross(action);
             case 'fill':
-                return skills.fillFrame(action.at);
+                return skills.fillFrame(action.at).then(outcome => {
+                    // A portal opened is remembered as one gone through is: a bot that fills it and then has to go back up for
+                    // something counted its twelve frames as empty again once the stronghold was out of sight.
+                    const opened = endPortalOf(this.deps.world.endFrames(FRAME_RANGE), END_PORTAL.frames);
+                    if (opened && opened.missing === 0) this.deps.places.note?.('end_portal', opened.at, this.deps.world.whereabouts(opened.at));
+                    return outcome;
+                });
+            case 'topple':
+                return skills.topple(action.block, action.onto);
             case 'delve':
                 // Walked by the loop of the work itself (see delve): never a single gesture.
                 return Promise.resolve({ interrupted: false, log: '' });

@@ -247,7 +247,7 @@ test('the model may send take, and a pattern may not', () => {
     // What may be taken out of chests is the player's word: a pattern has no such step, nor one that changes the rules.
     const steps = (step: object) => checkPattern({ format: 1, name: 'raid', doc: 'Empties a chest.', steps: [step] }, { data }).map(problem => `${problem.path}: ${problem.message}`);
     for (const step of [{ type: 'take', item: 'diamond', count: 3, place: 'home' }, { type: 'reserve', item: 'diamond', place: null, allowed: true }]) {
-        assert.deepEqual(steps(step), [`/steps/0/type: "${step.type}" is not a kind of step; it is one of: obtain, give, store, come, goto, mark, locate, explore, search, breed, herd, build, do, dig, structure, script`]);
+        assert.deepEqual(steps(step), [`/steps/0/type: "${step.type}" is not a kind of step; it is one of: obtain, give, store, come, goto, mark, locate, explore, search, breed, kill, herd, build, do, dig, structure, script`]);
     }
 });
 

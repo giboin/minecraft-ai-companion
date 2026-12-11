@@ -1,10 +1,10 @@
 import type { Entity } from 'prismarine-entity';
 import { type Vec3, Vec3 as Vec3Class } from 'vec3';
 import * as skills from '../../agent/library/skills.js';
-import { type Crop, SIDES } from '../crops.ts';
+import { type Crop, footSide, ofPlant, SIDES, sownBack } from '../crops.ts';
 import * as bricks from '../bricks/index.ts';
 import type { FailureCode, ItemName, MobName, Position } from '../types.ts';
-import { type CompanionBot, SCAN_RANGE, cropsAt, held } from './shared.ts';
+import { type CompanionBot, SCAN_RANGE, cropsAt, held, markUnreachable } from './shared.ts';
 import { walk } from './sail.ts';
 import { HUNT_RANGE } from './hunt.ts';
 import { PEN_BLOCK, several } from '../livestock.ts';
@@ -24,11 +24,14 @@ export async function harvest(bot: CompanionBot, crop: Crop, count: number): Pro
     let reaped = 0;
     let failures = 0;
     while (held(bot, crop.gives) - start < count && failures < MAX_HARVEST_FAILURES && !bot.interrupt_code) {
-        const position = cropsAt(bot, crop, 'ripe', SCAN_RANGE).find(found => !skipped.has(found.toString()));
-        if (!position) break;
+        const found = cropsAt(bot, crop, 'ripe', SCAN_RANGE).find(found => !skipped.has(found.toString()));
+        if (!found) break;
+        const position = lowestCut(bot, crop, found);
         const cell = { x: position.x, y: position.y, z: position.z };
-        // Walking only: nothing is broken or built on the way to a field, and its earth is walked round when it can be.
-        await walk(bot, { cell, within: 3 }, bricks.LIGHT_FOOTED);
+        // Walking first: nothing is broken or built on the way to a field, and its earth is walked round when it can be.
+        // A plant out of reach on foot (a fungus up a cliff) is climbed to, as a player would: the rules keep fields whole.
+        const onFoot = await walk(bot, { cell, within: 3 }, bricks.LIGHT_FOOTED);
+        if (!onFoot.ok && !bot.interrupt_code) await walk(bot, { cell, within: 3 });
         if (bot.interrupt_code) break;
         // What is picked by hand is picked: the plant stays, and bears again.
         if (crop.picked) {
@@ -48,6 +51,7 @@ export async function harvest(bot: CompanionBot, crop: Crop, count: number): Pro
         const broken = await bricks.breakBlock(bot, cell);
         if (!broken.ok) {
             skipped.add(position.toString());
+            if (broken.why === 'out_of_reach') markUnreachable(bot, found);
             failures++;
             skills.log(bot, `Could not harvest the ${crop.block} at x:${cell.x} y:${cell.y} z:${cell.z}: ${broken.why} ${broken.detail}`);
             continue;
@@ -65,10 +69,25 @@ export async function harvest(bot: CompanionBot, crop: Crop, count: number): Pro
         // What hangs on a side goes back against its hold.
         const hold = SIDES.map(([dx, dz]) => ({ x: cell.x + dx, y: cell.y, z: cell.z + dz })).find(side => crop.beside?.includes(bricks.blockAt(bot, side) ?? ''));
         const takes = hold !== undefined || (ground !== null && crop.ground.includes(ground));
-        if (takes && bricks.blockAt(bot, cell) === 'air' && held(bot, crop.seed) > 0) await bricks.placeBlock(bot, crop.seed, cell, undefined, hold);
+        if (takes && sownBack(crop) && bricks.blockAt(bot, cell) === 'air' && held(bot, crop.seed) > 0) await bricks.placeBlock(bot, crop.seed, cell, undefined, hold);
     }
     const left = cropsAt(bot, crop, 'growing', SCAN_RANGE).length;
     skills.log(bot, `Harvested ${reaped} ${crop.block}, got ${held(bot, crop.gives) - start} ${crop.gives}. ${left} still growing.`);
+}
+
+/**
+ * Where a stack is cut: right above its foot, whatever block of it was seen. What stands on the cut
+ * comes down with it (what hangs under it, for a vine growing down), as a player takes a whole
+ * cane or a whole length of kelp in one stroke instead of block by block from the top.
+ */
+function lowestCut(bot: CompanionBot, crop: Crop, from: Vec3): Vec3 {
+    if (crop.ripe !== 'stacked') return from;
+    const step = footSide(crop);
+    const named = (at: Vec3) => bot.blockAt(at)?.name;
+    let at = from;
+    // One more toward the foot as long as that one is also cut, that is, stands on the plant itself.
+    for (let next = at.offset(0, step, 0); ofPlant(crop, named(next)) && ofPlant(crop, named(next.offset(0, step, 0))); next = next.offset(0, step, 0)) at = next;
+    return at;
 }
 
 // ---- livestock ---------------------------------------------------------------------

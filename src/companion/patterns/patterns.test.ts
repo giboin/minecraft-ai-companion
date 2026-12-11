@@ -148,7 +148,7 @@ test('a file that is not shaped as a pattern is not there for the others to call
 
 test('a choice parameter: a name from a list, written "=param" where a block goes', () => {
     const field = known('field');
-    assert.match(catalogue(library.patterns)[1] ?? '', /^field \(crop one of wheat\|carrots\|potatoes\|beetroots\|melons\|pumpkins\|sugar_cane\|cocoa\|bamboo\|cactus\|sweet_berries\|sapling\|brown_mushroom\|red_mushroom\|glow_berries\|nether_wart, default wheat; width 2-15, default 5; length 2-15, default 5; irrigate true\|false, default true\): /);
+    assert.match(catalogue(library.patterns)[1] ?? '', /^field \(crop one of wheat\|carrots\|potatoes\|beetroots\|melons\|pumpkins\|sugar_cane\|cocoa\|bamboo\|cactus\|sweet_berries\|sapling\|brown_mushroom\|red_mushroom\|glow_berries\|nether_wart\|crimson_fungus\|warped_fungus\|twisting_vines\|weeping_vines\|chorus_flower\|pitcher_plants\|torchflowers\|kelp, default wheat; width 2-15, default 5; length 2-15, default 5; irrigate true\|false, default true\): /);
     const crops = (args: Record<string, number | string | boolean | null>) => {
         const expansion = call(field, args);
         if (!expansion.ok) return expansion.errors.map(error => error.message);
@@ -158,7 +158,7 @@ test('a choice parameter: a name from a list, written "=param" where a block goe
     assert.deepEqual(crops({}), ['wheat {"kind":"floor","width":5,"length":5}']);
     // Said the way a player says it.
     assert.deepEqual(crops({ crop: 'Carrots', width: 3 }), ['carrots {"kind":"floor","width":3,"length":5}']);
-    assert.deepEqual(crops({ crop: 'kelp' }), ['"crop" of "field" is one of wheat, carrots, potatoes, beetroots, melons, pumpkins, sugar_cane, cocoa, bamboo, cactus, sweet_berries, sapling, brown_mushroom, red_mushroom, glow_berries, nether_wart, not "kelp".']);
+    assert.deepEqual(crops({ crop: 'rice' }), ['"crop" of "field" is one of wheat, carrots, potatoes, beetroots, melons, pumpkins, sugar_cane, cocoa, bamboo, cactus, sweet_berries, sapling, brown_mushroom, red_mushroom, glow_berries, nether_wart, crimson_fungus, warped_fungus, twisting_vines, weeping_vines, chorus_flower, pitcher_plants, torchflowers, kelp, not "rice".']);
     assert.deepEqual(crops({ width: 'wide' }), ['"width" of "field" is a number from 2 to 15, not "wide".']);
 
     // The checker: the default is a choice, a choice is something of the game, a choice is not a number.
@@ -166,7 +166,7 @@ test('a choice parameter: a name from a list, written "=param" where a block goe
     const withCrop = (params: object, block = '=crop') => messages({ ...field, exampleArgs: undefined, params, structures: { field: { boxes: [{ block, from: [0, 0, 0], to: [2, 0, 2] }] } }, steps: [{ type: 'structure', name: 'field' }] });
     assert.deepEqual(withCrop({ crop: { ...crop, default: 'melon' } }), ['/params/crop/default: "melon" is not one of the choices (wheat, carrots)']);
     // What the example is shown with is checked like the arguments of a call.
-    assert.deepEqual(messages({ ...field, exampleArgs: { crop: 'kelp', width: 5 } }), ['/exampleArgs: "crop" of "field" is one of wheat, carrots, potatoes, beetroots, melons, pumpkins, sugar_cane, cocoa, bamboo, cactus, sweet_berries, sapling, brown_mushroom, red_mushroom, glow_berries, nether_wart, not "kelp".']);
+    assert.deepEqual(messages({ ...field, exampleArgs: { crop: 'rice', width: 5 } }), ['/exampleArgs: "crop" of "field" is one of wheat, carrots, potatoes, beetroots, melons, pumpkins, sugar_cane, cocoa, bamboo, cactus, sweet_berries, sapling, brown_mushroom, red_mushroom, glow_berries, nether_wart, crimson_fungus, warped_fungus, twisting_vines, weeping_vines, chorus_flower, pitcher_plants, torchflowers, kelp, not "rice".']);
     assert.match(withCrop({ crop: { ...crop, choices: ['wheat', 'carots'] } })[0] ?? '', /^\/params\/crop\/choices\/1: "carots" is neither a block, an item nor an animal that is kept\. Closest names: carrot/);
     assert.equal(withCrop({ crop }, '=kind')[0], '/structures/field/boxes/0/block: "=kind" names no choice parameter: a block is written as its name, or "=param" for a parameter with "choices"');
     assert.match(messages({ ...field, steps: [{ type: 'obtain', item: 'torch', count: '=crop + 1' }] })[0] ?? '', /"crop" is a choice \(here "wheat"\), not a number/);
@@ -175,7 +175,7 @@ test('a choice parameter: a name from a list, written "=param" where a block goe
     const schema = turnSchemaFor(library.patterns.values());
     const turn = (args: object) => parseAs(schema, JSON.stringify({ queue: 'replace', tasks: [{ type: 'do', pattern: 'field', args, at: null, direction: null, site: null, terrain: null }], stance: 'keep', remember: [], reply: '' }));
     assert.equal(turn({ crop: 'potatoes', width: null, length: 7, irrigate: null }).ok, true);
-    assert.equal(turn({ crop: 'kelp', width: null, length: null, irrigate: null }).ok, false);
+    assert.equal(turn({ crop: 'rice', width: null, length: null, irrigate: null }).ok, false);
     assert.equal(turn({ crop: 5, width: null, length: null, irrigate: null }).ok, false);
 });
 
@@ -258,7 +258,7 @@ test('the checker says where and what', () => {
     const coop = known('pen');
     const pen = { type: 'structure', name: 'pen' };
     // A step is a task of a turn: same kinds, same fields, same messages.
-    assert.match(messages({ ...coop, steps: [pen, { type: 'dance' }] })[0] ?? '', /^\/steps\/1\/type: "dance" is not a kind of step; it is one of: obtain, give, store, come, goto, mark, locate, explore, search, breed, herd, build, do, dig, structure, script$/);
+    assert.match(messages({ ...coop, steps: [pen, { type: 'dance' }] })[0] ?? '', /^\/steps\/1\/type: "dance" is not a kind of step; it is one of: obtain, give, store, come, goto, mark, locate, explore, search, breed, kill, herd, build, do, dig, structure, script$/);
     assert.match(messages({ ...coop, steps: [pen, { type: 'obtain', item: 'wheat_seeds', amount: 4 }] })[0] ?? '', /^\/steps\/1\/amount: Unexpected property \(a "obtain" has exactly these fields: type, item, count\)$/);
     assert.match(messages({ ...coop, steps: [pen, { type: 'obtain', item: 'wheat_seeds', count: 'four' }] })[0] ?? '', /^\/steps\/1\/count: /);
     assert.match(messages({ ...coop, steps: [pen, { type: 'obtain', item: 'weat_seeds' }] })[0] ?? '', /^\/steps\/1: "weat_seeds" is not an item\. Closest names: wheat_seeds/);

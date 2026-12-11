@@ -6,20 +6,35 @@
 // ask (the builder steps aside before digging where it stands). When it does not, the
 // refusal comes back as a failure with the name of the rule, never as a silent retry.
 import type { Block } from 'prismarine-block';
-import { type Crop, CROPS, cropOfBlock, inAField, stageOf } from '../crops.ts';
+import type { Entity } from 'prismarine-entity';
+import { isLeftAlone } from '../threats.ts';
+import { isAngry } from './anger.ts';
+import { type Crop, CROPS, cropOfBlock, footSide, inAField, ofPlant, sownBack, stageOf } from '../crops.ts';
 import { BREEDERS_KEPT, LIVESTOCK, PEN_BLOCK, PEN_REACH, several } from '../livestock.ts';
 import { Vec3 } from 'vec3';
 import { FIRE_REACH } from '../fire.ts';
+import { BED_POWER, blastOn } from './blast.ts';
+import { torchWall, whenPut } from './blocks.ts';
 import { type Act, addRule, hasPermit, type Movements, type Rule } from './hands.ts';
 import { DARK, lightAround, skyAround } from './light.ts';
 import { isYoung, runningWater } from './senses.ts';
-import { type CellView, cutsWayBack, MAX_DROP, stepBeside } from './wayback.ts';
+import { type CellView, cutsWayBack, MAX_DROP, stepBeside, TREE } from './wayback.ts';
 import type { BrickBot } from './types.ts';
 
 const UP = new Vec3(0, 1, 0);
 const SIDES: readonly Vec3[] = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
 
-const nameAt = (bot: BrickBot, at: Vec3): string | null => bot.blockAt(at)?.name ?? null;
+/**
+ * The name of the block in a cell, null where the world is not loaded. Read off its state, not by making a `Block` of it
+ * (with its block entity and its biome): the path-finder asks the rules about every cell round every step it weighs, and
+ * in the Nether, where lava is looked for round each, that made one search hold the process up for minutes.
+ */
+const nameAt = (bot: BrickBot, at: Vec3): string | null => {
+    const world = bot.world as Partial<typeof bot.world> | undefined;
+    if (!world?.getColumnAt || !world.getBlockStateId || !bot.registry.blocksByStateId) return bot.blockAt(at)?.name ?? null;
+    if (!world.getColumnAt(at)) return null;
+    return bot.registry.blocksByStateId[world.getBlockStateId(at)]?.name ?? null;
+};
 /** The cell the feet are in. */
 const feetOf = (bot: BrickBot): Vec3 => new Vec3(Math.floor(bot.entity.position.x), Math.floor(bot.entity.position.y + 0.01), Math.floor(bot.entity.position.z));
 /** The block that carries the bot: the one under the middle of it. Half a block (a slab) counts. */
@@ -72,7 +87,10 @@ export const footing: Rule = {
         // beside it on any side; and what is under it has to be solid, so that the fall is one block.
         const below = bot.blockAt(block.position.offset(0, -1, 0));
         const alone = SIDES.every(way => bot.blockAt(block.position.plus(way))?.boundingBox !== 'block');
-        if (below?.boundingBox === 'block' && same(block.position, groundOf(bot)) && (alone || ownOf(bot).has(keyOf(block.position)))) return null;
+        if (below?.boundingBox === 'block' && same(block.position, groundOf(bot)) && (alone || ownOf(bot).has(keyOf(block.position)) || TREE.test(block.name))) return null;
+        // Coming down one's own column whose foot is gone (the dragon flies through blocks): what is under it is known, and the
+        // descent has weighed the fall (compositions/pillar.ts).
+        if (hasPermit(bot, DESCENT) && same(block.position, groundOf(bot)) && ownOf(bot).has(keyOf(block.position))) return null;
         return same(block.position, groundOf(bot)) ? `I am standing on that ${block.name}` : null;
     },
     // Told to the path-finder too: going straight down by digging out the block underfoot is
@@ -85,11 +103,51 @@ export const footing: Rule = {
         const getMoveDown = movements.getMoveDown.bind(movements);
         movements.getMoveDown = (node, neighbors) => {
             // A node is a position as far as the path-finder's own lookups go.
-            if (!hasPermit(bot, BURROW) && movements.getBlock(node as unknown as Vec3, 0, -1, 0).physical) return;
+            const floor = movements.getBlock(node as unknown as Vec3, 0, -1, 0);
+            const crown = TREE.test(floor.name ?? '') && movements.getBlock(node as unknown as Vec3, 0, -2, 0).physical;
+            if (!hasPermit(bot, BURROW) && floor.physical && !crown) return;
             getMoveDown(node, neighbors);
         };
     },
 };
+
+/**
+ * Never dig out a floor over a drop: a block walked on, with nothing under it for more than a fall the bot survives. Beside
+ * the feet it is where the next step lands; the path-finder broke one such to come down a slope of the Nether, the nylium
+ * over a cavern, and the bot fell forty blocks into its lava. Told to the path-finder for every block, refused by the hands
+ * within a step of the feet (what lies further off is mined from where the bot stands, and does not take it down).
+ */
+export const chasm: Rule = {
+    name: 'chasm',
+    before(bot, act) {
+        const block = dig(act);
+        if (!block || hasPermit(bot, BURROW) || hasPermit(bot, DESCENT)) return null;
+        const feet = feetOf(bot);
+        const { x, y, z } = block.position;
+        if (Math.max(Math.abs(x - feet.x), Math.abs(z - feet.z)) > 1 || y >= feet.y || y < feet.y - 2) return null;
+        return overChasm(bot, block.position) ? `that ${block.name} is a floor over a drop` : null;
+    },
+    movements(bot, movements) {
+        const costs = movements.exclusionAreasBreak as unknown as StepCost[];
+        if (!Array.isArray(costs) || keptOverChasms.has(movements)) return;
+        keptOverChasms.add(movements);
+        costs.push(block => (block?.position && overChasm(bot, block.position) ? NEVER : 0));
+    },
+};
+
+const keptOverChasms = new WeakSet<object>();
+
+/** Whether the block in a cell is a floor (open above) with an open fall under it deeper than the bot survives. */
+function overChasm(bot: BrickBot, at: Vec3): boolean {
+    const solid = (p: Vec3) => {
+        const name = nameAt(bot, p);
+        // What is not loaded is no floor to count on.
+        return name !== null && bot.registry.blocksByName[name]?.boundingBox === 'block';
+    };
+    if (!solid(at) || solid(at.offset(0, 1, 0))) return false;
+    for (let depth = 1; depth <= MAX_DROP + 2; depth++) if (solid(at.offset(0, -depth, 0))) return false;
+    return true;
+}
 
 /**
  * Never let lava in: a block with lava above, beside or under it is left alone, unless water
@@ -141,8 +199,14 @@ export const caveIn: Rule = {
 /** The world as the walk back up reads it: the blocks the bot sees now. */
 const cellsOf = (bot: BrickBot): CellView => (x, y, z) => bot.blockAt(new Vec3(x, y, z));
 
-/** Who may dig a way away: one digging in to hide (the hole is meant to be shut), a shape the player asked for (its stairs, if any, are its own). */
-const freeToCut = (bot: BrickBot): boolean => hasPermit(bot, BURROW) || hasPermit(bot, CLEARING);
+/** Coming down a column of one's own blocks, block by block: the ways it cuts are those the column itself made (compositions/pillar.ts). */
+export const DESCENT = 'descent';
+
+/**
+ * Who may dig a way away: one digging in to hide (the hole is meant to be shut), a shape the player asked for (its stairs, if any,
+ * are its own), one coming down its own column.
+ */
+const freeToCut = (bot: BrickBot): boolean => hasPermit(bot, BURROW) || hasPermit(bot, CLEARING) || hasPermit(bot, DESCENT);
 
 /**
  * Why digging this block would take the way back up away, in the words of the `way back` rule; null when it would not.
@@ -224,6 +288,12 @@ export function keepOwnBlocks(bot: BrickBot, store: OwnStore): void {
     ownStores.set(bot, store);
 }
 
+/** Water the bot poured itself is its own too, like a block it put down: the water of a pond it is making. */
+export function pouredOwn(bot: BrickBot, at: Vec3): void {
+    ownOf(bot).add(keyOf(at));
+    saveOwn(bot);
+}
+
 /** The cells of the blocks the bot put down itself, as "x,y,z". */
 export const ownBlocksOf = (bot: BrickBot): ReadonlySet<string> => ownOf(bot);
 
@@ -239,9 +309,21 @@ export const belongings: Rule = {
     },
     after(bot, act) {
         // What the bot puts down is its own, to take back later; what it breaks is nobody's any more.
-        if (act.kind === 'place') ownOf(bot).add(keyOf(act.against.position.plus(act.face)));
-        if (act.kind === 'dig' && !ownOf(bot).delete(keyOf(act.block.position))) return;
-        if (act.kind === 'place' || act.kind === 'dig') saveOwn(bot);
+        // Once it is there (see `whenPut`): a placement the game refused is no block of the bot's.
+        if (act.kind === 'place') {
+            const put = act.against.position.plus(act.face);
+            whenPut(
+                bot,
+                put,
+                () => {
+                    ownOf(bot).add(keyOf(put));
+                    saveOwn(bot);
+                },
+                'belongings',
+                act.marked,
+            );
+        }
+        if (act.kind === 'dig' && ownOf(bot).delete(keyOf(act.block.position))) saveOwn(bot);
     },
 };
 
@@ -299,6 +381,51 @@ export const allies: Rule = {
     },
 };
 
+/** What a sweep touches: the living (the game data files some under animals, a type the typings do not know). */
+const CREATURES: ReadonlySet<string> = new Set(['mob', 'hostile', 'animal', 'player']);
+/** How far a sword's sweep reaches round what it strikes, across and up or down, and from the striker: the game's own measures. */
+const SWEEP = { across: 1, up: 0.25, from: 3 } as const;
+
+/**
+ * Who a full blow of a sword sweeps besides the one it strikes, when the striker stands on the ground and does not run: every
+ * creature in the box of the one struck, widened a block across and a quarter up and down, within three blocks of the striker.
+ */
+export function sweptBy(bot: BrickBot, target: SweepTarget, held = bot.heldItem?.name): Entity[] {
+    if (!held?.endsWith('_sword') || !bot.entity.onGround || bot.getControlState('sprint')) return [];
+    const half = (target.width ?? 0.6) / 2 + SWEEP.across;
+    const bottom = target.position.y - SWEEP.up;
+    const top = target.position.y + (target.height ?? 1.8) + SWEEP.up;
+    return (Object.values(bot.entities) as Entity[]).filter(entity => {
+        if (entity === bot.entity || entity.id === target.id || !CREATURES.has(entity.type as string)) return false;
+        const { x, y, z } = entity.position;
+        const w = (entity.width ?? 0.6) / 2;
+        const inBox = x + w >= target.position.x - half && x - w <= target.position.x + half && z + w >= target.position.z - half && z - w <= target.position.z + half && y + (entity.height ?? 1.8) >= bottom && y <= top;
+        return inBox && entity.position.distanceTo(bot.entity.position) < SWEEP.from;
+    });
+}
+
+/**
+ * A sword's sweep is never let catch what must not be struck: an ally, a player, or a neutral creature still calm (an enderman by
+ * the dragon's head: struck once, it is one more enemy, and the End is full of them). A blow from a jump does not sweep: the
+ * fights strike that way then (`leap`, compositions/shared.ts).
+ */
+type SweepTarget = { readonly id: number; readonly position: Vec3; readonly width?: number; readonly height?: number };
+
+/** What a blow with `held` would sweep that must not be struck: a player, an ally, a calm neutral creature. */
+export function sweepsWrongly(bot: BrickBot, target: SweepTarget, held = bot.heldItem?.name): Entity | undefined {
+    return sweptBy(bot, target, held).find(entity => entity.type === 'player' || (entity.name !== undefined && (ALLIES.has(entity.name) || (isLeftAlone(entity.name) && !isAngry(entity)))));
+}
+
+export const sweep: Rule = {
+    name: 'sweep',
+    before(bot, act) {
+        if (act.kind !== 'attack') return null;
+        const caught = sweepsWrongly(bot, act.entity);
+        if (!caught) return null;
+        return `the sweep of the sword would catch ${caught.type === 'player' ? (caught.username ?? 'a player') : `a calm ${caught.name}`}`;
+    },
+};
+
 /** A young animal: it gives nothing, and it is what the herd grows from. */
 
 /** Is this animal kept in a pen, as opposed to met in the wild? A fence, a gate or a wall close to it says so. */
@@ -348,16 +475,34 @@ export const hazard: Rule = {
     },
 };
 
+/** Health a bed's blast must leave the bot at least: the blast also sets fire about. */
+const BLAST_SPARE = 6;
+const STEP: Readonly<Record<string, readonly [number, number]>> = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
+
+/** The cell of a bed's head, where it blows up from: the half that is clicked may be the foot. */
+function bedHead(block: Block): Vec3 {
+    const properties = block.getProperties?.() ?? {};
+    const [dx, dz] = STEP[String(properties.facing)] ?? [0, 0];
+    return properties.part === 'foot' ? block.position.offset(dx, 0, dz) : block.position;
+}
+
 /**
  * What does not work, or kills, in the other worlds: a bed blows up where there is no night to sleep
  * through (the nether and the end), and water poured in the nether only boils away, bucket wasted.
+ * A bed is set off there all the same when its blast leaves the bot standing, by the game's own
+ * reckoning (blast.ts: the distance, the blocks between, the armor worn): a weapon, then.
  */
 export const elsewhere: Rule = {
     name: 'elsewhere',
     before(bot, act) {
         const dimension = String(bot.game?.dimension ?? 'overworld').replace(/^minecraft:/, '');
         if (dimension === 'overworld') return null;
-        if (act.kind === 'activate' && act.block.name.endsWith('_bed')) return `a bed blows up in ${dimension.replaceAll('_', ' ')}`;
+        if (act.kind === 'activate' && act.block.name.endsWith('_bed')) {
+            const head = bedHead(act.block);
+            const harm = blastOn(bot, head.offset(0.5, 0.5, 0.5), BED_POWER, bot.entity.position, [head, act.block.position]);
+            if (bot.health - harm >= BLAST_SPARE) return null;
+            return `a bed blows up in ${dimension.replaceAll('_', ' ')}: from here its blast would take ${Math.round(harm)} of my ${Math.round(bot.health)} health`;
+        }
         const poured = (act.kind === 'place' || act.kind === 'activate' || act.kind === 'use') && bot.heldItem?.name === 'water_bucket';
         return poured && dimension === 'the_nether' ? 'water boils away in the nether' : null;
     },
@@ -374,7 +519,7 @@ const ageOf = (block: Block): number | null => {
     return typeof age === 'number' ? age : typeof age === 'string' ? Number(age) : null;
 };
 const ripe = (bot: BrickBot, crop: Crop, block: Block): boolean =>
-    stageOf(crop, { age: ageOf(block), onItsOwnKind: nameAt(bot, block.position.offset(0, -1, 0)) === crop.block, berries: String(block.getProperties?.().berries) === 'true' }) === 'ripe';
+    stageOf(crop, { age: ageOf(block), onItsOwnKind: ofPlant(crop, nameAt(bot, block.position.offset(0, footSide(crop), 0))), berries: String(block.getProperties?.().berries) === 'true' }) === 'ripe';
 /** What a pumpkin or a melon grows from: the fruit is taken, the stem never. */
 const STEM = /^(attached_)?(pumpkin|melon)_stem$/;
 
@@ -383,13 +528,27 @@ export const unripe: Rule = {
     name: 'unripe',
     before(bot, act) {
         const block = dig(act);
-        const crop = block ? cropOfBlock(block.name) : undefined;
-        if (!block || hasPermit(bot, CLEARING)) return null;
-        if (STEM.test(block.name)) return `that ${block.name} is what the fruit grows from`;
-        if (!crop || ripe(bot, crop, block)) return null;
-        return crop.ripe === 'stacked' ? `that is the foot of the ${crop.block}, it grows back from it` : `that ${crop.block} is still growing`;
+        return block ? growing(bot, block) : null;
+    },
+    // Told to the path-finder too: it went for the foot of vines in its way, refused again and again.
+    movements(bot, movements) {
+        const costs = movements.exclusionAreasBreak as unknown as StepCost[];
+        if (!Array.isArray(costs) || keptGrowing.has(movements)) return;
+        keptGrowing.add(movements);
+        costs.push(block => (block?.position && growing(bot, block as unknown as Block) !== null ? NEVER : 0));
     },
 };
+
+const keptGrowing = new WeakSet<object>();
+
+/** Why a block is left to grow, null when it may be broken. */
+function growing(bot: BrickBot, block: Block): string | null {
+    const crop = cropOfBlock(block.name);
+    if (hasPermit(bot, CLEARING)) return null;
+    if (STEM.test(block.name)) return `that ${block.name} is what the fruit grows from`;
+    if (!crop || ripe(bot, crop, block)) return null;
+    return crop.ripe === 'stacked' ? `that is the foot of the ${crop.block}, it grows back from it` : `that ${crop.block} is still growing`;
+}
 
 /**
  * What keeps animals in (a fence, a wall, a gate) is not broken on the way somewhere: a path-finder
@@ -468,6 +627,7 @@ export const replant: Rule = {
         const block = dig(act);
         const crop = block ? cropOfBlock(block.name) : undefined;
         if (!block || !crop || hasPermit(bot, CLEARING)) return;
+        if (!sownBack(crop)) return;
         if (nameAt(bot, block.position) !== 'air') return;
         // Back on its ground, or, for what hangs on a side, against its hold.
         const ground = bot.blockAt(block.position.offset(0, -1, 0));
@@ -483,15 +643,20 @@ export const replant: Rule = {
     },
 };
 
-/** Nothing is put down in a field but what is sown there: a crafting table on tilled earth spoils the row. */
+/** Nothing is put down in a field but what is sown there: a crafting table on tilled earth spoils the row, a bridge across a pond fills it in. */
 export const field: Rule = {
     name: 'field',
     before(bot, act) {
+        const dug = dig(act);
+        if (dug) {
+            const plant = holdsUp(bot, dug.position);
+            return plant && !hasPermit(bot, CLEARING) ? `that ${dug.name} holds up the ${plant} I sowed` : null;
+        }
         if (act.kind !== 'place') return null;
         const held = bot.heldItem?.name;
         const target = act.against.position.plus(act.face);
         const ground = nameAt(bot, target.offset(0, -1, 0));
-        if (held !== undefined && fieldWater(bot, target)) return `that water keeps a field moist, no place for ${held}`;
+        if (held !== undefined && !SOWN_IN_WATER_FROM.has(held) && fieldWater(bot, target)) return `that water keeps a field moist, no place for ${held}`;
         if (held === undefined || !inAField(nameAt(bot, target), ground)) return null;
         const sows = CROPS.some(crop => crop.seed === held && ground !== null && crop.ground.includes(ground));
         return sows ? null : `that is a field, no place for ${held}`;
@@ -503,8 +668,29 @@ export const field: Rule = {
             const id = bot.registry.blocksByName[name]?.id;
             if (id !== undefined) movements.blocksCantBreak.add(id);
         }
+        // Nor the ground under what was sown (the floor of a pond, under its kelp): the plant would come off with it.
+        const costs = movements.exclusionAreasBreak as unknown as StepCost[];
+        if (!Array.isArray(costs) || keptGrounds.has(movements)) return;
+        keptGrounds.add(movements);
+        costs.push(block => (block && holdsUp(bot, (block as unknown as Block).position) ? NEVER : 0));
     },
 };
+
+/** The rules of movement already told about the ground of what was sown. */
+const keptGrounds = new WeakSet<object>();
+
+/**
+ * The plant the bot sowed itself that the block at `at` holds up, by name: on top of it, or under it for what hangs (weeping
+ * vines). Wild plants are not the bot's to keep: the sea's kelp does not stop it from digging the sea floor.
+ */
+function holdsUp(bot: BrickBot, at: Vec3): string | null {
+    const own = ownOf(bot);
+    for (const crop of CROPS) {
+        const plant = at.offset(0, -footSide(crop), 0);
+        if (own.has(keyOf(plant)) && ofPlant(crop, nameAt(bot, plant))) return nameAt(bot, plant);
+    }
+    return null;
+}
 
 /**
  * How much longer a way has to be before it is taken rather than one across tilled earth.
@@ -521,6 +707,13 @@ type StepCost = Movements['exclusionAreasStep'][number];
 /** Declared as a one-element tuple by the library, used as a list by it and here. */
 const stepCosts = (movements: Movements): StepCost[] => movements.exclusionAreasStep;
 
+/** What is sown in water (kelp), and what it grows into. */
+const SOWN_IN_WATER_FROM = new Set(CROPS.filter(crop => crop.plot === 'pond').map(crop => crop.seed));
+const SOWN_IN_WATER = new Set(CROPS.filter(crop => crop.plot === 'pond').flatMap(crop => [crop.block, ...(crop.sprout ? [crop.sprout] : [])]));
+
+/** How far water poured on level ground runs: the reach of a pond's water from what the bot put in it. */
+const POND_RUN = 7;
+
 /** How far water keeps tilled earth moist, across. */
 const WATER_REACH = 4;
 
@@ -528,7 +721,7 @@ const WATER_REACH = 4;
  * Water with tilled earth within its reach: what keeps a field moist. Not only the earth right
  * beside it, which may not be tilled yet while the rest of the field is.
  */
-const fieldWater = (bot: BrickBot, at: Vec3): boolean => {
+export const fieldWater = (bot: BrickBot, at: Vec3): boolean => {
     const memory = fieldMemoryOf(bot);
     const key = `${at.x},${at.y},${at.z}`;
     const known = memory.cells.get(key);
@@ -538,6 +731,16 @@ const fieldWater = (bot: BrickBot, at: Vec3): boolean => {
         for (let dx = -WATER_REACH; dx <= WATER_REACH && !field; dx++) {
             for (let dz = -WATER_REACH; dz <= WATER_REACH && !field; dz++) field = nameAt(bot, at.offset(dx, 0, dz)) === 'farmland';
         }
+        // The water of a pond is part of it too: as far as it reaches from what the bot sowed in it or poured into it, at its
+        // level or under it. Kelp it did not put down (the sea's) makes no pond: the sea is crossed like any water.
+        memory.ponds ??= [...ownOf(bot)].flatMap(cell => {
+            const [x = 0, y = 0, z = 0] = cell.split(',').map(Number);
+            const name = nameAt(bot, new Vec3(x, y, z)) ?? '';
+            return name === 'water' || SOWN_IN_WATER.has(name) ? [{ x, y, z }] : [];
+        });
+        // Its still water: what runs out over the rim (spilled while a side was still open) is no part of it, and is filled in.
+        const still = Number(bot.blockAt(at)?.getProperties?.().level ?? 0) === 0;
+        field ||= still && memory.ponds.some(cell => (cell.y === at.y || cell.y === at.y - 1) && Math.max(Math.abs(cell.x - at.x), Math.abs(cell.z - at.z)) <= POND_RUN);
     }
     memory.cells.set(key, field);
     return field;
@@ -549,8 +752,14 @@ const fieldWater = (bot: BrickBot, at: Vec3): boolean => {
  * tilled within that moment is not worth those seconds.
  */
 const FIELD_MEMORY_MS = 1000;
-const fieldMemories = new WeakMap<BrickBot, { at: number; cells: Map<string, boolean> }>();
-function fieldMemoryOf(bot: BrickBot): { at: number; cells: Map<string, boolean> } {
+interface FieldMemory {
+    at: number;
+    cells: Map<string, boolean>;
+    /** The water and the kelp of the bot's own ponds, read once in that moment. */
+    ponds?: { x: number; y: number; z: number }[];
+}
+const fieldMemories = new WeakMap<BrickBot, FieldMemory>();
+function fieldMemoryOf(bot: BrickBot): FieldMemory {
     const now = Date.now();
     let memory = fieldMemories.get(bot);
     if (!memory || now - memory.at > FIELD_MEMORY_MS) {
@@ -601,6 +810,25 @@ export const trample: Rule = {
                     if (nameAt(bot, new Vec3(move.x, move.y - 1, move.z)) === 'farmland') neighbors.splice(index, 1);
                 }
             };
+        }
+    },
+};
+
+/** Going through a portal on purpose: the one walk that may step into it (compositions/portal.ts). */
+export const PORTAL = 'portal';
+const PORTALS = ['nether_portal', 'end_portal', 'end_gateway'];
+
+/**
+ * No portal on the way: a step into one is a trip to another world. A walk to the dragon egg, on the bedrock in the middle
+ * of the exit portal, went through the portal, and the walk after it went on in the overworld, four hundred blocks off.
+ */
+export const portals: Rule = {
+    name: 'portals',
+    movements(bot, movements) {
+        if (hasPermit(bot, PORTAL)) return;
+        for (const name of PORTALS) {
+            const id = bot.registry.blocksByName[name]?.id;
+            if (id !== undefined) movements.blocksToAvoid.add(id);
         }
     },
 };
@@ -730,7 +958,7 @@ export const wary: Rule = {
 
 /**
  * Digging in the dark with torches in the bags, one is put down: in the overworld only (nothing spawns
- * in the nether for want of light), underground only (no sky light), on the floor at the feet, when that spot is free and has something to stand on.
+ * in the nether for want of light), underground only (no sky light), on a wall beside the head or the feet, else on the floor at the feet, when that spot is free and has something to stand on.
  * Not while a build lays out its cells: a torch left in the inside of a portal frame keeps the
  * portal from forming, and the build takes it for empty space. Not for a torch taken up, nor for
  * a dig overhead: whoever does either wants the cell of the feet (to pillar up from it), and a
@@ -753,14 +981,20 @@ export const torch: Rule = {
         await bot.equip(stack, 'hand');
         // Another gesture may have taken its tool back in hand meanwhile: no pickaxe is put down.
         if (bot.heldItem?.name !== 'torch') return;
-        await bot.placeBlock(floor, UP);
+        // On a wall at head height where there is one, as a player lights a gallery: out of the way of the feet. Low on a wall
+        // next, the floor last.
+        const head = feet.offset(0, 1, 0);
+        const spot = [head, feet].map(cell => ({ cell, wall: /^(air|cave_air)$/.test(bot.blockAt(cell)?.name ?? '') ? torchWall(bot, cell) : null })).find(at => at.wall);
+        const wall = spot?.wall ? bot.blockAt(new Vec3(spot.wall.x, spot.wall.y, spot.wall.z)) : null;
+        if (spot && wall) await bot.placeBlock(wall, spot.cell.minus(wall.position));
+        else await bot.placeBlock(floor, UP);
         // Hand back what was held: whoever was digging goes on digging with it.
         if (before && before.name !== 'torch') await bot.equip(before, 'hand');
     },
 };
 
 /** The rules of caution, in the order they are asked. */
-export const CAUTION: readonly Rule[] = [reach, footing, flood, caveIn, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, breeders, hazard, elsewhere, wayBack, carefulWalk, thrift, afloat, trample, wary, torch, replant];
+export const CAUTION: readonly Rule[] = [reach, footing, chasm, flood, caveIn, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, sweep, breeders, hazard, elsewhere, wayBack, carefulWalk, portals, thrift, afloat, trample, wary, torch, replant];
 
 let enforced = false;
 

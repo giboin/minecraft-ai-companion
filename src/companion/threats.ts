@@ -4,8 +4,8 @@
 //   melee        comes up and hits: fought when armed, hidden from otherwise
 //   ranged       shoots from afar: running away from it is no use, it is fought or hidden from
 //   keep_away    not to be stood next to (it blows up, it poisons): distance first
-//   deflect      shoots what can be struck back (a ghast): the reflex of the body deals with it, neither fought nor run from
-//                until the bot is hurt
+//   deflect      what the reflexes of the body deal with (a ghast's fireballs struck back, the dragon's breath and charge dodged):
+//                neither fought nor run from until the bot is hurt, never walked up to
 //   leave_alone  harmless until it is hit or looked at: neither fought nor run from
 export type Manner = 'melee' | 'ranged' | 'keep_away' | 'leave_alone' | 'deflect';
 
@@ -23,6 +23,22 @@ export interface Menace {
     readonly shot?: true;
     /** An arrow does not touch it (it slips away, or turns it aside): a bow is no use against it. */
     readonly arrowproof?: true;
+    /** The world it lives in and never leaves, where it is always to be found while it lives (the dragon, in the End). */
+    readonly lair?: string;
+    /** What heals it from afar while it stands: destroyed first, as a player does (the crystals on the dragon's pillars). */
+    readonly healedBy?: string;
+    /**
+     * What is carried into its lair, gathered beforehand as a player does: once there, nothing more is to be had (no gravel nor
+     * chicken in the End to make arrows of). `food` stands for anything eaten. Not asked once the bot is in the lair already:
+     * then the fight is fought with what is carried; nor when the player says to go as the bot is (`asIs` of a kill).
+     */
+    readonly provisions?: readonly { readonly items: readonly string[] | 'food'; readonly count: number }[];
+    /**
+     * Creatures of its lair that the fight against it deals with itself, while it lasts: the angry endermen of the End are struck
+     * first by the dragon's own fight (compositions/dragon.ts), down from a column if need be, where the engine's defense would cut
+     * the fight short for them, column and all.
+     */
+    readonly escort?: readonly string[];
 }
 
 const ORDINARY: Menace = { manner: 'melee', weight: 1 };
@@ -66,7 +82,30 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     endermite: { manner: 'melee', weight: 0.5 },
     shulker: { manner: 'ranged', weight: 2 },
     wither: { manner: 'keep_away', weight: 12 },
-    ender_dragon: { manner: 'keep_away', weight: 20 },
+    // Never stood next to by chance: only a "kill" goes up to it, when it perches (compositions/dragon.ts). Otherwise its breath and
+    // its charge are dodged by a reflex (compositions/breath.ts): no shelter dug from it while the bot is healthy, nor a fight with
+    // nothing in reach (an idle bot in the End went from one to the other for ever).
+    // Twenty arrows lose the fight: its crystals alone take a dozen. Blocks to bridge from the arrival platform to the island
+    // and to pillar up to a crystal too high to reach from the ground. Armor no worse than iron, a piece for each slot: its
+    // charge and its fireballs hit hard, and no player goes in bare (armor.ts puts it on as soon as it is carried).
+    ender_dragon: {
+        manner: 'deflect',
+        weight: 20,
+        lair: 'the_end',
+        healedBy: 'end_crystal',
+        provisions: [
+            { items: ['bow'], count: 1 },
+            { items: ['arrow', 'spectral_arrow', 'tipped_arrow'], count: 64 },
+            { items: 'food', count: 16 },
+            { items: ['cobblestone', 'dirt'], count: 64 },
+            // Poured under the feet when knocked off a column: water breaks any fall (compositions/fall.ts).
+            { items: ['water_bucket'], count: 1 },
+            // Worn in the End (armor.ts): the island swarms with endermen, and one met eye to eye on a column is a death.
+            { items: ['carved_pumpkin'], count: 1 },
+            ...(['helmet', 'chestplate', 'leggings', 'boots'] as const).map(piece => ({ items: ['iron', 'diamond', 'netherite'].map(tier => `${tier}_${piece}`), count: 1 })),
+        ],
+        escort: ['enderman'],
+    },
     // Neutral: they only turn on whoever strikes them (or, for an enderman, meets their eyes). The bot never starts it.
     enderman: { manner: 'leave_alone', weight: 3, tall: true, arrowproof: true },
     zombified_piglin: { manner: 'leave_alone', weight: 2 },

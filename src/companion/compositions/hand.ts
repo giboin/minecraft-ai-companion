@@ -2,7 +2,7 @@ import { Vec3 as Vec3Class } from 'vec3';
 import * as skills from '../../agent/library/skills.js';
 import * as bricks from '../bricks/index.ts';
 import type { BlockName, ItemName, MobName, Position } from '../types.ts';
-import { type CompanionBot, SCAN_RANGE, besideCell, workable, held, isLiquid, markUnreachable, nearestInSight } from './shared.ts';
+import { type CompanionBot, SCAN_RANGE, besideCell, workable, held, isLiquid, markUnreachable, nearestInSight, remember } from './shared.ts';
 import { walk } from './sail.ts';
 import { HUNT_RANGE, nearestMob } from './hunt.ts';
 import { quench } from './quench.ts';
@@ -11,9 +11,124 @@ import { quench } from './quench.ts';
 
 const at3 = (cell: Position) => new Vec3Class(cell.x, cell.y, cell.z);
 
+/** The cells each bot poured water into, as "x,y,z": not to be filled from again unless they come back. */
+const poured = new WeakMap<CompanionBot, Set<string>>();
+const pouredBy = (bot: CompanionBot): Set<string> => {
+    let cells = poured.get(bot);
+    if (!cells) poured.set(bot, (cells = new Set()));
+    return cells;
+};
 
+/** Holds water that stays: a source, or a plant that stands in it for good (kelp). */
+const STILL_WATER = (bot: CompanionBot, cell: Position): boolean => {
+    const block = bot.blockAt(at3(cell));
+    if (!block) return false;
+    if (block.name === 'water') return Number(block.getProperties().level ?? 0) === 0;
+    return block.name === 'kelp' || block.name === 'kelp_plant' || block.getProperties().waterlogged === true;
+};
 
+/** Does a source of water come back once taken: two sources beside it, and something that holds under it (the game's own rule). */
+function comesBack(bot: CompanionBot, cell: Position): boolean {
+    const beside = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) => STILL_WATER(bot, { x: cell.x + dx!, y: cell.y, z: cell.z + dz! })).length;
+    const under = { ...cell, y: cell.y - 1 };
+    return beside >= 2 && (bot.blockAt(at3(under))?.boundingBox === 'block' || STILL_WATER(bot, under));
+}
 
+/** Nothing grows on it: air over the block. */
+const openOnTop = (bot: CompanionBot, cell: Position): boolean => bot.blockAt(at3(cell).offset(0, 1, 0))?.name === 'air';
+
+/** How many blocks of the kind are weighed, and how much further than the nearest one a bare one may be. */
+const BARE_LOOKED_AT = 32;
+const BARE_DETOUR = 8;
+
+/**
+ * A block of the same kind as `cell`, not much further off, with nothing growing on it. What stands on a block is broken to work
+ * it (grass on the earth to till): on grass sown with bone meal, that would uproot the very flowers the last bone meal brought up.
+ */
+function bareNear(bot: CompanionBot, cell: Position): Position | undefined {
+    const kind = bot.blockAt(at3(cell));
+    if (!kind) return undefined;
+    const from = bot.entity.position;
+    const reach = from.distanceTo(at3(cell)) + BARE_DETOUR;
+    return bot
+        .findBlocks({ matching: kind.type, maxDistance: Math.ceil(reach), count: BARE_LOOKED_AT })
+        .filter(found => openOnTop(bot, found) && from.distanceTo(found) <= reach)
+        .sort((a, b) => from.distanceTo(a) - from.distanceTo(b))[0];
+}
+
+/** How many spots are tried before giving up on them. */
+const MAX_POUR_STANCES = 3;
+
+/** How far round the cell a spot to pour from is looked for. */
+const POUR_STANCE_RANGE = 4;
+
+/**
+ * Where to stand to pour a liquid into `into`, best first: on firm ground above the cell, with a solid face of a block round
+ * it in reach and in plain sight, the bot not standing on that very block. Above it, never level with it nor below: down in a
+ * basin dug for the water, where it is not yet poured, the bot would stand walled in. Beside the cell is often no such spot: at the edge of
+ * a pond dug two deep, the one face of the surface is the rim's inner side, which the bot standing on the rim cannot see,
+ * and a bucket aimed at the kelp under it is emptied into the kelp and lost. Seen from across the pond, it can.
+ */
+function pourStances(bot: CompanionBot, into: Position): Position[] {
+    const solid = (p: Position) => bot.blockAt(at3(p))?.boundingBox === 'block';
+    const free = (p: Position) => {
+        const block = bot.blockAt(at3(p));
+        return block !== null && block.boundingBox === 'empty' && !isLiquid(block);
+    };
+    const faces = [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]
+        .map(([dx, dy, dz]) => ({ block: { x: into.x + dx!, y: into.y + dy!, z: into.z + dz! }, normal: new Vec3Class(-dx!, -dy!, -dz!) }))
+        .filter(face => solid(face.block));
+    const from = bot.entity.position;
+    const spots: { feet: Position; far: number }[] = [];
+    for (let dx = -POUR_STANCE_RANGE; dx <= POUR_STANCE_RANGE; dx++) {
+        for (let dz = -POUR_STANCE_RANGE; dz <= POUR_STANCE_RANGE; dz++) {
+            for (let dy = 1; dy <= 2; dy++) {
+                const feet = { x: into.x + dx, y: into.y + dy, z: into.z + dz };
+                const ground = { ...feet, y: feet.y - 1 };
+                if (!solid(ground) || !free(feet) || !free({ ...feet, y: feet.y + 1 })) continue;
+                const eye = at3(feet).offset(0.5, 1.62, 0.5);
+                const seen = faces.some(face => {
+                    if (face.block.x === ground.x && face.block.y === ground.y && face.block.z === ground.z) return false;
+                    const centre = at3(face.block).offset(0.5 + face.normal.x * 0.5, 0.5 + face.normal.y * 0.5, 0.5 + face.normal.z * 0.5);
+                    const towards = centre.minus(eye);
+                    // In front of the face, within reach, and nothing solid before it.
+                    if (towards.dot(face.normal) >= 0 || towards.norm() > bricks.REACH - 0.3) return false;
+                    const hit = firstSolid(bot, eye, centre);
+                    return hit === null || (hit.x === face.block.x && hit.y === face.block.y && hit.z === face.block.z);
+                });
+                if (seen) spots.push({ feet, far: from.distanceTo(at3(feet)) });
+            }
+        }
+    }
+    return spots.sort((a, b) => a.far - b.far).map(spot => spot.feet);
+}
+
+/** The first solid block met on the way from `from` to `to`, or null; null too with no ray-casting (a made-up world). */
+function firstSolid(bot: CompanionBot, from: InstanceType<typeof Vec3Class>, to: InstanceType<typeof Vec3Class>): Position | null {
+    const world = (bot as unknown as { world?: { raycast?: (from: unknown, dir: unknown, range: number, matcher: (block: { boundingBox: string; shapes: unknown; position: unknown }, iter: { intersect(shapes: unknown, at: unknown): unknown }) => boolean) => { position: Position } | null } }).world;
+    if (!world?.raycast) return null;
+    const hit = world.raycast(from, to.minus(from).normalize(), from.distanceTo(to) + 0.1, (block, iter) => block.boundingBox === 'block' && iter.intersect(block.shapes, block.position) !== null);
+    return hit ? hit.position : null;
+}
+
+/** Gone after this many water sources the bot poured itself before one that does not is found. */
+const MAX_POURED_SKIPS = 8;
+
+/**
+ * The water a bucket is filled from: the nearest source in sight, but never one the bot poured itself that would not come
+ * back. Filled from the very water it had just poured into a pond, the bot would pour it again, and take it back, for ever.
+ * Such a source is out of its sight for a while (`markUnreachable`), and so out of the plans too.
+ */
+function waterToFill(bot: CompanionBot): Position | undefined {
+    for (let skips = 0; skips < MAX_POURED_SKIPS; skips++) {
+        const cell = nearestInSight(bot, workable('water'), SCAN_RANGE);
+        // Not the water of a field or a pond: taken from one, it runs off the cells beside it, which are poured again.
+        const own = cell !== undefined && (bricks.fieldWater(bot, at3(cell)) || (pouredBy(bot).has(`${cell.x},${cell.y},${cell.z}`) && !comesBack(bot, cell)));
+        if (!own) return cell;
+        markUnreachable(bot, cell);
+    }
+    return undefined;
+}
 
 /** Use an item on a block: the one in a cell, or the nearest in sight among some kinds. */
 export async function useOnBlock(bot: CompanionBot, tool: ItemName, target: { readonly at: Position } | { readonly kinds: readonly BlockName[] }, leftToRun = false): Promise<void> {
@@ -21,7 +136,10 @@ export async function useOnBlock(bot: CompanionBot, tool: ItemName, target: { re
     if (leftToRun && emptied && 'kinds' in target) return quench(bot, tool, target.kinds);
     let cell: Position | undefined;
     if ('at' in target) cell = target.at;
+    else if (tool === 'bucket' && target.kinds.includes('water')) cell = waterToFill(bot);
     else cell = target.kinds.map(kind => nearestInSight(bot, workable(kind), SCAN_RANGE)).find(found => found !== undefined);
+    // Not a bucket's: a source is what it wants, not whatever water is open to the sky.
+    if (cell && !('at' in target) && !tool.endsWith('bucket') && !openOnTop(bot, cell)) cell = bareNear(bot, cell) ?? cell;
     if (!cell) {
         skills.log(bot, 'Nothing in sight to use it on.');
         return;
@@ -29,6 +147,22 @@ export async function useOnBlock(bot: CompanionBot, tool: ItemName, target: { re
     // A bucket is emptied or filled from right beside the cell, looking down into it: from further
     // off the look grazes the edge or meets something else, and from inside the cell the bot would
     // stand in the liquid.
+    // Emptied: from the first spot of those a face is seen from that the bot gets to.
+    if (emptied && 'at' in target) {
+        const into = { ...cell, y: cell.y + 1 };
+        for (const stance of pourStances(bot, into).slice(0, MAX_POUR_STANCES)) {
+            await walk(bot, { cell: stance, within: 0 }, bricks.LIGHT_FOOTED);
+            if (bot.interrupt_code) return;
+            if (!bot.entity.position.floored().equals(at3(stance))) continue;
+            const used = await bricks.useOnBlock(bot, tool, cell);
+            if (bot.interrupt_code) return;
+            if (!used.ok) continue;
+            pouredBy(bot).add(`${into.x},${into.y},${into.z}`);
+            await bricks.wait(bot, 1500);
+            skills.log(bot, `Used ${tool} on ${bot.blockAt(at3(cell))?.name ?? 'it'}.`);
+            return;
+        }
+    }
     const beside = tool.endsWith('bucket') ? besideCell(bot, { ...cell, y: cell.y + 1 }) : null;
     // On foot first: within arm's length of a block there is rarely a reason to dig or to build,
     // and a way built across a field fills its water in.
@@ -42,6 +176,7 @@ export async function useOnBlock(bot: CompanionBot, tool: ItemName, target: { re
     // What grows on a block is in the way of working it: grass on the earth to till.
     const above = bot.blockAt(at3(cell).offset(0, 1, 0));
     if (above && above.name !== 'air' && above.boundingBox === 'empty' && !isLiquid(above)) await bricks.breakBlock(bot, { ...cell, y: cell.y + 1 });
+    const before = bot.blockAt(at3(cell))?.name ?? '';
     let used = await bricks.useOnBlock(bot, tool, cell);
     // Something stood in the line of sight: from another side, if there is one.
     if (!used.ok && used.why === 'hidden' && !bot.interrupt_code) {
@@ -50,6 +185,10 @@ export async function useOnBlock(bot: CompanionBot, tool: ItemName, target: { re
         const closer = other ? await walk(bot, { cell: other, within: 0 }, bricks.LIGHT_FOOTED) : null;
         if (closer?.ok) used = await bricks.useOnBlock(bot, tool, cell);
     }
+    // What was used, chosen among others: where to come back to for more (the river a bucket was filled at).
+    if (used.ok && !('at' in target)) remember(bot, workable(before), cell);
+    // Water poured into a cell named: remembered, not to be filled from again while it would not come back.
+    if (used.ok && emptied && 'at' in target) pouredBy(bot).add(`${cell.x},${cell.y + 1},${cell.z}`);
     // A block picked among others that would not do (out of reach, running water that fills no
     // bucket, hidden from every side): the next look goes past it.
     if (!('at' in target) && !used.ok && !bot.interrupt_code) markUnreachable(bot, cell);

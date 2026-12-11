@@ -346,6 +346,24 @@ export class Memory implements Places, Rooms, Containers {
         return this.data.searches.some(offer => offer.item === item && offer.agreed);
     }
 
+    /**
+     * The player is being told of a risk a kill of `mob` runs (a column over a fall that kills): what they say next is their
+     * answer, as for a search, and kept in the same list.
+     */
+    offerRisk(mob: string): void {
+        this.offerSearch(`risk:${mob}`);
+    }
+
+    /** The player was told of a risk a kill of `mob` runs, and has spoken since. */
+    riskAgreed(mob: string): boolean {
+        return this.searchAgreed(`risk:${mob}`);
+    }
+
+    /** The player was told of some risk, of any kill, and has spoken since: only then may a turn take one. */
+    anyRiskAgreed(): boolean {
+        return this.data.searches.some(offer => offer.agreed && offer.item.startsWith('risk:'));
+    }
+
     /** The player is being told of this search: what they say next is their answer. Told once, it stays so. */
     offerSearch(item: string): void {
         if (this.data.searches.some(offer => offer.item === item)) return;

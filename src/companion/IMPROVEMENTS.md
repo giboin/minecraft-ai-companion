@@ -22,10 +22,11 @@ What is left to do, from play sessions.
 
 ## Gameplay coverage
 
-- Going to the End, fight the endermen and the dragon
-- Crops not grown yet: kelp (under water), the fungi and vines of the Nether, chorus (the End),
-  torchflower and pitcher plant (their seeds come from a sniffer), and whatever only grows with
-  bone meal (flowers, moss): the bot has no use of bone meal at all.
+- The End after the kill: the end gateway (an ender pearl thrown through it) to the outer islands, the cities and their
+  elytra and shulkers. Up to the kill and the egg it is played (fight and egg tried live in one session, the way there
+  before it). Torches are not among the provisions of the trip: without one the egg is refused in the End (no wood there).
+- Beds in the overworld: the bot never sleeps nor sets its spawn. A bed it carries could be put down and slept in at
+  night (no monster close, the place lit or walled), which also makes it come back there after a death.
 
 ## Determinism and AI
 

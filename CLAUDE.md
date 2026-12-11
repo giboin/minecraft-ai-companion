@@ -1,9 +1,16 @@
 # Mindcraft companion: architecture and intent
 
+**The goal of the project: the player can treat the bot, as much as possible, as another human player.** What it does,
+how it does it and what it says are judged against what a human player beside them would do.
+
 This repository is a fork of Mindcraft. What matters here is `src/companion/`: a Minecraft
 companion bot where a **local LLM decides what to do** and a **deterministic engine decides how**.
 Read this file before changing anything in `src/companion/`: most wrong turns come from putting a
 capability in the wrong layer.
+The IMPROVEMENTS.md file lists the things we still need to do for the bot to be fully done. We always aim
+to make this list shorter by implementing new behaviors, test them in game, fix all the bugs seen on the way, 
+and remove the line in the file. 
+Always fix the bugs you see right away.
 
 ## The intent in one paragraph
 
@@ -25,7 +32,7 @@ Each layer only knows the one below it. A capability lives in the **lowest layer
 | 2 | Bricks (19) | `bricks/*.ts` | One gesture each (go to, break, place, use on block, activate, attack, use on entity, trade, hold, use item, craft, move items, toss, pick up, wait, look, say, write, row). Data is their only parameter. They report whether they did their one thing. `light.ts` is the one place where light is read (see the design rule below). | Walk to the target, choose a tool, retry, know what they are for. |
 | 3 | Compositions | `compositions/` (barrel `compositions.ts`) | Bricks strung into gestures the engine asks for: mine a vein, hunt, explore, build a list of cells, herd, breed, cross a portal. They walk, pick the tool, retry and know when to stop. | Decide *what* to achieve. |
 | 4 | Engine | `engine/` | `model.ts` (State, Condition, Action, Operator, Knowledge, all plain data), `knowledge.ts` (game facts as tables), `operators.ts` (one per kind of action), `planner.ts` (backward search), `perception.ts` (reads only what the goal can need), `engine.ts` (queue + loop: perceive, plan, do the first action, perceive again), `actions.ts`, `verdict.ts`, `spots.ts` (its pure helpers), `dry_run.ts` (a plan without acting, for `validate.ts`). | Contain any LLM call, or item/block/mob names in the planner. |
-| 5 | Tasks | `schema.ts`, `validate.ts`, `types.ts` | The vocabulary the LLM and patterns speak: `obtain`, `give`, `store`, `come`, `goto` (a place, or a world: "the nether" becomes `travel` in `validate.ts`, done by the `cross` operator through a portal the bot sees or remembers; both ends of a crossing are noted as landmarks. "The end" goes through the portal of a stronghold: the one whose frames are in the loaded world, one opened before, else the stronghold the seed gives, walked to by `delve`; `fill` puts an eye in each empty frame, twelve counted while the frame is unseen; ender pearls come from endermen, a scarce mob, and a hunt does not flee its own prey), `mark`, `locate` (the nearest slime chunk or structure, from the world's seed when the player turned the seed tools on: `seed.ts`, and `seed_wasm.ts` for the structures, built from `wasm/seedtools` by `scripts/build-seed-wasm.sh`), `take` (a chest the player points at: look inside or take from it, whatever the rules on chests say) and `reserve` (what may be taken out of chests): both only ever from the player's own words, a pattern may not send them, `resume` (a task by the number `[STATE]` gives it: what a player's new request cuts short is put aside, never dropped, and taken back as it stood; player only too), `explore`, `breed`, `herd`, `search`, `dig`, `build` (shapes from `shapes.ts`), `do` (a pattern). `validate.ts` checks a turn against the game **before** anything is promised. | Grow new task types for one use case. |
+| 5 | Tasks | `schema.ts`, `validate.ts`, `types.ts` | The vocabulary the LLM and patterns speak: `obtain`, `give`, `store`, `come`, `goto` (a place, or a world: "the nether" becomes `travel` in `validate.ts`, done by the `cross` operator through a portal the bot sees or remembers; both ends of a crossing are noted as landmarks. "The end" goes through the portal of a stronghold: the one whose frames are in the loaded world, one opened before, else the stronghold the seed gives, walked to by `delve`; `fill` puts an eye in each empty frame, twelve counted while the frame is unseen; ender pearls come from endermen, a scarce mob, and a hunt does not flee its own prey), `mark`, `locate` (the nearest slime chunk or structure, from the world's seed when the player turned the seed tools on: `seed.ts`, and `seed_wasm.ts` for the structures, built from `wasm/seedtools` by `scripts/build-seed-wasm.sh`), `take` (a chest the player points at: look inside or take from it, whatever the rules on chests say) and `reserve` (what may be taken out of chests): both only ever from the player's own words, a pattern may not send them, `resume` (a task by the number `[STATE]` gives it: what a player's new request cuts short is put aside, never dropped, and taken back as it stood; player only too), `explore`, `breed`, `herd`, `kill` (creatures for the kill itself, counted in the ledger by `slay`; a mob with a `lair` in `threats.ts`, the ender dragon, makes the plan go there first, and a boss wants an iron sword), `search`, `dig`, `build` (shapes from `shapes.ts`), `do` (a pattern). `validate.ts` checks a turn against the game **before** anything is promised. | Grow new task types for one use case. |
 | 6 | Patterns | `patterns/` | JSON data: params, structures (boxes or layers in a shared frame, with named marks), steps. A step is a task (exactly as the LLM writes one), a `structure`, a `script` (brick lines + what they ensure) or a `do` (another pattern). `expand.ts` turns a pattern into tasks; `check.ts` says precisely what is wrong. | Carry code. A pattern has no semantics beyond the tasks it expands to. |
 | 7 | Brain and companion loop | `brain.ts`, `decider.ts`, `triage.ts`, `companion.ts`, `profiles/defaults/_default.json` (`companion` prompt) | One schema-constrained LLM call per player message and per finished queue. Before a player's message is answered, its kind (talk, order, addition, stop) is asked as a closed question read through the model's first token, among the kinds the state allows; when the model is sure, the turn's schema is narrowed to it. Reports, deaths and debug commands (`!obtain`, `!do`, `!brick`...) come in here. `reference.ts` and `wiki.ts`: a second closed question (does the message need the Minecraft wiki?) is read beside the first; when it does, the model names the page, an excerpt goes into this turn's `[STATE]` only (`embeddings.ts` ranks its sections). | Tell the engine *how*. The LLM picks tasks, never gestures. |
 | 8 | Adapter | `adapter.ts` | The only place that touches Mindcraft's JavaScript: typed ports (`WorldView`, `Skills`) over the mineflayer bot. | Hold logic. |
@@ -114,6 +121,30 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   (engine) goes there first: with the seed, the nearest such biome (of the dimension the bot is in) or structure whatever the distance (`Seed.biome`, `seed.ts`), else
   a biome of the loaded chunks (`WorldView.biomeNear`). The player is told how far it is (`heading` event) and the search still has to be
   agreed to. Nothing found: the blind spiral, as before. Layers of ores are not habitats: they are `underground` in `knowledge.ts`.
+- **The dragon is fought by `compositions/dragon.ts`.** The crystals first, shot from their pillar's foot: an arrow lobbed on the high arc
+  (`archery.ts`, `crest`) clears the pillar's edge and the bars of a cage, and the flight is simulated block by block before it is let go.
+  Then the dragon, aimed low at its body (arrows only hit its parts), with arrows kept for the end; on its perch its head (part `id + 1`)
+  is struck with the blade. Its breath is magic, armor does nothing: in the End a reflex of the body (`compositions/breath.ts`) runs out of
+  every cloud, from every fireball coming close and sideways out of a charge, whatever the engine is doing. Hurt, the bot stands back to eat. A carved pumpkin
+  that is carried is worn in the End (`armor.ts`): endermen leave it alone. One that turned on the bot (it struck it, or screams with its head turned to it: one hurt by the
+  dragon screams at the dragon, `anger.ts`) is struck first, down from a column if need be, but never chased to the fountain while the dragon lands there, sits or takes off; the calm ones are never struck, by a sword's sweep either (the rule `sweep`: the blow is then struck from a jump, where a sword does not sweep and lands a critical hit). While a kill is the task
+  under way, its creature is no danger to run from, between two of its steps too; in its lair, it and what the fight deals with itself
+  (`escort` in `threats.ts`, the endermen) are no business of the engine's defense, hurt or not (`owned` in `defense.ts`), and so is hunger: the fight stands back
+  to heal and eats by itself. The head of the perched dragon is struck from beside it, out of the breath before its mouth, and only once it sits:
+  landing and taking off, its head and wings strike whoever stands in their way, so the bot waits out of their reach. Mindcraft's reflex against fire punches out the flames at the feet
+  without cutting the fight short, and leaves the water bucket alone. What goes into the End for the fight (a bow, 64 arrows,
+  meals, blocks, a water bucket, a carved pumpkin, armor no worse than iron) is `provisions` in `threats.ts`, gathered before the trip, unless the player says to go as the
+  bot is (`as_is` of a `kill`). A crystal out of reach from the ground is shot from a column of blocks climbed beside it (`pillar.ts`),
+  where its blast leaves the bot standing; a cage's bars are broken first. It is climbed when the dragon leaves the time for it (it sits,
+  or flies far or away: its strafe phase lasts as long as the bot is in sight, so where it is and heads tells, not its phase), and left
+  as soon as it closes in. A column whose fall would leave the bot dying is a risk put to the player (TASK BLOCKED `risky`): climbed only
+  once they agree (`risky` of a `kill`, refused by `validate.ts` until the risk was told), asked once the other crystals are shot. A column
+  whose foot the dragon flew through is come down all the same when the fall is survivable or the bucket breaks it (`pillar.ts`). Knocked off anywhere, a carried water bucket
+  is poured under the feet by a reflex of the body (`compositions/fall.ts`). Without a bow, snowballs or eggs are thrown at the crystals
+  (`THROWN` in `archery.ts`). On the perch, a bed is set off under the head where its blast leaves the bot standing: `bricks/blast.ts`
+  reckons it as the game does, and the rule `elsewhere` lets a bed go off outside the overworld only then. Home is the exit portal.
+  The egg is not mined: `toppled` in `knowledge.ts` (the egg onto a torch), done by `compositions/topple.ts`. No walk steps into a portal
+  but the one that crosses it (the rule `portals`).
 - **A spawner is dealt with by reflex.** Between two steps, with nothing pressing (`survive`, beside getting armed and
   dressing), a spawner within 16 blocks is lit with carried torches until every cell it spawns in (four blocks round, one up or
   down) has a block light of `SPAWNER_QUIET` (`light.ts`), or broken when `BROKEN_SPAWNERS` (`threats.ts`) names its creature
@@ -157,7 +188,8 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   `bots/<name>/agent.json` is the settings of an agent a client made: it comes back, stopped, at each start of the
   MindServer (`saved_agents.ts`). The clean slate keeps it; `destroy-agent` deletes it.
 - `node_modules/mineflayer` carries local fixes (window resync between crafts, the bot's own breath only, the sprint action the server understands),
-  kept in `patches/mineflayer+4.39.0.patch`; `prismarine-physics` carries the fast swim (sprint in water, pitch-driven
+  kept in `patches/mineflayer+4.39.0.patch`; `prismarine-block` and `prismarine-biome` read the biomes the server sends
+  (without it every block's biome has no name, and nothing that goes by biome works); `prismarine-physics` carries the fast swim (sprint in water, pitch-driven
   dive and climb) in `patches/prismarine-physics+1.11.1.patch`. After changing a file there, run `npx patch-package mineflayer`
   at once, or the change is lost at the next `npm install`.
 - **Eyes** (`allow_vision`, `src/agent/vision/`): kept apart from everything above. A player's `!look [grounded]` is caught by `agent.ts`

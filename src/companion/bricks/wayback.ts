@@ -35,6 +35,13 @@ const SIDES: readonly Cell[] = [
 /** What the body moves up and down in without a floor: water swum up, a ladder or a vine climbed. */
 const CLIMBED = /^(water|bubble_column|ladder|vine|scaffolding|twisting_vines(_plant)?|weeping_vines(_plant)?|cave_vines(_plant)?)$/;
 
+/**
+ * What a tree is made of. Up in one (dropped onto it, climbed for its wood), there is nothing unknown under the block one
+ * stands on: more of the tree, then the ground it grew from. A player comes down it block by block, breaking what is under
+ * the feet, and nobody needs a way back up to its crown: a tree is no floor of a way back.
+ */
+export const TREE = /_log$|_leaves$|_wood$|^mangrove_roots$/;
+
 /** A block one cannot step onto, a block and a half high: what keeps animals in keeps a walker off its top as well. */
 const TALL = /_fence$|_fence_gate$|_wall$/;
 
@@ -151,13 +158,16 @@ const said = (c: Cell) => `${c.x},${c.y},${c.z}`;
 export function cutsWayBack(view: CellView, block: Cell, alsoGone: Iterable<Cell> = []): string | null {
     const gone = new Set([...alsoGone].map(keyOf));
     const before = new Walk(view, gone, block);
-    if (!before.solid(block)) return null;
+    if (!before.solid(block) || TREE.test(view(block.x, block.y, block.z)?.name ?? '')) return null;
     const over = at(block, 0, 1, 0);
     // Not the floor of a way: nothing walks over it, nothing walks in it any less once it is gone.
     if (before.climbed(over) || !before.standable(over)) return null;
     const after = new Walk(view, new Set([...gone, keyOf(block)]), block);
-    const intoIt = comingInto(before, over);
-    const outOf = before.moves(over);
+    // Up in a tree is no place anyone needs a way back to: a staircase begun at its foot dropped the bot from the crown
+    // into its first step, and could not be dug.
+    const onTree = (c: Cell) => TREE.test(view(c.x, c.y - 1, c.z)?.name ?? '');
+    const intoIt = comingInto(before, over).filter(c => !onTree(c));
+    const outOf = before.moves(over).filter(c => !onTree(c));
     const reached = new Map<string, Set<string>>();
     const reach = (from: Cell) => {
         let cells = reached.get(keyOf(from));

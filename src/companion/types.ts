@@ -162,6 +162,12 @@ type Work =
           /** Set when the task starts and saved: where the herd is, and how many animals are wanted there in the end. */
           readonly goal?: { readonly at: Position; readonly count: number };
       }
+    /**
+     * Kill creatures of a kind, for the kill itself (a monster that troubles the player, the dragon of the End). `asIs`: the
+     * player said to go as the bot is, without what the fight is prepared with (threats.ts, provisions; a boss's blade). `risky`:
+     * the player, told of a risk the fight runs, said to take it.
+     */
+    | { readonly type: 'kill'; readonly mob: MobName; readonly count: number; readonly asIs?: boolean; readonly risky?: boolean }
     /** Lead animals of a kind to a named place, food in hand, and leave them there. */
     | { readonly type: 'herd'; readonly mob: MobName; readonly count: number; readonly place: string }
     /** Go far looking for something that is not found around here. Only ever sent once the player agreed to it. */
@@ -285,15 +291,17 @@ export type FailureCode =
     /** Going on meant breaking a rule of caution: digging the ground from under one's own feet. */
     | 'unsafe'
     /** The animals would not breed: they did a few minutes ago, or are too young. Nothing to do for now. */
-    | 'resting';
+    | 'resting'
+    /** Explored around without finding the resource; or what was to be killed is not there (dead already). */
+    | 'not_found'
+    /** Going on meant a risk the bot only takes on the player's word (a column over a fall that kills): the player is asked. */
+    | 'risky';
 
 export type TaskBlockReason =
     /** There is no way to produce the item (trade, other dimension…). */
     | 'unsupported'
     | 'unknown_item'
     | FailureCode
-    /** Explored around without finding the resource. */
-    | 'not_found'
     /** What is wanted is sown and still growing: nothing to do for now, and nothing wrong. */
     | 'not_ready'
     /** What is wanted grows in a field, and there is none around. */
@@ -373,6 +381,8 @@ export interface SkillOutcome {
     readonly interrupted: boolean;
     readonly log: string;
     readonly code?: FailureCode;
+    /** For a kill: how many died. */
+    readonly killed?: number;
 }
 
 /** Gestures in the world. Each resolves when the gesture ends, successfully or not. */
@@ -384,6 +394,8 @@ export interface Skills {
     smelt(input: ItemName, count: number, fuel: ItemName): Promise<SkillOutcome>;
     /** Kill animals among `mobs` and pick up their drops until `count` more of `item` are held. */
     hunt(mobs: readonly MobName[], item: ItemName, count: number): Promise<SkillOutcome>;
+    /** Kill up to `count` creatures of a kind in sight, for the kill itself; `killed` says how many died. */
+    slay(mob: MobName, count: number, risky?: boolean): Promise<SkillOutcome>;
     /** One exploration hop, stopping early when one of the blocks (or animals) comes in sight. */
     explore(searchFor: readonly string[], kind: 'blocks' | 'mobs'): Promise<SkillOutcome>;
     /** A stretch of staircase or gallery in search of ore found around `level`, stopping early when one of the blocks is close by. */
@@ -413,6 +425,8 @@ export interface Skills {
     cross(portal: Position): Promise<SkillOutcome>;
     /** Put an eye of ender in each frame of the End portal round this middle that has none, walking to each. */
     fillFrame(middle: Position): Promise<SkillOutcome>;
+    /** Bring a block that is not mined (the dragon egg) down onto a carried `onto` (a torch), and pick it up. */
+    topple(block: string, onto: string): Promise<SkillOutcome>;
     /** Deal with a spawner: light the cells it spawns in until it is quiet, or break it (`destroy`). */
     quell(at: Position, destroy: boolean): Promise<SkillOutcome>;
     /**
@@ -444,6 +458,8 @@ export interface Skills {
      * only look inside. `told`: the player asked for this one in person, no rule is consulted.
      */
     take(item: ItemName | null, count: number, at: Position, told?: boolean): Promise<SkillOutcome>;
+    /** Walk over what lies on the ground of this item, nearest first, until `count` more are held. */
+    gather(item: ItemName, count: number): Promise<SkillOutcome>;
     goToPlayer(player: string): Promise<SkillOutcome>;
     /** Walk to a position, stopping within this many blocks of it. */
     goTo(position: Position, within: number): Promise<SkillOutcome>;
@@ -484,6 +500,10 @@ export interface WorldView {
     struck(player: string): { readonly at: Position; readonly facing: Facing; readonly ago: number } | null;
     /** Nearest block among these within scan range, null when there is none. */
     nearestBlock(blocks: readonly BlockName[]): Position | null;
+    /** How many blocks of a kind are within scan range, counted up to `max`. */
+    countBlocks?(block: BlockName, max: number): number;
+    /** True when the cell holds a liquid that runs, not one that stays (a source): it is no water put down yet. */
+    flowing?(position: Position): boolean;
     /** The frames of End portals within `range` blocks, nearest first, and whether an eye sits in each. */
     endFrames(range: number): readonly { readonly at: Position; readonly eye: boolean }[];
     /**
@@ -504,6 +524,8 @@ export interface WorldView {
     /** Is there a wall near enough to dig into, as cover from what is too tall to follow? */
     nicheNear(): boolean;
     chestNearby(): boolean;
+    /** Of these items, how many lie on the ground within `range`: dropped, fallen from what was broken, left by someone. */
+    lying(items: readonly ItemName[], range: number): Partial<Record<ItemName, number>>;
     /** The containers within `radius` of a position (of the bot when null), nearest first: what a player means by "that chest". */
     containersAround(near: Position | null, radius: number): readonly { readonly block: string; readonly at: Position }[];
     vitals(): Vitals;

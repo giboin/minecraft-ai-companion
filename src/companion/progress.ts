@@ -58,6 +58,7 @@ const REASONS: Readonly<Record<TaskBlockReason, string>> = {
     too_big: 'that is more blocks than I take on at once',
     hazard: 'I hit water or lava and stopped digging',
     unsafe: 'going on meant digging the ground from under my own feet, with nowhere to step aside',
+    risky: 'going on means a risk I only take if the player says so (the last attempt says which): tell them, and ask whether to take it',
     not_received: 'I tossed the {subject} on the ground near you but you did not pick it up',
     unreachable: 'could not reach {subject}',
     nothing_to_give: 'no {subject} in the inventory',
@@ -122,6 +123,8 @@ export function describeTask(task: Task): string {
             return `breed ${task.pairs} pair(s) of ${task.mob}`;
         case 'herd':
             return `lead ${task.count} ${task.mob} to ${task.place}`;
+        case 'kill':
+            return `kill ${task.count > 1 ? `${task.count} ` : 'the '}${task.mob.replaceAll('_', ' ')}`;
         case 'search':
             return `go far looking for ${task.count} ${itemsLabel(task.items)}`;
         case 'recover':

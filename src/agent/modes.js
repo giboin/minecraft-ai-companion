@@ -45,6 +45,17 @@ const modes_list = [
                     await skills.moveAway(bot, 2);
                 });
             }
+            // With the companion in charge, flames at the feet are put out where the bot stands, as a player punches them out,
+            // and the water bucket is kept: it is what breaks a fall (companion/compositions/fall.ts). Poured on fire it is left
+            // on the ground, and a fight of the End went on without it. A punch is instant: what the bot was doing goes on,
+            // where an action of this reflex would cut it short (it cut the dragon's fight short, by its fountain).
+            else if (bot.companionDefends && block.name !== 'lava' && blockAbove.name !== 'lava' && (block.name === 'fire' || blockAbove.name === 'fire')) {
+                if (Date.now() - (this.punched ?? 0) > 500) {
+                    this.punched = Date.now();
+                    const flames = block.name === 'fire' ? block : blockAbove;
+                    if (flames.position) bot.dig(flames, true).catch(() => undefined);
+                }
+            }
             else if (block.name === 'lava' || block.name === 'fire' ||
                 blockAbove.name === 'lava' || blockAbove.name === 'fire') {
                 say(agent, 'I\'m on fire!');

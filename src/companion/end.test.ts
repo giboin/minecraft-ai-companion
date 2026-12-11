@@ -4,13 +4,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { data, FakeContainers, FakeGame } from './fake_game.ts';
 import { dryRun } from './engine/dry_run.ts';
+import { describeAction } from './engine/actions.ts';
 import { Engine } from './engine/engine.ts';
+import { knowledgeOf } from './engine/knowledge.ts';
 import { endPortalOf } from './engine/spots.ts';
 import { torchSpot } from './compositions/spawner.ts';
 import { respond } from './defense.ts';
-import type { Turn } from './schema.ts';
+import { narrowTurn, type Turn, TurnSchema } from './schema.ts';
+import { Value } from '@sinclair/typebox/value';
 import type { ExecutorEvent, Position, Seed, Task } from './types.ts';
 import { validateTurn } from './validate.ts';
+import { describeReport } from './progress.ts';
 
 const STRONGHOLD = { x: 800, z: 300 };
 
@@ -91,10 +95,12 @@ test('a search for pearls the player agreed to makes the way to the End one that
 
 function engine(game: FakeGame) {
     const events: ExecutorEvent[] = [];
-    const places = new Map<string, Position>();
+    // What the engine remembers of places, with how far the game had got when it did.
+    const noted: { kind: string; after: number }[] = [];
+    const places = Object.assign(new Map<string, Position>(), { note: (kind: string) => void noted.push({ kind, after: game.calls.length }) });
     const executor = new Engine({ data, world: game, skills: game, places, rooms: { last: () => undefined, save: () => {} }, containers: new FakeContainers(), seed, emit: event => events.push(event), persist: () => {}, sleep: () => new Promise(resolve => setImmediate(resolve)) });
     const outcomes = () => events.flatMap(event => (event.type === 'task_finished' ? [event.report.outcome] : []));
-    return { events, executor, outcomes };
+    return { events, executor, outcomes, noted };
 }
 
 test('given the blaze powder, the bot walks to the stronghold, fills the frame and comes out in the End', async () => {
@@ -105,7 +111,7 @@ test('given the blaze powder, the bot walks to the stronghold, fills the frame a
     game.endPortalAt({ x: STRONGHOLD.x + 30, y: -20, z: STRONGHOLD.z - 20 }, 4);
     game.framesSeenWithin = 120;
     game.columnLeg = 400;
-    const { events, executor, outcomes } = engine(game);
+    const { events, executor, outcomes, noted } = engine(game);
     await executor.submit('replace', [{ type: 'travel', dimension: 'the_end' }]);
     await executor.settled();
     assert.deepEqual(outcomes(), ['done']);
@@ -115,6 +121,32 @@ test('given the blaze powder, the bot walks to the stronghold, fills the frame a
     // Eight eyes went into the frame: the rest of what was made is still carried.
     assert.equal(game.inv.ender_eye, 4);
     assert.ok(events.some(event => event.type === 'heading' && event.what === 'stronghold'));
+    // The portal is remembered as soon as it is open, before it is gone through: a trip back up for something leaves it known.
+    const opened = noted.find(note => note.kind === 'end_portal');
+    assert.equal(opened?.after, game.calls.indexOf('fill') + 1, JSON.stringify(noted));
+});
+
+test('hunger that cuts short a leg of the long walk is fed before the next leg', async () => {
+    const game = new FakeGame();
+    game.inv = { ...KIT };
+    game.visible.add('crafting_table');
+    game.endPortalAt({ x: STRONGHOLD.x + 30, y: -20, z: STRONGHOLD.z - 20 }, 4);
+    game.framesSeenWithin = 120;
+    game.columnLeg = 400;
+    // The first leg is stopped by the bot getting hungry on the way.
+    const walk = game.goToColumn.bind(game);
+    let legs = 0;
+    game.goToColumn = (x, z, within) => {
+        if (++legs > 1) return walk(x, z, within);
+        game.calls.push('goToColumn');
+        game.hunger = 6;
+        return Promise.resolve({ interrupted: true, log: '' });
+    };
+    const { executor, outcomes } = engine(game);
+    await executor.submit('replace', [{ type: 'travel', dimension: 'the_end' }]);
+    await executor.settled();
+    assert.deepEqual(outcomes(), ['done']);
+    assert.equal(game.calls[game.calls.indexOf('goToColumn') + 1], 'eat cooked_beef');
 });
 
 test('the seed was wrong: arrived over the stronghold with no portal room in sight, the task says so', async () => {
@@ -191,4 +223,224 @@ test('an enderman the bot is hunting is no danger to hide from while the bot is 
     assert.notEqual(respond(angry).do, 'nothing');
     // Hurt, the hunt gives way.
     assert.notEqual(respond({ ...angry, health: 6, hunting: ['enderman'] }).do, 'nothing');
+});
+
+/** What goes into the End with the bot for the fight (threats.ts, provisions): a bow and its arrows, meals, blocks, water, iron armor. */
+const FIGHT_KIT = { bow: 1, arrow: 64, cooked_beef: 16, cobblestone: 64, water_bucket: 1, carved_pumpkin: 1, iron_helmet: 1, iron_chestplate: 1, iron_leggings: 1, iron_boots: 1 };
+
+const killDragon: Turn = { queue: 'replace', tasks: [{ type: 'kill', mob: 'the ender dragon', count: null, as_is: false, risky: false }], stance: 'keep', remember: [], reply: '' };
+
+function checkKill(game: FakeGame, turn: Turn = killDragon) {
+    const places = { find: () => ({ kind: 'none' as const, known: [] }), known: () => [] };
+    return validateTurn(turn, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, places, seed });
+}
+
+test('killing the dragon is the way to the End, then the fight: with a sword no worse than iron', () => {
+    const game = new FakeGame();
+    game.inv = { ...KIT, ...FIGHT_KIT, iron_sword: 1 };
+    const plan = dryRun({ kind: 'slain', key: 'k', mob: 'ender_dragon', count: 1 }, game, data, false, undefined, undefined, seed).result;
+    assert.ok(plan.ok, JSON.stringify(plan));
+    assert.deepEqual(plan.actions.map(action => action.op).slice(-4), ['delve', 'fill', 'cross', 'slay']);
+    const accepted = checkKill(game);
+    assert.ok(accepted.ok, JSON.stringify(accepted));
+    assert.deepEqual(accepted.ok && accepted.tasks, [{ type: 'kill', mob: 'ender_dragon', count: 1 }]);
+    // "dragon" alone is the same creature.
+    assert.ok(checkKill(game, { ...killDragon, tasks: [{ type: 'kill', mob: 'dragon', count: null, as_is: false, risky: false }] }).ok);
+});
+
+test('the dragon is not promised to a bot with only a stone sword and no iron, nor without a way to the End', () => {
+    const weak = new FakeGame();
+    weak.inv = { ...KIT, ...FIGHT_KIT };
+    const refused = checkKill(weak);
+    assert.ok(!refused.ok);
+    assert.match(refused.errors.join(' '), /iron sword/);
+
+    const lost = new FakeGame();
+    lost.inv = { iron_sword: 1 };
+    const noWay = validateTurn(killDragon, { data, world: lost, player: 'louis', knownPlaces: [], hasRoom: false, places: { find: () => ({ kind: 'none' as const, known: [] }), known: () => [] }, seed: null });
+    assert.ok(!noWay.ok);
+    assert.match(noWay.errors.join(' '), /lives in the End.*seed tools/);
+});
+
+test('the arrows, the meals and the blocks go into the End with the bot: twenty arrows are made up to a fight\'s worth at home, a few shot on the way are not', () => {
+    const short = new FakeGame();
+    short.inv = { ...KIT, ...FIGHT_KIT, arrow: 20, iron_sword: 1 };
+    const plan = dryRun({ kind: 'slain', key: 'k', mob: 'ender_dragon', count: 1 }, short, data, false, undefined, undefined, seed).result;
+    assert.ok(plan.ok, JSON.stringify(plan));
+    const ops = plan.actions.map(action => (action.op === 'hunt' || action.op === 'mine' ? `${action.op}:${action.item}` : action.op));
+    assert.ok(ops.indexOf('hunt:feather') >= 0 && ops.indexOf('hunt:feather') < ops.indexOf('cross'), ops.join(' '));
+    // A few shot on the way and a meal or two eaten: nothing is gone back for.
+    const spent = new FakeGame();
+    spent.inv = { ...KIT, ...FIGHT_KIT, arrow: 40, cooked_beef: 9, cobblestone: 50, iron_sword: 1 };
+    const straight = dryRun({ kind: 'slain', key: 'k', mob: 'ender_dragon', count: 1 }, spent, data, false, undefined, undefined, seed).result;
+    assert.ok(straight.ok, JSON.stringify(straight));
+    assert.deepEqual(straight.actions.map(action => action.op), ['craft', 'delve', 'fill', 'cross', 'slay']);
+    // No bow and no string to make one: the player is asked for it.
+    const bowless = new FakeGame();
+    bowless.inv = { ...KIT, ...FIGHT_KIT, bow: 0, iron_sword: 1 };
+    const refused = checkKill(bowless);
+    if (!refused.ok) assert.match(refused.errors.join(' '), /bow/);
+    // Armor missing: made at home, before the way in.
+    const bare = new FakeGame();
+    bare.inv = { ...KIT, ...FIGHT_KIT, iron_chestplate: 0, iron_sword: 1 };
+    const dressed = dryRun({ kind: 'slain', key: 'k', mob: 'ender_dragon', count: 1 }, bare, data, false, undefined, undefined, seed).result;
+    assert.ok(dressed.ok, JSON.stringify(dressed));
+    const steps = dressed.actions.map(action => describeAction(action, knowledgeOf(data)));
+    const made = steps.findIndex(step => /iron_chestplate/.test(step));
+    assert.ok(made >= 0 && made < dressed.actions.findIndex(action => action.op === 'cross'), steps.join(' | '));
+    // Once in the End, the fight is fought with what is carried.
+    const there = new FakeGame();
+    there.inv = { iron_sword: 1, bow: 1, arrow: 20 };
+    there.dimension = 'the_end';
+    there.mobs.add('ender_dragon');
+    assert.ok(dryRun({ kind: 'slain', key: 'k', mob: 'ender_dragon', count: 1 }, there, data, false).result.ok);
+});
+
+test('told to go as it is, the bot takes no time to get ready: no provisions, no better blade', () => {
+    const game = new FakeGame();
+    game.inv = { ...KIT };
+    const asIs: Turn = { ...killDragon, tasks: [{ type: 'kill', mob: 'the ender dragon', count: null, as_is: true, risky: false }] };
+    const accepted = checkKill(game, asIs);
+    assert.ok(accepted.ok, JSON.stringify(accepted));
+    assert.deepEqual(accepted.ok && accepted.tasks, [{ type: 'kill', mob: 'ender_dragon', count: 1, asIs: true }]);
+    const plan = dryRun({ kind: 'slain', key: 'k', mob: 'ender_dragon', count: 1, asIs: true }, game, data, false, undefined, undefined, seed).result;
+    assert.ok(plan.ok, JSON.stringify(plan));
+    assert.deepEqual(plan.actions.map(action => action.op), ['craft', 'delve', 'fill', 'cross', 'slay']);
+});
+
+test('a risk the player agreed to goes with the kill to the fight, and a blocked one says to ask them', () => {
+    const game = new FakeGame();
+    game.inv = { ...KIT, ...FIGHT_KIT, iron_sword: 1 };
+    const agreed = checkKill(game, { ...killDragon, tasks: [{ type: 'kill', mob: 'the ender dragon', count: null, as_is: false, risky: true }] });
+    assert.deepEqual(agreed.ok && agreed.tasks, [{ type: 'kill', mob: 'ender_dragon', count: 1, risky: true }]);
+    // The model may not take a risk on its own: none was told, and the refusal says what the player's words meant instead.
+    const places = { find: () => ({ kind: 'none' as const, known: [] }), known: () => [] };
+    const risky: Turn = { ...killDragon, tasks: [{ type: 'kill', mob: 'the ender dragon', count: null, as_is: false, risky: true }] };
+    const untold = validateTurn(risky, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, places, seed, risks: { told: () => false } });
+    assert.ok(!untold.ok);
+    assert.match(untold.errors.join(' '), /"risky" false.*"as_is"/);
+    assert.ok(validateTurn(risky, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, places, seed, risks: { told: mob => mob === 'ender_dragon' } }).ok);
+    const report = { outcome: 'blocked' as const, task: { type: 'kill' as const, mob: 'ender_dragon', count: 1, id: 1 }, reason: 'risky' as const, subject: 'ender dragon', detail: 'The crystal at (33, 95, -25) is out of reach from the ground: it means standing 30 blocks up.' };
+    assert.match(describeReport(report, []), /risk I only take if the player says so.*ask whether.*30 blocks up/);
+});
+
+test('before any risk was told, a turn cannot take one: "risky" is held to false by the schema itself', () => {
+    const kill = (risky: boolean) => ({ ...killDragon, tasks: [{ type: 'kill', mob: 'ender_dragon', count: null, as_is: false, risky }] });
+    const held = narrowTurn(TurnSchema, { queue: ['replace'], noRisk: true });
+    assert.ok(Value.Check(held, kill(false)));
+    assert.ok(!Value.Check(held, kill(true)));
+    // Other tasks are as they were; told of a risk, the player may agree to it.
+    assert.ok(Value.Check(held, { ...killDragon, tasks: [{ type: 'explore' }] }));
+    assert.ok(Value.Check(narrowTurn(TurnSchema, { queue: ['replace'] }), kill(true)));
+});
+
+test('in the End, the fight is the whole task; a dragon dead already blocks it as not found', async () => {
+    const game = new FakeGame();
+    game.inv = { diamond_sword: 1 };
+    game.dimension = 'the_end';
+    game.mobs.add('ender_dragon');
+    const { executor, outcomes } = engine(game);
+    await executor.submit('replace', [{ type: 'kill', mob: 'ender_dragon', count: 1 }]);
+    await executor.settled();
+    assert.deepEqual(outcomes(), ['done']);
+    assert.deepEqual(game.slain, ['ender_dragon']);
+});
+
+test('in the End, a fight cut short by a reflex is taken up again: neither the dragon nor its angry endermen are run or hidden from', async () => {
+    const game = new FakeGame();
+    game.inv = { diamond_sword: 1, iron_helmet: 1, iron_chestplate: 1, iron_leggings: 1, iron_boots: 1 };
+    game.dimension = 'the_end';
+    game.mobs.add('ender_dragon');
+    game.monsters = [
+        { id: 1, kind: 'ender_dragon', position: { x: 5, y: 64, z: 0 } },
+        { id: 2, kind: 'enderman', position: { x: 0, y: 64, z: 6 }, angry: true },
+    ];
+    game.interruptOnce.add('slay ender_dragon');
+    // Hungry, with meat in the bags: in the End the dragon's fight eats by itself, the engine does not stop it for that.
+    game.hunger = 12;
+    game.inv.cooked_beef = 8;
+    const { executor, outcomes } = engine(game);
+    await executor.submit('replace', [{ type: 'kill', mob: 'ender_dragon', count: 1 }]);
+    await executor.settled();
+    assert.deepEqual(outcomes(), ['done']);
+    // Up to the kill: the fake world leaves the dead dragon among the monsters.
+    const fought = game.calls.slice(0, game.calls.lastIndexOf('slay ender_dragon'));
+    assert.deepEqual(fought.filter(call => /^(flee|fight|shelter|niche|eat)/.test(call)), []);
+    assert.deepEqual(game.calls.filter(call => call.startsWith('slay')), ['slay ender_dragon', 'slay ender_dragon']);
+});
+
+test('in its lair the dragon and its endermen are its fight\'s, hurt or not: no hole is dug beside the perched dragon', () => {
+    const near = { health: 7, armor: 4, weapon: 7, world: 'the_end', threats: [{ kind: 'ender_dragon', distance: 4 }, { kind: 'enderman', distance: 6, angry: true }], niche: true };
+    assert.equal(respond({ ...near, owned: ['ender_dragon', 'enderman'] }).do, 'nothing');
+    assert.notEqual(respond({ ...near, hunting: ['ender_dragon'] }).do, 'nothing');
+});
+
+test('with no fight asked, the dragon flying about is left to the reflexes of the body while the bot is healthy; hurt, it digs in', () => {
+    const idle = { health: 20, armor: 4, weapon: 7, world: 'the_end', threats: [{ kind: 'ender_dragon', distance: 6 }] };
+    assert.equal(respond(idle).do, 'nothing');
+    assert.equal(respond({ ...idle, health: 6 }).do, 'shelter');
+});
+
+test('an ordinary monster is killed where it is seen; none around is no kill promised', () => {
+    const game = new FakeGame();
+    game.inv = { stone_sword: 1 };
+    game.mobs.add('zombie');
+    assert.ok(checkKill(game, { ...killDragon, tasks: [{ type: 'kill', mob: 'zombies', count: 2, as_is: false, risky: false }] }).ok);
+    const unknown = checkKill(game, { ...killDragon, tasks: [{ type: 'kill', mob: 'dirt', count: null, as_is: false, risky: false }] });
+    assert.ok(!unknown.ok);
+});
+
+test('home from the End is through its exit portal, open once the dragon is dead; before that, no way is promised', () => {
+    const goHome: Turn = { ...toTheEnd, tasks: [{ type: 'goto', place: 'overworld' }] };
+    const places = { find: () => ({ kind: 'none' as const, known: [] }), known: () => [] };
+    const game = new FakeGame();
+    game.dimension = 'the_end';
+    const shut = validateTurn(goHome, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, places, seed });
+    assert.ok(!shut.ok);
+    assert.match(shut.errors.join(' '), /exit portal.*dragon is dead/);
+    game.visible.add('end_portal');
+    const open = validateTurn(goHome, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, places, seed });
+    assert.deepEqual(open.ok && open.tasks, [{ type: 'travel', dimension: 'overworld' }]);
+    // The nether is not on the way out of the End.
+    assert.equal(dryRun({ kind: 'in', dimension: 'the_nether' }, game, data, false).result.ok, false);
+});
+
+test('from the End, a stronghold is not looked for: the refusal names what is done there', () => {
+    const game = new FakeGame();
+    game.dimension = 'the_end';
+    const places = { find: () => ({ kind: 'none' as const, known: [] }), known: () => [] };
+    const locate: Turn = { ...toTheEnd, tasks: [{ type: 'locate', what: 'stronghold', go: true, y: null }] };
+    const refused = validateTurn(locate, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, places, seed: null });
+    assert.ok(!refused.ok);
+    assert.match(refused.errors.join(' '), /in the End already.*"kill"/);
+});
+
+test('the dragon egg is brought down onto a torch, never mined: one is made first when none is carried', async () => {
+    const game = new FakeGame();
+    game.inv = { coal: 1, stick: 1 };
+    game.visible.add('dragon_egg');
+    const plan = dryRun({ kind: 'has', items: ['dragon_egg'], count: 1 }, game, data, false).result;
+    assert.ok(plan.ok, JSON.stringify(plan));
+    assert.deepEqual(plan.actions.map(action => action.op), ['craft', 'topple']);
+    const asked: Turn = { queue: 'replace', tasks: [{ type: 'obtain', item: 'dragon egg', count: 1 }], stance: 'keep', remember: [], reply: '' };
+    const accepted = checkKill(game, asked);
+    assert.ok(accepted.ok, JSON.stringify(accepted));
+    const { executor, outcomes } = engine(game);
+    await executor.submit('replace', [{ type: 'obtain', items: ['dragon_egg'], count: 1 }]);
+    await executor.settled();
+    assert.deepEqual(outcomes(), ['done']);
+    assert.equal(game.inv.dragon_egg, 1);
+    assert.ok(!game.calls.some(call => call.startsWith('mine')));
+});
+
+test('in the End no walk about finds wood: a torch for the egg is not looked for there', () => {
+    const game = new FakeGame();
+    game.dimension = 'the_end';
+    game.visible.add('dragon_egg');
+    const plan = dryRun({ kind: 'has', items: ['dragon_egg'], count: 1 }, game, data, false).result;
+    assert.ok(!plan.ok);
+    assert.ok(!plan.actions.some(action => action.op === 'explore'), JSON.stringify(plan));
+    const asked: Turn = { queue: 'replace', tasks: [{ type: 'obtain', item: 'dragon egg', count: 1 }], stance: 'keep', remember: [], reply: '' };
+    const refused = checkKill(game, asked);
+    assert.match(refused.ok ? '' : refused.errors.join(' '), /needs a torch.*I carry none.*from the overworld/);
 });

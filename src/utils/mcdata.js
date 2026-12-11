@@ -4,16 +4,11 @@ import { isAngry } from '../companion/bricks/anger.ts';
 import settings from '../agent/settings.js';
 import { createBot } from 'mineflayer';
 import prismarine_items from 'prismarine-item';
-import pf, { pathfinder } from 'mineflayer-pathfinder';
+import { pathfinder } from 'mineflayer-pathfinder';
 
-// House rule for every movement of the bot, whatever skill or reflex asks for it:
-// never break the block it stands on. Going down is done in stairs (one step forward and
-// down), so it sees a cave or lava before falling in. Stepping down into an existing hole stays allowed.
-const digStraightDown = pf.Movements.prototype.getMoveDown;
-pf.Movements.prototype.getMoveDown = function (node, neighbors) {
-    if (this.getBlock(node, 0, -1, 0).physical) return;
-    digStraightDown.call(this, node, neighbors);
-};
+// Never breaking the block the bot stands on is the rule `footing` of the companion (src/companion/bricks/rules.ts):
+// it tells every movement handed to the path-finder, with its exceptions (coming down a tree). A copy kept here
+// refused those exceptions and stranded the bot at the top of a tree.
 import { plugin as pvp } from 'mineflayer-pvp';
 import { plugin as collectblock } from 'mineflayer-collectblock';
 import { plugin as autoEat } from 'mineflayer-auto-eat';

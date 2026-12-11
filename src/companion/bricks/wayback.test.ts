@@ -64,3 +64,19 @@ test('way back: the thin roof of a cave in the open is no way of its own, the wa
     const roofed = world([-8, 8, 63, 63, -8, 8], [-8, 8, 40, 50, -8, 8]);
     assert.equal(roofed.cuts(0, 63, 0), null);
 });
+
+test('way back: up in a tree, the bot comes down it, the crown no way back anyone needs', () => {
+    const leaves = new Set(['0,73,0', '1,73,0', '-1,73,0', '0,73,1', '0,73,-1', '0,72,0', '0,71,0']);
+    const view: CellView = (x, y, z) =>
+        leaves.has(`${x},${y},${z}`) ? { name: 'spruce_leaves', boundingBox: 'block' } : y < 64 ? { name: 'stone', boundingBox: 'block' } : { name: 'air', boundingBox: 'empty' };
+    leaves.delete('0,73,0');
+    assert.equal(cutsWayBack(view, { x: 0, y: 72, z: 0 }), null);
+});
+
+test('way back: the first step of a staircase at the foot of a tree is dug, its crown no way back', () => {
+    // Ground at 63, a tree beside the spot: leaves at 65 a block off, a crown one stands on.
+    const leaves = new Set(['2,65,0', '2,65,1', '1,65,1']);
+    const view: CellView = (x, y, z) =>
+        leaves.has(`${x},${y},${z}`) ? { name: 'oak_leaves', boundingBox: 'block' } : y <= 63 ? { name: 'stone', boundingBox: 'block' } : { name: 'air', boundingBox: 'empty' };
+    assert.equal(cutsWayBack(view, { x: 1, y: 63, z: 0 }), null);
+});

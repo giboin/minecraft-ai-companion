@@ -111,6 +111,15 @@ describe('watchdog', () => {
         assert.deepEqual(codes([0, 1, 2].flatMap(t => dog.observe(walk, t))), []);
         const path: Trace = { type: 'path', goal: 'GoalNear 1,2,3', ok: false, took: 5, error: 'No path' };
         assert.deepEqual(codes([0, 1, 2].flatMap(t => dog.observe(path, t))), ['failing_loop']);
+        // A walk a reflex cut short (a fight on the way) did not fail: each one stopped so starts the count over.
+        const stopped: Trace = { type: 'path', goal: 'GoalNearXZ 9,9', ok: false, took: 5, error: 'Path was stopped before it could be completed!' };
+        const fought = [10, 11, 12].flatMap(t => [...dog.observe(stopped, t), ...dog.observe({ type: 'interrupted', why: 'fight: skeleton' }, t)]);
+        assert.deepEqual(codes(fought), []);
+        // Nor did one given up for another, nor a gesture cut short on purpose (a draw let go for the blade).
+        const replaced: Trace = { type: 'path', goal: 'GoalNearXZ 13,-3', ok: false, took: 5, error: 'The goal was changed before it could be completed!' };
+        assert.deepEqual(codes([20, 21, 22].flatMap(t => dog.observe(replaced, t))), []);
+        const letGo: Trace = { type: 'brick', brick: 'use_item', target: 'press 1150', ok: false, why: 'interrupted', detail: 'let go early', took: 5 };
+        assert.deepEqual(codes([30, 31, 32].flatMap(t => dog.observe(letGo, t))), []);
     });
 
     it('warns when a rule keeps refusing the same act', () => {

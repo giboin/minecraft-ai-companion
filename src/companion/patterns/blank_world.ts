@@ -28,6 +28,7 @@ export const BLANK_WORLD: WorldView = {
     coverNear: () => false,
     threats: () => [],
     chestNearby: () => false,
+    lying: () => ({}),
     containersAround: () => [],
     vitals: () => ({ health: 20, food: 20, air: 20, night: false }),
     facing: () => 'north',

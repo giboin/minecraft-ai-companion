@@ -1,19 +1,30 @@
 // Bricks 6, 7 and 19: what a player does to a creature within reach.
 import type { Entity } from 'prismarine-entity';
+import type { Vec3 } from 'vec3';
 import { refusals } from './hands.ts';
 import { type BrickBot, type Done, done, failed, REACH, sleep } from './types.ts';
 
 const tooFar = (bot: BrickBot, entity: Entity) => bot.entity.position.distanceTo(entity.position) > REACH;
 const gone = (bot: BrickBot, entity: Entity) => bot.entities[entity.id] === undefined;
 
-/** Brick 6: one blow, with whatever is in hand. */
-export async function attack(bot: BrickBot, entity: Entity): Promise<Done> {
+/**
+ * One part of a creature made of several (the dragon: its head, its body, its wings). The game sends only the whole creature;
+ * the parts have the ids after its own, and a blow lands on the part it is aimed at.
+ */
+export interface Part {
+    readonly id: number;
+    readonly at: Vec3;
+}
+
+/** Brick 6: one blow, with whatever is in hand. On `part` when given, a part of the creature (see Part). */
+export async function attack(bot: BrickBot, entity: Entity, part?: Part): Promise<Done> {
     if (gone(bot, entity)) return failed('no_target');
-    if (tooFar(bot, entity)) return failed('out_of_reach');
-    await bot.lookAt(entity.position.offset(0, entity.height * 0.6, 0), true);
+    if (part ? bot.entity.position.offset(0, 1.62, 0).distanceTo(part.at) > REACH : tooFar(bot, entity)) return failed('out_of_reach');
+    await bot.lookAt(part ? part.at : entity.position.offset(0, entity.height * 0.6, 0), true);
     // A blow returns nothing: a rule that held it back is read off the count of refusals.
     const before = refusals(bot).count;
-    bot.attack(entity);
+    // A part is struck where it is, a block wide: what the rules of the hands measure from (a sword's sweep) is round it.
+    bot.attack(part ? ({ ...entity, id: part.id, position: part.at, width: 1, height: 1 } as Entity) : entity);
     const held = refusals(bot);
     return held.count > before ? failed('refused', held.last?.message ?? '') : done;
 }

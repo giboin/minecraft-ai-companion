@@ -34,7 +34,7 @@ const NumberParam = Type.Object(
 const ChoiceParam = Type.Object(
     {
         default: Type.Optional(Type.String()),
-        choices: Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 16 }),
+        choices: Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 24 }),
         doc: Type.Optional(Type.String()),
     },
     strict,
@@ -90,7 +90,7 @@ const Ensures = Type.Union([
  */
 export const StructureStep = Type.Object({ type: Type.Literal('structure'), name: Name }, strict);
 export const ScriptStep = Type.Object(
-    { type: Type.Literal('script'), ensures: Ensures, do: Type.Array(Type.String(), { minItems: 1, maxItems: 16 }) },
+    { type: Type.Literal('script'), ensures: Ensures, do: Type.Array(Type.String(), { minItems: 1, maxItems: 24 }) },
     strict,
 );
 const Step = Type.Object({ type: Type.String() }, { additionalProperties: true });

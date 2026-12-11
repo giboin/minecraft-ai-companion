@@ -12,9 +12,9 @@ import * as senses from './senses.ts';
 import { traced } from './trace.ts';
 
 export { addRule, hasPermit, installHands, permitted, Refused, refusals, rulesInForce, type Act, type Rule } from './hands.ts';
-export { BURROW, enforceCaution, CAUTION, CLEARING, HAZARD, MAX_DROP, keepOwnBlocks, ownBlocksOf, penned, spared, type OwnStore } from './rules.ts';
+export { BURROW, DESCENT, PORTAL, enforceCaution, CAUTION, CLEARING, HAZARD, MAX_DROP, fieldWater, keepOwnBlocks, ownBlocksOf, penned, spared, type OwnStore } from './rules.ts';
 export { traceTo, type Trace } from './trace.ts';
-export { halt, DETERMINED, DROWNING, LIGHT_FOOTED, type Destination, type Gait } from './move.ts';
+export { halt, movementsFor, DETERMINED, DROWNING, LIGHT_FOOTED, type Destination, type Gait } from './move.ts';
 export { TOP } from './blocks.ts';
 export { boatOf } from './row.ts';
 export { type Move, type Wear } from './items.ts';
@@ -22,6 +22,7 @@ export { look, blockAt, creatures, isYoung, say, type Glance } from './senses.ts
 export { airToSpare, bubblesToSurface, CAN_SPRINT_ABOVE, wayUp } from './breath.ts';
 export { DARK, SPAWNER_QUIET, forgetLight, lightAround, lightOf, skyAround, type Light } from './light.ts';
 export { type BrickBot, type Cell, type Done, type Failure, done, failed, REACH, sleep } from './types.ts';
+export { type Part } from './entities.ts';
 
 export const goTo = traced('go_to', move.goTo);
 export const breakBlock = traced('break', blocks.breakBlock);
@@ -40,3 +41,4 @@ export const pickUp = traced('pick_up', items.pickUp);
 export const wait = traced('wait', senses.wait);
 export const write = traced('write', senses.write);
 export const row = traced('row', rowing.row);
+export { TREE } from './wayback.ts';

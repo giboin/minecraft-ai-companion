@@ -1,0 +1,14 @@
+diff --git a/node_modules/prismarine-block/index.js b/node_modules/prismarine-block/index.js
+index e91fb33..505736e 100644
+--- a/node_modules/prismarine-block/index.js
++++ b/node_modules/prismarine-block/index.js
+@@ -24,7 +24,8 @@ const legacyPcBlocksByIdmeta = Object.entries(mcData.legacy.pc.blocks).reduce((o
+ function loader (registryOrVersion) {
+   const registry = typeof registryOrVersion === 'string' ? require('prismarine-registry')(registryOrVersion) : registryOrVersion
+   const version = registry.version
+-  return provider(registry, { Biome: require('prismarine-biome')(version), version })
++  // The registry, not its version: the biomes the server sends land in the registry the bot has, not in one made afresh.
++  return provider(registry, { Biome: require('prismarine-biome')(registry), version })
+ }
+ 
+ function provider (registry, { Biome, version }) {

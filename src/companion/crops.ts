@@ -7,7 +7,7 @@
 // "wheat:ripe" is something to harvest, "wheat:growing" something to leave alone.
 import type { BlockName, ItemName } from './types.ts';
 
-export type Plot = 'tilled' | 'bank' | 'bed' | 'post' | 'trellis';
+export type Plot = 'tilled' | 'bank' | 'bed' | 'post' | 'trellis' | 'pond';
 
 export interface Crop {
     readonly block: BlockName;
@@ -52,6 +52,7 @@ export interface Crop {
      *   bed     a floor of the ground it needs, and nothing else (nether wart on soul sand)
      *   post    posts of what it hangs on, two blocks tall, a plant on every side of each (cocoa)
      *   trellis a beam held up at one end, the plants hanging under it (glow berries)
+     *   pond    a basin two deep dug into the ground, a plant on its bottom under water (kelp)
      */
     readonly plot: Plot | null;
     /**
@@ -63,6 +64,19 @@ export interface Crop {
     readonly bears?: { readonly fruit: BlockName; readonly attached: BlockName; readonly ground: readonly BlockName[] };
     /** True when it also grows by itself where anyone can come across it: then it is looked for by walking around. */
     readonly wild: boolean;
+    /**
+     * Where what it is sown with turns up now and then, broken: the leaves of a tree (the default
+     * for what `becomes` a tree), the plant itself for chorus. Null when nothing gives it back that way.
+     */
+    readonly foundIn?: BlockName | null;
+    /** Set when it never grows by itself: only this item used on it makes it what it `becomes` (a fungus, with bone meal). */
+    readonly grownWith?: ItemName;
+    /** Set when a ripe one gives none of what it is sown with: that only comes from elsewhere (a sniffer digs the seeds up). */
+    readonly spent?: true;
+    /** Set when, ripe, it is another block altogether, which is broken like any other (a torchflower). */
+    readonly turnsInto?: BlockName;
+    /** True when it is only put down in water: its cell is filled with water first (kelp). */
+    readonly inWater?: true;
 }
 
 /** The ground a melon or a pumpkin comes out on, beside its stem. The first one is what is brought in over rock. */
@@ -91,6 +105,12 @@ const TREES: readonly Crop[] = [
     ...['oak', 'birch', 'spruce', 'jungle', 'acacia', 'cherry'].map(wood => tree(wood, { every: 3 })),
     // The big ones only grow from four saplings in a square, and spread wider: three cells between two squares.
     ...['dark_oak', 'pale_oak'].map(wood => tree(wood, { every: 5, square: 2 })),
+];
+
+/** What kelp stands on: the firm blocks found where a pond is dug, and the floors of the sea. */
+const KELP_FLOORS: readonly BlockName[] = [
+    'dirt', 'grass_block', 'coarse_dirt', 'rooted_dirt', 'podzol', 'mycelium', 'mud', 'clay', 'sand', 'red_sand', 'gravel', 'stone', 'cobblestone',
+    'deepslate', 'cobbled_deepslate', 'tuff', 'granite', 'diorite', 'andesite', 'calcite', 'sandstone', 'red_sandstone', 'terracotta', 'moss_block', 'snow_block',
 ];
 
 export const CROPS: readonly Crop[] = [
@@ -145,6 +165,61 @@ export const CROPS: readonly Crop[] = [
         picked: true,
         wild: false,
     },
+    // The fungi of the Nether, each on its own nylium: taken as they are and sown back. One never
+    // grows by itself: bone meal makes it a huge fungus, felled like a tree for its stems. Its wart
+    // blocks give no fungus back: more of them sprout from the nylium, with bone meal too (see knowledge.ts).
+    ...(['crimson', 'warped'] as const).map(
+        (wood): Crop => ({
+            block: `${wood}_fungus`,
+            ripe: 0,
+            seed: `${wood}_fungus`,
+            gives: `${wood}_fungus`,
+            ground: [`${wood}_nylium`],
+            plot: 'bed',
+            becomes: [`${wood}_stem`],
+            foundIn: null,
+            grownWith: 'bone_meal',
+            every: 3,
+            wild: true,
+        }),
+    ),
+    // Vines of the Nether, stacks cut above the foot: twisting ones stand on anything and grow up,
+    // weeping ones hang under anything and grow down. Tip and body go by two names.
+    { block: 'twisting_vines', sprout: 'twisting_vines_plant', ripe: 'stacked', seed: 'twisting_vines', gives: 'twisting_vines', ground: [], plot: 'bed', wild: true },
+    {
+        block: 'weeping_vines',
+        sprout: 'weeping_vines_plant',
+        ripe: 'stacked',
+        seed: 'weeping_vines',
+        gives: 'weeping_vines',
+        ground: [],
+        under: ['netherrack', 'cobblestone', 'stone', 'deepslate', 'cobbled_deepslate', 'dirt', 'blackstone', 'basalt', 'nether_wart_block', 'crimson_nylium'],
+        plot: 'trellis',
+        wild: true,
+    },
+    // Under water, on the bottom of the sea, a stack cut above the foot, which grows back by itself.
+    // Sown on the bottom of a pond, in water: the water over it is what it grows up into.
+    // It stands on any firm block (not on water, nor on ice: a pond is not dug into a frozen lake). Earth comes first: what
+    // is put down where the floor is missing.
+    { block: 'kelp', sprout: 'kelp_plant', ripe: 'stacked', seed: 'kelp', gives: 'kelp', ground: KELP_FLOORS, plot: 'pond', inWater: true, wild: true },
+    // On the end stone of the End, a flower that grows into a tree of chorus by itself: felled for
+    // its fruit, the flowers on its tips falling with it are what it is sown back with.
+    {
+        block: 'chorus_flower',
+        ripe: 'other',
+        seed: 'chorus_flower',
+        gives: 'chorus_fruit',
+        ground: ['end_stone'],
+        plot: 'bed',
+        becomes: ['chorus_plant'],
+        foundIn: 'chorus_plant',
+        every: 3,
+        wild: false,
+    },
+    // Their seeds only come from a sniffer's digging: a ripe one gives none back. A ripe pitcher is
+    // still the crop, older; a torchflower is a flower of its own once grown.
+    { block: 'pitcher_crop', ripe: 4, seed: 'pitcher_pod', gives: 'pitcher_plant', ground: ['farmland'], plot: 'tilled', spent: true, wild: false },
+    { block: 'torchflower_crop', ripe: 'other', seed: 'torchflower_seeds', gives: 'torchflower', ground: ['farmland'], plot: 'tilled', turnsInto: 'torchflower', spent: true, wild: false },
     // On the side of a jungle tree, or of a jungle log stood up for it.
     { block: 'cocoa', ripe: 2, seed: 'cocoa_beans', gives: 'cocoa_beans', ground: [], beside: ['jungle_log', 'jungle_wood', 'stripped_jungle_log', 'stripped_jungle_wood'], plot: 'post', wild: false },
     // Along rivers and lakes, and wherever it is planted with water right beside its ground: cut
@@ -181,8 +256,21 @@ export function cropKind(kind: string): { readonly crop: Crop; readonly stage: S
     return crop ? { crop, stage } : null;
 }
 
-/** The leaves a sapling is found in: those of the tree it becomes. */
-export const leavesOf = (sapling: Crop): BlockName => sapling.seed.replace(/_sapling$/, '_leaves');
+/** Where a sapling is found: in the leaves of the tree it becomes, unless the table says otherwise. Null when nowhere. */
+export const leavesOf = (sapling: Crop): BlockName | null => (sapling.foundIn !== undefined ? sapling.foundIn : sapling.seed.endsWith('_sapling') ? sapling.seed.replace(/_sapling$/, '_leaves') : null);
+
+/**
+ * Of a plant that grows as a stack: which way its foot is, one cell up for what hangs and grows
+ * down (weeping vines), one down otherwise; and whether a block is of that plant, tip or body.
+ */
+export const footSide = (crop: Crop): 1 | -1 => (crop.under ? 1 : -1);
+export const ofPlant = (crop: Crop, block: string | null | undefined): boolean => block === crop.block || (block !== undefined && block !== null && block === crop.sprout);
+
+/**
+ * Whether a crop harvested is sown back on the spot. Not what never grows by itself and is its own seed (a fungus): put
+ * back, it is the very thing just picked, and no harvest comes of it.
+ */
+export const sownBack = (crop: Crop): boolean => !(crop.grownWith && crop.seed === crop.gives);
 
 export const cropOfBlock = (block: string): Crop | undefined => CROPS.find(crop => crop.block === block || crop.sprout === block);
 
@@ -202,7 +290,7 @@ export const fieldWord = (block: string): string => {
 export const SIDES: readonly (readonly [dx: number, dz: number])[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 /** The stem a block is the fruit of: a melon is a plain block to break, and yet it grows where it was sown. */
-export const cropBearing = (block: string): Crop | undefined => CROPS.find(crop => crop.bears?.fruit === block);
+export const cropBearing = (block: string): Crop | undefined => CROPS.find(crop => crop.bears?.fruit === block || crop.turnsInto === block);
 
 /** The crop a kind of thing to see comes down to: a plant at a stage ("wheat:ripe"), or the fruit of a stem ("melon"). */
 export const cropSeenAs = (kind: string): Crop | undefined => cropKind(kind)?.crop ?? cropBearing(kind);
@@ -214,7 +302,10 @@ export const cropSeenAs = (kind: string): Crop | undefined => cropKind(kind)?.cr
 export function cropNamed(name: string): Crop | undefined {
     const word = name.trim().toLowerCase().replace(/[\s-]+/g, '_');
     return CROPS.find(crop =>
-        (crop.ripe === 'other' ? [crop.block, crop.seed, ...(crop.bears ? [`${crop.bears.fruit}s`, ...(crop.gives === crop.bears.fruit ? [] : [crop.gives])] : [])] : [crop.block, crop.gives, crop.seed, `${crop.gives}s`, `${crop.gives}es`]).includes(word),
+        (crop.ripe === 'other'
+            ? [crop.block, crop.seed, ...(crop.bears ? [`${crop.bears.fruit}s`, ...(crop.gives === crop.bears.fruit ? [] : [crop.gives])] : []), ...(crop.turnsInto ? [`${crop.turnsInto}s`] : [])]
+            : [crop.block, crop.gives, crop.seed, `${crop.gives}s`, `${crop.gives}es`]
+        ).includes(word),
     );
 }
 

@@ -59,6 +59,8 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
     enforceCaution();
     installHands(bot);
     gestures.watchFireballs(bot);
+    gestures.watchBreath(bot);
+    gestures.watchFalls(bot);
     gestures.watchMissiles(bot);
     watchAnger(bot);
     // Whether to fight, hide or run is decided in one place, the engine. Mindcraft's own reflexes
@@ -112,6 +114,19 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         craft: (item, times) => act('craft', MINUTES.short, () => skills.craftRecipe(bot, item, times)),
         smelt: (input, count, fuel) => act('smelt', MINUTES.long, () => skills.smeltItem(bot, input, count, fuel)),
         hunt: (mobs, item, count) => act('hunt', MINUTES.long, () => gestures.hunt(bot, mobs, item, count)),
+        slay: async (mob, count, risky = false) => {
+            let killed = 0;
+            // A fight with the dragon lasts as long as it takes it to come down often enough: no clock on it but the fight's own.
+            const outcome = await act('slay', mob === 'ender_dragon' ? MINUTES.endless : MINUTES.long, async () => {
+                const modes = (bot as unknown as { modes?: { pause(mode: string): void } }).modes;
+                modes?.pause('self_defense');
+                modes?.pause('cowardice');
+                const result = await gestures.slay(bot, mob, count, risky);
+                killed = result.killed;
+                return result.code;
+            });
+            return { ...outcome, killed };
+        },
         tunnel: (searchFor, level) => act('tunnel', MINUTES.long, () => gestures.tunnel(bot, searchFor, level)),
         explore: (searchFor, kind) => act('explore', MINUTES.short, () => gestures.explore(bot, searchFor, kind)),
         build: cells => act('build', MINUTES.dig, () => gestures.build(bot, cells)),
@@ -131,6 +146,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         cross: portal => act('cross', MINUTES.short, () => gestures.cross(bot, portal)),
         // The frames may lie at the far end of a stronghold, through its rock: a long walk.
         fillFrame: middle => act('fill', MINUTES.long, () => gestures.fillFrame(bot, middle)),
+        topple: (block, onto) => act('topple', MINUTES.short, () => gestures.topple(bot, block, onto)),
         quell: (at, destroy) => act('quell', MINUTES.short, () => gestures.quell(bot, at, destroy)),
         shelter: () => act('shelter', MINUTES.short, () => gestures.shelter(bot)),
         unshelter: () => act('unshelter', MINUTES.short, () => gestures.unshelter(bot)),
@@ -154,8 +170,9 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
                 const nearest = Object.values(bot.entities)
                     .filter(entity => entity !== bot.entity && isHostile(entity))
                     .sort((a, b) => a.position.distanceTo(here) - b.position.distanceTo(here))[0];
-                if (nearest) await skills.moveAwayFromEntity(bot, nearest, distance);
-                else await skills.moveAway(bot, distance);
+                // Through the brick, which reports a walk cut short (a reflex taking the feet: a dodge of the dragon's breath) instead of throwing.
+                const cell = here.floored();
+                await bricks.goTo(bot, nearest ? { awayFromEntity: nearest, distance } : { awayFrom: { x: cell.x, y: cell.y, z: cell.z }, distance });
             }),
         give: (player, item, count) =>
             act('give', MINUTES.short, async () => {
@@ -167,6 +184,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
             }),
         store: (item, count, at, only = false) => act('store', MINUTES.short, () => gestures.store(bot, item, count, at, containers, only)),
         take: (item, count, at, told = false) => act('take', MINUTES.short, () => gestures.take(bot, item, count, at, containers, told)),
+        gather: (item, count) => act('gather', MINUTES.short, () => gestures.gather(bot, item, count)),
         goToPlayer: player =>
             act('come', MINUTES.short, async () => {
                 if (playerMissing(player)) return 'player_not_found';
@@ -288,7 +306,7 @@ function watchHits(bot: CompanionBot): Map<string, Hit> {
 
 export function createWorldView(agent: AgentHandle): WorldView {
     const { bot } = agent;
-    let sight: { at: string; until: number; value: Surroundings } | null = null;
+    let sight: { at: string; until: number; value: Surroundings; unbroken: boolean } | null = null;
     const hits = watchHits(bot);
     let framesSwept: { at: number; from: Vec3; dimension: string; range: number; cells: Vec3[] } | undefined;
     return {
@@ -316,7 +334,9 @@ export function createWorldView(agent: AgentHandle): WorldView {
             // runs a dry run per task, and each used to scan the area anew, block kind after block
             // kind, holding the process up long enough for the game to drop the bot.
             const here = bot.entity.position.floored().toString();
-            if (sight && sight.at === here && Date.now() < sight.until) return sight.value;
+            // Within one run of the process (a turn checked, task after task) the world cannot change, however long it takes:
+            // nothing from the game is read until it lets go. A look that outlived its moment was taken twice.
+            if (sight && sight.at === here && (sight.unbroken || Date.now() < sight.until)) return sight.value;
             const value: Surroundings = {
                 nearbyBlocks: cachedLookup(bot, gestures.SCAN_RANGE),
                 // The question the crafting and smelting gestures ask, answered the same way: any station of
@@ -325,7 +345,9 @@ export function createWorldView(agent: AgentHandle): WorldView {
                 stations: memo(block => world.getNearestBlock(bot, block, gestures.STATION_RANGE) !== null),
                 nearbyMobs: memo(mob => gestures.nearestMob(bot, [mob], gestures.HUNT_RANGE) !== undefined),
             };
-            sight = { at: here, until: Date.now() + SIGHT_FRESH_MS, value };
+            const taken = { at: here, until: Date.now() + SIGHT_FRESH_MS, value, unbroken: true };
+            setImmediate(() => (taken.unbroken = false));
+            sight = taken;
             return value;
         },
         position(): Position {
@@ -346,6 +368,15 @@ export function createWorldView(agent: AgentHandle): WorldView {
         struck(player) {
             const hit = hits.get(player);
             return hit ? { at: hit.at, facing: hit.facing, ago: Date.now() - hit.time } : null;
+        },
+        countBlocks(block, max) {
+            const id = bot.registry.blocksByName[block]?.id;
+            return id === undefined ? 0 : bot.findBlocks({ matching: id, maxDistance: gestures.SCAN_RANGE, count: max }).length;
+        },
+        flowing(position) {
+            const block = bot.blockAt(new Vec3(position.x, position.y, position.z));
+            if (block?.name !== 'water' && block?.name !== 'lava') return false;
+            return Number(block.getProperties().level ?? 0) !== 0;
         },
         nearestBlock(blocks) {
             const ids = blocks.flatMap(name => bot.registry.blocksByName[name]?.id ?? []);
@@ -400,6 +431,14 @@ export function createWorldView(agent: AgentHandle): WorldView {
         },
         nicheNear: () => gestures.findNiche(bot) !== null,
         chestNearby: () => gestures.containersInRange(bot).length > 0,
+        lying: (items, range) => {
+            const counts: Record<string, number> = {};
+            for (const entity of gestures.lyingAround(bot, items, range)) {
+                const item = gestures.droppedItem(entity);
+                if (item) counts[item.name] = (counts[item.name] ?? 0) + item.count;
+            }
+            return counts;
+        },
         containersAround: (near, radius) => gestures.containersNear(bot, near ? new Vec3(near.x, near.y, near.z) : null, radius),
         facing: () => facingOf(bot.entity.yaw),
         blockAt: position => bot.blockAt(new Vec3(position.x, position.y, position.z))?.name ?? null,

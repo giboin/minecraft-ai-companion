@@ -1,3 +1,29 @@
+diff --git a/node_modules/mineflayer/lib/plugins/blocks.js b/node_modules/mineflayer/lib/plugins/blocks.js
+index d75b9c5..ffa451a 100644
+--- a/node_modules/mineflayer/lib/plugins/blocks.js
++++ b/node_modules/mineflayer/lib/plugins/blocks.js
+@@ -161,7 +161,11 @@ function inject (bot, { version, storageBuilder, hideErrors }) {
+     const useExtraInfo = options.useExtraInfo || false
+     const fullMatcher = getFullMatchingFunction(matcher, useExtraInfo)
+     const start = new Vec3(Math.floor(point.x / 16), Math.floor(point.y / 16), Math.floor(point.z / 16))
+-    const it = new OctahedronIterator(start, Math.ceil((maxDistance + 8) / 16))
++    // The iterator walks sections in an octahedron: one of apothem r only holds a sphere of radius r / sqrt(3), and a block
++    // far off on a diagonal was never found. It goes far enough to hold the whole sphere, and the sections out of reach are passed over.
++    const it = new OctahedronIterator(start, Math.ceil(Math.sqrt(3) * (maxDistance + 8) / 16))
++    const gap = (value, low) => Math.max(low - value, 0, value - (low + 15))
++    const inReach = (section) => Math.hypot(gap(point.x, section.x * 16), gap(point.y, section.y * 16), gap(point.z, section.z * 16)) <= maxDistance
+     // the octahedron iterator can sometime go through the same section again
+     // we use a set to keep track of visited sections
+     const visitedSections = new Set()
+@@ -173,7 +177,7 @@ function inject (bot, { version, storageBuilder, hideErrors }) {
+       const column = bot.world.getColumn(next.x, next.z)
+       const sectionY = next.y + Math.abs(bot.game.minY >> 4)
+       const totalSections = bot.game.height >> 4
+-      if (sectionY >= 0 && sectionY < totalSections && column && !visitedSections.has(next.toString())) {
++      if (sectionY >= 0 && sectionY < totalSections && column && inReach(next) && !visitedSections.has(next.toString())) {
+         const section = column.sections[sectionY]
+         if (useExtraInfo === true || isBlockInSection(section, matcher)) {
+           const begin = new Vec3(next.x * 16, sectionY * 16 + bot.game.minY, next.z * 16)
 diff --git a/node_modules/mineflayer/lib/plugins/craft.js b/node_modules/mineflayer/lib/plugins/craft.js
 index fb2766a..9e0de53 100644
 --- a/node_modules/mineflayer/lib/plugins/craft.js
@@ -42,6 +68,42 @@ index 9fcb6f9..db791b4 100644
          bot.oxygenLevel = Math.round(metas.air_supply / 15)
          bot.emit('breath')
        }
+diff --git a/node_modules/mineflayer/lib/plugins/game.js b/node_modules/mineflayer/lib/plugins/game.js
+index d3291b0..7ff36e6 100644
+--- a/node_modules/mineflayer/lib/plugins/game.js
++++ b/node_modules/mineflayer/lib/plugins/game.js
+@@ -122,8 +122,10 @@ function inject (bot, options) {
+   })
+ 
+   bot._client.on('game_state_change', (packet) => {
+-    if ((packet.reason === 4 || packet.reason === 'win_game') && packet.gameMode === 1) {
+-      bot._client.write('client_command', { action: 0 })
++    // Through the exit portal of the End: the server waits for the client to be done with the credits (1) or for nothing (0),
++    // and keeps the player in the End until it says so, with the same command as a respawn.
++    if (packet.reason === 4 || packet.reason === 'win_game') {
++      bot._client.write('client_command', bot.supportFeature('respawnIsPayload') ? { payload: 0 } : { actionId: 0 })
+     }
+     if ((packet.reason === 3) || (packet.reason === 'change_game_mode')) {
+       bot.game.gameMode = parseGameMode(packet.gameMode)
+diff --git a/node_modules/mineflayer/lib/plugins/inventory.js b/node_modules/mineflayer/lib/plugins/inventory.js
+index bab0eef..ea6ff2e 100644
+--- a/node_modules/mineflayer/lib/plugins/inventory.js
++++ b/node_modules/mineflayer/lib/plugins/inventory.js
+@@ -773,6 +773,14 @@ function inject (bot, { hideErrors }) {
+   bot._client.on('respawn', () => {
+     windowItems = null
+     lastClosedWindow = null
++    // The new player entity has no window open, as the game's own client
++    // knows: a window left open at death took every later click, sent to an
++    // id the server no longer had and ignored, and crafting in the inventory
++    // waited for a result that never came.
++    const oldWindow = bot.currentWindow
++    if (!oldWindow) return
++    bot.currentWindow = null
++    bot.emit('windowClose', oldWindow)
+   })
+   bot._setSlot = (slotId, newItem, window = bot.inventory) => {
+     // set slot
 diff --git a/node_modules/mineflayer/lib/plugins/physics.js b/node_modules/mineflayer/lib/plugins/physics.js
 index bd36f96..41cc63c 100644
 --- a/node_modules/mineflayer/lib/plugins/physics.js

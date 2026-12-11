@@ -39,8 +39,13 @@ const DIG_LEVELS: Readonly<Record<string, number>> = { stone: 40, deepslate: -10
 const CHANCE_DROPS: readonly { readonly block: string; readonly item: string }[] = [
     { block: 'gravel', item: 'flint' },
     ...['short_grass', 'fern', 'tall_grass', 'large_fern'].map(block => ({ block, item: 'wheat_seeds' })),
+    // A chorus plant gives a fruit one time in two.
+    { block: 'chorus_plant', item: 'chorus_fruit' },
     // A sapling now and then, in the leaves of its tree.
-    ...CROPS.flatMap(crop => (crop.becomes ? [{ block: leavesOf(crop), item: crop.seed }] : [])),
+    ...CROPS.flatMap(crop => {
+        const leaves = crop.becomes ? leavesOf(crop) : null;
+        return leaves ? [{ block: leaves, item: crop.seed }] : [];
+    }),
 ];
 
 
@@ -78,7 +83,50 @@ export const END_PORTAL = { frame: 'end_portal_frame', portal: 'end_portal', eye
 /** Where the End lets a player in: the platform of obsidian by its main island. */
 export const END_ARRIVAL = { x: 100, y: 49, z: 0 } as const;
 
+/**
+ * What bone meal brings up on grass, by biome: the first feature of the biome that the game lets bone meal spawn
+ * (the tag `can_spawn_from_bone_meal`), and the flowers that feature places, read off the data of the game (26.1).
+ * Where the flowers of a feature go by a noise over the land (the plains, a flower forest, a meadow), one spot may
+ * only give some of them: the use is tried a few times, and given up.
+ */
+const FLOWERS_FROM_BONE_MEAL: readonly { readonly flowers: readonly string[]; readonly biomes: readonly string[] }[] = [
+    {
+        flowers: ['dandelion', 'poppy'],
+        biomes: [
+            'bamboo_jungle', 'beach', 'cold_ocean', 'dark_forest', 'deep_cold_ocean', 'deep_frozen_ocean', 'deep_lukewarm_ocean', 'deep_ocean', 'desert', 'forest',
+            'frozen_ocean', 'frozen_river', 'ice_spikes', 'jungle', 'lukewarm_ocean', 'ocean', 'old_growth_pine_taiga', 'old_growth_spruce_taiga', 'river', 'savanna',
+            'savanna_plateau', 'snowy_beach', 'snowy_plains', 'snowy_taiga', 'sparse_jungle', 'stony_shore', 'taiga', 'warm_ocean', 'windswept_forest',
+            'windswept_gravelly_hills', 'windswept_hills', 'windswept_savanna',
+        ],
+    },
+    { flowers: ['wildflowers'], biomes: ['birch_forest', 'old_growth_birch_forest'] },
+    { flowers: ['pink_petals'], biomes: ['cherry_grove'] },
+    {
+        flowers: ['dandelion', 'poppy', 'azure_bluet', 'oxeye_daisy', 'cornflower', 'orange_tulip', 'pink_tulip', 'red_tulip', 'white_tulip'],
+        biomes: ['plains', 'sunflower_plains', 'deep_dark', 'dripstone_caves'],
+    },
+    {
+        flowers: ['allium', 'azure_bluet', 'cornflower', 'dandelion', 'lily_of_the_valley', 'orange_tulip', 'oxeye_daisy', 'pink_tulip', 'poppy', 'red_tulip', 'white_tulip'],
+        biomes: ['flower_forest'],
+    },
+    { flowers: ['allium', 'azure_bluet', 'cornflower', 'dandelion', 'oxeye_daisy', 'poppy'], biomes: ['meadow'] },
+    { flowers: ['closed_eyeblossom'], biomes: ['pale_garden'] },
+    { flowers: ['blue_orchid'], biomes: ['swamp'] },
+];
+/** Bone meal used on grass this many times in a row before the flower asked for is given up. */
+const FLOWER_TRIES = 4;
+/** Bone meal grows a fungus into a huge one two times in five. */
+const FUNGUS_TRIES = 6;
+/** Moss spreads over the stone and the earth around, a patch two or three blocks wide each way: what one bone meal makes of it. */
+const MOSS_SPREAD = 8;
+
 const cache = new WeakMap<GameData, Knowledge>();
+
+/**
+ * Blocks that are not mined but brought down onto something, as players get them. The dragon egg teleports when it is struck
+ * or broken; it falls as sand does, and a falling block that lands in the cell of a torch breaks into its item.
+ */
+const TOPPLED: Readonly<Record<string, string>> = { dragon_egg: 'torch' };
 
 export function knowledgeOf(data: GameData): Knowledge {
     let know = cache.get(data);
@@ -100,7 +148,8 @@ function build(data: GameData): Knowledge {
         for (const recipe of data.recipes(item)) {
             recipes.push({ item, count: recipe.resultCount, ingredients: recipe.ingredients, table: recipe.needsTable });
         }
-        for (const source of data.blockSources(item)) drops.push({ block: source.block, item, tools: source.tools });
+        // A block that is brought down instead (the dragon egg teleports when it is broken) is no source of itself.
+        for (const source of data.blockSources(item)) if (TOPPLED[source.block] === undefined) drops.push({ block: source.block, item, tools: source.tools });
         for (const source of data.mobSources(item)) (mobDrops[source.mob] ??= {})[item] = source.yield;
         const inputs = data.smeltInputs(item);
         if (inputs.length > 0) smelting[item] = inputs;
@@ -116,8 +165,8 @@ function build(data: GameData): Knowledge {
         // A stem or a sapling is no source at any age: the fruit, the tree, are blocks of their own, which the game data already knows.
         if (crop.ripe === 'other') continue;
         drops.push({ block: kindOf(crop, 'ripe'), item: crop.gives, tools: [] });
-        // A ripe plant also gives back what it is sown with.
-        if (crop.seed !== crop.gives && data.hasItem(crop.seed)) drops.push({ block: kindOf(crop, 'ripe'), item: crop.seed, tools: [] });
+        // A ripe plant also gives back what it is sown with, unless its seed only comes from elsewhere.
+        if (crop.seed !== crop.gives && !crop.spent && data.hasItem(crop.seed)) drops.push({ block: kindOf(crop, 'ripe'), item: crop.seed, tools: [] });
     }
     // Creatures that are not farm animals, and only met far from home.
     for (const rare of SCARCE) if (rare.mob && data.hasItem(rare.item)) (mobDrops[rare.kind] ??= {})[rare.item] = 1;
@@ -144,7 +193,28 @@ function build(data: GameData): Knowledge {
         { tools: ['bucket'], on: ['water'], change: null, takes: { bucket: 1 }, gives: { water_bucket: 1 }, reveals: null },
         // Water over a lake of lava turns it into obsidian.
         { tools: ['water_bucket'], on: ['lava'], change: null, takes: { water_bucket: 1 }, gives: { bucket: 1 }, reveals: 'obsidian', leftToRun: true },
+        // Shears carve a pumpkin where it stands; the carved one is then mined like any block.
+        { tools: ['shears'], on: ['pumpkin'], change: null, takes: {}, gives: {}, reveals: 'carved_pumpkin' },
     ];
+    // Bone meal, line by line too: on what never grows by itself (a fungus, into a huge one), and on
+    // nylium, which sprouts the fungus of its colour around. What it makes is seen around, not put
+    // in one cell: a huge fungus spreads over many, a sprouting picks its own spots. It may take several.
+    const boneMealed: BlockUse[] = grown.flatMap(crop =>
+        crop.grownWith && crop.becomes?.[0]
+            ? [{ tools: [crop.grownWith], on: [kindOf(crop, 'ripe')], change: null, takes: { [crop.grownWith]: 1 }, gives: {}, reveals: crop.becomes[0], tries: FUNGUS_TRIES }]
+            : [],
+    );
+    const boneMeal = (on: string, reveals: string, more: Partial<BlockUse> = {}): BlockUse => ({ tools: ['bone_meal'], on: [on], change: null, takes: { bone_meal: 1 }, gives: {}, reveals, ...more });
+    everyUse.push(
+        ...boneMealed,
+        boneMeal('crimson_nylium', 'crimson_fungus:ripe'),
+        boneMeal('warped_nylium', 'warped_fungus:ripe'),
+        // On grass, grass anywhere, and the flowers of the biome.
+        boneMeal('grass_block', 'short_grass'),
+        ...FLOWERS_FROM_BONE_MEAL.flatMap(({ flowers, biomes }) => flowers.filter(flower => data.isBlock(flower)).map(flower => boneMeal('grass_block', flower, { biomes, tries: FLOWER_TRIES }))),
+        // On moss, more moss around, over the stone and the earth.
+        boneMeal('moss_block', 'moss_block', { spreads: MOSS_SPREAD }),
+    );
     const uses = everyUse.filter(known);
     // Brick 7, likewise.
     const everyEntityUse: EntityUse[] = [
@@ -163,9 +233,12 @@ function build(data: GameData): Knowledge {
     const dim = Object.fromEntries(grown.flatMap(crop => (crop.dim ? [[crop.block, crop.dim] as const] : [])));
     const sownBack = Object.fromEntries(grown.flatMap(crop => (crop.becomes ?? []).filter(block => data.isBlock(block)).map(block => [block, { seed: crop.seed, count: (crop.square ?? 1) ** 2 }] as const)));
     const wetBeside = grown.filter(crop => crop.wetBeside).map(crop => crop.block);
+    // The plant and its stem: both stand in water.
+    const submerged = grown.filter(crop => crop.inWater).flatMap(crop => [crop.block, ...(crop.sprout && data.isBlock(crop.sprout) ? [crop.sprout] : [])]);
     const foods = Object.fromEntries(Object.entries(FOODS).filter(([item]) => data.hasItem(item)));
     const livestock = Object.fromEntries(LIVESTOCK.map(kept => [kept.mob, kept.food.filter(food => data.hasItem(food))] as const).filter(([, food]) => food.length > 0));
-    return { recipes, drops, mobs, weapons, launchers, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, sownBack, wetBeside, foods, fuels, underground, passable, livestock };
+    const toppled = Object.fromEntries(Object.entries(TOPPLED).filter(([block, onto]) => data.isBlock(block) && data.hasItem(onto)));
+    return { recipes, drops, mobs, weapons, launchers, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, sownBack, wetBeside, submerged, foods, fuels, underground, passable, livestock, toppled };
 }
 
 // ---- lookups ---------------------------------------------------------------------

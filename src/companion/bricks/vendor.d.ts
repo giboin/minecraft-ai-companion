@@ -8,6 +8,8 @@ declare module 'mineflayer-pathfinder' {
     interface Movements {
         /** Cost of a step through water or lava; 1 by default. */
         liquidCost: number;
+        /** Added to a move that ends with the head under water (our patch of the path-finder); 3 by default. */
+        submergedCost: number;
     }
 }
 

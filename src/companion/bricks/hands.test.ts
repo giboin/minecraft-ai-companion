@@ -1,5 +1,6 @@
 // The one door: whoever uses the hands of the bot passes the rules in force.
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import { Vec3 } from 'vec3';
 import { type Act, addRule, installHands, overDrop, Refused, refusals } from './hands.ts';
@@ -166,16 +167,19 @@ test('installing twice wraps once', async () => {
     assert.equal(count, 1);
 });
 
-test('a block put down by the path-finder is told with what the cell held, not the stone it marks it with first', async () => {
+test('a block put down by the path-finder is told once the game put it there, with what the cell held before its placeholder', async () => {
     const { bot, block } = stub();
-    const cells = new Map<string, string>([['0,65,0', 'air']]);
+    const cells = new Map<string, { name: string; stateId: number }>([['0,65,0', { name: 'air', stateId: 0 }]]);
     const key = (at: Vec3) => `${at.x},${at.y},${at.z}`;
+    const game = new EventEmitter();
     // The fake bot carries no world of its own: these stand in for it.
     Object.assign(bot as unknown as Record<string, unknown>, {
-        blockAt: (at: Vec3) => ({ name: cells.get(key(at)) ?? 'stone', position: at }),
-        // The path-finder's copy of the world: it writes the stone in, then asks to place.
-        world: { setBlockStateId: (at: Vec3) => void cells.set(key(at), 'stone') },
+        blockAt: (at: Vec3) => ({ ...(cells.get(key(at)) ?? { name: 'stone', stateId: 1 }), position: at }),
+        // The path-finder's copy of the world: it writes its placeholder in (stone, state 1), then asks to place.
+        world: { setBlockStateId: (at: Vec3) => void cells.set(key(at), { name: 'stone', stateId: 1 }) },
         heldItem: { name: 'dirt' },
+        on: game.on.bind(game),
+        removeListener: game.removeListener.bind(game),
     });
     const traces: Trace[] = [];
     traceTo(bot, event => void traces.push(event));
@@ -184,9 +188,39 @@ test('a block put down by the path-finder is told with what the cell held, not t
     const finder = bot as unknown as { world: { setBlockStateId(at: Vec3, state: number): void }; placeBlock(against: unknown, face: Vec3): Promise<void> };
     finder.world.setBlockStateId(new Vec3(0, 65, 0), 1);
     await finder.placeBlock(block('grass_block', 0, 64, 0), new Vec3(0, 1, 0));
+    await new Promise(resolve => setImmediate(resolve));
+    // Settled, and the cell still holds the placeholder: nothing is told yet.
+    assert.equal(traces.find(event => event.type === 'placed'), undefined);
+    cells.set('0,65,0', { name: 'dirt', stateId: 10 });
+    game.emit(`blockUpdate:${new Vec3(0, 65, 0)}`);
     const placed = traces.find(event => event.type === 'placed');
     assert.ok(placed?.type === 'placed');
     assert.deepEqual({ item: placed.item, at: placed.at, was: placed.was }, { item: 'dirt', at: '0,65,0', was: 'air' });
+});
+
+test('a placement the game refused is not told', async () => {
+    const { bot, block } = stub();
+    const cells = new Map<string, { name: string; stateId: number }>([['1,65,0', { name: 'air', stateId: 0 }]]);
+    const key = (at: Vec3) => `${at.x},${at.y},${at.z}`;
+    const game = new EventEmitter();
+    Object.assign(bot as unknown as Record<string, unknown>, {
+        blockAt: (at: Vec3) => ({ ...(cells.get(key(at)) ?? { name: 'stone', stateId: 1 }), position: at }),
+        world: { setBlockStateId: (at: Vec3) => void cells.set(key(at), { name: 'stone', stateId: 1 }) },
+        heldItem: { name: 'cobblestone' },
+        on: game.on.bind(game),
+        removeListener: game.removeListener.bind(game),
+    });
+    const traces: Trace[] = [];
+    traceTo(bot, event => void traces.push(event));
+    installHands(bot);
+    const finder = bot as unknown as { world: { setBlockStateId(at: Vec3, state: number): void }; placeBlock(against: unknown, face: Vec3): Promise<void> };
+    finder.world.setBlockStateId(new Vec3(1, 65, 0), 1);
+    // The game answers air (the bot stood in the cell): the change from the placeholder settles the placement all the same.
+    cells.set('1,65,0', { name: 'air', stateId: 0 });
+    await finder.placeBlock(block('grass_block', 1, 64, 0), new Vec3(0, 1, 0));
+    game.emit(`blockUpdate:${new Vec3(1, 65, 0)}`);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(traces.find(event => event.type === 'placed'), undefined);
 });
 
 test('crouched over a drop on its own bridge, never on a natural overhang: the way off that one is a step down', () => {

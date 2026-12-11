@@ -22,6 +22,8 @@ export type Trace =
     /** What became of a fireball that came near: how close it was predicted to get, the blows it took, and the health the bot lost while it was around. */
     | { readonly type: 'kill'; readonly shooter: string; readonly after: number }
     | { readonly type: 'ball'; readonly ball: string; readonly closest: number; readonly blows: number; readonly lost: number }
+    /** A creature fought for a long while (the dragon) lost health: the fight is getting somewhere, though nothing is gained in the bags. */
+    | { readonly type: 'wounded'; readonly mob: string; readonly health: number }
     /** The shield was raised against a ball or an arrow flying at the bot. */
     | { readonly type: 'shield'; readonly missile: string; readonly distance: number }
     /** A walk handed to the path-finder, by a brick or by anything else. */

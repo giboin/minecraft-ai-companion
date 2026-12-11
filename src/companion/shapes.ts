@@ -150,6 +150,27 @@ function fieldCells(crop: Crop, frame: Frame, width: number, length: number, irr
         }
         return cells;
     }
+    if (crop.plot === 'pond') {
+        // A basin two deep, dug into the ground: a plant on the bottom of every cell, in water, and
+        // water over it that it grows up into. Its floor is what the plant stands on, and so are its sides: the ground
+        // around it where it is firm, filled in where it is not (on a slope, the downhill side), or the water runs out.
+        const grown = [crop.block, ...(crop.sprout ? [crop.sprout] : [])];
+        for (let across = -1; across <= width; across++) {
+            for (let along = -1; along <= length; along++) {
+                if (across >= 0 && across < width && along >= 0 && along < length) continue;
+                if (crop.ground.length === 0) continue;
+                for (const up of [-2, -1]) cells.push({ ...toWorld(frame, left + across, up, 1 + along), block: crop.ground[0]!, accept: crop.ground });
+            }
+        }
+        for (let across = 0; across < width; across++) {
+            for (let along = 0; along < length; along++) {
+                if (crop.ground.length > 0) cells.push({ ...toWorld(frame, left + across, -3, 1 + along), block: crop.ground[0]!, accept: crop.ground });
+                cells.push({ ...toWorld(frame, left + across, -2, 1 + along), block: crop.block, accept: grown });
+                cells.push({ ...under(across, along), block: 'water', accept: ['water', ...grown] });
+            }
+        }
+        return cells;
+    }
     // A bed: the ground it needs under every plant, and nothing else.
     for (let across = 0; across < width; across++) {
         for (let along = 0; along < length; along++) {

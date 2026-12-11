@@ -5,8 +5,24 @@ description: Test and monitor the Mindcraft companion bot in a real Minecraft ga
 
 # Testing the companion in a live game
 
-Only when the user says the game is open: a LAN world on the port of `settings.js` (`port`,
-`auth: "offline"`), cheats allowed so that `!say /command` works.
+Only when the user says the game is open: a LAN world (`auth: "offline"`), cheats allowed so that
+`!say /command` works.
+
+## The port of the world is found, never assumed
+
+A world opened to LAN takes a new port each time, so the `port` of `settings.js` is most often stale.
+Do not edit `settings.js` for it and do not rely on its value: find the port first, then give it on
+the command line of every process that joins the game.
+
+```sh
+lsof -iTCP -sTCP:LISTEN -n -P | grep -i java      # the game's listening port, e.g. *:51554
+MINECRAFT_PORT=51554 node main.js                 # the agent joins that port, settings.js untouched
+node scripts/scout.ts --port 51554 bot            # the scout too: it reads settings.js otherwise
+```
+
+Several `java` lines (a dedicated server, a second game): ping each one before choosing, with
+`node -e "import('./src/mindcraft/mcserver.js').then(m => m.serverInfo('127.0.0.1', PORT)).then(console.log)"`,
+which prints the world's name and version. No `java` line: the world is not open to LAN, ask the user.
 
 ## Every try starts from a clean slate
 
@@ -18,7 +34,7 @@ resumes old work or answers from stale memory.
 ```sh
 pkill -f "node main.js"; sleep 2                      # the agent dies with its MindServer
 rm -f bots/andy/memory.json bots/andy/companion.json  # never events.jsonl: it is the record
-node main.js                                          # run in the background, keep its output
+MINECRAFT_PORT=<port> node main.js                    # the port found above; run in the background, keep its output
 ```
 
 `events.jsonl` is kept: each agent process opens a new session in it, and `scripts/events.ts`

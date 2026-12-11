@@ -46,6 +46,10 @@ export interface State {
     bright?: Record<string, true>;
     /** Kinds of blocks and mobs in sight, with how far the nearest is (0 when unknown). Where exactly is the gesture's business. */
     visible: Record<string, number>;
+    /** Of the kinds an item used on one of them makes more of (moss, with bone meal), how many blocks are in sight. */
+    many?: Record<string, number>;
+    /** The biome the bot stands in ("plains"), null when the game does not say: what bone meal makes on grass depends on it. */
+    biome?: string | null;
     /** Crafting table and furnace close enough to be used. */
     stations: string[];
     /** Among them, those the bot put down itself and can take back. */
@@ -58,6 +62,8 @@ export interface State {
     chest: boolean;
     /** Containers known by heart that the bot may take from, with what they held of what the goals can need. */
     stocks: Stock[];
+    /** What lies on the ground around, of the items the goals can need, by item. */
+    lying?: Record<string, number>;
     /** Containers known by heart to store into, nearest first, for when none is close enough. */
     depots: Pos[];
     /** Counters the engine keeps for what leaves no trace in the world: items handed over, hops explored. */
@@ -106,6 +112,8 @@ export type Atom =
     | { readonly kind: 'off'; readonly cell: Pos }
     /** One of these kinds of blocks or mobs is in sight. */
     | { readonly kind: 'sees'; readonly what: readonly string[] }
+    /** At least `count` blocks of a kind in sight: asked of what is made more of from one of its own (moss, with bone meal). */
+    | { readonly kind: 'plenty'; readonly what: string; readonly count: number }
     | { readonly kind: 'near'; readonly to: Target; readonly within: number }
     /** No hostile mob within this distance of the bot. */
     | { readonly kind: 'clear'; readonly within: number }
@@ -133,6 +141,8 @@ export type Atom =
       }
     /** That many exploration hops made, counted in the ledger under `key`. */
     | { readonly kind: 'explored'; readonly key: string; readonly hops: number }
+    /** That many creatures of a kind killed, counted in the ledger under `key`: a kill leaves nothing in the bags to count. */
+    | { readonly kind: 'slain'; readonly key: string; readonly mob: string; readonly count: number; readonly asIs?: boolean; readonly risky?: boolean }
     /** At least `count` animals of a kind stand within `within` blocks of a spot: of any age, or only the grown or the young ones. */
     | { readonly kind: 'creatures'; readonly mob: string; readonly at: Pos; readonly within: number; readonly count: number; readonly of?: Age };
 
@@ -151,6 +161,8 @@ export type Action =
       }
     /** `weapon` is the one to hold first, null to go with what is carried. */
     | { readonly op: 'hunt'; readonly mob: string; readonly item: string; readonly count: number; readonly weapon: string | null }
+    /** Kill `count` creatures of a kind, for the kill itself; `weapon` as for a hunt. Counted in the ledger under `key`. */
+    | { readonly op: 'slay'; readonly key: string; readonly mob: string; readonly count: number; readonly weapon: string | null; readonly asIs?: boolean; readonly risky?: boolean }
     /** `key` is set when the hop itself is what was asked for. */
     | { readonly op: 'explore'; readonly what: readonly string[]; readonly key: string | null }
     /** Dig for ore that is found around `level`. */
@@ -167,6 +179,8 @@ export type Action =
     | { readonly op: 'store'; readonly key: string; readonly item: string; readonly count: number; readonly at: Pos | null }
     /** Take up to `count` of `item` out of the container at `at`. */
     | { readonly op: 'take'; readonly item: string; readonly count: number; readonly at: Pos }
+    /** Pick up `count` of `item` lying on the ground around. */
+    | { readonly op: 'gather'; readonly item: string; readonly count: number }
     /**
      * Brick 4, use an item on a block. `use` is a line of the knowledge table (a hoe on earth,
      * a bucket on water...); `at` is the cell that changes, null when the nearest block of
@@ -182,6 +196,8 @@ export type Action =
     | { readonly op: 'cross'; readonly portal: Pos; readonly dimension: string }
     /** Brick 4 on each frame of the End portal around `at` that has no eye yet: `eyes` of them. */
     | { readonly op: 'fill'; readonly at: Pos; readonly eyes: number }
+    /** A block brought down onto what is carried for it (knowledge `toppled`), and picked up. */
+    | { readonly op: 'topple'; readonly block: string; readonly onto: string }
     /** Go to the stronghold the seed puts at this column, and down into it until its portal room is in sight. */
     | { readonly op: 'delve'; readonly at: Pos }
     | { readonly op: 'fight'; readonly within: number }
@@ -237,6 +253,12 @@ export interface BlockUse {
      * dirt away from water). When the goal puts such a block within reach, that block comes first.
      */
     readonly lastsNear?: { readonly block: string; readonly within: number };
+    /** It works by luck: tried this many times in a row before it is given up (bone meal grows a fungus two times in five). */
+    readonly tries?: number;
+    /** It only works in these biomes (bone meal on grass brings up the flowers of the biome). */
+    readonly biomes?: readonly string[];
+    /** Used on a block of what it reveals, it makes about this many more of it around (moss spreading, with bone meal). */
+    readonly spreads?: number;
 }
 
 /** What using an item on a creature gives (brick 7). */
@@ -271,6 +293,8 @@ export interface Knowledge {
     readonly dim: Readonly<Record<string, { readonly below: number; readonly unless: readonly string[] }>>;
     /** Blocks that hang on the side of another instead of standing on ground (cocoa, on a jungle log). */
     readonly hangsOn: Readonly<Record<string, readonly string[]>>;
+    /** Blocks that are put down in water and nowhere else (kelp). */
+    readonly submerged: readonly string[];
     /** Blocks that hang under another and grow downwards (glow berries, under stone). */
     readonly hangsUnder: Readonly<Record<string, readonly string[]>>;
     /** Blocks that are sown back once taken (the logs of a tree): with what, and how many of it one takes. */
@@ -287,6 +311,11 @@ export interface Knowledge {
     readonly passable: ReadonlySet<string>;
     /** Animals that are kept: what they follow and are bred with, the first being the one to fetch. */
     readonly livestock: Readonly<Record<string, readonly string[]>>;
+    /**
+     * Blocks that are not mined but brought down, by what they are brought down onto: struck, the dragon egg teleports
+     * away; fallen into the cell of a torch, it breaks into its item.
+     */
+    readonly toppled: Readonly<Record<string, string>>;
 }
 
 // ---- reading a state -------------------------------------------------------------
@@ -341,6 +370,8 @@ export function holds(c: Condition, s: State, know: Knowledge): boolean {
             return key(s.at) !== key(c.cell) && key({ ...s.at, y: s.at.y + 1 }) !== key(c.cell);
         case 'sees':
             return c.what.some(kind => s.visible[kind] !== undefined || s.assumed.includes(kind));
+        case 'plenty':
+            return (s.many?.[c.what] ?? 0) >= c.count;
         case 'near': {
             if (c.to === 'self') return true;
             if ('pos' in c.to) return dist(s.at, c.to.pos) <= c.within;
@@ -365,7 +396,8 @@ export function holds(c: Condition, s: State, know: Knowledge): boolean {
             return s.health >= c.health || threatsWithin(s, c.within).length === 0;
         case 'delivered':
         case 'explored':
-            return (s.ledger[c.key] ?? 0) >= (c.kind === 'delivered' ? c.count : c.hops);
+        case 'slain':
+            return (s.ledger[c.key] ?? 0) >= (c.kind === 'explored' ? c.hops : c.count);
         case 'creatures':
             return herdCount(s, c.mob, c.at, c.of) >= c.count;
     }

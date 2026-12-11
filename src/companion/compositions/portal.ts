@@ -18,22 +18,49 @@ const STEP_OFF = 3;
 
 /** What sends whoever steps in to another world: the nether portal after four seconds, the End portal at once. */
 const PORTALS: readonly string[] = ['nether_portal', 'end_portal'];
+/** How close to a block over the middle of an End portal a walk that digs and builds is enough: on its frame, beside its three-wide pool. */
+const EDGE = 2;
+/** The height of an End portal frame, which a step does not climb. */
+const FRAME_HEIGHT = 0.8125;
 /** How long the bot keeps stepping towards the middle of an End portal it could not walk into: it lies over a hole. */
 const STEP_IN_MS = 2000;
 
 const inPortal = (bot: CompanionBot): boolean => [0, 1].some(up => PORTALS.includes(bot.blockAt(bot.entity.position.offset(0, up, 0))?.name ?? ''));
 
+/** The cell of the portal around `middle` nearest the bot that is open to the sky: one with a block over it is no way in. */
+function openCell(bot: CompanionBot, middle: Position): Vec3 {
+    const here = bot.entity.position;
+    const cells: Vec3[] = [];
+    for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -1; dz <= 1; dz++) {
+            const cell = new Vec3(middle.x + dx, middle.y, middle.z + dz);
+            if (bot.blockAt(cell)?.name !== 'end_portal' || bot.blockAt(cell.offset(0, 1, 0))?.boundingBox === 'block') continue;
+            cells.push(cell);
+        }
+    }
+    const distance = (cell: Vec3) => Math.hypot(cell.x + 0.5 - here.x, cell.z + 0.5 - here.z);
+    return cells.sort((a, b) => distance(a) - distance(b))[0] ?? new Vec3(middle.x, middle.y, middle.z);
+}
+
 /**
- * Step into the cell from the edge, as a player does: the End portal lies flat over a hole, a cell the path-finder will
- * not stand in. The game sends the bot through as soon as it touches it.
+ * Step into the portal from its edge, as a player does: the End portal lies flat over a hole, a cell the path-finder will
+ * not stand in. The game sends the bot through as soon as it touches it. A jump only climbs onto the frame: held once up
+ * there, it carried the bot over the cell it was aimed at, onto the frame across and down into whatever was beyond.
  */
-async function stepInto(bot: CompanionBot, cell: Position, from: string): Promise<void> {
-    await bot.lookAt(new Vec3(cell.x + 0.5, cell.y, cell.z + 0.5), true);
-    bot.setControlState('forward', true);
-    bot.setControlState('jump', true);
+async function stepInto(bot: CompanionBot, middle: Position, from: string): Promise<void> {
+    const cell = openCell(bot, middle);
+    const target = new Vec3(cell.x + 0.5, cell.y, cell.z + 0.5);
     try {
         const started = Date.now();
-        while (dimensionOf(bot) === from && Date.now() - started < STEP_IN_MS && !bot.interrupt_code) await wait(100);
+        while (dimensionOf(bot) === from && Date.now() - started < STEP_IN_MS && !bot.interrupt_code) {
+            const here = bot.entity.position;
+            // Facing the cell, never stopping over it: let go there, the bot stood balanced on the frame's very edge, a hair
+            // above the portal, which the game does not count as being in it.
+            if (Math.hypot(target.x - here.x, target.z - here.z) > 0.3) await bot.look(Math.atan2(-(target.x - here.x), -(target.z - here.z)), 0, true);
+            bot.setControlState('forward', true);
+            bot.setControlState('jump', here.y < cell.y + FRAME_HEIGHT - 0.1);
+            await wait(100);
+        }
     } finally {
         bot.setControlState('jump', false);
         bot.setControlState('forward', false);
@@ -55,9 +82,15 @@ export async function cross(bot: CompanionBot, portal: Position): Promise<Failur
     const from = dimensionOf(bot);
     for (let attempt = 0; attempt < TRIES && dimensionOf(bot) === from && !bot.interrupt_code; attempt++) {
         if (inPortal(bot)) await stepOff(bot);
-        const arrived = await bricks.goTo(bot, { cell: portal, within: 0 }, bricks.LIGHT_FOOTED);
+        let arrived = await bricks.permitted(bot, bricks.PORTAL, () => bricks.goTo(bot, { cell: portal, within: 0 }, bricks.LIGHT_FOOTED));
         const end = bot.blockAt(new Vec3(portal.x, portal.y, portal.z))?.name === 'end_portal';
-        if (end && dimensionOf(bot) === from && !bot.interrupt_code && bot.entity.position.distanceTo(new Vec3(portal.x + 0.5, portal.y, portal.z + 0.5)) <= 4) await stepInto(bot, portal, from);
+        // A portal room the way in is gone from (its floor dug away, a cave under it): up to its edge as a player gets there,
+        // a block put down or dug out on the way, and the step in from there.
+        // Aimed a block over it: within reach of the portal itself, the walk stood under it in the cave, where no jump gets in.
+        if (!arrived.ok && end && dimensionOf(bot) === from && !bot.interrupt_code) arrived = await walk(bot, { cell: { ...portal, y: portal.y + 1 }, within: EDGE });
+        // From its level or above: a jump from under it never gets in.
+        const level = bot.entity.position.y >= portal.y - 0.5;
+        if (end && level && dimensionOf(bot) === from && !bot.interrupt_code && bot.entity.position.distanceTo(new Vec3(portal.x + 0.5, portal.y, portal.z + 0.5)) <= 4) await stepInto(bot, portal, from);
         if (!arrived.ok && dimensionOf(bot) === from && !bot.interrupt_code) {
             skills.log(bot, `Cannot get into the portal: ${arrived.why}.`);
             return 'unreachable';

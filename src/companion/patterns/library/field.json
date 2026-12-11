@@ -5,7 +5,7 @@
     "example": "plant a field of carrots, 5 by 7",
     "exampleArgs": { "crop": "carrots", "width": 5, "length": 7 },
     "params": {
-        "crop": { "default": "wheat", "choices": ["wheat", "carrots", "potatoes", "beetroots", "melons", "pumpkins", "sugar_cane", "cocoa", "bamboo", "cactus", "sweet_berries", "sapling", "brown_mushroom", "red_mushroom", "glow_berries", "nether_wart"], "doc": "What is sown." },
+        "crop": { "default": "wheat", "choices": ["wheat", "carrots", "potatoes", "beetroots", "melons", "pumpkins", "sugar_cane", "cocoa", "bamboo", "cactus", "sweet_berries", "sapling", "brown_mushroom", "red_mushroom", "glow_berries", "nether_wart", "crimson_fungus", "warped_fungus", "twisting_vines", "weeping_vines", "chorus_flower", "pitcher_plants", "torchflowers", "kelp"], "doc": "What is sown." },
         "width": { "default": 5, "min": 2, "max": 15, "doc": "Side to side." },
         "length": { "default": 5, "min": 2, "max": 15, "doc": "Front to back." },
         "irrigate": { "default": true, "doc": "Water in the tilled earth, so that it grows faster." }

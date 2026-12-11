@@ -3,6 +3,7 @@
 import { cropSeenAs, kindOf } from '../crops.ts';
 import { own, type Containers, type WorldView } from '../types.ts';
 import { END_PORTAL, indexOf, sturdyTools } from './knowledge.ts';
+import { menaceOf } from '../threats.ts';
 import { endPortalOf } from './spots.ts';
 import { AIR, type Atom, atoms, type Condition, dist, herdKey, key, type Knowledge, neighbours, type Pos, type State, type Stock } from './model.ts';
 
@@ -30,13 +31,26 @@ export interface Relevant {
 
 const relevantCache = new WeakMap<Knowledge, Map<string, Relevant>>();
 
+/**
+ * The atoms of conditions, with what each implies of the world: a creature that lives in a world of its own (the dragon) is
+ * first a matter of being in that world, and the way there is looked for as for any other goal that asks for it.
+ */
+function implied(conditions: readonly Condition[]): Atom[] {
+    return conditions.flatMap(atoms).flatMap((atom): Atom[] => {
+        const lair = atom.kind === 'slain' ? menaceOf(atom.mob).lair : undefined;
+        return lair ? [atom, { kind: 'in', dimension: lair }] : [atom];
+    });
+}
+
 /** Every kind of block and animal the planner may look for to get these items: what they are made of, all the way down. */
 export function relevantKinds(conditions: readonly Condition[], know: Knowledge): Relevant {
     const index = indexOf(know);
     const start: string[] = [];
     let digs = false;
-    for (const atom of conditions.flatMap(atoms)) {
+    for (const atom of implied(conditions)) {
         if (atom.kind === 'has') start.push(...atom.items);
+        // What a fight is made with, and what goes with the bot into a lair (threats.ts): the gravel and the chickens of its arrows.
+        else if (atom.kind === 'slain') start.push(...Object.keys(know.weapons), ...(atom.asIs ? [] : (menaceOf(atom.mob).provisions ?? []).flatMap(({ items }) => (items === 'food' ? [] : items))));
         else if (atom.kind === 'delivered') start.push(atom.item);
         else if (atom.kind === 'block') {
             start.push(...atom.blocks.filter(block => block !== AIR));
@@ -46,7 +60,7 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
         else if (atom.kind === 'in' && atom.dimension === END_PORTAL.to) start.push(END_PORTAL.eye);
     }
     // The animals themselves, to lead or to breed.
-    const herded = conditions.flatMap(atoms).flatMap(atom => (atom.kind === 'creatures' ? [atom.mob] : []));
+    const herded = conditions.flatMap(atoms).flatMap(atom => (atom.kind === 'creatures' || atom.kind === 'slain' ? [atom.mob] : []));
     // What digging rock asks for.
     if (digs) start.push(...sturdyTools(index.tools.get('stone') ?? []));
 
@@ -79,9 +93,11 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
             queue.push(...Object.keys(know.weapons));
         }
         // What an item used on a block makes (farmland from earth, water from a bucket, obsidian
-        // from lava): the item, and the blocks it is used on, both to be found and to be carried.
+        // from lava, a fungus sprouting from nylium): the item, and the blocks it is used on, both to
+        // be found and to be carried. What it brings about may be the block the item comes from.
         for (const use of know.uses) {
-            const makes = use.change?.into.includes(item) || (use.gives[item] ?? 0) > 0 || use.reveals === item;
+            const reveals = use.reveals !== null && (use.reveals === item || (index.drops.get(item) ?? []).some(drop => drop.block === use.reveals));
+            const makes = use.change?.into.includes(item) || (use.gives[item] ?? 0) > 0 || reveals;
             if (!makes) continue;
             queue.push(...use.tools);
             if (use.on === 'any') continue;
@@ -93,6 +109,12 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
             if ((use.gives[item] ?? 0) === 0) continue;
             mobs.add(use.on);
             queue.push(...use.tools);
+        }
+        // A block brought down onto something (the dragon egg onto a torch): it is looked for, what it falls onto carried.
+        const onto = know.toppled[item];
+        if (onto !== undefined) {
+            blocks.add(item);
+            queue.push(onto);
         }
         // A crop is put down as its seed: the grass the seeds come from is worth looking at.
         const seed = know.placedWith[item];
@@ -136,11 +158,16 @@ export interface PerceptionDeps {
 /** What the planner works from, for the conditions at hand. */
 /** What a cell out of the loaded world is taken for. */
 const UNSEEN = 'stone';
+/** Past this many blocks of a kind in sight, there is plenty of it whatever is asked. */
+const MANY_COUNTED = 64;
+const LIQUID_NAMES = new Set(['water', 'lava']);
+/** How far round the bot what lies on the ground is counted. */
+const LYING_RANGE = 16;
 
 export function perceive(conditions: readonly Condition[], deps: PerceptionDeps): State {
     const { world, know } = deps;
     const at = world.position();
-    const all = conditions.flatMap(atoms);
+    const all = implied(conditions);
     // What is worn is owned too: armor put on as soon as it is made must not be made again.
     const inventory: Record<string, number> = { ...world.inventory() };
     for (const [item, n] of Object.entries(world.worn())) inventory[item] = (inventory[item] ?? 0) + n;
@@ -156,9 +183,16 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
             cells[key(p)] = UNSEEN;
             return;
         }
-        const name = seen;
+        // Running water is no water put down: it goes where the ground lets it, and kelp is not sown in it.
+        // Water that stays is the room of what is sown in it (kelp), where it counts as something.
+        const running = (seen === 'water' || seen === 'lava') && world.flowing?.(p) === true;
+        const sownIn = seen === 'water' && !running && wanted.some(block => know.submerged.includes(block));
+        const name = running && wanted.includes(seen) ? AIR : seen;
         const torch = wanted.find(block => block.includes('torch') && name.includes('torch'));
-        cells[key(p)] = torch ?? (wanted.includes(name) ? name : world.solidCount([p]) === 0 ? AIR : name);
+        // A liquid where the goal puts something firm (the side of a pond against a river), or a plant standing in one (the
+        // kelp of a lake): it is filled before anything is dug beside it, which the plan only knows by seeing it.
+        const filled = (LIQUID_NAMES.has(seen) || know.submerged.includes(seen)) && wanted.length > 0 && !wanted.includes(AIR) && !wanted.some(block => LIQUID_NAMES.has(block) || know.submerged.includes(block));
+        cells[key(p)] = torch ?? (wanted.includes(name) || sownIn || filled ? name : world.solidCount([p]) === 0 ? AIR : name);
     };
     // A torch is put down where the bot stands: what it would rest on is the floor under its feet.
     if (all.some(atom => atom.kind === 'lit')) {
@@ -206,6 +240,12 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         }
         for (const mob of relevant.mobs) if (surroundings.nearbyMobs.has(mob)) visible[mob] = 0;
     }
+    // Of what is made more of from one of its own (moss), how much is in sight.
+    const many: Record<string, number> = {};
+    for (const entry of know.uses) {
+        const kind = entry.spreads !== undefined ? entry.reveals : null;
+        if (kind !== null && visible[kind] !== undefined && many[kind] === undefined) many[kind] = world.countBlocks?.(kind, MANY_COUNTED) ?? 1;
+    }
     const stations = sight && all.some(needsStation)
         ? STATIONS.filter(station => surroundings.stations.has(station) || (deps.stationsFromBags === true && (inventory[station] ?? 0) > 0))
         : [];
@@ -252,7 +292,8 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
     const dimension = world.whereabouts().dimension;
     const portals: Pos[] = [];
     if (all.some(atom => atom.kind === 'in')) {
-        const seen = sight ? world.nearestBlock(['nether_portal']) : null;
+        // In the End, the way out is its exit portal on the fountain: open (its blocks there) once the dragon is dead.
+        const seen = sight ? world.nearestBlock(dimension === END_PORTAL.to ? [END_PORTAL.portal] : ['nether_portal']) : null;
         if (seen) portals.push(seen);
         for (const known of [...(deps.portals?.(dimension) ?? [])].sort((a, b) => dist(a, at) - dist(b, at))) if (!portals.some(p => dist(p, known) <= 4)) portals.push(known);
     }
@@ -271,8 +312,18 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         }
     }
 
+    // What lies on the ground of what the goals can need: a flower fallen from where its foot was broken.
+    const lying: Record<string, number> = {};
+    if (all.some(atom => atom.kind === 'has') && kinds.items.length > 0) {
+        for (const [item, n] of Object.entries(world.lying(kinds.items, LYING_RANGE))) if (n && n > 0) lying[item] = n;
+    }
+
+    const biome = world.whereabouts().biome?.replace(/^minecraft:/, '') ?? null;
     return {
+        lying,
         dimension,
+        biome,
+        many,
         portals,
         endPortal,
         stronghold,

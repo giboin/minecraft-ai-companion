@@ -9,6 +9,7 @@ import { CLEARING, enforceCaution } from './bricks/rules.ts';
 import type { BrickBot } from './bricks/types.ts';
 import { cropKind, cropNamed } from './crops.ts';
 import { Engine } from './engine/engine.ts';
+import { knowledgeOf } from './engine/knowledge.ts';
 import { data, FakeContainers, FakeGame } from './fake_game.ts';
 import { describeReport, describeTask } from './progress.ts';
 import { shapeCells } from './shapes.ts';
@@ -60,6 +61,19 @@ test('ripe wheat in sight: it is harvested, and bread is made of it', async () =
     assert.ok(game.calls.includes('mine wheat'), game.calls.join(', '));
     // Nobody went walking about for it.
     assert.equal(game.hops, 0);
+});
+
+test('what lies on the ground is picked up first: the wheat fallen there, though the rest of the field is still growing', async () => {
+    const { game, run } = setup({}, ['wheat:growing']);
+    game.lyingItems = { wheat: 3 };
+    assert.deepEqual(await run(obtain('wheat', 3)), ['done']);
+    assert.equal(game.inv.wheat, 3);
+    assert.ok(game.calls.includes('gather wheat'), game.calls.join(', '));
+    // Flowers fallen when the earth under them was dug: picked up rather than bone meal spent on more.
+    const flowers = setup({ bone_meal: 4 }, ['grass_block']);
+    flowers.game.lyingItems = { poppy: 2 };
+    assert.deepEqual(await flowers.run(obtain('poppy', 2)), ['done']);
+    assert.equal(flowers.game.inv.bone_meal, 4);
 });
 
 test('sown and still growing: nothing to do for now, and it is said as such', async () => {
@@ -450,6 +464,52 @@ test('tilling earth that is not there: the earth it is made from is looked at, a
     for (const block of ['grass_block', 'dirt', 'water']) assert.ok(relevant.blocks.includes(block), `${block} missing from ${relevant.blocks.join(', ')}`);
 });
 
+test('a field on rock: the earth around its water is down before the water, nothing being dug beside a liquid', async () => {
+    const { game, run } = setup({ wheat_seeds: 8, dirt: 9, water_bucket: 1, iron_hoe: 1, iron_pickaxe: 1, stick: 4, crafting_table: 1 });
+    game.groundLevel = 64;
+    let around: string[] = [];
+    const pour = game.useOnBlock.bind(game);
+    game.useOnBlock = (tool, target) => {
+        if (tool === 'water_bucket' && 'at' in target) {
+            const { x, y, z } = target.at;
+            around = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => game.placed.get(`${x + dx!},${y + 1},${z + dz!}`) ?? 'rock');
+        }
+        return pour(tool, target);
+    };
+    assert.deepEqual(await run(plot('wheat', 3, 3)), ['done']);
+    assert.deepEqual(around, ['dirt', 'dirt', 'dirt', 'dirt']);
+});
+
+test('the hole for the water of a field is open to the sky before the water is poured into it', async () => {
+    const { game, run } = setup({ wheat_seeds: 8, dirt: 9, water_bucket: 1, iron_hoe: 1, iron_pickaxe: 1, stick: 4, crafting_table: 1 });
+    // Rock up to the plants' level: over the water, where nothing is sown, a block stays unless it is dug.
+    game.groundLevel = 65;
+    let covered: boolean | null = null;
+    const pour = game.useOnBlock.bind(game);
+    game.useOnBlock = (tool, target) => {
+        if (tool === 'water_bucket' && 'at' in target) covered = !game.dug.has(`${target.at.x},${target.at.y + 2},${target.at.z}`);
+        return pour(tool, target);
+    };
+    assert.deepEqual(await run(plot('wheat', 3, 3)), ['done']);
+    assert.equal(covered, false);
+});
+
+test('nor is the water of a field poured down a shaft: the plants\' level around the hole is cleared first', async () => {
+    const { game, run } = setup({ wheat_seeds: 8, dirt: 9, water_bucket: 1, iron_hoe: 1, iron_pickaxe: 1, stick: 4, crafting_table: 1 });
+    game.groundLevel = 66;
+    let rims: boolean[] = [];
+    const pour = game.useOnBlock.bind(game);
+    game.useOnBlock = (tool, target) => {
+        if (tool === 'water_bucket' && 'at' in target) {
+            const { x, y, z } = target.at;
+            rims = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => game.dug.has(`${x + dx!},${y + 2},${z + dz!}`));
+        }
+        return pour(tool, target);
+    };
+    assert.deepEqual(await run(plot('wheat', 3, 3)), ['done']);
+    assert.deepEqual(rims, [true, true, true, true]);
+});
+
 // ---- stems: the fruit grows beside the plant, as a block of its own ----------------------
 
 test('melons and pumpkins are grown under their plural name; the fruit alone stays a block to build with', () => {
@@ -732,4 +792,217 @@ test('a vine bearing berries is picked; one that bears none yet is waited for; n
     assert.deepEqual(await young.run(obtain('glow_berries', 2)), ['not_ready']);
     const none = setup();
     assert.deepEqual(await none.run(obtain('glow_berries', 2)), ['scarce']);
+});
+
+// ---- the crops of the sea, the Nether, the End and the sniffer ---------------------------------
+
+test('the newer crops by name: a torchflower only names its crop in the plural, like a pumpkin', () => {
+    assert.deepEqual(
+        ['kelp', 'weeping vines', 'twisting_vines', 'crimson_fungus', 'chorus_flower', 'pitcher_plants', 'pitcher_pod', 'torchflowers', 'torchflower_seeds'].map(word => cropNamed(word)?.block),
+        ['kelp', 'weeping_vines', 'twisting_vines', 'crimson_fungus', 'chorus_flower', 'pitcher_crop', 'pitcher_crop', 'torchflower_crop', 'torchflower_crop'],
+    );
+    assert.equal(cropNamed('torchflower'), undefined);
+});
+
+test('what a sniffer\'s seeds grow into gives no seed back; a chorus tree gives its flowers back, a huge fungus nothing', () => {
+    const know = knowledgeOf(data);
+    const from = (block: string) => know.drops.filter(drop => drop.block === block).map(drop => drop.item);
+    assert.deepEqual(from('pitcher_crop:ripe'), ['pitcher_plant']);
+    assert.deepEqual([from('torchflower_crop:ripe'), from('torchflower_crop')], [[], []]);
+    assert.ok(from('chorus_plant').includes('chorus_flower') && from('chorus_plant').includes('chorus_fruit'), from('chorus_plant').join());
+    assert.ok(!know.drops.some(drop => drop.item === 'crimson_fungus' && drop.block !== 'crimson_fungus:ripe'), 'a fungus only comes from a fungus');
+    assert.deepEqual(know.sownBack.crimson_stem, { seed: 'crimson_fungus', count: 1 });
+});
+
+test('a stack is cut above its foot, whichever way it grows: kelp up from the sea floor, weeping vines down from the ceiling', async () => {
+    const { dig, calls } = farm({
+        '0,62,0': { name: 'sand' },
+        '0,63,0': { name: 'kelp_plant' },
+        '0,64,0': { name: 'kelp' },
+        '3,66,0': { name: 'netherrack' },
+        '3,65,0': { name: 'weeping_vines_plant' },
+        '3,64,0': { name: 'weeping_vines' },
+    });
+    assert.equal(await dig(0, 63, 0), 'unripe: that is the foot of the kelp, it grows back from it');
+    assert.equal(await dig(3, 65, 0), 'unripe: that is the foot of the weeping_vines, it grows back from it');
+    assert.equal(await dig(0, 64, 0), null);
+    assert.equal(await dig(3, 64, 0), null);
+    assert.deepEqual(calls, ['dig kelp', 'dig weeping_vines']);
+});
+
+test('kelp is cut where it grows; none in sight, it lies at the bottom of the sea, far to seek', async () => {
+    const near = setup({}, ['kelp:ripe']);
+    assert.deepEqual(await near.run(obtain('kelp', 3)), ['done']);
+    const none = setup();
+    assert.deepEqual(await none.run(obtain('kelp', 3)), ['scarce']);
+});
+
+test('weeping vines hang under a beam, as glow berries do', () => {
+    const cells = shapeCells({ kind: 'floor', width: 3, length: 4 }, { origin: { x: 0, y: 64, z: 0 }, facing: 'north' }, 'weeping_vines', true);
+    assert.deepEqual(cells.find(cell => cell.x === 0 && cell.y === 66 && cell.z === -2)?.block, 'netherrack');
+    assert.deepEqual(cells.find(cell => cell.x === 0 && cell.y === 65 && cell.z === -2)?.accept, ['weeping_vines', 'weeping_vines_plant']);
+});
+
+test('bone meal: a fungus in sight grows into a huge one for its stems, and nylium sprouts the fungus', async () => {
+    const stems = setup({ bone_meal: 2 }, ['crimson_fungus:ripe']);
+    assert.deepEqual(await stems.run(obtain('crimson_stem', 4)), ['done']);
+    assert.equal(stems.game.inv.bone_meal, 1);
+    const fungi = setup({ bone_meal: 2 }, ['warped_nylium']);
+    assert.deepEqual(await fungi.run(obtain('warped_fungus', 1)), ['done']);
+});
+
+// ---- a pond of kelp; bone meal on grass and on moss ---------------------------------------------
+
+test('the plan of a pond of kelp: a basin two deep, kelp on its bottom, water over it', () => {
+    const cells = shapeCells({ kind: 'floor', width: 3, length: 3 }, { origin: { x: 0, y: 64, z: 0 }, facing: 'north' }, 'kelp', true);
+    assert.equal(cells.filter(cell => cell.y === 62 && cell.block === 'kelp').length, 9);
+    assert.equal(cells.filter(cell => cell.y === 63 && cell.block === 'water').length, 9);
+    assert.deepEqual(cells.find(cell => cell.block === 'water')?.accept, ['water', 'kelp', 'kelp_plant']);
+    // Its sides, at both levels, firm: on a slope the downhill side is filled in, or the water would run out.
+    const rim = cells.filter(cell => cell.y >= 62 && cell.block !== 'kelp' && cell.block !== 'water');
+    assert.equal(rim.length, 2 * 16);
+    assert.ok(rim.every(cell => cell.accept?.includes('stone') && !cell.accept.includes('air') && !cell.accept.includes('water')));
+    // A firm floor under the kelp: a pond dug into the ice of a frozen lake would have water under it.
+    const floor = cells.filter(cell => cell.y === 61);
+    assert.equal(floor.length, 9);
+    assert.ok(floor.every(cell => cell.accept?.includes('stone') && cell.accept.includes('sand') && !cell.accept.includes('ice') && !cell.accept.includes('water')));
+});
+
+test('a pond of kelp dug in rock: dug out whole before any water, kelp sown in water, the water over it last', async () => {
+    const { game, run } = setup({ kelp: 9, water_bucket: 1, iron_pickaxe: 1, stick: 4, crafting_table: 1 }, ['water']);
+    game.groundLevel = 64;
+    const pit = (x: number, y: number, z: number) => y >= 62 && y <= 63 && Math.abs(x) <= 1 && z <= -1 && z >= -3;
+    const rockLeft: number[] = [];
+    const order: string[] = [];
+    const pour = game.useOnBlock.bind(game);
+    game.useOnBlock = (tool, target) => {
+        if (tool === 'water_bucket' && 'at' in target) {
+            const { x, y, z } = target.at;
+            const cells = [62, 63].flatMap(level => [-1, 0, 1].flatMap(dx => [-1, -2, -3].map(dz => ({ x: dx, y: level, z: dz }))));
+            rockLeft.push(cells.filter(cell => pit(cell.x, cell.y, cell.z) && game.blockAt(cell) === 'stone').length);
+            order.push(`water ${y + 1} over ${game.blockAt({ x, y, z })}`);
+        }
+        return pour(tool, target);
+    };
+    assert.deepEqual(await run(plot('kelp', 3, 3)), ['done']);
+    assert.ok(rockLeft.every(left => left === 0), rockLeft.join());
+    const placed = [...game.placed.entries()];
+    assert.equal(placed.filter(([cell, block]) => block === 'kelp' && cell.split(',')[1] === '62').length, 9);
+    // Each water of the top is poured onto its kelp.
+    assert.ok(order.filter(line => line.startsWith('water 63')).every(line => line.endsWith('over kelp')), order.join('; '));
+});
+
+test('a pond with kelp in sight: the water over the kelp is poured, no kelp gathered for it', async () => {
+    const { game, run } = setup({ kelp: 9, water_bucket: 1, iron_pickaxe: 1, stick: 4, crafting_table: 1 }, ['water', 'kelp:ripe']);
+    game.groundLevel = 64;
+    assert.deepEqual(await run(plot('kelp', 3, 3)), ['done']);
+    assert.ok(!game.calls.some(call => call.startsWith('mine')), game.calls.filter(call => call.startsWith('mine')).join());
+});
+
+test('a wide pond: poured at a few cells, the rest waits for two sources beside it, the surface from its corners', async () => {
+    const { game, run } = setup({ kelp: 49, water_bucket: 1, iron_pickaxe: 1, stick: 4, crafting_table: 1 }, ['water']);
+    game.groundLevel = 64;
+    const poured: string[] = [];
+    // On the bottom: how many of its neighbours already had their kelp when a cell was poured.
+    const bottom: number[] = [];
+    const pour = game.useOnBlock.bind(game);
+    game.useOnBlock = (tool, target) => {
+        if (tool === 'water_bucket' && 'at' in target && target.at.y === 62) poured.push(`${target.at.x},${target.at.z}`);
+        if (tool === 'water_bucket' && 'at' in target && target.at.y === 61) {
+            const { x, z } = target.at;
+            bottom.push([[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx = 0, dz = 0]) => game.placed.get(`${x + dx},62,${z + dz}`) === 'kelp').length);
+        }
+        return pour(tool, target);
+    };
+    assert.deepEqual(await run(plot('kelp', 7, 7)), ['done']);
+    // The bottom too fills by itself but for one diagonal: seven cells poured with nothing beside them, the rest after two.
+    assert.equal(bottom.length, 49);
+    assert.ok(bottom.filter(beside => beside < 2).length <= 7, bottom.join());
+    assert.equal(poured.length, 49);
+    const xs = poured.map(cell => Number(cell.split(',')[0]));
+    const zs = poured.map(cell => Number(cell.split(',')[1]));
+    const [minX, maxX, minZ, maxZ] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+    const midX = (minX + maxX) / 2;
+    const midZ = (minZ + maxZ) / 2;
+    // The middle of each side and of the middle row: out of reach from every rim, two sources beside them first.
+    for (const [x, z] of [[midX, minZ], [midX, maxZ], [minX, midZ], [maxX, midZ], [midX, midZ]] as const) {
+        const index = poured.indexOf(`${x},${z}`);
+        const before = new Set(poured.slice(0, index));
+        const beside = [`${x + 1},${z}`, `${x - 1},${z}`, `${x},${z + 1}`, `${x},${z - 1}`].filter(side => before.has(side));
+        assert.ok(beside.length >= 2, `${x},${z} poured with ${beside.length} source beside it`);
+    }
+});
+
+test('a pond on a slope: the side that is missing is filled in before the water of its level', async () => {
+    const { game, run } = setup({ kelp: 9, water_bucket: 1, iron_pickaxe: 1, dirt: 8, stick: 4, crafting_table: 1 }, ['water']);
+    game.groundLevel = 64;
+    // Downhill: the ground beside the basin is open at the level of its water.
+    game.dug.add('2,63,-2');
+    let filled = -1;
+    const pour = game.useOnBlock.bind(game);
+    game.useOnBlock = (tool, target) => {
+        // The water of the surface, on the level of the gap: emptied against the kelp's cell under it.
+        if (tool === 'water_bucket' && 'at' in target && target.at.y === 62 && filled < 0) filled = game.placed.get('2,63,-2') === 'dirt' ? 1 : 0;
+        return pour(tool, target);
+    };
+    assert.deepEqual(await run(plot('kelp', 3, 3)), ['done']);
+    assert.equal(game.placed.get('2,63,-2'), 'dirt');
+    assert.equal(filled, 1, 'the side was still open when the water of its level was poured');
+});
+
+test('a pond against a river: the side in the water is filled in before the basin beside it is dug', async () => {
+    const { game, run } = setup({ kelp: 9, water_bucket: 1, iron_pickaxe: 1, dirt: 8, stick: 4, crafting_table: 1 }, ['water']);
+    game.groundLevel = 64;
+    game.placed.set('2,62,-2', 'water');
+    const order: string[] = [];
+    const build = game.build.bind(game);
+    game.build = cells => {
+        for (const cell of cells) if ((cell.x === 2 || cell.x === 1) && cell.y === 62 && cell.z === -2) order.push(`${cell.block}@${cell.x}`);
+        return build(cells);
+    };
+    assert.deepEqual(await run(plot('kelp', 3, 3)), ['done']);
+    assert.equal(game.placed.get('2,62,-2'), 'dirt');
+    assert.ok(order.indexOf('dirt@2') >= 0 && order.indexOf('dirt@2') < order.indexOf('air@1'), order.join());
+});
+
+test('running water in a cell of the pond is no water put down yet: it is poured', async () => {
+    const { knowledgeOf: know } = await import('./engine/knowledge.ts');
+    const { perceive } = await import('./engine/perception.ts');
+    const game = new FakeGame();
+    game.placed.set('0,63,-1', 'water');
+    game.running.add('0,63,-1');
+    const state = perceive([{ kind: 'block', at: { x: 0, y: 63, z: -1 }, blocks: ['water'] }], { world: game, know: know(data) } as never);
+    assert.equal(state.cells['0,63,-1'], 'air');
+});
+
+test('bone meal on grass brings up the flowers of the biome, and only there', async () => {
+    const plains = setup({ bone_meal: 4 }, ['grass_block']);
+    plains.game.flowersOnGrass = ['cornflower'];
+    assert.deepEqual(await plains.run(obtain('cornflower', 1)), ['done']);
+    assert.ok(plains.game.calls.includes('use bone_meal'));
+    // A swamp's grass only ever gives blue orchids: a cornflower is looked for on foot instead.
+    const swamp = setup({ bone_meal: 4 }, ['grass_block']);
+    swamp.game.biome = 'swamp';
+    await swamp.run(obtain('cornflower', 1));
+    assert.ok(!swamp.game.calls.includes('use bone_meal'), swamp.game.calls.join());
+});
+
+test('bone meal by luck: tried a few times on the grass in sight, then given up, not used up to the last', async () => {
+    const { game, run } = setup({ bone_meal: 10 }, ['grass_block']);
+    // This spot of the plains only gives tulips.
+    game.flowersOnGrass = ['red_tulip'];
+    assert.deepEqual(await run(obtain('cornflower', 1)), ['step_failed']);
+    assert.equal(game.calls.filter(call => call === 'use bone_meal').length, 4);
+});
+
+test('moss is made plenty of with bone meal before it is taken: the last block taken, there is none to spread', async () => {
+    const { game, run } = setup({ bone_meal: 3, iron_hoe: 1 }, ['moss_block']);
+    assert.deepEqual(await run(obtain('moss_block', 16)), ['done']);
+    assert.equal(game.calls.filter(call => call === 'use bone_meal').length, 2);
+    assert.ok(game.calls.indexOf('use bone_meal') < game.calls.findIndex(call => call.startsWith('mine')), game.calls.join());
+    // Plenty in sight already: no bone meal.
+    const cave = setup({ bone_meal: 3 }, ['moss_block']);
+    cave.game.counts.moss_block = 40;
+    assert.deepEqual(await cave.run(obtain('moss_block', 16)), ['done']);
+    assert.ok(!cave.game.calls.includes('use bone_meal'));
 });

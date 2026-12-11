@@ -95,7 +95,9 @@ export type Limits = typeof LIMITS;
 const PROMISED: ReadonlySet<TaskBlockReason> = new Set<TaskBlockReason>(['step_failed', 'unreachable', 'missing_blocks', 'unsafe', 'hazard', 'unsupported', 'unknown_item', 'too_big', 'unknown_place']);
 
 /** Bricks whose success changes the world or the bags: the bot is doing something. */
-const WORKING_BRICKS: ReadonlySet<string> = new Set(['break', 'place', 'use_on_block', 'activate', 'attack', 'use_on_entity', 'transform', 'move_items', 'toss', 'pick_up', 'write']);
+const WORKING_BRICKS: ReadonlySet<string> = new Set(['break', 'place', 'use_on_block', 'activate', 'attack', 'use_on_entity', 'use_item', 'transform', 'move_items', 'toss', 'pick_up', 'write']);
+/** The path-finder's word for a walk replaced by another before it ended: no walk failed. */
+const GOAL_CHANGED = /goal was changed before it could be completed/i;
 /** Bricks whose failure says little on its own: walks are counted by the path-finder, a wait times out by design. */
 const UNCOUNTED_FAILURES: ReadonlySet<string> = new Set(['go_to', 'wait']);
 
@@ -176,6 +178,7 @@ export class Watchdog {
                 this.heading = { x: event.x, z: event.z, left: event.away };
                 break;
             case 'progress':
+            case 'wounded':
             case 'building':
             case 'digging':
             case 'lighting':
@@ -195,6 +198,11 @@ export class Watchdog {
             case 'turn':
                 this.awaitingVerdict = true;
                 break;
+            case 'interrupted':
+                // A reflex (a fight, a creeper to step back from) stops the walk under way, which the path-finder reports as a
+                // failed walk: on a long way through monsters, three of them made a loop out of a walk that never failed.
+                for (const key of this.failures.keys()) if (key.startsWith('path ')) this.failures.delete(key);
+                break;
             case 'rejected':
                 this.awaitingVerdict = false;
                 if (++this.rejections >= 2) {
@@ -206,7 +214,8 @@ export class Watchdog {
                 if (event.ok) {
                     this.failures.delete(`${event.brick} ${event.target}`);
                     if (WORKING_BRICKS.has(event.brick)) this.advanced(now);
-                } else if (!UNCOUNTED_FAILURES.has(event.brick)) {
+                } else if (!UNCOUNTED_FAILURES.has(event.brick) && event.why !== 'interrupted') {
+                    // Cut short on purpose (a draw let go for the blade when a mob closes in) is no failure of the gesture.
                     const warning = this.repeated(this.failures, `${event.brick} ${event.target}`, now, this.limits.loopCount, this.limits.loopWindowMs);
                     if (warning) warnings.push({ code: 'failing_loop', message: `${event.brick} ${event.target} failed ${warning} times within ${this.limits.loopWindowMs / 1000} s (${event.why}${event.detail ? `: ${event.detail}` : ''})` });
                 }
@@ -214,7 +223,8 @@ export class Watchdog {
             case 'path':
                 if (event.ok) {
                     this.failures.delete(`path ${event.goal}`);
-                } else {
+                } else if (!GOAL_CHANGED.test(event.error ?? '')) {
+                    // A walk given up for another (a dodge out of the dragon's breath) found its way all the same.
                     const warning = this.repeated(this.failures, `path ${event.goal}`, now, this.limits.loopCount, this.limits.loopWindowMs);
                     if (warning) warnings.push({ code: 'failing_loop', message: `no path to ${event.goal}, ${warning} times within ${this.limits.loopWindowMs / 1000} s (${event.error ?? 'no reason given'})` });
                 }
