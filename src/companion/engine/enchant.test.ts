@@ -381,3 +381,22 @@ test('an anvil work done is saved on the task at once: taken back after a restar
     await second.settled();
     assert.equal(game.calls.filter(call => call.startsWith('anvil')).length, 1);
 });
+
+test('the enchantments taken off at a grindstone, made and put down when none stands near; the curses stay', async () => {
+    const { game, executor, reports } = setup();
+    game.inv = { diamond_sword: 1, stick: 2, oak_planks: 2, stone_slab: 1, crafting_table: 1, stone_pickaxe: 1 };
+    game.gearList = [{ item: 'diamond_sword', enchantments: ['sharpness', 'vanishing_curse'], levels: { sharpness: 3, vanishing_curse: 1 }, wear: 0.2 }];
+    const turn = combine(game, { item: 'diamond_sword', with: 'grindstone' });
+    assert.ok(turn.ok, JSON.stringify(turn));
+    if (!turn.ok) return;
+    assert.deepEqual(turn.tasks, [{ type: 'combine', item: 'diamond_sword', with: 'grindstone' }]);
+    await executor.submit('replace', turn.tasks);
+    await executor.settled();
+    assert.deepEqual(reports().map(report => report.outcome), ['done'], JSON.stringify(reports()) + game.calls.join(', '));
+    assert.ok(game.calls.includes('grindstone diamond_sword'));
+    assert.deepEqual(game.gearList[0]?.enchantments, ['vanishing_curse']);
+    assert.equal(resultOf(reports()[0]), 'diamond sword bears vanishing curse, 20% worn');
+    // Nothing left to take off: only the curse, which a grindstone leaves on; nor on what is not carried.
+    assert.match(errors(combine(game, { item: 'diamond_sword', with: 'grindstone' })), /no diamond_sword bearing an enchantment a grindstone takes off/);
+    assert.match(errors(combine(game, { item: 'iron_axe', with: 'grindstone' })), /no iron_axe bearing an enchantment\./);
+});

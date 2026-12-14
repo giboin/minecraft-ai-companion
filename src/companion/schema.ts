@@ -65,7 +65,7 @@ export const TASK_REQUESTS = [
         strict,
     ),
     // "with": what goes beside the item on an anvil: an enchanted book, its material to repair it, another of the same item; null
-    // for its material. "enchantments": which book, by what it bears ([] for any).
+    // for its material; "grindstone" to take its enchantments off there. "enchantments": which book, by what it bears ([] for any).
     Type.Object({ type: Type.Literal('combine'), item: Type.String(), with: Type.Union([Type.String(), Type.Null()]), enchantments: Type.Array(Type.String()) }, strict),
     Type.Object(
         {

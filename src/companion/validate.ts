@@ -538,6 +538,7 @@ function resolveCombine(request: Extract<TaskRequest, { type: 'combine' }>, cont
     const item = resolved.items.find(kind => (carried[kind] ?? 0) > 0) ?? resolved.items[0]!;
     const materials = data.repairWith?.(item) ?? [];
     const asked = request.with?.trim().toLowerCase().replaceAll(' ', '_') ?? null;
+    if (asked === GRINDSTONE) return resolveGrindstone(item, context);
     const other = asked === null ? (materials.find(material => (carried[material] ?? 0) > 0) ?? materials[0]) : asked === 'book' ? BOOK : (resolveItem(asked, data).ok ? asked : undefined);
     const ways = `an enchanted book (its enchantments go on ${item})${materials.length > 0 ? `, its material (${materials.slice(0, 3).join(', ')}) to repair it` : ''}, or another ${item}`;
     if (other === undefined) return asked === null ? `Nothing repairs ${item} at an anvil. What may go with it: ${ways}.` : `"${request.with}" is not an item. What may go with ${item} at an anvil: ${ways}.`;
@@ -572,6 +573,30 @@ function resolveCombine(request: Extract<TaskRequest, { type: 'combine' }>, cont
         return unobtainable(item, lacking, context);
     }
     return { type: 'combine', item, with: other, ...(want.length > 0 ? { enchantments: want } : {}) };
+}
+
+const GRINDSTONE = 'grindstone';
+
+/**
+ * An item's enchantments taken off at a grindstone: only one carried bearing some besides its curses, which the grindstone
+ * leaves on. A new one would bear none, so nothing is made for it. The dry run says whether a grindstone can be had.
+ */
+function resolveGrindstone(item: ItemName, context: ValidationContext): Task | string {
+    const { data, world } = context;
+    const curses = new Set((data.enchantments?.() ?? []).filter(entry => entry.curse).map(entry => entry.name));
+    const pieces = (world.gear?.() ?? []).filter(piece => piece.item === item);
+    if (!pieces.some(piece => piece.enchantments.some(name => !curses.has(name)))) {
+        const cursed = pieces.some(piece => piece.enchantments.length > 0);
+        return `I carry no ${item} bearing an enchantment${cursed ? ' a grindstone takes off: it leaves the curses on' : ''}. Send no task, and tell the player so.`;
+    }
+    const goal: Condition = { kind: 'combined', key: 'validate', item, with: GRINDSTONE };
+    const { result } = dryRun(goal, world, data, false, context.containers, context.places);
+    if (!result.ok) {
+        const obstacle = obstacleTo(result.stuck, world, knowledgeOf(data));
+        if (obstacle) return standsInTheWay(item, obstacle, context);
+        return unobtainable(item, result.stuck.kind === 'has' ? (result.stuck.items[0] ?? GRINDSTONE) : GRINDSTONE, context);
+    }
+    return { type: 'combine', item, with: GRINDSTONE };
 }
 
 /** An enchantment as the game names it: "Fire Aspect II" is fire_aspect. */

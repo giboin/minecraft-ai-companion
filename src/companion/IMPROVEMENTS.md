@@ -36,12 +36,8 @@ What is left to do, from play sessions.
   with the emeralds: tools, enchanted books, ender pearls from a cleric, food.
 - Netherite: ancient debris is dug in the Nether, but nothing turns it into scrap, ingots and an upgrade of a diamond
   tool at a smithing table (the template included). The climb from wood to the best gear stops one step short.
-- Worn tools: an anvil repairs a tool when the player asks (`combine`), but nothing is repaired or replaced unasked before
-  it breaks, and there is no grindstone. A player looks after their gear.
 - Fishing: the rod is not used. `validate.ts` names fishing only to refuse what comes from it. An early food, and the
   usual way to a name tag or a saddle.
-- Loot of structures: `take` is only for a chest the player points at. The chests of villages, shipwrecks, temples,
-  buried treasure and trial chambers are never looked into, where saddles, diamonds and enchanted books come from early.
 - Food: `FOODS` holds meat, bread, baked potato and apple. Fish, stews, golden carrots, pumpkin pie, cake and cookies
   are missing, while what they are made of is already farmed. Each is a line of the table, once it can be made.
 - Riding: boats are rowed (`sail.ts`), but horses with a saddle, donkeys or llamas that carry, and minecarts are not.

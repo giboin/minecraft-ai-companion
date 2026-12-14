@@ -896,6 +896,10 @@ export class Companion {
                 // !kill <mob> [count] [as_is] [risky]
                 tasks.push({ type: 'kill', mob: first, count, as_is: args.includes('as_is'), risky: args.includes('risky') });
                 break;
+            case 'combine':
+                // !combine <item> [with] [enchantment…]: with an enchanted book, its material, another of it, or the grindstone
+                tasks.push({ type: 'combine', item: first, with: args[1] ?? null, enchantments: args.slice(2) });
+                break;
             case 'herd':
                 // !herd <animal> <count> <place>
                 tasks.push({ type: 'herd', animal: first, count, to: args[2] ?? '' });

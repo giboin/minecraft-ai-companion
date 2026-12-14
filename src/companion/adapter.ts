@@ -152,6 +152,15 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
             });
             return { ...outcome, ...(asked !== undefined ? { asked } : {}), ...(worked ? { worked } : {}) };
         },
+        grindstone: async item => {
+            let worked = false;
+            const outcome = await act('grindstone', MINUTES.short, async () => {
+                const result = await gestures.grindstone(bot, item);
+                worked = result.worked === true;
+                return result.code;
+            });
+            return { ...outcome, ...(worked ? { worked } : {}) };
+        },
         grind: (at, level) => act('grind', MINUTES.dig, () => gestures.grind(bot, at, level)),
         breed: (mob, foods, pairs, near) => act('breed', MINUTES.short, () => gestures.breed(bot, mob, foods, pairs, near)),
         herd: (mob, foods, count, to) => act('herd', MINUTES.long, () => gestures.herd(bot, mob, foods, count, to)),

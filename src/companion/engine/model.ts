@@ -157,7 +157,7 @@ export type Atom =
     | { readonly kind: 'enchanted'; readonly items: readonly string[]; readonly count: number; readonly wish?: Wish }
     /** At least this experience level. */
     | { readonly kind: 'level'; readonly min: number }
-    /** An item worked at an anvil with another (see the `anvil` action), counted in the ledger under `key`. */
+    /** An item worked at an anvil with another (see the `anvil` action), or at the grindstone when `with` names it, counted in the ledger under `key`. */
     | { readonly kind: 'combined'; readonly key: string; readonly item: string; readonly with: string; readonly enchantments?: readonly string[] };
 
 /** What the player asked of an enchanting. */
@@ -239,6 +239,8 @@ export type Action =
      * item's own material repairs it, another of the same item does both. Counted in the ledger under `key`.
      */
     | { readonly op: 'anvil'; readonly key: string; readonly item: string; readonly with: string; readonly enchantments?: readonly string[] }
+    /** At a grindstone, the enchantments of `item` taken off, its curses aside. Counted in the ledger under `key`. */
+    | { readonly op: 'grindstone'; readonly key: string; readonly item: string }
     /** Kill what comes down an xp farm, by hand, until the experience reaches `level`. */
     | { readonly op: 'grind'; readonly at: Pos; readonly dimension: string; readonly level: number };
 

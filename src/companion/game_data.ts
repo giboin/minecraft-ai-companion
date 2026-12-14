@@ -149,8 +149,8 @@ export function createGameData(version: string): GameData {
         smeltInputs: item => (own(data.itemsByName, item) ? own(SMELTING, item) ?? none : none),
         enchantments: () =>
             (data.enchantmentsArray ?? []).map(entry => {
-                const raw = entry as { name: string; category?: string; treasureOnly?: boolean; discoverable?: boolean };
-                return { name: raw.name, category: raw.category ?? '', table: raw.treasureOnly !== true && raw.discoverable !== false };
+                const raw = entry as { name: string; category?: string; treasureOnly?: boolean; discoverable?: boolean; curse?: boolean };
+                return { name: raw.name, category: raw.category ?? '', table: raw.treasureOnly !== true && raw.discoverable !== false, ...(raw.curse === true ? { curse: true } : {}) };
             }),
         repairWith: item => (own(data.itemsByName, item) as { repairWith?: readonly string[] } | undefined)?.repairWith ?? none,
         enchantCategories: item => (own(data.itemsByName, item) as { enchantCategories?: readonly string[] } | undefined)?.enchantCategories ?? none,

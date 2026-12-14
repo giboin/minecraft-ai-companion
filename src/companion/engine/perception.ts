@@ -11,7 +11,7 @@ const THREAT_RANGE = 16;
 /** How far around the bot animals to lead are counted. */
 const ANIMAL_RANGE = 48;
 const SHORING_DEPTH = 6;
-const STATIONS = ['crafting_table', 'furnace', ENCHANTING.table, 'anvil'] as const;
+const STATIONS = ['crafting_table', 'furnace', ENCHANTING.table, 'anvil', 'grindstone'] as const;
 /** What stands for a station once it is worn: an anvil chips as it is used, and works all the same. */
 const WORN_AS: Readonly<Record<string, readonly string[]>> = { anvil: ['chipped_anvil', 'damaged_anvil'] };
 /** The stations the crafting gestures can work without, from the bags (see `stationsFromBags`). */
@@ -65,7 +65,9 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
         // An enchanting: the item, what pays for it, the table, and the ores the levels come from.
         else if (atom.kind === 'enchanted') start.push(...atom.items, ...enchanting(know));
         else if (atom.kind === 'level') start.push(...Object.values(know.experience).map(worth => worth.item));
-        // An anvil's work: the item, what goes beside it, the anvil, and the ores the levels come from.
+        // A grindstone's work: the item and the grindstone. An anvil's: the item, what goes beside it, the anvil, and the ores
+        // the levels come from.
+        else if (atom.kind === 'combined' && atom.with === 'grindstone') start.push(atom.item, atom.with);
         else if (atom.kind === 'combined') start.push(atom.item, atom.with, 'anvil', ...Object.values(know.experience).map(worth => worth.item));
     }
     // The animals themselves, to lead or to breed.

@@ -90,7 +90,9 @@ export const foundIn = (dimension: string, kind: string): boolean => ONLY_BLOCKS
 const leftBySomeone = (kind: string, s: State): boolean => LEFT_BY_SOMEONE.has(kind) && NATIVE_TO[kind] !== s.dimension;
 /** The anvil the bot puts down: one worn down by use is still an anvil, found by the gesture. */
 export const ANVIL = 'anvil';
-export const STATIONS: ReadonlySet<string> = new Set(['crafting_table', 'furnace', ENCHANTING.table, ANVIL]);
+/** The station that takes enchantments off, and what `with` of a `combined` names to send an item there. */
+export const GRINDSTONE = 'grindstone';
+export const STATIONS: ReadonlySet<string> = new Set(['crafting_table', 'furnace', ENCHANTING.table, ANVIL, GRINDSTONE]);
 const PROVISIONS = 3;
 const SPARE_STICKS = 2;
 const LOGS_PER_TRIP = 4;
@@ -1213,7 +1215,7 @@ export const ANVIL_ASKED = 'anvil:asked';
  * once both are on it: a level at first, what it asked for after.
  */
 const anvil: Operator<Of<'anvil'>> = {
-    propose: need => (need.kind === 'combined' ? [{ op: 'anvil' as const, key: need.key, item: need.item, with: need.with, ...(need.enchantments ? { enchantments: need.enchantments } : {}) }] : []),
+    propose: need => (need.kind === 'combined' && need.with !== GRINDSTONE ? [{ op: 'anvil' as const, key: need.key, item: need.item, with: need.with, ...(need.enchantments ? { enchantments: need.enchantments } : {}) }] : []),
     needs(action, s) {
         const same = action.with === action.item;
         return {
@@ -1227,6 +1229,19 @@ const anvil: Operator<Of<'anvil'>> = {
         add(s, action.with, -1);
         s.ledger[action.key] = (s.ledger[action.key] ?? 0) + 1;
         delete s.ledger[ANVIL_ASKED];
+    },
+};
+
+/**
+ * At a grindstone, an item's enchantments taken off, for nothing: the item comes back, and the grindstone stays. Which of
+ * those carried bears enchantments is the gesture's business, and the validator's: the plan only knows the item is there.
+ */
+const grindstone: Operator<Of<'grindstone'>> = {
+    propose: need => (need.kind === 'combined' && need.with === GRINDSTONE ? [{ op: 'grindstone' as const, key: need.key, item: need.item }] : []),
+    needs: action => ({ requires: [has([action.item], 1), { kind: 'station', block: GRINDSTONE }], consumes: {} }),
+    cost: () => 1,
+    apply(action, s) {
+        s.ledger[action.key] = (s.ledger[action.key] ?? 0) + 1;
     },
 };
 
@@ -1285,6 +1300,7 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     enchant,
     grind,
     anvil,
+    grindstone,
 };
 
 /** The operator of an action, typed loosely: the action's own tag guarantees the match. */

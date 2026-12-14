@@ -420,15 +420,24 @@ export interface Pick {
     readonly worn?: boolean;
 }
 
+/** The grindstone: the same window as an anvil's, free of charge. */
+const GRINDSTONE = 'grindstone';
+
 /**
- * Brick 5 continued, at an anvil within reach: put one item on it and another beside it, and take what comes of the two,
- * paid in experience levels. The second is used up: an enchanted book gives its enchantments, the item's own material repairs
- * it, another of the same item does both. Fails with `too_low` and the levels asked as its detail when more are asked than are
- * held, `no_offer` when nothing comes of the two, `refused` when the game finds it too expensive.
+ * Brick 5 continued, at an anvil or a grindstone within reach: put one item on it and another beside it, and take what comes
+ * of the two. At an anvil it is paid in experience levels and the second is used up: an enchanted book gives its enchantments,
+ * the item's own material repairs it, another of the same item does both. At a grindstone the item alone (or with another of
+ * its kind) comes out bare of all but its curses, for nothing, and the experience of what it bore falls out in orbs. Fails
+ * with `too_low` and the levels asked as its detail when more are asked than are held, `no_offer` when nothing comes of the
+ * two, `refused` when the game finds it too expensive.
  */
-export async function combine(bot: BrickBot, cell: Cell, first: Pick, second: Pick): Promise<Done> {
+export async function combine(bot: BrickBot, cell: Cell, first: Pick, second?: Pick): Promise<Done> {
     const block = bot.blockAt(vec(cell));
-    if (!block || !ANVILS.has(block.name)) return failed('no_target');
+    if (!block || !(ANVILS.has(block.name) || block.name === GRINDSTONE)) return failed('no_target');
+    // A grindstone shows no cost: its result is all there is to wait for.
+    const paid = block.name !== GRINDSTONE;
+    // An anvil has nothing to do with one item alone.
+    if (paid && !second) return failed('no_item');
     if (!withinReach(bot, cell)) return failed('out_of_reach');
     let cost = 0;
     let window: Awaited<ReturnType<BrickBot['openBlock']>> | undefined;
@@ -448,14 +457,14 @@ export async function combine(bot: BrickBot, cell: Cell, first: Pick, second: Pi
         };
         const left = pick(first);
         if (!left) return failed('no_item', first.item);
-        const right = pick(second, left.slot);
-        if (!right) return failed('no_item', second.item);
+        const right = second ? pick(second, left.slot) : undefined;
+        if (second && !right) return failed('no_item', second.item);
         await bot.moveSlotItem(left.slot, 0);
-        await bot.moveSlotItem(right.slot, 1);
-        for (const until = Date.now() + ANVIL_MS; Date.now() < until && !(window.slots[2] && cost > 0); ) await sleep(OFFERS_POLL_MS);
+        if (right) await bot.moveSlotItem(right.slot, 1);
+        for (const until = Date.now() + ANVIL_MS; Date.now() < until && !(window.slots[2] && (cost > 0 || !paid)); ) await sleep(OFFERS_POLL_MS);
         // A moment more: the cost may come after the result.
         await sleep(OFFERS_STILL_MS);
-        if (!window.slots[2]) return failed('no_offer', `${first.item} with ${second.item}`);
+        if (!window.slots[2]) return failed('no_offer', `${first.item}${second ? ` with ${second.item}` : ''}`);
         if (cost >= TOO_EXPENSIVE) return failed('refused', `too expensive: ${cost} levels`);
         if (cost > bot.experience.level) return failed('too_low', String(cost));
         const level = bot.experience.level;

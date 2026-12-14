@@ -1992,6 +1992,18 @@ export class Engine {
                     return outcome;
                 });
             }
+            case 'grindstone': {
+                const before = this.deps.world.gear?.() ?? [];
+                return skills.grindstone(action.item).then(outcome => {
+                    if (outcome.worked) {
+                        this.noteMade(action.item, before);
+                        this.ledger[action.key] = 1;
+                        // Saved at once: after a restart, the enchantments are gone and there is nothing left to take off.
+                        this.settle<Extract<Task, { type: 'combine' }>>('combine', { done: true });
+                    }
+                    return outcome;
+                });
+            }
             case 'grind':
                 this.grinding = true;
                 return skills.grind(action.at, action.level).finally(() => {

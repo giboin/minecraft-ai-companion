@@ -213,6 +213,19 @@ export class FakeGame implements Skills, WorldView {
         }).then(outcome => (worked ? { ...outcome, worked } : outcome));
     }
 
+    /** The enchantments a grindstone leaves on. */
+    curses: readonly string[] = ['binding_curse', 'vanishing_curse'];
+    grindstone(item: ItemName) {
+        let worked = false;
+        return this.attempt(`grindstone ${item}`, () => {
+            const piece = this.gearList.find(candidate => candidate.item === item && candidate.enchantments.some(name => !this.curses.includes(name)));
+            if (!this.visible.has('grindstone') || !piece || (this.inv[item] ?? 0) < 1) return;
+            piece.enchantments = piece.enchantments.filter(name => this.curses.includes(name));
+            delete piece.levels;
+            worked = true;
+        }).then(outcome => (worked ? { ...outcome, worked } : outcome));
+    }
+
     mine(blocks: readonly BlockName[], asked: ItemName, count: number, felled?: (stump: Stump) => void) {
         const sapling = asked.replace(/_log$/, '_sapling');
         if (felled && sapling !== asked) felled({ feet: [this.stump], sapling });
@@ -323,7 +336,7 @@ export class FakeGame implements Skills, WorldView {
                     this.add(item, -1);
                     this.placed.set(key, cell.block);
                     if (cell.block === 'torch') this.brightness = 14;
-                    if (['crafting_table', 'furnace', 'enchanting_table', 'anvil'].includes(cell.block)) this.visible.add(cell.block);
+                    if (['crafting_table', 'furnace', 'enchanting_table', 'anvil', 'grindstone'].includes(cell.block)) this.visible.add(cell.block);
                     if (!data.isWalkThrough(cell.block)) this.dug.delete(key);
                 }
             }

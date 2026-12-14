@@ -50,8 +50,11 @@ export interface GameData {
     smeltInputs(item: ItemName): readonly ItemName[];
     /** The kinds of enchantments the item takes (weapon, mining, armor...), empty for none. */
     enchantCategories?(item: ItemName): readonly string[];
-    /** The enchantments of the game: the kind of item each goes on, and whether a table offers it (mending only comes from elsewhere). */
-    enchantments?(): readonly { readonly name: string; readonly category: string; readonly table: boolean }[];
+    /**
+     * The enchantments of the game: the kind of item each goes on, whether a table offers it (mending only comes from elsewhere),
+     * and whether it is a curse (a grindstone leaves those on).
+     */
+    enchantments?(): readonly { readonly name: string; readonly category: string; readonly table: boolean; readonly curse?: true }[];
     /** What repairs the item at an anvil (diamond for a diamond pickaxe), empty for one that does not wear or that nothing repairs. */
     repairWith?(item: ItemName): readonly ItemName[];
 }
@@ -197,8 +200,9 @@ type Work =
       }
     /**
      * At an anvil, `item` with `with` beside it: an enchanted book (one bearing `enchantments`, when given) puts its
-     * enchantments on it, the item's own material repairs it, another of the same item does both. `done`, saved as soon as the
-     * anvil did it: what was put beside is gone, and the work is not done again after a restart.
+     * enchantments on it, the item's own material repairs it, another of the same item does both. `with` the grindstone,
+     * the item's enchantments are taken off there instead. `done`, saved as soon as the anvil or the grindstone did it: what
+     * was put beside is gone, the enchantments too, and the work is not done again after a restart.
      */
     | { readonly type: 'combine'; readonly item: ItemName; readonly with: ItemName; readonly enchantments?: readonly string[]; readonly done?: true }
     /** Go far looking for something that is not found around here. Only ever sent once the player agreed to it. */
@@ -492,6 +496,8 @@ export interface Skills {
      * levels the anvil asked for when they were more than were held.
      */
     anvil(item: ItemName, other: ItemName, enchantments: readonly string[]): Promise<SkillOutcome>;
+    /** At the grindstone nearby, take the enchantments off `item`, its curses aside. `worked` once it is done. */
+    grindstone(item: ItemName): Promise<SkillOutcome>;
     /** Feed adults of a kind, two by two, with whichever of these foods is carried. */
     /** Feed grown animals two by two, mates close to each other; those on the ground of `near` when given (see groundOf). */
     breed(mob: MobName, foods: readonly ItemName[], pairs: number, near?: { readonly at: Position; readonly within: number }): Promise<SkillOutcome>;

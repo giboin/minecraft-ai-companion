@@ -128,6 +128,7 @@ export function describeTask(task: Task): string {
         case 'enchant':
             return `enchant ${task.count} ${task.item.replaceAll('_', ' ')}`;
         case 'combine':
+            if (task.with === 'grindstone') return `take the enchantments off ${task.item.replaceAll('_', ' ')} at a grindstone`;
             return `put ${task.item.replaceAll('_', ' ')} with ${task.with.replaceAll('_', ' ')}${task.enchantments?.length ? ` (${task.enchantments.join(', ').replaceAll('_', ' ')})` : ''} on an anvil`;
         case 'kill':
             return `kill ${task.count > 1 ? `${task.count} ` : 'the '}${task.mob.replaceAll('_', ' ')}`;
