@@ -952,6 +952,30 @@ test('ender pearls are bought from a cleric in sight with the emeralds carried',
     assert.deepEqual(reports().map(r => r.outcome), ['done']);
 });
 
+test('golden boots handed over in the nether are put on with nothing to do: the piglins look at them', async () => {
+    const { game, executor } = setup();
+    game.dimension = 'the_nether';
+    game.inv = { golden_boots: 1 };
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    await executor.settled();
+    executor.dispose();
+    assert.deepEqual(game.calls.filter(call => call.startsWith('wear')), ['wear golden_boots']);
+});
+
+test('ender pearls are bartered from piglins in sight with the gold carried, golden boots on', async () => {
+    const { game, executor, reports } = setup();
+    game.dimension = 'the_nether';
+    game.inv = { gold_ingot: 40, golden_boots: 1 };
+    game.mobs.add('piglin');
+    game.barterGives = { piglin: { ender_pearl: 0.5 } };
+    await executor.submit('replace', [{ type: 'obtain', items: ['ender_pearl'], count: 2 }]);
+    await executor.settled();
+    assert.ok(game.calls.includes('wear golden_boots'));
+    assert.ok(game.calls.some(call => call.startsWith('barter gold_ingot for ender_pearl with piglin')));
+    assert.equal(game.inv.ender_pearl, 2);
+    assert.deepEqual(reports().map(r => r.outcome), ['done']);
+});
+
 test('a villager that does not sell it: the bot gets it some other way, or says none sells it', async () => {
     const { game, executor, reports } = setup();
     game.inv = { emerald: 3, stick: 2, crafting_table: 1, wooden_pickaxe: 1 };

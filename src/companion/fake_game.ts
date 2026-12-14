@@ -615,6 +615,17 @@ export class FakeGame implements Skills, WorldView {
             this.add(item, count);
         });
     }
+    /** What one toss of a barter throws back, by creature: a pearl for each toss here, to keep the tests short. */
+    barterGives: Record<string, Record<string, number>> = {};
+    barter(kind: string, give: ItemName, get: ItemName, count: number) {
+        return this.attempt(`barter ${give} for ${get} with ${kind}`, () => {
+            const each = this.barterGives[kind]?.[get] ?? 0;
+            if (!this.mobs.has(kind) || each <= 0) return;
+            const tosses = Math.min(this.inv[give] ?? 0, Math.ceil(count / each));
+            this.add(give, -tosses);
+            this.add(get, tosses * each);
+        });
+    }
     /** A villager pays one emerald for `price` of the item (a farmer's wheat). */
     villagerPrice: Record<string, number> = { wheat: 20 };
     /** What the villagers in sight sell, by their trade: the emeralds, and how many come of one trade. */

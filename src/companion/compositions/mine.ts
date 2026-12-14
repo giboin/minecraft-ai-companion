@@ -8,6 +8,7 @@ import type { BlockName, ItemName, Stump } from '../types.ts';
 import { type CompanionBot, SCAN_RANGE, held, inSight, isExposed, isUnreachable, markUnreachable, movementsForMining, safeToMine, wayBackStep } from './shared.ts';
 import { climbDown, SCAFFOLD } from './pillar.ts';
 import { walk } from './sail.ts';
+import { droppedItem } from './gather.ts';
 
 // ---- mine ------------------------------------------------------------------------
 
@@ -223,13 +224,12 @@ const DROP_RANGE = 10;
  * of the leaves) has left by then, and lay there for nobody.
  */
 async function gatherDropped(bot: CompanionBot, item: ItemName): Promise<void> {
-    type Dropped = { name?: string; position: Vec3; id: number; getDroppedItem?: () => { name: string } | null };
     let missed = unpicked.get(bot);
     if (!missed) unpicked.set(bot, (missed = new Set()));
     for (let picked = 0; picked < 4 && !bot.interrupt_code; picked++) {
         const here = bot.entity.position;
-        const lying = (Object.values(bot.entities) as unknown as Dropped[])
-            .filter(entity => entity.name === 'item' && !missed.has(entity.id) && entity.position.distanceTo(here) <= DROP_RANGE && entity.getDroppedItem?.()?.name === item)
+        const lying = Object.values(bot.entities)
+            .filter(entity => !missed.has(entity.id) && entity.position.distanceTo(here) <= DROP_RANGE && droppedItem(entity)?.name === item)
             .sort((a, b) => a.position.distanceTo(here) - b.position.distanceTo(here))[0];
         if (!lying) return;
         const walked = await walk(bot, { entity: lying as never, within: 0.5 }, bricks.LIGHT_FOOTED);

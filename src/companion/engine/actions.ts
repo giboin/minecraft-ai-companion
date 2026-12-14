@@ -136,6 +136,7 @@ export function describeAction(action: Action, know: Knowledge): string {
         }
         case 'useOnEntity': {
             const entry = know.entityUses[action.use];
+            if (entry?.barter) return `barter ${entry.tools[0] ?? '?'} with a ${entry.on} for ${action.item}`;
             if (entry?.inSight) return `buy ${action.item} from a ${entry.on}`;
             return entry?.trade ? `trade ${Object.keys(entry.takes)[0] ?? '?'} with a ${entry.on}` : `use ${entry?.tools[0] ?? '?'} on ${entry?.on ?? '?'}`;
         }

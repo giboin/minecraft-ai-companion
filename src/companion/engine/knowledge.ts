@@ -329,7 +329,27 @@ function build(data: GameData): Knowledge {
     // enchantment and its level (twice as much for one no table gives, like mending): this is a middle one, and the
     // gesture tells the plan what the librarian asked when it is more than was carried.
     bought.push({ tools: ['emerald'], on: 'librarian', takes: { emerald: 20, book: 1 }, gives: { enchanted_book: 1 }, trade: true, inSight: true, bearing: true });
-    const entityUses = [...everyEntityUse, ...sold, ...bought].filter(entry => entry.tools.some(tool => data.hasItem(tool)) && Object.keys(entry.gives).every(item => data.hasItem(item)));
+    // A gold ingot tossed to an adult piglin, which throws back a draw of the game's table (`gameplay/piglin_bartering`):
+    // weight, then the least and the most of one draw. The potions, the soul speed book and boots are left out: they are
+    // told apart by what they bear, which an average cannot promise. Pearls come out at about one for fifteen ingots.
+    const bartered: Readonly<Record<string, readonly [weight: number, least: number, most: number]>> = {
+        iron_nugget: [10, 10, 36], ender_pearl: [10, 2, 4], string: [20, 3, 9], quartz: [20, 5, 12], obsidian: [40, 1, 1],
+        crying_obsidian: [40, 1, 3], fire_charge: [40, 1, 1], leather: [40, 2, 4], soul_sand: [40, 2, 8], nether_brick: [40, 2, 8],
+        spectral_arrow: [40, 6, 12], gravel: [40, 8, 16], blackstone: [40, 8, 16],
+    };
+    // The weight of what is left out counts in the draw all the same.
+    const BARTER_WEIGHT = 459;
+    const golden = ['golden_boots', 'golden_helmet', 'golden_leggings', 'golden_chestplate'];
+    const barters: EntityUse[] = Object.entries(bartered).map(([item, [weight, least, most]]) => ({
+        tools: ['gold_ingot'],
+        on: 'piglin',
+        takes: { gold_ingot: 1 },
+        gives: { [item]: ((weight / BARTER_WEIGHT) * (least + most)) / 2 },
+        barter: true as const,
+        inSight: true as const,
+        wears: golden,
+    }));
+    const entityUses = [...everyEntityUse, ...sold, ...bought, ...barters].filter(entry => entry.tools.some(tool => data.hasItem(tool)) && Object.keys(entry.gives).every(item => data.hasItem(item)));
     const placedWith = Object.fromEntries(grown.map(crop => [crop.block, crop.seed]));
     const growsOn = Object.fromEntries(grown.filter(crop => crop.ground.length > 0).map(crop => [crop.block, crop.ground]));
     const hangsOn = Object.fromEntries(grown.flatMap(crop => (crop.beside ? [[crop.block, crop.beside.filter(block => data.isBlock(block))] as const] : [])));

@@ -992,7 +992,9 @@ const use: Operator<Of<'use'>> = {
 };
 
 /** How many times a use is made for `count` of `item`: an offer may give several at once (six loaves for an emerald). */
-const usesFor = (entry: EntityUse, item: string, count: number) => Math.ceil(count / Math.max(1, entry.gives[item] ?? 1));
+const usesFor = (entry: EntityUse, item: string, count: number) => Math.ceil(count / (entry.barter ? (entry.gives[item] ?? 1) : Math.max(1, entry.gives[item] ?? 1)));
+/** What a toss of a barter adds to the cost: a stack of ingots thrown one by one, each looked at by a piglin for six seconds. */
+const BARTER_TOSS_COST = 0.1;
 
 /** The ledger's entry for what a villager asked for one trade, when it was more than the bags held: the plan pays that much. */
 export const tradeAsked = (use: number) => `trade:${use}:asked`;
@@ -1023,18 +1025,25 @@ const useOnEntity: Operator<Of<'useOnEntity'>> = {
         // As for a block: an item used up is counted with what the use takes, not asked for in hand.
         const usedUp = entry.tools.some(tool => (entry.takes[tool] ?? 0) > 0);
         const requires: Condition[] = !usedUp && held(s, entry.tools) === 0 ? [has(entry.tools, 1)] : [];
+        // What is worn is put on between two steps (armor.ts): carried is enough.
+        if (entry.wears) requires.push(has(entry.wears, 1));
         requires.push({ kind: 'sees', what: [entry.on] });
         const times = usesFor(entry, action.item, action.count);
         return { requires, consumes: Object.fromEntries(Object.entries(priceOf(action.use, s, know)).map(([item, n]) => [item, n * times])) };
     },
     // Buying spends emeralds the player may have been keeping: what the bags make at once (bread from the wheat carried) comes first.
-    cost: (action, _s, know) => (know.entityUses[action.use]?.inSight ? 4 : 1.5),
+    // A barter is paid in tosses too: a stack of gold for a few pearls is worth it when the gold is there, not for gravel.
+    cost: (action, _s, know) => {
+        const entry = know.entityUses[action.use];
+        return (entry?.inSight ? 4 : 1.5) + (entry?.barter ? usesFor(entry, action.item, action.count) * BARTER_TOSS_COST : 0);
+    },
     apply(action, s, know) {
         const entry = know.entityUses[action.use]!;
         const times = usesFor(entry, action.item, action.count);
         for (const [item, n] of Object.entries(priceOf(action.use, s, know))) add(s, item, -n * times);
         delete s.ledger[tradeAsked(action.use)];
-        add(s, action.item, times * (entry.gives[action.item] ?? 1));
+        // A draw gives what was asked on average, no more: the rest of what is thrown back is not counted on.
+        add(s, action.item, entry.barter ? action.count : times * (entry.gives[action.item] ?? 1));
     },
     merge: (a, b) => (a.use === b.use && a.item === b.item ? { ...a, count: a.count + b.count } : null),
 };

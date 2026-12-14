@@ -327,6 +327,13 @@ export interface EntityUse {
     readonly inSight?: true;
     /** What the offer bears is the villager's (the enchantment of a librarian's book): only made for named enchantments, which the gesture looks for among the offers. */
     readonly bearing?: true;
+    /**
+     * Tossed to the creature, which throws something back at random (a piglin's barter): `gives` is what one toss yields on
+     * average, a fraction of an item, and the plan pays for as many tosses as that average asks.
+     */
+    readonly barter?: true;
+    /** Done only wearing one of these: a piglin attacks whoever wears no gold, and barters with nobody it attacks. */
+    readonly wears?: readonly string[];
 }
 
 export interface Knowledge {

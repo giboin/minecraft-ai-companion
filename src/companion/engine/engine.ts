@@ -234,7 +234,8 @@ export class Engine {
         this.sleep = deps.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
         // With nothing to do the loop is not running: something still has to notice a monster.
         this.idleWatch = setInterval(() => {
-            if (!this.loop && (this.endangered() || this.bedtime() !== null)) this.start(true);
+            // Nor is anything put on: boots of gold handed over in the nether stayed in the bags, and the piglins struck.
+            if (!this.loop && (this.endangered() || this.bedtime() !== null || this.pieceToWear() !== null)) this.start(true);
         }, WATCH_MS);
         this.idleWatch.unref();
     }
@@ -796,27 +797,28 @@ export class Engine {
         return 'acted';
     }
 
+    /** The next piece of armor to put on (armor.ts), null when there is none or it is not time to try again. */
+    private pieceToWear(): ReturnType<typeof nextPiece> {
+        if (Date.now() < this.nextDressing) return null;
+        const { world } = this.deps;
+        const { dimension } = world.whereabouts();
+        // A cursed piece is never put on (the rule `cursed`): left out here, it is not offered again and again.
+        const bags: Record<string, number> = { ...world.inventory() };
+        for (const gear of world.gear?.() ?? []) if (gear.enchantments.includes('binding_curse') && bags[gear.item]) bags[gear.item] = bags[gear.item]! - 1;
+        return nextPiece(bags, world.worn(), dimension === 'the_nether', dimension === END_PORTAL.to);
+    }
+
     /** With nothing pressing: put on the armor that is carried, one piece at a time (armor.ts). */
     private async dress(run: Run): Promise<'calm' | 'acted' | 'cancelled'> {
-        if (Date.now() < this.nextDressing) return 'calm';
-        const { world, skills } = this.deps;
-        const nether = () => world.whereabouts().dimension === 'the_nether';
-        const end = () => world.whereabouts().dimension === END_PORTAL.to;
-        // A cursed piece is never put on (the rule `cursed`): left out here, it is not offered again and again.
-        const carried = () => {
-            const bags: Record<string, number> = { ...world.inventory() };
-            for (const gear of world.gear?.() ?? []) if (gear.enchantments.includes('binding_curse') && bags[gear.item]) bags[gear.item] = bags[gear.item]! - 1;
-            return bags;
-        };
-        const piece = nextPiece(carried(), world.worn(), nether(), end());
+        const piece = this.pieceToWear();
         if (!piece) {
-            this.nextDressing = Date.now() + ARMING_PAUSE_MS;
+            if (Date.now() >= this.nextDressing) this.nextDressing = Date.now() + ARMING_PAUSE_MS;
             return 'calm';
         }
-        const outcome = await this.gesture(run, () => skills.wear(piece.item, piece.slot), true);
+        const outcome = await this.gesture(run, () => this.deps.skills.wear(piece.item, piece.slot), true);
         if (!outcome) return 'cancelled';
         // A piece that did not go on is not tried again at once.
-        if (nextPiece(carried(), world.worn(), nether(), end())?.item === piece.item) this.nextDressing = Date.now() + ARMING_PAUSE_MS;
+        if (this.pieceToWear()?.item === piece.item) this.nextDressing = Date.now() + ARMING_PAUSE_MS;
         await this.sleep(STEP_PAUSE_MS);
         return 'acted';
     }
@@ -2156,6 +2158,7 @@ export class Engine {
             case 'useOnEntity': {
                 const entry = this.know.entityUses[action.use];
                 if (!entry) return Promise.resolve({ interrupted: false, log: '' });
+                if (entry.barter) return skills.barter(entry.on, entry.tools[0] ?? '', action.item, action.count);
                 if (entry.trade) return skills.trade(entry.on, Object.keys(entry.takes)[0] ?? '', action.item, action.count, action.bearing);
                 const tool = entry.tools.find(item => count(state, item) > 0) ?? entry.tools[0] ?? '';
                 return skills.useOnEntity(tool, entry.on, action.item, action.count);

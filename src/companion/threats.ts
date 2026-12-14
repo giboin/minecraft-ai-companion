@@ -66,8 +66,10 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     // Its fireballs are struck back by a reflex of the body (compositions/deflect.ts); no sword reaches it, and running only gives it more time.
     ghast: { manner: 'deflect', weight: 3 },
     // The nether's own: hoglins and their zombie kin charge, a brute hits harder than any piglin, magma cubes are slimes that burn.
-    hoglin: { manner: 'melee', weight: 2.5 },
-    zoglin: { manner: 'melee', weight: 2.5 },
+    // A hoglin has forty points of health and hits for up to eight, tossing its victim up: an iron sword and a chestplate
+    // took it on at full health and died in eight seconds. It is a fight for full iron and a better blade, else it is run from.
+    hoglin: { manner: 'melee', weight: 4 },
+    zoglin: { manner: 'melee', weight: 4 },
     piglin_brute: { manner: 'melee', weight: 3 },
     magma_cube: ORDINARY,
     warden: { manner: 'keep_away', weight: 10 },

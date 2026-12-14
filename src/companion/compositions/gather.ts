@@ -14,8 +14,14 @@ const MAX_STACKS = 16;
 /** The item a dropped stack holds, null for anything else. */
 export function droppedItem(entity: Entity): { readonly name: string; readonly count: number } | null {
     if (entity.name !== 'item') return null;
-    const item = (entity as Entity & { getDroppedItem?: () => { name: string; count: number } | null }).getDroppedItem?.();
-    return item ? { name: item.name, count: item.count } : null;
+    // An item that has just come into the world has no metadata yet (it follows the spawn by a tick): prismarine-entity then
+    // reads an undefined stack and throws. A handful of gold tossed to piglins crashed the agent this way, again at each restart.
+    try {
+        const item = (entity as Entity & { getDroppedItem?: () => { name: string; count: number } | null }).getDroppedItem?.();
+        return item ? { name: item.name, count: item.count } : null;
+    } catch {
+        return null;
+    }
 }
 
 /** The stacks of these items lying within range, nearest first. */

@@ -107,7 +107,9 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   A fireball is struck back at its shooter by a reflex of the body (`compositions/deflect.ts`, on every physics tick, whatever the
   engine is doing): the server only sends a ball's position every ten ticks, so it is extrapolated from its velocity. A ghast is `deflect` in `threats.ts`: neither fought nor fled while the bot is healthy; hurt, it leaves by a portal. Armor that is
   carried is put on (`armor.ts`, knowledge as a table); in the nether a golden piece goes first and stays on, and then piglins
-  (`calmedBy` in `threats.ts`) are no threat.
+  (`calmedBy` in `threats.ts`) are no threat. Gold is bartered with them (`compositions/barter.ts`): a handful tossed among a group,
+  each piglin taking one, the draw it throws back an average in `knowledge.ts` (pearls, one for about fifteen ingots), only with
+  piglins in sight and a piece of gold to wear (`wears` of the entity use). Armor carried is put on while idle too.
 - **A fight is a blade, a shield and a bow.** The fight the engine asks for is `compositions/fight.ts`: what is far off is
   shot when a bow and arrows are carried (`archery.ts` works the aim out from the game's rules of flight), what comes close
   is struck with the best blade, the shield up between blows. The shield is shared (`shield.ts`): the fight, the reflex

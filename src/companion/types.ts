@@ -501,6 +501,8 @@ export interface Skills {
     useOnBlock(tool: ItemName, target: { readonly at: Position } | { readonly kinds: readonly BlockName[] }, leftToRun?: boolean): Promise<SkillOutcome>;
     /** Use an item on creatures of a kind until `count` more of `item` is held. */
     useOnEntity(tool: ItemName, kind: MobName, item: ItemName, count: number): Promise<SkillOutcome>;
+    /** Toss `give` among creatures of a kind (gold to piglins), a handful at a time, and pick up `get` from what they throw back, until `count` more is held. */
+    barter(kind: MobName, give: ItemName, get: ItemName, count: number): Promise<SkillOutcome>;
     /** Pay villagers `give` for `get`, each at its own offer, until `count` more of `get` is held. */
     trade(kind: MobName, give: ItemName, get: ItemName, count: number, bearing?: readonly string[]): Promise<SkillOutcome>;
     /**

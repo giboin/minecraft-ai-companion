@@ -137,6 +137,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         build: cells => act('build', MINUTES.dig, () => gestures.build(bot, cells)),
         useOnBlock: (tool, target, leftToRun) => act('use', MINUTES.short, () => gestures.useOnBlock(bot, tool, target, leftToRun)),
         useOnEntity: (tool, kind, item, count) => act('use on', MINUTES.short, () => gestures.useOnEntity(bot, tool, kind, item, count)),
+        barter: (kind, give, get, count) => act('barter', MINUTES.long, () => gestures.barter(bot, kind, give, get, count)),
         trade: async (kind, give, get, count, bearing) => {
             let asked: number | undefined;
             const outcome = await act('trade', MINUTES.short, async () => {
