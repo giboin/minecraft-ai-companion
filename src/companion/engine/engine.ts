@@ -823,8 +823,12 @@ export class Engine {
     // ---- tasks: what was asked, as a condition -----------------------------------
 
     private perceive(conditions: readonly Condition[], sight = true): State {
-        return perceive(conditions, { world: this.deps.world, know: this.know, containers: this.deps.containers, portals: dimension => this.deps.places.known?.('nether_portal', dimension) ?? [], endPortals: () => this.deps.places.known?.('end_portal', END_PORTAL.from) ?? [], stronghold: near => this.stronghold(near), xpFarms: () => this.xpFarms(), ledger: this.ledger, placed: this.stations.map(station => station.block), stationsFromBags: this.clumsy, far: this.far, sight });
+        const state = perceive(conditions, { world: this.deps.world, know: this.know, containers: this.deps.containers, portals: dimension => this.deps.places.known?.('nether_portal', dimension) ?? [], endPortals: () => this.deps.places.known?.('end_portal', END_PORTAL.from) ?? [], stronghold: near => this.stronghold(near), xpFarms: () => this.xpFarms(), ledger: this.ledger, placed: this.stations.map(station => station.block), stationsFromBags: this.clumsy, far: this.far, sight });
+        if (this.unsold.size > 0) state.unsold = [...this.unsold];
+        return state;
     }
+    /** The trades none of the villagers in sight made during the work under way: the plan gets the thing some other way. */
+    private unsold = new Set<number>();
 
     /** Where the seed puts the stronghold nearest a spot of the overworld: worked out once, the strongholds do not move. */
     private stronghold(near: Pos): Pos | null {
@@ -1653,6 +1657,9 @@ export class Engine {
         let stuckStretches = 0;
         let headings = 0;
         let litAt = '';
+        // What no villager around sold, and what the attempt said: the reason given when there is no other way.
+        this.unsold.clear();
+        let notSold: { item: string; log: string } | undefined;
         /** The order the bot is working in: kept from one gesture to the next (see keepCourse). */
         let course: readonly Action[] = [];
         // The cells this work wants open: no station goes down in one of them.
@@ -1674,6 +1681,7 @@ export class Engine {
             if (holds(goal, state, this.know)) return 'done';
             // Walled in by its own work: do everything else, the cells it stands in stay open.
             const partial = !planned.ok && planned.stuck.kind === 'off' && planned.actions.length > 0;
+            if (!planned.ok && !partial && notSold) return blocked('not_sold', notSold.item, notSold.log);
             if (!planned.ok && !partial) return whyStuck(planned.stuck, state, options.subject, this.deps.world, this.know);
             // The order of a field (water before tilling, the seed right after) comes from the knowledge
             // table; sugar cane still waits here for the water running down its channel.
@@ -1785,6 +1793,12 @@ export class Engine {
             if ((first.op === 'give' || first.op === 'store') && !outcome.code) {
                 const moved = carried - (world.inventory()[first.item] ?? 0);
                 if (moved > 0) this.ledger[first.key] = (this.ledger[first.key] ?? 0) + moved;
+            }
+            // None of the villagers in sight has the offer: another way to it is planned, or the player is told.
+            if (outcome.code === 'not_sold' && first.op === 'useOnEntity') {
+                this.unsold.add(first.use);
+                notSold = { item: first.item, log: outcome.log };
+                continue;
             }
             if (outcome.code) return blocked(outcome.code, subjectOf(first, options.subject, this.know), outcome.log);
 

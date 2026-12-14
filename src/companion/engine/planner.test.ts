@@ -428,6 +428,29 @@ test('the course already taken is kept: a table put down is used, not taken back
     assert.deepEqual(keepCourse([{ op: 'explore', what: ['rabbit'], key: null }, furnace, hunt], fresher, withFurnace, know), fresher);
 });
 
+test('what a villager sells is bought with the emeralds carried, the seller in sight: six loaves come of one trade', () => {
+    assert.deepEqual(steps(has(['ender_pearl'], 2), state({ inventory: { emerald: 10 }, visible: { cleric: 0 } })), ['buy ender_pearl from a cleric']);
+    const bread = plan(has(['bread'], 12), state({ inventory: { emerald: 3 }, visible: { farmer: 0 } }), know);
+    assert.ok(bread.ok);
+    assert.deepEqual(bread.actions.map(action => (action.op === 'useOnEntity' ? action.count : 0)), [12]);
+});
+
+test('nothing is bought from a villager out of sight, nor what the bags make at once', () => {
+    const away = plan(has(['saddle'], 1), state({ inventory: { emerald: 10 } }), know);
+    assert.equal(away.ok, false);
+    assert.deepEqual(steps(has(['bread'], 1), state({ inventory: { emerald: 3, wheat: 3, crafting_table: 1 }, visible: { farmer: 0 } })).filter(step => step.startsWith('buy')), []);
+});
+
+test('a trade no villager around made is not planned again: the thing is got some other way', () => {
+    const s = state({ inventory: { emerald: 3, stick: 2, cobblestone: 3, crafting_table: 1 }, visible: { toolsmith: 0 } });
+    assert.deepEqual(steps(has(['stone_pickaxe'], 1), s).filter(step => step.startsWith('buy')), []);
+    const buy = know.entityUses.findIndex(use => use.on === 'toolsmith' && use.gives.stone_axe);
+    const axe = steps(has(['stone_axe'], 1), state({ inventory: { emerald: 3, stick: 2, crafting_table: 1 }, visible: { toolsmith: 0, stone: 0 } }));
+    assert.deepEqual(axe, ['buy stone_axe from a toolsmith']);
+    const without = steps(has(['stone_axe'], 1), { ...state({ inventory: { emerald: 3, stick: 2, crafting_table: 1 }, visible: { toolsmith: 0, stone: 0 } }), unsold: [buy] });
+    assert.ok(!without.includes('buy stone_axe from a toolsmith') && without.at(-1)?.startsWith('craft stone_axe'), without.join(' > '));
+});
+
 test('an emerald is bought with what a villager pays for: the crop in the bags is traded, the villager in sight', () => {
     assert.deepEqual(steps(has(['emerald'], 2), state({ inventory: { wheat: 40 }, visible: { villager: 0 } })), ['trade wheat with a villager']);
 });

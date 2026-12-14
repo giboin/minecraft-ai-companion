@@ -286,7 +286,26 @@ function build(data: GameData): Knowledge {
     // librarian paper...). The villager in front of the bot has the last word: the brick reads its offers, and says when it has none.
     const emeraldFor: Readonly<Record<string, number>> = { wheat: 20, potato: 26, carrot: 22, beetroot: 15, paper: 24, coal: 15, rotten_flesh: 32, stick: 32, string: 20 };
     const sold: EntityUse[] = Object.entries(emeraldFor).map(([item, many]) => ({ tools: [item], on: 'villager', takes: { [item]: many }, gives: { emerald: 1 }, trade: true }));
-    const entityUses = [...everyEntityUse, ...sold].filter(entry => entry.tools.some(tool => data.hasItem(tool)) && Object.keys(entry.gives).every(item => data.hasItem(item)));
+    // What villagers sell for emeralds, by the trade that sells it, at the usual price of the offer (emeralds, and how many come of
+    // one trade: six loaves of bread for an emerald). An offer comes with the villager's level, and the prices move with what it
+    // was paid before: the villager has the last word here too. What is enchanted at random (a toolsmith's iron pickaxe) is
+    // left out, its price being the enchantment's, and so is what asks for a second thing besides the emeralds.
+    const sellers: Readonly<Record<string, Readonly<Record<string, readonly [emeralds: number, count: number]>>>> = {
+        farmer: { bread: [1, 6], pumpkin_pie: [1, 4], apple: [1, 4], cookie: [3, 18], cake: [1, 1], golden_carrot: [3, 3], glistering_melon_slice: [4, 3] },
+        butcher: { rabbit_stew: [1, 1], cooked_porkchop: [1, 5], cooked_chicken: [1, 8] },
+        cleric: { redstone: [1, 2], lapis_lazuli: [1, 1], glowstone: [4, 1], ender_pearl: [5, 1], experience_bottle: [3, 1] },
+        armorer: { iron_helmet: [5, 1], iron_chestplate: [9, 1], iron_leggings: [7, 1], iron_boots: [4, 1], chainmail_helmet: [1, 1], chainmail_chestplate: [4, 1], chainmail_leggings: [3, 1], chainmail_boots: [1, 1], shield: [5, 1], bell: [36, 1] },
+        toolsmith: { stone_axe: [1, 1], stone_shovel: [1, 1], stone_pickaxe: [1, 1], stone_hoe: [1, 1], diamond_hoe: [4, 1], bell: [36, 1] },
+        weaponsmith: { iron_axe: [3, 1], bell: [36, 1] },
+        fletcher: { arrow: [1, 16], bow: [2, 1], crossbow: [3, 1] },
+        librarian: { bookshelf: [9, 1], lantern: [1, 1], glass: [1, 4], clock: [5, 1], compass: [4, 1], name_tag: [20, 1] },
+        leatherworker: { saddle: [6, 1] },
+        mason: { brick: [1, 10] },
+    };
+    const bought: EntityUse[] = Object.entries(sellers).flatMap(([trade, wares]) =>
+        Object.entries(wares).map(([item, [emeralds, many]]) => ({ tools: ['emerald'], on: trade, takes: { emerald: emeralds }, gives: { [item]: many }, trade: true as const, inSight: true as const })),
+    );
+    const entityUses = [...everyEntityUse, ...sold, ...bought].filter(entry => entry.tools.some(tool => data.hasItem(tool)) && Object.keys(entry.gives).every(item => data.hasItem(item)));
     const placedWith = Object.fromEntries(grown.map(crop => [crop.block, crop.seed]));
     const growsOn = Object.fromEntries(grown.filter(crop => crop.ground.length > 0).map(crop => [crop.block, crop.ground]));
     const hangsOn = Object.fromEntries(grown.flatMap(crop => (crop.beside ? [[crop.block, crop.beside.filter(block => data.isBlock(block))] as const] : [])));

@@ -61,6 +61,7 @@ const REASONS: Readonly<Record<TaskBlockReason, string>> = {
     risky: 'going on means a risk I only take if the player says so (the last attempt says which): tell them, and ask whether to take it',
     refused: 'the game would not do it with {subject} (the last attempt says why)',
     idle: 'nothing came down {subject} for a long while: it may not be working (its chunks not loaded, or the mobs spawning elsewhere)',
+    not_sold: 'none of the villagers around trades {subject} now: a villager offers more as it trades, and one that sold all it had of something has more again once it has worked at its workstation (the last attempt says what was tried)',
     not_received: 'I tossed the {subject} on the ground near you but you did not pick it up',
     unreachable: 'could not reach {subject}',
     nothing_to_give: 'no {subject} in the inventory',

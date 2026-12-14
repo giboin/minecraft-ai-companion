@@ -575,14 +575,25 @@ export class FakeGame implements Skills, WorldView {
     }
     /** A villager pays one emerald for `price` of the item (a farmer's wheat). */
     villagerPrice: Record<string, number> = { wheat: 20 };
+    /** What the villagers in sight sell, by their trade: the emeralds, and how many come of one trade. */
+    villagerSells: Record<string, Record<string, readonly [number, number]>> = {};
     trade(kind: string, give: ItemName, get: ItemName, count: number) {
+        const offer = this.villagerSells[kind]?.[get];
         return this.attempt(`trade ${give} for ${get} with ${kind}`, () => {
+            if (!this.mobs.has(kind)) return;
+            if (offer) {
+                const [price, many] = offer;
+                const times = Math.min(Math.ceil(count / many), Math.floor((this.inv[give] ?? 0) / price));
+                this.add(give, -times * price);
+                this.add(get, times * many);
+                return;
+            }
             const price = this.villagerPrice[give];
-            if (!this.mobs.has(kind) || !price || get !== 'emerald') return;
+            if (!price || get !== 'emerald') return;
             const times = Math.min(count, Math.floor((this.inv[give] ?? 0) / price));
             this.add(give, -times * price);
             this.add(get, times);
-        });
+        }).then(outcome => (get !== 'emerald' && !offer && this.mobs.has(kind) && !outcome.interrupted ? { ...outcome, code: 'not_sold' as const } : outcome));
     }
     consume(item: ItemName) {
         return this.attempt(`eat ${item}`, () => {

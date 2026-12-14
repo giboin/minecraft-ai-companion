@@ -18,7 +18,7 @@ export { halt, movementsFor, DETERMINED, DROWNING, LIGHT_FOOTED, type Destinatio
 export { TOP } from './blocks.ts';
 export { boatOf } from './row.ts';
 export { enchantmentsOf, isEnchanted, wearOf, type Move, type Wear } from './items.ts';
-export { look, blockAt, creatures, isYoung, say, type Glance } from './senses.ts';
+export { look, blockAt, creatures, isYoung, kindsOf, professionOf, say, type Glance } from './senses.ts';
 export { airToSpare, bubblesToSurface, CAN_SPRINT_ABOVE, wayUp } from './breath.ts';
 export { DARK, SPAWNER_QUIET, forgetLight, lightAround, lightOf, skyAround, type Light } from './light.ts';
 export { type BrickBot, type Cell, type Done, type Failure, done, failed, REACH, sleep } from './types.ts';

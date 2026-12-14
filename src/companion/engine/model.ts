@@ -97,6 +97,8 @@ export interface State {
     xpFarms?: readonly { readonly at: Pos; readonly dimension: string }[];
     /** The bookshelves round the enchanting table in sight, which raise its offers. */
     shelves?: number;
+    /** Planning only: the trades (indices of `entityUses`) none of the villagers in sight made during this work: not planned again. */
+    unsold?: readonly number[];
 }
 
 /** A container the bot may take from: where it is, and what it held the last time it was opened. */
@@ -307,6 +309,8 @@ export interface EntityUse {
     readonly gives: Readonly<Record<string, number>>;
     /** A villager's offer instead of a tool: what is taken is paid for what is given, at the villager's own price (these figures are the usual ones, the villager has the last word). */
     readonly trade?: true;
+    /** Only done with one in sight (a cleric to buy from): nobody sets off to look for a village for what can be had some other way. */
+    readonly inSight?: true;
 }
 
 export interface Knowledge {

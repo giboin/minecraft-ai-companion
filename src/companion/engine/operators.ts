@@ -16,6 +16,7 @@ import {
     count,
     dist,
     enchantedHeld,
+    type EntityUse,
     has,
     held,
     herdCount,
@@ -973,12 +974,18 @@ const use: Operator<Of<'use'>> = {
     },
 };
 
+/** How many times a use is made for `count` of `item`: an offer may give several at once (six loaves for an emerald). */
+const usesFor = (entry: EntityUse, item: string, count: number) => Math.ceil(count / Math.max(1, entry.gives[item] ?? 1));
+
 const useOnEntity: Operator<Of<'useOnEntity'>> = {
     propose(need, s, know) {
         if (need.kind !== 'has') return [];
         const gap = missing(need, s);
         return know.entityUses.flatMap((entry, index) =>
-            need.items.filter(item => (entry.gives[item] ?? 0) > 0).map(item => ({ op: 'useOnEntity' as const, use: index, item, count: gap })),
+            // A trade no villager in sight would make (see the engine's work) is not proposed again in this task.
+            s.unsold?.includes(index) || (entry.inSight && s.visible[entry.on] === undefined)
+                ? []
+                : need.items.filter(item => (entry.gives[item] ?? 0) > 0).map(item => ({ op: 'useOnEntity' as const, use: index, item, count: gap })),
         );
     },
     needs(action, s, know) {
@@ -987,13 +994,16 @@ const useOnEntity: Operator<Of<'useOnEntity'>> = {
         const usedUp = entry.tools.some(tool => (entry.takes[tool] ?? 0) > 0);
         const requires: Condition[] = !usedUp && held(s, entry.tools) === 0 ? [has(entry.tools, 1)] : [];
         requires.push({ kind: 'sees', what: [entry.on] });
-        return { requires, consumes: Object.fromEntries(Object.entries(entry.takes).map(([item, n]) => [item, n * action.count])) };
+        const times = usesFor(entry, action.item, action.count);
+        return { requires, consumes: Object.fromEntries(Object.entries(entry.takes).map(([item, n]) => [item, n * times])) };
     },
-    cost: () => 1.5,
+    // Buying spends emeralds the player may have been keeping: what the bags make at once (bread from the wheat carried) comes first.
+    cost: (action, _s, know) => (know.entityUses[action.use]?.inSight ? 4 : 1.5),
     apply(action, s, know) {
         const entry = know.entityUses[action.use]!;
-        for (const [item, n] of Object.entries(entry.takes)) add(s, item, -n * action.count);
-        add(s, action.item, action.count);
+        const times = usesFor(entry, action.item, action.count);
+        for (const [item, n] of Object.entries(entry.takes)) add(s, item, -n * times);
+        add(s, action.item, times * (entry.gives[action.item] ?? 1));
     },
     merge: (a, b) => (a.use === b.use && a.item === b.item ? { ...a, count: a.count + b.count } : null),
 };

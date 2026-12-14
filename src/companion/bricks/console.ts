@@ -11,7 +11,7 @@ import type { BrickBot, Cell, Done } from './types.ts';
 
 export const BRICK_USAGE =
     'goto x y z [within] | away distance | row x z | break x y z | place item x y z | use item x y z | activate x y z | attack kind | ' +
-    'useon item|hand kind | trade give get [times] | hold item [where] | eat | press [ms] | craft item [times] [x y z] | put item count x y z [slot] | ' +
+    'useon item|hand kind | trade give get [count] | hold item [where] | eat | press [ms] | craft item [times] [x y z] | put item count x y z [slot] | ' +
     'take item count x y z [slot] | toss item [count] | pickup | wait ms | look | light x y z | block x y z | creatures kind [range] | say text | write x y z text';
 
 const report = (result: Done): string => (result.ok ? 'ok' : `failed (${result.why})${result.detail ? `: ${result.detail}` : ''}`);

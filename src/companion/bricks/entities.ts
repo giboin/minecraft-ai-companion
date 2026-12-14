@@ -53,11 +53,12 @@ export async function useOnEntity(bot: BrickBot, item: string | null, entity: En
 }
 
 /**
- * Brick 19: one trade with a villager, its offers read at the time (what a villager buys or sells is its own: a farmer buys wheat, a
- * librarian paper, and the price is the villager's). `give` is paid for `get`, as many times as the bags and the villager allow up to
- * `times`. A trade that cannot be made is a failure that says why.
+ * Brick 19: trade with a villager, its offers read at the time (what a villager buys or sells is its own: a farmer buys wheat, a
+ * cleric sells ender pearls, and the price is the villager's). `give` is paid for `get`, as many times as the bags and the villager
+ * allow until `count` more of `get` are held (an offer may give several at once: six loaves of bread for an emerald). A trade that
+ * cannot be made is a failure that says why.
  */
-export async function trade(bot: BrickBot, villager: Entity, give: string, get: string, times: number): Promise<Done> {
+export async function trade(bot: BrickBot, villager: Entity, give: string, get: string, count: number): Promise<Done> {
     if (gone(bot, villager)) return failed('no_target');
     if (tooFar(bot, villager)) return failed('out_of_reach');
     let window: Awaited<ReturnType<BrickBot['openVillager']>> | undefined;
@@ -70,7 +71,7 @@ export async function trade(bot: BrickBot, villager: Entity, give: string, get: 
         const left = (offer.maximumNbTradeUses ?? 0) - (offer.nbTradeUses ?? 0);
         if (offer.tradeDisabled || left <= 0) return failed('no_offer', `${give} for ${get}: sold out`);
         const afford = Math.floor(bot.inventory.count(offer.inputItem1.type, null) / Math.max(1, offer.realPrice ?? offer.inputItem1.count));
-        const made = Math.min(times, left, afford);
+        const made = Math.min(Math.ceil(count / Math.max(1, offer.outputItem.count)), left, afford);
         if (made <= 0) return failed('no_item', give);
         await bot.trade(window, index, made);
         return done;

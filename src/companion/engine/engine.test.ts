@@ -940,6 +940,38 @@ test('armor that is carried goes on while the bot works, gold first in the nethe
     assert.deepEqual(Object.keys(game.wearing).sort(), ['golden_boots', 'iron_helmet']);
 });
 
+test('ender pearls are bought from a cleric in sight with the emeralds carried', async () => {
+    const { game, executor, reports } = setup();
+    game.inv = { emerald: 12 };
+    game.mobs.add('cleric');
+    game.villagerSells = { cleric: { ender_pearl: [5, 1] } };
+    await executor.submit('replace', [{ type: 'obtain', items: ['ender_pearl'], count: 2 }]);
+    await executor.settled();
+    assert.equal(game.inv.ender_pearl, 2);
+    assert.equal(game.inv.emerald, 2);
+    assert.deepEqual(reports().map(r => r.outcome), ['done']);
+});
+
+test('a villager that does not sell it: the bot gets it some other way, or says none sells it', async () => {
+    const { game, executor, reports } = setup();
+    game.inv = { emerald: 3, stick: 2, crafting_table: 1, wooden_pickaxe: 1 };
+    game.mobs.add('toolsmith');
+    game.visible.add('stone');
+    await executor.submit('replace', [{ type: 'obtain', items: ['stone_axe'], count: 1 }]);
+    await executor.settled();
+    assert.equal(game.inv.stone_axe, 1);
+    assert.equal(game.inv.emerald, 3);
+    assert.deepEqual(reports().map(r => r.outcome), ['done']);
+
+    const second = setup();
+    second.game.inv = { emerald: 10 };
+    second.game.mobs.add('cleric');
+    await second.executor.submit('replace', [{ type: 'obtain', items: ['ender_pearl'], count: 1 }]);
+    await second.executor.settled();
+    const [report] = second.reports();
+    assert.equal(report?.outcome === 'blocked' && report.reason, 'not_sold');
+});
+
 test('an emerald is bought from a villager with the crop it pays for', async () => {
     const { game, executor, reports } = setup();
     game.inv = { wheat: 45 };

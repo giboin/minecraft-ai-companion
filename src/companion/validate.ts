@@ -624,6 +624,12 @@ function unobtainable(item: ItemName, lacking: ItemName, context: ValidationCont
     if (gives.length > 0) {
         return `${start}: it is a block in the ground, and mining it gives ${gives.join(' or ')}, not the block. Do not ask for what a thing is made of: ask for the finished thing the player wants (the tool, the armor, the ingot), in one "obtain", and the mining and smelting are worked out for you.`;
     }
+    // What a villager sells, with none of its trade in sight (a purchase is only planned beside the seller).
+    const seller = knowledgeOf(data).entityUses.find(use => use.inSight && (use.gives[lacking] ?? 0) > 0);
+    if (seller) {
+        const of = lacking === item ? 'it' : `"${lacking}", which it needs`;
+        return `${start} here: a ${seller.on} villager sells ${of}, for about ${seller.takes.emerald ?? '?'} emeralds, and I see none around. Send no task: tell the player, who may take me to a village or bring me beside one.`;
+    }
     if (lacking !== item) {
         return `${start}: it needs "${lacking}", which does not come from crafting, mining, hunting or smelting. Asking for "${lacking}" will not work either: tell the player it cannot be done.`;
     }

@@ -16,7 +16,7 @@ export function nearestMob(bot: CompanionBot, mobs: readonly MobName[], range: n
     const here = bot.entity.position;
     let best: { entity: Entity; distance: number } | undefined;
     for (const entity of Object.values(bot.entities)) {
-        if (!entity.name || !mobs.includes(entity.name) || skip?.has(entity.id)) continue;
+        if (!bricks.kindsOf(bot, entity).some(kind => mobs.includes(kind)) || skip?.has(entity.id)) continue;
         if (bricks.isYoung(bot, entity)) continue; // the young drop nothing
         // What a herd breeds from is not prey: the hunt goes after others, or elsewhere.
         if (bricks.spared(bot, entity) !== null) continue;

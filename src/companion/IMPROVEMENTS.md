@@ -32,8 +32,10 @@ What is left to do, from play sessions.
   night (no monster close, the place lit or walled), which also makes it come back there after a death.
 - Potions: only a potion of fire resistance that is carried is drunk (`compositions/potion.ts`). Nothing is brewed:
   no brewing stand, no nether wart grown for it, no water breathing before the sea or a monument.
-- Trade: villagers are only sold to (`emeraldFor` in `knowledge.ts`, nine items for an emerald). Nothing is bought
-  with the emeralds: tools, enchanted books, ender pearls from a cleric, food.
+- Trade: villagers sell to the bot (`sellers` in `knowledge.ts`, a villager of the trade in sight), but not enchanted
+  books: a librarian's offer asks for a book besides the emeralds, and which enchantment it bears is the offer's own,
+  while the plan counts enchanted books without their enchantments. A `combine` with mending still needs a book the
+  player gives.
 - Netherite: ancient debris is dug in the Nether, but nothing turns it into scrap, ingots and an upgrade of a diamond
   tool at a smithing table (the template included). The climb from wood to the best gear stops one step short.
 - Fishing: the rod is not used. `validate.ts` names fishing only to refuse what comes from it. An early food, and the

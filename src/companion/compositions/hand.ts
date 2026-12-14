@@ -218,23 +218,33 @@ export async function useOnEntity(bot: CompanionBot, tool: ItemName, kind: MobNa
 }
 
 /**
- * Pay villagers `give` for `get`, one after the other (the nearest first), until `count` more of `get` is held. Each has its own
- * offers: one that has none of this kind is left, and the next is tried.
+ * Pay villagers of a kind (`villager`, or a trade: `cleric`) `give` for `get`, one after the other (the nearest first), until `count`
+ * more of `get` is held. Each has its own offers: one that has none of this kind is left, and the next is tried. When none of them
+ * had the offer at all, the engine is told (`not_sold`): it gets the thing some other way, or tells the player.
  */
-export async function trade(bot: CompanionBot, kind: MobName, give: ItemName, get: ItemName, count: number): Promise<void> {
+export async function trade(bot: CompanionBot, kind: MobName, give: ItemName, get: ItemName, count: number): Promise<'not_sold' | void> {
     const start = held(bot, get);
     const tried = new Set<number>();
-    let why = 'none in sight';
+    const why: string[] = [];
+    // Whether some villager had the offer, or could not be asked: only when all were asked and none had it is it not sold here.
+    let offered = false;
     while (held(bot, get) - start < count && !bot.interrupt_code) {
         const target = nearestMob(bot, [kind], HUNT_RANGE, tried);
         if (!target) break;
         tried.add(target.id);
         const walked = await walk(bot, { entity: target, within: 2 });
-        if (!walked.ok) continue;
+        if (!walked.ok) {
+            offered = true;
+            why.push('one out of reach');
+            continue;
+        }
         const paid = await bricks.trade(bot, target, give, get, count - (held(bot, get) - start));
-        if (!paid.ok) why = `${paid.why} ${paid.detail}`.trim();
+        if (paid.ok || paid.why !== 'no_offer') offered = true;
+        if (!paid.ok) why.push(`${paid.why} ${paid.detail}`.trim());
     }
-    skills.log(bot, `Traded ${give} with ${tried.size} ${kind}, got ${held(bot, get) - start} ${get}${held(bot, get) > start ? '' : ` (${why})`}.`);
+    const got = held(bot, get) - start;
+    skills.log(bot, `Traded ${give} with ${tried.size} ${kind}, got ${got} ${get}${got > 0 ? '' : ` (${tried.size === 0 ? 'none in sight' : why.join('; ')})`}.`);
+    if (got === 0 && tried.size > 0 && !offered && !bot.interrupt_code) return 'not_sold';
 }
 
 /** Eat or drink one of an item, wherever it is kept. */

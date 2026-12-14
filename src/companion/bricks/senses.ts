@@ -69,6 +69,24 @@ export function isYoung(bot: { registry?: { entitiesByName?: Record<string, { me
     return entity.metadata?.[index >= 0 ? index : 16] === true;
 }
 
+/**
+ * The trade of a villager, as its clothes show it: "cleric", "librarian"..., "none" for one without a workstation, undefined for
+ * anything else. The game sends the profession as its number in a registry no data file lists, in the order the game registers them.
+ */
+const PROFESSIONS = ['none', 'armorer', 'butcher', 'cartographer', 'cleric', 'farmer', 'fisherman', 'fletcher', 'leatherworker', 'librarian', 'mason', 'nitwit', 'shepherd', 'toolsmith', 'weaponsmith'];
+export function professionOf(bot: { registry?: { entitiesByName?: Record<string, { metadataKeys?: readonly string[] }> } }, entity: { name?: string; metadata?: unknown[] }): string | undefined {
+    if (entity.name !== 'villager') return undefined;
+    const index = bot.registry?.entitiesByName?.villager?.metadataKeys?.indexOf('villager_data') ?? -1;
+    const data = index >= 0 ? (entity.metadata?.[index] as { villagerProfession?: unknown } | undefined) : undefined;
+    return typeof data?.villagerProfession === 'number' ? PROFESSIONS[data.villagerProfession] : undefined;
+}
+
+/** The kinds a creature answers to when looked for: its name, and for a villager its trade (a cleric is looked for as such). */
+export function kindsOf(bot: Parameters<typeof professionOf>[0], entity: { name?: string; metadata?: unknown[] }): readonly string[] {
+    const profession = professionOf(bot, entity);
+    return entity.name === undefined ? [] : profession === undefined ? [entity.name] : [entity.name, profession];
+}
+
 export function say(bot: BrickBot, text: string): Done {
     bot.chat(text.replaceAll('\n', ' '));
     return done;

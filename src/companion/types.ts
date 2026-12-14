@@ -334,7 +334,9 @@ export type FailureCode =
     /** The game would not do it: an anvil's work too expensive, two items that do not go together. */
     | 'refused'
     /** Nothing came down an xp farm for a long while. */
-    | 'idle';
+    | 'idle'
+    /** None of the villagers in sight trades it now: none offers it at its level, or it sold all it had of it until it works again. */
+    | 'not_sold';
 
 export type TaskBlockReason =
     /** There is no way to produce the item (trade, other dimension…). */
