@@ -8,6 +8,14 @@ description: Test and monitor the Mindcraft companion bot in a real Minecraft ga
 Only when the user says the game is open: a LAN world (`auth: "offline"`), cheats allowed so that
 `!say /command` works.
 
+## First: is another session testing?
+
+Before anything else, every time: `ps aux | grep "[i]nit_agent"`. A bot running that **you** did not start
+(often from a worktree: `.../wt-*/src/process/init_agent.js`) is another session's test. Then the commands of
+the clean slate below are not yours to run: they stop the MindServer on 8080 and delete `bots/andy/`, which
+may be that session's. Test in a lane of your own instead (see "Two sessions in one game: lanes"), and
+leave its bot, its port and its files alone. With no other bot running, follow the sections in order.
+
 ## The port of the world is found, never assumed
 
 A world opened to LAN takes a new port each time, so the `port` of `settings.js` is most often stale.
@@ -31,6 +39,9 @@ and `bots/<name>/companion.json` (`andy` by default). Otherwise the LLM summary,
 journal of past tasks and a persisted queue from the previous try leak into this one, and the bot
 resumes old work or answers from stale memory.
 
+In a lane, this is `node scripts/lane.ts clean <n>` then `start <n>`. Without one, and only when no other
+session is testing:
+
 ```sh
 kill $(lsof -tiTCP:8080 -sTCP:LISTEN); sleep 2        # your MindServer, by its port; the agent dies with it
 rm -f bots/andy/memory.json bots/andy/companion.json  # never events.jsonl: it is the record
@@ -51,9 +62,7 @@ false andy`, a few hundred blocks from the last spot.
 
 ## Two sessions in one game: lanes
 
-Before starting anything, look whether a bot is in the game already: `ps aux | grep "[i]nit_agent"` and
-`lsof -iTCP:8080 -sTCP:LISTEN`. A `node main.js` you did not start (often from a worktree) is another session's
-test: do not stop it, do not reset its files, and test in a **lane** of your own. `scripts/lane.ts` gives
+When another session is testing (see the first section), test in a **lane** of your own. `scripts/lane.ts` gives
 lane n (1 to 9) everything two tests would otherwise share, out of n alone, without editing `settings.js`:
 
 | Shared | Collision | In lane n |
