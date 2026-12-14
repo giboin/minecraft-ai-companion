@@ -32,10 +32,14 @@ journal of past tasks and a persisted queue from the previous try leak into this
 resumes old work or answers from stale memory.
 
 ```sh
-pkill -f "node main.js"; sleep 2                      # the agent dies with its MindServer
+kill $(lsof -tiTCP:8080 -sTCP:LISTEN); sleep 2        # your MindServer, by its port; the agent dies with it
 rm -f bots/andy/memory.json bots/andy/companion.json  # never events.jsonl: it is the record
 MINECRAFT_PORT=<port> node main.js                    # the port found above; run in the background, keep its output
 ```
+
+Never `pkill -f "node main.js"` or `pkill -f init_agent`: another session may be testing in the same game,
+from a worktree, and that kills its bot too. Kill only the process you started: by its port, its pid, or
+`scripts/lane.ts stop`.
 
 `events.jsonl` is kept: each agent process opens a new session in it, and `scripts/events.ts`
 reads the last one by default.
@@ -44,6 +48,46 @@ The world is part of the slate: what an earlier try left around (a field still g
 chest, a dug room) changes what validation says and what the engine plans. Move the bot to ground
 no try has touched rather than building over the player's world: `!say /spreadplayers <x> <z> 0 20
 false andy`, a few hundred blocks from the last spot.
+
+## Two sessions in one game: lanes
+
+Before starting anything, look whether a bot is in the game already: `ps aux | grep "[i]nit_agent"` and
+`lsof -iTCP:8080 -sTCP:LISTEN`. A `node main.js` you did not start (often from a worktree) is another session's
+test: do not stop it, do not reset its files, and test in a **lane** of your own. `scripts/lane.ts` gives
+lane n (1 to 9) everything two tests would otherwise share, out of n alone, without editing `settings.js`:
+
+| Shared | Collision | In lane n |
+|---|---|---|
+| The bot's name | the game kicks one of the two `andy` | `andy<n>`, its own `bots/andy<n>/` |
+| The MindServer's port | 8080 taken | 8080 + n |
+| The open chat | a bot alone on its MindServer answers every player it hears (`agent.ts`, `listenToChat`), and the other bot is a player: each one's lines start turns of the other | `only_chat_with`: the bot listens to `liandrox` (ask.ts), `probe<n>` and `--with` players only, and whispers to them |
+| The scout's name | two `scout` kick each other | `scout<n>` |
+| The ground | a bot nearby is a player to the other, its builds are in its world | `zone`: 2000·n blocks east of 0 0 |
+
+```sh
+node scripts/lane.ts start 2 [--port <game port>] [--model <id>]   # port found by lsof when one java listens
+node scripts/lane.ts zone 2                    # the bot to its own ground, before the first try
+node scripts/ask.ts --lane 2 "<message>"       # name and MindServer of the lane
+node scripts/scout.ts --lane 2 bot             # its bot, its scout, the game port the lane started on
+node scripts/lane.ts clean 2                   # the clean slate: stops the lane, deletes its memory.json and companion.json
+node scripts/lane.ts start 2                   # and again for the next try
+node scripts/lane.ts stop 2                    # at the end; status lists the lanes
+```
+
+Its output is in `bots/_lanes/2.log`, its journal in `bots/andy2/events.jsonl` (`events.ts --bot andy2`).
+Reload the code with `restart-agent` on the lane's MindServer (8080 + n). A probe for a player in sight logs
+in as `probe<n>` (heard already) and is sent with `--as probe<n>`.
+
+What a lane does not separate, and how to live with it:
+- **Commands that touch the whole world** (`/time set`, `/weather`, `/gamerule`, `/difficulty`, `/kill @e`,
+  any `@a`/`@e` selector): they change the other test too. Do without them, or name your own bot.
+- **The model.** One LM Studio instance serves both bots: their turns queue, and each turn of one breaks the
+  other's prompt cache (a full prefill of the context each time), so the other session's timings are off.
+  For a test that measures time, load a second instance of the model in LM Studio and start the lane with
+  `--model <its identifier>`.
+- **The machine.** The game, two agents and the model are heavy: keep a parallel test short, and run no test
+  suite beside it.
+- **The player's chat.** The lane's bot whispers to `liandrox`: the player sees its lines in game.
 
 ## Driving the bot
 

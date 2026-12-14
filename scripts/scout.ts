@@ -15,6 +15,7 @@
 //   --limit <n>                       how many lines find and entities print (default 40)
 //   --json                            the answer as JSON, for jq
 //   --host, --port, --as <name>       the game (default: settings.js) and the scout's name (scout)
+//   --lane <n>                        the bot and the scout of lane n (scripts/lane.ts): two scouts of one name kick each other
 //
 // The scout needs the right to run commands (a LAN world with cheats): it puts itself in
 // spectator mode and teleports. Exit code 0 answered, 1 bad usage or game unreachable, 2 timeout.
@@ -22,6 +23,7 @@ import mineflayer from 'mineflayer';
 import type { Bot } from 'mineflayer';
 import { Vec3 } from 'vec3';
 import settings from '../settings.js';
+import { lane } from './lane.ts';
 
 const USAGE = 'Usage: node scripts/scout.ts at|find|layers|bot|entities|run ... (see the head of the file)';
 const ABOVE = 4;
@@ -43,10 +45,12 @@ function fail(message: string, code = 1): never {
 const isNumber = (text: string | undefined) => text !== undefined && text.trim() !== '' && Number.isFinite(Number(text));
 
 const asJson = option('json', 0) !== undefined;
-const companion = option('bot')?.[0] ?? 'andy';
-const username = option('as')?.[0] ?? 'scout';
+const laneNumber = option('lane')?.[0];
+const ours = laneNumber ? lane(Number(laneNumber)) : undefined;
+const companion = option('bot')?.[0] ?? ours?.bot ?? 'andy';
+const username = option('as')?.[0] ?? ours?.scout ?? 'scout';
 const host = option('host')?.[0] ?? String(settings.host);
-const port = Number(option('port')?.[0] ?? settings.port);
+const port = Number(option('port')?.[0] ?? ours?.game ?? settings.port);
 const dimension = (option('in')?.[0] ?? 'overworld').replace(/^minecraft:/, '');
 const radiusOption = option('radius')?.[0];
 const heightOption = option('height')?.[0];

@@ -1,7 +1,9 @@
 // Send one chat message to a running bot and follow what it does until it has nothing left
 // to do or to say. No guessing with sleeps: the bot reports its own events through the MindServer.
 //
-//   node scripts/ask.ts "<message>" [--as <player>] [--bot <name>] [--port <mindserver port>] [--timeout <seconds>] [--trace]
+//   node scripts/ask.ts "<message>" [--as <player>] [--bot <name>] [--port <mindserver port>] [--lane <n>] [--timeout <seconds>] [--trace]
+//
+// `--lane n` speaks to the bot of lane n (scripts/lane.ts): its name and its MindServer's port.
 //
 // Warnings (the watchdog) and errors are always shown; `--trace` adds every brick, walk, block
 // put down and plan. Everything is in bots/<name>/events.jsonl anyway (scripts/events.ts).
@@ -11,6 +13,7 @@
 import { io } from 'socket.io-client';
 import { describeRecord } from '../src/companion/monitor/describe.ts';
 import type { MonitorRecord } from '../src/companion/monitor/monitor.ts';
+import { lane } from './lane.ts';
 
 const args = process.argv.slice(2);
 function option(name: string, fallback: string): string {
@@ -20,15 +23,17 @@ function option(name: string, fallback: string): string {
     return value ?? fallback;
 }
 const player = option('as', 'liandrox');
-const bot = option('bot', 'andy');
-const port = option('port', '8080');
+const laneNumber = option('lane', '');
+const ours = laneNumber ? lane(Number(laneNumber)) : undefined;
+const bot = option('bot', ours?.bot ?? 'andy');
+const port = option('port', String(ours?.mindserver ?? 8080));
 const timeoutSeconds = Number(option('timeout', '600'));
 const traceIndex = args.indexOf('--trace');
 const showTrace = traceIndex !== -1;
 if (showTrace) args.splice(traceIndex, 1);
 const message = args.join(' ');
 if (!message) {
-    console.error('Usage: node scripts/ask.ts "<message>" [--as player] [--bot name] [--port 8080] [--timeout 600] [--trace]');
+    console.error('Usage: node scripts/ask.ts "<message>" [--as player] [--bot name] [--port 8080] [--lane n] [--timeout 600] [--trace]');
     process.exit(1);
 }
 
