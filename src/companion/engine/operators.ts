@@ -6,7 +6,7 @@ import { cropSeenAs, kindOf } from '../crops.ts';
 import { scarceKind, whyBeyond } from '../scarce.ts';
 import { menaceOf } from '../threats.ts';
 import { own } from '../types.ts';
-import { END_ARRIVAL, END_PORTAL, indexOf, sturdyTools } from './knowledge.ts';
+import { ENCHANTING, END_ARRIVAL, END_PORTAL, indexOf, shelvesFor, sturdyTools, topOffer } from './knowledge.ts';
 import {
     type Action,
     AIR,
@@ -15,13 +15,16 @@ import {
     type Condition,
     count,
     dist,
+    enchantedHeld,
     has,
     held,
     herdCount,
     herdKey,
     key,
+    levelOf,
     neighbours,
     hungerTarget,
+    pointsAt,
     type Knowledge,
     type Pos,
     type State,
@@ -85,7 +88,9 @@ const ONLY_BLOCKS_OF: Readonly<Record<string, ReadonlySet<string>>> = {
 /** False for a block that walking about this world never finds: no tree in the End. */
 export const foundIn = (dimension: string, kind: string): boolean => ONLY_BLOCKS_OF[dimension]?.has(kind) ?? true;
 const leftBySomeone = (kind: string, s: State): boolean => LEFT_BY_SOMEONE.has(kind) && NATIVE_TO[kind] !== s.dimension;
-export const STATIONS: ReadonlySet<string> = new Set(['crafting_table', 'furnace']);
+/** The anvil the bot puts down: one worn down by use is still an anvil, found by the gesture. */
+export const ANVIL = 'anvil';
+export const STATIONS: ReadonlySet<string> = new Set(['crafting_table', 'furnace', ENCHANTING.table, ANVIL]);
 const PROVISIONS = 3;
 const SPARE_STICKS = 2;
 const LOGS_PER_TRIP = 4;
@@ -188,6 +193,15 @@ const craft: Operator<Of<'craft'>> = {
 
 const mine: Operator<Of<'mine'>> = {
     propose(need, s, know) {
+        // Experience comes out of the ores that give it: as many of them as the points missing are worth.
+        if (need.kind === 'level') {
+            const gap = pointsAt(need.min) - (s.xp ?? 0);
+            // A rare ore (emerald, high in the mountains) is mined for levels when it is in sight, never looked for.
+            const common = (block: string) => (s.visible[block] ?? 0) > 0 || scarceKind(block.replace(/^deepslate_/, '')) === undefined;
+            return Object.entries(know.experience)
+                .filter(([block]) => common(block))
+                .map(([block, { item, points }]) => ({ op: 'mine' as const, block, item, count: Math.max(1, Math.ceil(gap / points)) }));
+        }
         if (need.kind !== 'has') return [];
         const gap = missing(need, s);
         // Wood out of sight is a trip (often from deep down, for sticks and torches): a few logs
@@ -217,8 +231,10 @@ const mine: Operator<Of<'mine'>> = {
         const sown = back !== undefined && count(s, back.seed) >= back.count;
         return 1 + Math.min((s.visible[action.block] ?? 0) / 16, 4.5) + action.count * 0.02 - (sown ? SOWN_BACK : 0);
     },
-    apply(action, s) {
+    apply(action, s, know) {
         add(s, action.item, action.count);
+        const worth = know.experience[action.block];
+        if (worth) s.xp = (s.xp ?? 0) + worth.points * action.count;
     },
     merge: (a, b) => (a.block === b.block && a.item === b.item ? { ...a, count: a.count + b.count } : null),
 };
@@ -1108,6 +1124,135 @@ const breed: Operator<Of<'breed'>> = {
     },
 };
 
+/**
+ * The ledger's entry for the level the table last asked for when none of its offers could be paid (bookshelves around it
+ * raise them). The offers stay the same until something is enchanted there: that much is gathered first, next time.
+ */
+export const ENCHANT_ASKED = 'enchant:asked';
+
+/**
+ * An item enchanted at a table, with lapis and experience levels. The table stands close by (one the bot carries is put
+ * down, as a crafting table is); the levels are gathered before, as a player goes mining before enchanting.
+ */
+const enchant: Operator<Of<'enchant'>> = {
+    propose(need, s, know) {
+        if (need.kind === 'enchanted') {
+            const gap = need.count - enchantedHeld(s, need.items, know);
+            return gap <= 0 ? [] : need.items.filter(item => know.enchantable.has(item)).map(item => ({ op: 'enchant' as const, item, times: gap, ...(need.wish ? { wish: need.wish } : {}) }));
+        }
+        // What comes out under another name (an enchanted book) is had by enchanting what it was.
+        if (need.kind !== 'has') return [];
+        const gap = missing(need, s);
+        return Object.entries(know.enchantedAs).filter(([, into]) => need.items.includes(into)).map(([item]) => ({ op: 'enchant' as const, item, times: gap }));
+    },
+    needs(action, s, know) {
+        // The item itself, besides those of its kind already enchanted: a table takes none of those.
+        const plain = know.enchantedAs[action.item] === undefined ? (s.enchanted?.[action.item] ?? 0) : 0;
+        const spend = spendOf(action);
+        // The level aimed at first, or the one the table asked for if it is more; and what each enchanting after the first spent.
+        // A wanted enchantment no offer shows is looked for again: the offers turned over by a book enchanted first, at a lapis
+        // and a level each. Not for a book, which is itself what turns them over.
+        // Only with the books carried: books made for it (cane and leather) were minutes of gathering the player did not ask for.
+        const rerolls = action.item === ENCHANTING.fodder ? 0 : Math.min(action.wish?.rerolls ?? 0, count(s, ENCHANTING.fodder));
+        const level = Math.max(action.wish?.level ?? ENCHANTING.level, s.ledger[ENCHANT_ASKED] ?? 0) + spend * (action.times - 1) + rerolls;
+        // Offers of a higher level than the bookshelves round the table allow: as many more are put round it.
+        const shelves = shelvesWanted(action, s);
+        // The levels before the table: gathering them takes the bot away from a table it would have put down.
+        return {
+            requires: [
+                has([action.item], plain + action.times),
+                ...(rerolls > 0 ? [has([ENCHANTING.fodder], rerolls), has([ENCHANTING.lapis], spend * action.times + rerolls)] : []),
+                ...(shelves > 0 ? [has([ENCHANTING.shelf], shelves)] : []),
+                { kind: 'level', min: level },
+                { kind: 'station', block: ENCHANTING.table },
+            ],
+            consumes: { [ENCHANTING.lapis]: spend * action.times },
+        };
+    },
+    cost: () => 2,
+    apply(action, s, know) {
+        const spend = spendOf(action);
+        add(s, ENCHANTING.lapis, -spend * action.times);
+        const into = know.enchantedAs[action.item];
+        if (into !== undefined) {
+            add(s, action.item, -action.times);
+            add(s, into, action.times);
+        }
+        const held = into ?? action.item;
+        s.enchanted = { ...s.enchanted, [held]: (s.enchanted?.[held] ?? 0) + action.times };
+        s.xp = pointsAt(Math.max(0, levelOf(s.xp ?? 0) - spend * action.times));
+        const shelves = shelvesWanted(action, s);
+        if (shelves > 0) {
+            add(s, ENCHANTING.shelf, -shelves);
+            s.shelves = (s.shelves ?? 0) + shelves;
+        }
+        delete s.ledger[ENCHANT_ASKED];
+    },
+};
+
+/** The bookshelves that offers of the level asked for want round the table, besides those already there. */
+function shelvesWanted(action: Of<'enchant'>, s: State): number {
+    const level = action.wish?.level;
+    const present = s.shelves ?? 0;
+    if (level === undefined || topOffer(present) >= level) return 0;
+    return shelvesFor(level) - present;
+}
+
+/** The levels, and as many lapis, one enchanting costs at most: the best offer's, unless the player said less. */
+const spendOf = (action: Of<'enchant'>): number => action.wish?.spend ?? ENCHANTING.spends;
+
+/**
+ * The ledger's entry for the levels the anvil last asked for, more than were held: the same work asks the same, so that much
+ * is gathered first, next time.
+ */
+export const ANVIL_ASKED = 'anvil:asked';
+
+/**
+ * At an anvil, an item with another: a book's enchantments put on it, the item repaired with its material, two of the same
+ * made one. The anvil stands close by (one the bot carries is put down, as a crafting table is). What it costs is only told
+ * once both are on it: a level at first, what it asked for after.
+ */
+const anvil: Operator<Of<'anvil'>> = {
+    propose: need => (need.kind === 'combined' ? [{ op: 'anvil' as const, key: need.key, item: need.item, with: need.with, ...(need.enchantments ? { enchantments: need.enchantments } : {}) }] : []),
+    needs(action, s) {
+        const same = action.with === action.item;
+        return {
+            requires: [has([action.item], same ? 2 : 1), { kind: 'level', min: Math.max(1, s.ledger[ANVIL_ASKED] ?? 0) }, { kind: 'station', block: ANVIL }],
+            consumes: { [action.with]: 1 },
+        };
+    },
+    cost: () => 2,
+    apply(action, s) {
+        // The item comes back from the anvil; what was put beside it does not.
+        add(s, action.with, -1);
+        s.ledger[action.key] = (s.ledger[action.key] ?? 0) + 1;
+        delete s.ledger[ANVIL_ASKED];
+    },
+};
+
+/** Where the bot stands to strike at an xp farm: the spot the player showed, to the block. */
+export const FARM_REACH = 1;
+
+/**
+ * Experience had at an xp farm the player showed: what comes down it is killed by hand where the player kills it. A farm
+ * of this world is where a player goes for levels before anything else; one of another world is a trip through a portal,
+ * worth it for many levels and not for a few, when ore gives them close by.
+ */
+const grind: Operator<Of<'grind'>> = {
+    propose(need, s) {
+        if (need.kind !== 'level') return [];
+        return (s.xpFarms ?? []).map(farm => ({ op: 'grind' as const, at: farm.at, dimension: farm.dimension, level: need.min }));
+    },
+    needs(action, s) {
+        const there: Condition = { kind: 'near', to: { pos: action.at }, within: FARM_REACH };
+        return { requires: action.dimension === s.dimension ? [there] : [{ kind: 'in', dimension: action.dimension }, there], consumes: {} };
+    },
+    cost: (action, s) => (action.dimension === s.dimension ? 0.5 : 10),
+    apply(action, s) {
+        s.xp = Math.max(s.xp ?? 0, pointsAt(action.level));
+    },
+};
+
 export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     craft,
     mine,
@@ -1137,6 +1282,9 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     flee,
     herd,
     breed,
+    enchant,
+    grind,
+    anvil,
 };
 
 /** The operator of an action, typed loosely: the action's own tag guarantees the match. */

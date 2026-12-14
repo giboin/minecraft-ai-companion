@@ -2,9 +2,9 @@ import { type Family, familyNamed, resolveItem } from './items.ts';
 import { dryRun } from './engine/dry_run.ts';
 import { cropNamed, cropOfBlock, CROPS, grownAs } from './crops.ts';
 import { LIVESTOCK, type Livestock, livestockNamed, PEN_REACH, several } from './livestock.ts';
-import { END_PORTAL, knowledgeOf } from './engine/knowledge.ts';
+import { ENCHANTING, END_PORTAL, enchantmentsFor, knowledgeOf } from './engine/knowledge.ts';
 import { type Obstacle, obstacleTo, scarceBehind } from './engine/obstacle.ts';
-import { all, type Atom, has } from './engine/model.ts';
+import { all, type Atom, type Condition, has } from './engine/model.ts';
 import { foundIn } from './engine/operators.ts';
 import { type Scarce, whyBeyond } from './scarce.ts';
 import { MENACES, menaceOf } from './threats.ts';
@@ -73,7 +73,10 @@ function defaultCount(item: ItemName, data: GameData): number {
 }
 
 const unknownItem = (name: string, suggestions: readonly string[]): string =>
-    suggestions.length > 0
+    // An enchanted tool is the tool, enchanted: the table makes it, from the plain one.
+    /enchant/i.test(name)
+        ? `"${name}" is not an item: an enchanted thing is the thing itself, enchanted at a table. Send {"type":"enchant","item":"${name.toLowerCase().replace(/[\s_-]*enchant(ed|ment)?[\s_-]*/g, '_').replace(/^_+|_+$/g, '')}","count":...}; it is obtained first when it is not carried.`
+        : suggestions.length > 0
         ? `"${name}" is not an item. Closest names: ${suggestions.join(', ')}.`
         : `"${name}" is not an item. Use the English Minecraft item id, like "stone_pickaxe".`;
 
@@ -465,6 +468,116 @@ function notInThisWorld(item: ItemName, what: readonly string[], dimension: stri
  * Why an item cannot be obtained, and above all what to ask for instead: the model reads this
  * and answers again, so a bare "no" only invites another wrong guess.
  */
+/**
+ * An item enchanted at a table: one the table takes (an enchanted book is a book enchanted), the one carried not enchanted
+ * yet when several would do. The dry run says whether the table, the lapis, the levels and the item itself can be had.
+ */
+function resolveEnchant(request: Extract<TaskRequest, { type: 'enchant' }>, context: ValidationContext): Task | string {
+    const { data, world } = context;
+    const know = knowledgeOf(data);
+    const asked = request.item.trim().toLowerCase().replaceAll(' ', '_');
+    const plain = Object.entries(know.enchantedAs).find(([, into]) => into === asked)?.[0];
+    const resolved = resolveItem(plain ?? request.item, data);
+    if (!resolved.ok) return unknownItem(request.item, resolved.suggestions);
+    const takes = resolved.items.filter(item => know.enchantable.has(item));
+    if (takes.length === 0) {
+        return `"${request.item}" cannot be enchanted at an enchanting table: it takes tools, weapons, armor, a bow, a crossbow, a trident, a fishing rod and books. Tell the player so.`;
+    }
+    if (request.count !== null && request.count < 1) return `count for "enchant" must be at least 1.`;
+    const carried = world.inventory();
+    const item = takes.find(kind => (carried[kind] ?? 0) > (world.enchanted?.()[kind] ?? 0)) ?? takes[0]!;
+    const count = request.count ?? 1;
+    // The enchantments asked for: ones a table gives, and gives this item.
+    const want = request.enchantments.map(enchantmentName).filter(name => name.length > 0);
+    const fits = enchantmentsFor(item, know);
+    for (const name of want) {
+        if (fits.includes(name)) continue;
+        const everyone = data.enchantments?.() ?? [];
+        if (everyone.some(entry => entry.name === name && !entry.table)) {
+            // Out of a table's reach, it is put on from a book, at an anvil: one the bot carries, or one the player gives it.
+            const book = (world.gear?.() ?? []).some(gear => gear.item === BOOK && gear.enchantments.includes(name));
+            const combine = `{"type":"combine","item":"${item}","with":"${BOOK}","enchantments":["${name}"]}`;
+            return book
+                ? `${name} is never offered by an enchanting table, but I carry an enchanted book of it: send ${combine} instead, which puts it on ${item} at an anvil.`
+                : `${name} is never offered by an enchanting table: it comes on an enchanted book, from trading with villagers, fishing or the chests of structures, none of which I do. Send no task. Tell the player so: once they give me a book of ${name}, I put it on ${item} with an anvil (${combine}).`;
+        }
+        const known = everyone.some(entry => entry.name === name) || know.enchantments[name] !== undefined;
+        return `${known ? `${name} does not go on ${item}` : `"${name}" is not an enchantment`}. What a table may give ${item}: ${fits.join(', ')}. Use those names in "enchantments", or [] for none in particular.`;
+    }
+    // A level of offer the bookshelves round the table do not allow puts more round it: the dry run says whether they can be had.
+    const wish = { ...(want.length > 0 ? { want } : {}), ...(request.level !== null ? { level: request.level } : {}), ...(request.spend !== null ? { spend: request.spend } : {}) };
+    const goalOf = (rerolls: number): Condition => ({ kind: 'enchanted', items: [item], count: (world.enchanted?.()[know.enchantedAs[item] ?? item] ?? 0) + count, ...(Object.keys(wish).length > 0 || rerolls > 0 ? { wish: { ...wish, ...(rerolls > 0 ? { rerolls } : {}) } } : {}) });
+    const tried = (rerolls: number) => dryRun(goalOf(rerolls), world, data, false, context.containers, context.places).result;
+    let result = tried(want.length > 0 ? ENCHANTING.rerolls : 0);
+    // The books that turn the offers over when none shows what is wanted: without a way to them, the best offer is taken.
+    const noBooks = want.length > 0 && !result.ok;
+    if (noBooks) result = tried(0);
+    if (!result.ok) {
+        const obstacle = obstacleTo(result.stuck, world, know);
+        if (obstacle) return standsInTheWay(item, obstacle, context);
+        const lacking = result.stuck.kind === 'has' ? (result.stuck.items[0] ?? item) : item;
+        return unobtainable(item, lacking, context);
+    }
+    return { type: 'enchant', item, count, ...(want.length > 0 ? { enchantments: want } : {}), ...(request.level !== null ? { level: request.level } : {}), ...(request.spend !== null ? { spend: request.spend } : {}), ...(noBooks ? { rerolls: 0 } : {}) };
+}
+
+const BOOK = 'enchanted_book';
+
+/**
+ * An item worked at an anvil with another: an enchanted book the bot carries (one bearing the enchantments asked, which must
+ * go on the item), the item's own material (an item that is worn), or another of the same item. With nothing named, its material.
+ * The dry run says whether the item, what goes beside it, the anvil and the levels can be had.
+ */
+function resolveCombine(request: Extract<TaskRequest, { type: 'combine' }>, context: ValidationContext): Task | string {
+    const { data, world } = context;
+    const know = knowledgeOf(data);
+    const resolved = resolveItem(request.item, data);
+    if (!resolved.ok) return unknownItem(request.item, resolved.suggestions);
+    const gear = world.gear?.() ?? [];
+    const carried = world.inventory();
+    const item = resolved.items.find(kind => (carried[kind] ?? 0) > 0) ?? resolved.items[0]!;
+    const materials = data.repairWith?.(item) ?? [];
+    const asked = request.with?.trim().toLowerCase().replaceAll(' ', '_') ?? null;
+    const other = asked === null ? (materials.find(material => (carried[material] ?? 0) > 0) ?? materials[0]) : asked === 'book' ? BOOK : (resolveItem(asked, data).ok ? asked : undefined);
+    const ways = `an enchanted book (its enchantments go on ${item})${materials.length > 0 ? `, its material (${materials.slice(0, 3).join(', ')}) to repair it` : ''}, or another ${item}`;
+    if (other === undefined) return asked === null ? `Nothing repairs ${item} at an anvil. What may go with it: ${ways}.` : `"${request.with}" is not an item. What may go with ${item} at an anvil: ${ways}.`;
+    const want = request.enchantments.map(enchantmentName).filter(name => name.length > 0);
+    if (other === BOOK) {
+        const kinds = data.enchantCategories?.(item) ?? [];
+        const everyone = data.enchantments?.() ?? [];
+        for (const name of want) {
+            const entry = everyone.find(candidate => candidate.name === name);
+            if (!entry) return `"${name}" is not an enchantment. Use the game's names (mending, sharpness, protection...) in "enchantments".`;
+            if (!kinds.includes(entry.category)) return `${name} does not go on ${item}: send no task, and tell the player so.`;
+        }
+        const books = gear.filter(piece => piece.item === BOOK);
+        const bearing = books.filter(book => want.every(name => book.enchantments.includes(name)));
+        if (bearing.length === 0) {
+            const held = books.map(book => book.enchantments.join(' and ')).filter(Boolean);
+            return `I carry no enchanted book${want.length > 0 ? ` of ${want.join(' and ')}` : ''}${held.length > 0 ? `; the ones I carry bear ${held.join(', ')}` : ''}. Send no task: tell the player, and ask them to give me one, or name one I carry.`;
+        }
+    } else if (other !== item && !materials.includes(other)) {
+        return `${other} does not go with ${item} at an anvil. What may: ${ways}.`;
+    } else if (other !== item) {
+        // Repaired: only what is worn. One that is not carried yet is made new, and needs nothing.
+        const pieces = gear.filter(piece => piece.item === item);
+        if (pieces.length > 0 && pieces.every(piece => piece.wear === 0)) return `My ${item} is not worn: there is nothing to repair. Send no task, and tell the player so.`;
+    }
+    const goal: Condition = { kind: 'combined', key: 'validate', item, with: other, ...(want.length > 0 ? { enchantments: want } : {}) };
+    const { result } = dryRun(goal, world, data, false, context.containers, context.places);
+    if (!result.ok) {
+        const obstacle = obstacleTo(result.stuck, world, know);
+        if (obstacle) return standsInTheWay(item, obstacle, context);
+        const lacking = result.stuck.kind === 'has' ? (result.stuck.items[0] ?? item) : 'anvil';
+        return unobtainable(item, lacking, context);
+    }
+    return { type: 'combine', item, with: other, ...(want.length > 0 ? { enchantments: want } : {}) };
+}
+
+/** An enchantment as the game names it: "Fire Aspect II" is fire_aspect. */
+const enchantmentName = (name: string): string =>
+    name.trim().toLowerCase().replace(/^minecraft:/, '').replace(/[\s-]+/g, '_').replace(/_(\d+|i{1,3}|iv|v)$/, '');
+
 function unobtainable(item: ItemName, lacking: ItemName, context: ValidationContext): string {
     const { data } = context;
     const start = `I have no way to obtain "${item}"`;
@@ -737,18 +850,19 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
         case 'mark': {
             const place = placeKey(request.place);
             if (place.length === 0) return 'mark needs a place name.';
-            if (request.at === null) return { type: 'mark', place };
+            const kind = request.kind ? { kind: request.kind } : {};
+            if (request.at === null) return { type: 'mark', place, ...kind };
             const where = resolveDigLocation(request.at, context);
             if (typeof where === 'string') return where;
             switch (where.kind) {
                 case 'here':
-                    return { type: 'mark', place };
+                    return { type: 'mark', place, ...kind };
                 case 'spot':
-                    return { type: 'mark', place, at: where.at };
+                    return { type: 'mark', place, at: where.at, ...kind };
                 case 'player': {
                     // Where they stand as they say it, not where they will have walked to by the time it is done.
                     const at = world.playerPosition(where.player);
-                    return at ? { type: 'mark', place, at } : `${where.player} is not in sight, so I cannot tell where they stand.`;
+                    return at ? { type: 'mark', place, at, ...kind } : `${where.player} is not in sight, so I cannot tell where they stand.`;
                 }
                 default:
                     return '"at" of a mark is null (where I stand), "player" (where the player stands), "hit" (the block the player hit last) or coordinates "x y z".';
@@ -857,6 +971,10 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
         }
         case 'kill':
             return resolveKill(request, context);
+        case 'enchant':
+            return resolveEnchant(request, context);
+        case 'combine':
+            return resolveCombine(request, context);
         case 'herd': {
             const animal = livestockNamed(request.animal);
             if (!animal) return `"${request.animal}" is not an animal I know how to lead. I lead: ${LIVESTOCK.map(kept => kept.mob).join(', ')}.`;

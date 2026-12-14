@@ -89,6 +89,14 @@ export interface State {
     endPortal?: { readonly at: Pos; readonly missing: number } | null;
     /** Where the seed puts the nearest stronghold, when no End portal is known: the way to one. */
     stronghold?: Pos | null;
+    /** Experience, in points: what the levels shown above the hotbar are made of (see `pointsAt`). */
+    xp?: number;
+    /** Of the items carried or worn, how many of each are enchanted. */
+    enchanted?: Record<string, number>;
+    /** The xp farms the player showed, in every world: where mobs come to be killed for their experience. */
+    xpFarms?: readonly { readonly at: Pos; readonly dimension: string }[];
+    /** The bookshelves round the enchanting table in sight, which raise its offers. */
+    shelves?: number;
 }
 
 /** A container the bot may take from: where it is, and what it held the last time it was opened. */
@@ -144,7 +152,25 @@ export type Atom =
     /** That many creatures of a kind killed, counted in the ledger under `key`: a kill leaves nothing in the bags to count. */
     | { readonly kind: 'slain'; readonly key: string; readonly mob: string; readonly count: number; readonly asIs?: boolean; readonly risky?: boolean }
     /** At least `count` animals of a kind stand within `within` blocks of a spot: of any age, or only the grown or the young ones. */
-    | { readonly kind: 'creatures'; readonly mob: string; readonly at: Pos; readonly within: number; readonly count: number; readonly of?: Age };
+    | { readonly kind: 'creatures'; readonly mob: string; readonly at: Pos; readonly within: number; readonly count: number; readonly of?: Age }
+    /** Hold `count` enchanted items among `items` (an enchanted book for a book), enchanted as `wish` says when it is given. */
+    | { readonly kind: 'enchanted'; readonly items: readonly string[]; readonly count: number; readonly wish?: Wish }
+    /** At least this experience level. */
+    | { readonly kind: 'level'; readonly min: number }
+    /** An item worked at an anvil with another (see the `anvil` action), counted in the ledger under `key`. */
+    | { readonly kind: 'combined'; readonly key: string; readonly item: string; readonly with: string; readonly enchantments?: readonly string[] };
+
+/** What the player asked of an enchanting. */
+export interface Wish {
+    /** Enchantments to look for among the offers, the first the most wanted: an offer showing one is taken before a better one. */
+    readonly want?: readonly string[];
+    /** The level of the offer aimed at: that many levels are held before going to the table. */
+    readonly level?: number;
+    /** The most levels (and lapis) one enchanting may cost: 1, 2 or 3, the offer of that row of the table at best. */
+    readonly spend?: number;
+    /** How many times the offers may be turned over with a book when none shows an enchantment of `want`. */
+    readonly rerolls?: number;
+}
 
 export type Condition = Atom | { readonly kind: 'all'; readonly of: readonly Condition[] };
 
@@ -205,7 +231,16 @@ export type Action =
     /** Lead grown animals of a kind to a spot, their food in hand, until `total` of them stand there. */
     | { readonly op: 'herd'; readonly mob: string; readonly at: Pos; readonly within: number; readonly count: number; readonly total: number }
     /** Feed grown animals at a spot two by two: one young per pair. */
-    | { readonly op: 'breed'; readonly mob: string; readonly at: Pos; readonly within: number; readonly pairs: number };
+    | { readonly op: 'breed'; readonly mob: string; readonly at: Pos; readonly within: number; readonly pairs: number }
+    /** Enchant `times` items of a kind at an enchanting table, paid in lapis and experience levels, as `wish` says. */
+    | { readonly op: 'enchant'; readonly item: string; readonly times: number; readonly wish?: Wish }
+    /**
+     * At an anvil, `item` with `with` beside it: an enchanted book (bearing `enchantments`) puts its enchantments on it, the
+     * item's own material repairs it, another of the same item does both. Counted in the ledger under `key`.
+     */
+    | { readonly op: 'anvil'; readonly key: string; readonly item: string; readonly with: string; readonly enchantments?: readonly string[] }
+    /** Kill what comes down an xp farm, by hand, until the experience reaches `level`. */
+    | { readonly op: 'grind'; readonly at: Pos; readonly dimension: string; readonly level: number };
 
 // ---- what is known of the game ---------------------------------------------------
 
@@ -316,6 +351,16 @@ export interface Knowledge {
      * away; fallen into the cell of a torch, it breaks into its item.
      */
     readonly toppled: Readonly<Record<string, string>>;
+    /** What an enchanting table takes: tools, weapons, armor, a book. */
+    readonly enchantable: ReadonlySet<string>;
+    /** What comes out of the table under another name (a book, as an enchanted book). */
+    readonly enchantedAs: Readonly<Record<string, string>>;
+    /** The enchantments a table offers, with the kind of item each goes on (a book takes any of them). */
+    readonly enchantments: Readonly<Record<string, string>>;
+    /** Of the items the table takes, the kinds of enchantments each takes. */
+    readonly enchantCategories: Readonly<Record<string, readonly string[]>>;
+    /** Blocks whose breaking gives experience: what drops of them, and the points one such item is worth on average. */
+    readonly experience: Readonly<Record<string, { readonly item: string; readonly points: number }>>;
 }
 
 // ---- reading a state -------------------------------------------------------------
@@ -330,6 +375,22 @@ export const held = (s: State, items: readonly string[]): number => items.reduce
 export const all = (of: readonly Condition[]): Condition => ({ kind: 'all', of });
 export const has = (items: readonly string[], n: number): Atom => ({ kind: 'has', items, count: n });
 export const herdKey = (mob: string, at: Pos): string => `${mob}@${key(at)}`;
+/** Enchanted items held among these: a book is held enchanted as an enchanted book. */
+export const enchantedHeld = (s: State, items: readonly string[], know: Knowledge): number => items.reduce((sum, item) => sum + (s.enchanted?.[know.enchantedAs[item] ?? item] ?? 0), 0);
+
+/** The experience points it takes to reach a level from nothing, by the game's own formula. */
+export function pointsAt(level: number): number {
+    if (level <= 16) return level * level + 6 * level;
+    if (level <= 31) return Math.round(2.5 * level * level - 40.5 * level + 360);
+    return Math.round(4.5 * level * level - 162.5 * level + 2220);
+}
+
+/** The level that many experience points make. */
+export function levelOf(points: number): number {
+    let level = 0;
+    while (pointsAt(level + 1) <= points) level++;
+    return level;
+}
 
 /** How many animals of a kind a condition counts at its spot. */
 export type Age = 'grown' | 'young';
@@ -400,6 +461,12 @@ export function holds(c: Condition, s: State, know: Knowledge): boolean {
             return (s.ledger[c.key] ?? 0) >= (c.kind === 'explored' ? c.hops : c.count);
         case 'creatures':
             return herdCount(s, c.mob, c.at, c.of) >= c.count;
+        case 'enchanted':
+            return enchantedHeld(s, c.items, know) >= c.count;
+        case 'level':
+            return (s.xp ?? 0) >= pointsAt(c.min);
+        case 'combined':
+            return (s.ledger[c.key] ?? 0) >= 1;
     }
 }
 

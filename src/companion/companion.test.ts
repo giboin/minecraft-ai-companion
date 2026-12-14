@@ -233,7 +233,7 @@ test('a new message aborts the answer being generated', async () => {
 
 test('facts and places survive a restart', async () => {
     const first = setup();
-    first.model.script = [turn({ tasks: [{ type: 'mark', place: 'Base', at: null }], queue: 'append', remember: ['Their name is Louis'], reply: 'Noted.' }), turn({ reply: 'Marked.' })];
+    first.model.script = [turn({ tasks: [{ type: 'mark', place: 'Base', at: null, kind: null }], queue: 'append', remember: ['Their name is Louis'], reply: 'Noted.' }), turn({ reply: 'Marked.' })];
     first.game.here = { x: 5, y: 70, z: 9 };
     await first.companion.onPlayerMessage('louis', 'my name is Louis, my base is here');
     await until(() => first.said.includes('Marked.'), 'the report');
@@ -287,7 +287,7 @@ test('a finished task does not let the model start something nobody asked for', 
 test('the report of tasks done is held to a turn with nothing new in it: no task, or the handing over of what was obtained', async () => {
     const tasksOf = (schema: object) => (schema as { properties: { tasks: { maxItems?: number; items: { properties?: { type: { const: string } } } } } }).properties.tasks;
     const marked = setup();
-    marked.model.script = [turn({ queue: 'replace', tasks: [{ type: 'mark', place: 'home', at: null }], reply: 'Noted.' }), turn({ reply: 'Home it is.' })];
+    marked.model.script = [turn({ queue: 'replace', tasks: [{ type: 'mark', place: 'home', at: null, kind: null }], reply: 'Noted.' }), turn({ reply: 'Home it is.' })];
     await marked.companion.onPlayerMessage('louis', 'this is home');
     await until(() => marked.said.includes('Home it is.'), 'the report');
     assert.deepEqual([tasksOf(marked.model.schemas[0]!).maxItems, tasksOf(marked.model.schemas[1]!).maxItems], [undefined, 0]);

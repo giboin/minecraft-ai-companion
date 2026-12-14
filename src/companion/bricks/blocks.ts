@@ -3,6 +3,7 @@ import type { Block } from 'prismarine-block';
 import { Vec3 } from 'vec3';
 import type { Facing } from '../room.ts';
 import { yawToFace } from './orientation.ts';
+import { enchantmentsOf, isEnchanted, wearOf } from './items.ts';
 import { pouredOwn } from './rules.ts';
 import { type BrickBot, type Cell, type Done, done, failed, REACH, sleep } from './types.ts';
 
@@ -302,6 +303,171 @@ export async function activateBlock(bot: BrickBot, cell: Cell): Promise<Done> {
         return done;
     } catch (err) {
         return failed('refused', err instanceof Error ? err.message : String(err));
+    }
+}
+
+/** How long the offers of an enchanting table are waited for once the item is on it. */
+const OFFERS_MS = 3000;
+/** The offers are taken as they stand once they held this long, read every so often. */
+const OFFERS_STILL_MS = 300;
+const OFFERS_POLL_MS = 50;
+const LAPIS = 'lapis_lazuli';
+/** The detail of a table's refusal held to what was asked: none of its offers shows a wanted enchantment. */
+export const UNWANTED = 'unwanted';
+
+/**
+ * Brick 5 continued, at an enchanting table within reach: put an item that is not enchanted yet on it with lapis, and take
+ * one of its three offers that the levels held and the lapis pay for, costing no more than `spend` levels; of those, the
+ * ones of `level` at least when there are any: the first that shows an enchantment of `want` (the most wanted first), else
+ * the best. The item comes back enchanted. When every offer
+ * asks for more levels than are held, it fails with `too_low` and the lowest level asked as its detail.
+ */
+export async function enchant(bot: BrickBot, cell: Cell, item: string, choice: { readonly want: readonly string[]; readonly spend: number; readonly level?: number; readonly strict?: boolean } = { want: [], spend: 3 }): Promise<Done> {
+    const { want, spend } = choice;
+    const block = bot.blockAt(vec(cell));
+    if (block?.name !== 'enchanting_table') return failed('no_target');
+    if (!withinReach(bot, cell)) return failed('out_of_reach');
+    const target = bot.inventory.items().find(stack => stack.name === item && !isEnchanted(stack));
+    if (!target) return failed('no_item', item);
+    const lapis = bot.inventory.items().find(stack => stack.name === LAPIS);
+    if (!lapis) return failed('no_item', LAPIS);
+    let table: Awaited<ReturnType<BrickBot['openEnchantmentTable']>> | undefined;
+    const count = (name: string) => bot.inventory.items().reduce((sum, stack) => sum + (stack.name === name ? stack.count : 0), 0);
+    // What the bags should hold once the table is closed: everything back, but the lapis an enchantment took.
+    const lapisBefore = count(LAPIS);
+    const itemBefore = count(item);
+    let lapisTaken = 0;
+    let itemTaken = 0;
+    try {
+        await bot.lookAt(vec(cell).offset(0.5, 0.75, 0.5), true);
+        table = await bot.openEnchantmentTable(block);
+        // The slots of the bags are numbered from the window that is open: the item is looked up in the table's.
+        const inWindow = table.items();
+        const put = inWindow.find(stack => stack.name === item && !isEnchanted(stack));
+        const pay = inWindow.find(stack => stack.name === LAPIS);
+        if (!put || !pay) return failed('no_item', put ? LAPIS : item);
+        await table.putTargetItem(put);
+        await table.putLapis(pay);
+        // The game sends the offers once the item is on the table, one property after the other: they are read once they
+        // have stopped changing. A level of 0 is an offer there is none of; taken before the third had come, the first
+        // two were all the bot chose from.
+        const offers = () => table!.enchantments.map(offer => offer.level).join(',');
+        const offered = () => table!.enchantments.some(offer => offer.level > 0);
+        let seen = offers();
+        let still = 0;
+        for (const until = Date.now() + OFFERS_MS; Date.now() < until && !(offered() && still >= OFFERS_STILL_MS); ) {
+            await sleep(OFFERS_POLL_MS);
+            const now = offers();
+            still = now === seen ? still + OFFERS_POLL_MS : 0;
+            seen = now;
+        }
+        if (!offered()) return failed('no_offer', item);
+        const level = bot.experience.level;
+        const paid = Math.min(pay.count, spend, 3);
+        // The n-th offer costs n lapis and n levels, and asks for its own level beforehand. Each shows one of the
+        // enchantments it gives: the one the player wants most that is shown is taken, the best offer otherwise.
+        const affordable = [2, 1, 0].filter(slot => {
+            const offer = table!.enchantments[slot]!;
+            return offer.level > 0 && offer.level <= level && slot + 1 <= paid;
+        });
+        // The level the player named comes first; when none reaches it, the highest offer that is paid for (the cheapest
+        // one showing the enchantment wanted was taken: 2 levels, when 30 were asked).
+        const high = affordable.filter(slot => table!.enchantments[slot]!.level >= (choice.level ?? 0));
+        const top = Math.max(0, ...affordable.map(slot => table!.enchantments[slot]!.level));
+        const among = high.length > 0 ? high : choice.level === undefined ? affordable : affordable.filter(slot => table!.enchantments[slot]!.level === top);
+        const shown = (slot: number) => bot.registry.enchantments[table!.enchantments[slot]!.expected.enchant]?.name;
+        const wanted = want.map(name => among.find(slot => shown(slot) === name)).find(slot => slot !== undefined);
+        // Held to what was asked: none of the offers shows it, and nothing is spent (the offers change once something else is enchanted).
+        if (choice.strict === true && want.length > 0 && wanted === undefined && among.length > 0) return failed('no_offer', UNWANTED);
+        const taken = wanted ?? among[0];
+        if (taken === undefined) {
+            const lowest = Math.min(...table.enchantments.filter(offer => offer.level > 0).map(offer => offer.level));
+            return failed('too_low', String(lowest));
+        }
+        await table.enchant(taken);
+        lapisTaken = taken + 1;
+        // A book comes back as an enchanted book: one less of its own name.
+        if (item === 'book') itemTaken = 1;
+        await table.takeTargetItem();
+        return done;
+    } catch (err) {
+        return failed('refused', err instanceof Error ? err.message : String(err));
+    } finally {
+        // What is left on the table (the lapis, an item that could not be enchanted) comes back to the bags as it closes,
+        // told by the game a moment later: the next gesture, a book put on to turn the offers over, found no lapis and then
+        // no pickaxe when it came straight after.
+        if (table) {
+            table.close();
+            for (const until = Date.now() + BACK_MS; Date.now() < until && (count(LAPIS) < lapisBefore - lapisTaken || count(item) < itemBefore - itemTaken); ) await sleep(OFFERS_POLL_MS);
+        }
+    }
+}
+
+/** How long what was left on a table is waited for in the bags once it is closed. */
+const BACK_MS = 2000;
+
+/** The anvils of the game, as they wear. */
+const ANVILS: ReadonlySet<string> = new Set(['anvil', 'chipped_anvil', 'damaged_anvil']);
+/** How long the anvil's result and its cost are waited for once both items are on it. */
+const ANVIL_MS = 3000;
+/** The game refuses a work of the anvil that costs this many levels or more, whoever does it ("Too Expensive!"). */
+export const TOO_EXPENSIVE = 40;
+
+/** Which stack of the bags is meant: one of an item, bearing these enchantments when given, the most worn of them when `worn`. */
+export interface Pick {
+    readonly item: string;
+    readonly bearing?: readonly string[];
+    readonly worn?: boolean;
+}
+
+/**
+ * Brick 5 continued, at an anvil within reach: put one item on it and another beside it, and take what comes of the two,
+ * paid in experience levels. The second is used up: an enchanted book gives its enchantments, the item's own material repairs
+ * it, another of the same item does both. Fails with `too_low` and the levels asked as its detail when more are asked than are
+ * held, `no_offer` when nothing comes of the two, `refused` when the game finds it too expensive.
+ */
+export async function combine(bot: BrickBot, cell: Cell, first: Pick, second: Pick): Promise<Done> {
+    const block = bot.blockAt(vec(cell));
+    if (!block || !ANVILS.has(block.name)) return failed('no_target');
+    if (!withinReach(bot, cell)) return failed('out_of_reach');
+    let cost = 0;
+    let window: Awaited<ReturnType<BrickBot['openBlock']>> | undefined;
+    // The cost comes as the first property of the window, once the server has worked out the result.
+    const onProperty = (packet: { windowId: number; property: number; value: number }) => {
+        if (window && packet.windowId === window.id && packet.property === 0) cost = packet.value;
+    };
+    try {
+        await bot.lookAt(vec(cell).offset(0.5, 0.75, 0.5), true);
+        window = await bot.openBlock(block);
+        bot._client.on('craft_progress_bar', onProperty);
+        // The slots of the bags are numbered from the window that is open: the stacks are looked up in the anvil's.
+        const stacks = window.items();
+        const pick = (wanted: Pick, besides?: number) => {
+            const fits = stacks.filter(stack => stack.name === wanted.item && stack.slot !== besides && (wanted.bearing ?? []).every(name => enchantmentsOf(bot.registry, stack).some(on => on.name === name)));
+            return wanted.worn ? fits.sort((a, b) => wearOf(bot.registry, b) - wearOf(bot.registry, a))[0] : fits[0];
+        };
+        const left = pick(first);
+        if (!left) return failed('no_item', first.item);
+        const right = pick(second, left.slot);
+        if (!right) return failed('no_item', second.item);
+        await bot.moveSlotItem(left.slot, 0);
+        await bot.moveSlotItem(right.slot, 1);
+        for (const until = Date.now() + ANVIL_MS; Date.now() < until && !(window.slots[2] && cost > 0); ) await sleep(OFFERS_POLL_MS);
+        // A moment more: the cost may come after the result.
+        await sleep(OFFERS_STILL_MS);
+        if (!window.slots[2]) return failed('no_offer', `${first.item} with ${second.item}`);
+        if (cost >= TOO_EXPENSIVE) return failed('refused', `too expensive: ${cost} levels`);
+        if (cost > bot.experience.level) return failed('too_low', String(cost));
+        const level = bot.experience.level;
+        await bot.putAway(2);
+        for (const until = Date.now() + ANVIL_MS; Date.now() < until && bot.experience.level === level && cost > 0; ) await sleep(OFFERS_POLL_MS);
+        return done;
+    } catch (err) {
+        return failed('refused', err instanceof Error ? err.message : String(err));
+    } finally {
+        bot._client.removeListener('craft_progress_bar', onProperty);
+        // What is left on the anvil (a second item that was not taken, the rest of a stack of material) comes back as it closes.
+        if (window) bot.closeWindow(window);
     }
 }
 

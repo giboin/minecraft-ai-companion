@@ -23,6 +23,15 @@ const LANDMARK_BLOCKS: readonly { readonly kind: string; readonly match: (block:
     { kind: 'pen', match: block => block.endsWith('_fence_gate') },
 ];
 
+/** A landmark only the player can tell: a spot where mobs come down to be killed for their experience. */
+export const XP_FARM = 'xp_farm';
+const WORLDS = ['overworld', 'the_nether', 'the_end'] as const;
+
+/** The xp farms known in every world, where the bot stands to strike at each. */
+export function xpFarms(known: ((kind: string, dimension: string) => readonly Position[]) | undefined): { at: Position; dimension: string }[] {
+    return WORLDS.flatMap(dimension => (known?.(XP_FARM, dimension) ?? []).map(at => ({ at, dimension })));
+}
+
 /**
  * What a group of landmarks is, the first line that fits winning. Each inner list is "one of
  * these"; a line fits when the group holds one of each of its lists.
@@ -32,6 +41,7 @@ const SITE_KINDS: readonly { readonly kind: string; readonly needs: readonly (re
     { kind: 'farm', needs: [['field', 'pen']] },
     { kind: 'portal', needs: [['nether_portal', 'end_portal']] },
     { kind: 'camp', needs: [['bed', 'shelter']] },
+    { kind: XP_FARM, needs: [[XP_FARM]] },
     { kind: 'storage', needs: [['chest']] },
     { kind: 'workshop', needs: [['crafting_table', 'furnace']] },
 ];
@@ -58,6 +68,7 @@ const PLACE_WORDS: readonly { readonly words: readonly string[]; readonly kinds:
     { words: ['crafting', 'workbench', 'etabli'], kinds: ['crafting_table'] },
     { words: ['field', 'fields', 'champ', 'champs', 'crops', 'cultures', 'potager', 'garden'], kinds: ['field'] },
     { words: ['pen', 'enclos', 'paddock', 'corral'], kinds: ['pen'] },
+    { words: ['xp', 'experience', 'exp', 'grinder'], kinds: [XP_FARM] },
 ];
 /** Words that say nothing about which place is meant. */
 const FILLER_WORDS = new Set(['the', 'my', 'our', 'your', 'a', 'to', 'at', 'la', 'le', 'les', 'l', 'ma', 'mon', 'mes', 'notre', 'nos', 'ta', 'ton', 'de', 'du', 'des', 'd', 'old', 'new']);

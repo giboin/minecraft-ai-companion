@@ -2,7 +2,7 @@
 // conditions true: perceive, plan, do the first action, perceive again. Nothing is kept
 // between two turns but the queue, so an interruption, a failed gesture or a restart need
 // no special handling. No LLM in here.
-import { landmarkKindOf } from '../places.ts';
+import { landmarkKindOf, XP_FARM, xpFarms } from '../places.ts';
 import { coversOf, type Facing, fillColumns, openGroundProblem, roomCells, roomFrame, underGround } from '../room.ts';
 import { DARK } from '../bricks/light.ts';
 import { BUILD_LIMITS, darkFloors, type Frame, orderCells, type PlannedCell, shapeCells, spaceCells, torchCells, toWorld } from '../shapes.ts';
@@ -36,8 +36,9 @@ import type {
     TaskReport,
     WorldView,
 } from '../types.ts';
-import { END_PORTAL, indexOf, knowledgeOf } from './knowledge.ts';
-import { type Action, AIR, all, type Atom, atoms, type Condition, count, dist, has, held, holds, key, type Knowledge, neighbours, type Pos, type State, unmet } from './model.ts';
+import { ENCHANTING, END_PORTAL, indexOf, knowledgeOf, shelvesFor } from './knowledge.ts';
+import { type Action, AIR, all, type Atom, type Wish, atoms, type Condition, count, dist, enchantedHeld, has, held, holds, key, type Knowledge, neighbours, type Pos, type State, unmet } from './model.ts';
+import { ANVIL_ASKED, ENCHANT_ASKED } from './operators.ts';
 import { actionKey, describeAction, keepCourse, STAYS_PUT, searchFor as lookingFor, stepInfo, subjectOf, waterFirst, withoutChurn } from './actions.ts';
 import { FRAME_RANGE, perceive } from './perception.ts';
 import { plan } from './planner.ts';
@@ -106,6 +107,10 @@ const FRAME_LOOKS = 3;
 const FRAME_LOOK_MS = 2000;
 /** How far round the bot a spawner is dealt with: one near where it works, that it can get to. */
 const SPAWNER_RANGE = 16;
+/** While at an xp farm, the mobs this close are the farm's, not threats. */
+const GRIND_OWNS = 6;
+/** A spawner this close to an xp farm is the farm's: neither lit nor broken. */
+const FARM_SPAWNER_RANGE = 24;
 /** How often the spawners around are looked for: a search of the blocks around, between two steps. */
 const SPAWNER_PAUSE_MS = 3000;
 /** What digging leaves in the bags and that fills a hole without falling or flowing. */
@@ -408,8 +413,15 @@ export class Engine {
         const weapon = Object.entries(this.know.weapons).reduce((best, [item, damage]) => ((carried[item] ?? 0) + (worn[item] ?? 0) > 0 ? Math.max(best, damage) : best), 1);
         const bow = Object.entries(this.know.launchers ?? {}).some(([launcher, ammo]) => (carried[launcher] ?? 0) > 0 && ammo.some(shot => (carried[shot] ?? 0) > 0));
         const armor = Object.keys(worn).filter(item => /_(helmet|chestplate|leggings|boots)$/.test(item)).length;
-        const threats = world.threats(HORIZON).map(threat => ({ kind: threat.kind, angry: threat.angry, distance: Math.hypot(threat.position.x - here.x, threat.position.y - here.y, threat.position.z - here.z) }));
         const { dimension } = world.whereabouts();
+        // What stands in an xp farm the player showed is held there, weakened: no danger. Seen from a few blocks off, the
+        // mobs at the bottom of one made the bot dig in before it went to strike them.
+        const farms = this.xpFarms().filter(farm => farm.dimension === dimension);
+        const held = (position: Pos) => farms.some(farm => Math.hypot(farm.at.x - position.x, farm.at.y - position.y, farm.at.z - position.z) <= GRIND_OWNS);
+        const threats = world
+            .threats(HORIZON)
+            .filter(threat => !held(threat.position))
+            .map(threat => ({ kind: threat.kind, angry: threat.angry, distance: Math.hypot(threat.position.x - here.x, threat.position.y - here.y, threat.position.z - here.z) }));
         // Only asked when there is something to run from: this is read several times a second.
         const portal = dimension !== 'overworld' && threats.length > 0 ? this.nearestPortal() : null;
         // Looking for a wall is not free: only when there is something that needs one.
@@ -425,12 +437,16 @@ export class Engine {
         const head = this.queue[0];
         const kill = head?.type === 'kill' ? head.mob : null;
         const lair = kill !== null && dimension === menaceOf(kill).lair;
-        const owned = lair ? [kill, ...(menaceOf(kill).escort ?? [])] : [];
+        // At an xp farm, what comes down it is what the bot came to strike, and it cannot get out to strike back.
+        const farmed = this.grinding ? threats.filter(threat => threat.distance <= GRIND_OWNS).map(threat => threat.kind) : [];
+        const owned = [...(lair ? [kill, ...(menaceOf(kill).escort ?? [])] : []), ...farmed];
         const hunting = kill !== null && !lair && !this.hunting.includes(kill) ? [...this.hunting, kill] : this.hunting;
         return { health: world.vitals().health, armor, weapon, ...(bow ? { bow } : {}), ...((worn.shield ?? 0) > 0 ? { shield: true } : {}), threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null, niche, ...(fireproof !== undefined ? { fireproof } : {}), ...(cover !== undefined ? { cover } : {}), ...(hunting.length > 0 ? { hunting } : {}), ...(owned.length > 0 ? { owned } : {}) };
     }
     /** The creatures the hunt under way goes after. */
     private hunting: readonly string[] = [];
+    /** True while the bot strikes at an xp farm. */
+    private grinding = false;
 
     /** Whether a cell hidden from the shooters of fire is near: a search of the cells around, so it is remembered for a moment. */
     private coverNear(): boolean {
@@ -702,7 +718,10 @@ export class Engine {
         const { world, skills } = this.deps;
         const torches = (world.inventory().torch ?? 0) > 0;
         const broken = (mob: string | null) => mob !== null && BROKEN_SPAWNERS.has(mob);
-        const spawner = world.spawners(SPAWNER_RANGE).find(found => !this.leftAlone.has(key(found.at)) && (broken(found.mob) || (found.dark > 0 && torches)));
+        // The spawner of an xp farm is what the farm is built round: lit, it would make nothing more.
+        const farms = this.deps.places.known?.(XP_FARM, world.whereabouts().dimension) ?? [];
+        const farmed = (at: Pos) => farms.some(farm => dist(farm, at) <= FARM_SPAWNER_RANGE);
+        const spawner = world.spawners(SPAWNER_RANGE).find(found => !this.leftAlone.has(key(found.at)) && !farmed(found.at) && (broken(found.mob) || (found.dark > 0 && torches)));
         // Nothing to do: not looked for again for a moment. Once one is dealt with, the next is looked for at once.
         if (!spawner) {
             this.nextSpawnerLook = Date.now() + SPAWNER_PAUSE_MS;
@@ -778,7 +797,7 @@ export class Engine {
     // ---- tasks: what was asked, as a condition -----------------------------------
 
     private perceive(conditions: readonly Condition[], sight = true): State {
-        return perceive(conditions, { world: this.deps.world, know: this.know, containers: this.deps.containers, portals: dimension => this.deps.places.known?.('nether_portal', dimension) ?? [], endPortals: () => this.deps.places.known?.('end_portal', END_PORTAL.from) ?? [], stronghold: near => this.stronghold(near), ledger: this.ledger, placed: this.stations.map(station => station.block), stationsFromBags: this.clumsy, far: this.far, sight });
+        return perceive(conditions, { world: this.deps.world, know: this.know, containers: this.deps.containers, portals: dimension => this.deps.places.known?.('nether_portal', dimension) ?? [], endPortals: () => this.deps.places.known?.('end_portal', END_PORTAL.from) ?? [], stronghold: near => this.stronghold(near), xpFarms: () => this.xpFarms(), ledger: this.ledger, placed: this.stations.map(station => station.block), stationsFromBags: this.clumsy, far: this.far, sight });
     }
 
     /** Where the seed puts the stronghold nearest a spot of the overworld: worked out once, the strongholds do not move. */
@@ -803,6 +822,12 @@ export class Engine {
         if (first.ok && !first.actions.some(action => FETCHES.has(action.op))) return { state: blind, planned: first };
         const state = this.perceive([goal]);
         return { state, planned: plan(goal, state, this.know) };
+    }
+
+    /** The xp farms the player showed, in every world. */
+    private xpFarms(): { at: Pos; dimension: string }[] {
+        const { places } = this.deps;
+        return xpFarms(places.known ? (kind, dimension) => places.known!(kind, dimension) : undefined);
     }
 
     /** A fresh counter in the ledger. */
@@ -889,7 +914,7 @@ export class Engine {
                 return this.pursue({ kind: 'near', to: { pos: target }, within: ARRIVAL_DISTANCE }, run, { subject: task.place });
             }
             case 'mark':
-                places.set(task.place, task.at ?? world.position(), world.whereabouts(task.at), 'player');
+                places.set(task.place, task.at ?? world.position(), world.whereabouts(task.at), 'player', task.kind);
                 return Promise.resolve('done');
             case 'reserve':
                 return Promise.resolve(this.reserve(task));
@@ -907,6 +932,11 @@ export class Engine {
                 return this.breed(task, run);
             case 'herd':
                 return this.herd(task, run);
+            case 'enchant':
+                return this.enchant(task, run);
+            case 'combine':
+                if (task.done) return Promise.resolve('done');
+                return this.pursue({ kind: 'combined', key: this.entry(), item: task.item, with: task.with, ...(task.enchantments ? { enchantments: task.enchantments } : {}) }, run, { subject: task.item });
             case 'recover':
                 // One try: a place that killed the bot once is not worth insisting on.
                 return this.pursue({ kind: 'near', to: { pos: task.at }, within: 2 }, run, { subject: 'your things', patience: 1 }).then(async verdict => {
@@ -947,6 +977,27 @@ export class Engine {
             this.settle<typeof task>('breed', { goal });
         }
         return this.pursue({ kind: 'creatures', mob: task.mob, at: goal.at, within, count: goal.count, of: 'young' }, run, { subject: task.mob });
+    }
+
+    /**
+     * That many more enchanted items of a kind than when the task started, counted then and saved (a book is held enchanted
+     * as an enchanted book), enchanted as the player asked.
+     */
+    private enchant(task: Extract<Task, { type: 'enchant' }>, run: Run): Promise<Verdict> {
+        const wish: Wish = {
+            ...(task.enchantments && task.enchantments.length > 0 ? { want: task.enchantments } : {}),
+            ...(task.level !== undefined ? { level: task.level } : {}),
+            ...(task.spend !== undefined ? { spend: task.spend } : {}),
+            // A wanted enchantment is looked for again when no offer shows it, unless no book can be had for it (see validate.ts).
+            ...(task.enchantments && task.enchantments.length > 0 ? { rerolls: task.rerolls ?? ENCHANTING.rerolls } : {}),
+        };
+        const goalOf = (count: number): Condition => ({ kind: 'enchanted', items: [task.item], count, ...(Object.keys(wish).length > 0 ? { wish } : {}) });
+        let goal = task.goal;
+        if (goal === undefined) {
+            goal = enchantedHeld(this.perceive([goalOf(1)], false), [task.item], this.know) + task.count;
+            this.settle<typeof task>('enchant', { goal });
+        }
+        return this.pursue(goalOf(goal), run, { subject: task.item });
     }
 
     /** Animals of a kind standing at a named place: a goal, reached by leading grown ones there, or by breeding those already there. */
@@ -1757,7 +1808,8 @@ export class Engine {
         }
         // The cell worked on, read from the world: tilled earth is no cell of the goal, the wheat on it is.
         const cell = 'at' in action && action.at !== null ? this.deps.world.blockAt(action.at) : null;
-        return JSON.stringify([state.inventory, unmet(goal, state, this.know), state.ledger, where, cell]);
+        // Experience is a step forward of its own (levels had at a farm, short of the ones asked).
+        return JSON.stringify([state.inventory, unmet(goal, state, this.know), state.ledger, where, cell, state.xp ?? null]);
     }
 
     /** Carry one action out with a gesture. Consecutive cells to dig or fill go in one gesture. */
@@ -1829,7 +1881,9 @@ export class Engine {
             }
             case 'put': {
                 // A different side each time: what failed once is not tried again straight away.
-                const spot = spotBeside(this.deps.world, this.puts++, this.spared);
+                // An enchanting table goes back among the bookshelves already standing, when there are some.
+                const library = action.block === ENCHANTING.table ? this.deps.world.library?.() : null;
+                const spot = library ? { at: library, clear: [] } : spotBeside(this.deps.world, this.puts++, this.spared);
                 return skills.build([...spot.clear.map(position => ({ ...position, block: AIR })), { ...spot.at, block: action.block }]).then(outcome => {
                     if (this.deps.world.blockAt(spot.at) === action.block) this.stations.push({ block: action.block, at: spot.at });
                     // Twice without success: stop insisting, the crafting gesture will manage from the bags.
@@ -1897,6 +1951,36 @@ export class Engine {
                 return skills.herd(action.mob, this.know.livestock[action.mob] ?? [], action.total, action.at);
             case 'breed':
                 return skills.breed(action.mob, this.know.livestock[action.mob] ?? [], action.pairs, { at: action.at, within: action.within });
+            case 'anvil':
+                return skills.anvil(action.item, action.with, action.enchantments ?? []).then(outcome => {
+                    // More levels asked than held: that many are gathered first, next time round.
+                    if (outcome.asked !== undefined) this.ledger[ANVIL_ASKED] = outcome.asked;
+                    else delete this.ledger[ANVIL_ASKED];
+                    if (outcome.worked) {
+                        this.ledger[action.key] = 1;
+                        // Saved at once: after a restart, the book or the material is gone and the work is not done again.
+                        this.settle<Extract<Task, { type: 'combine' }>>('combine', { done: true });
+                    }
+                    return outcome;
+                });
+            case 'grind':
+                this.grinding = true;
+                return skills.grind(action.at, action.level).finally(() => {
+                    this.grinding = false;
+                });
+            case 'enchant':
+                return skills.enchant(action.item, {
+                    want: action.wish?.want ?? [],
+                    spend: action.wish?.spend ?? ENCHANTING.spends,
+                    ...(action.wish?.level !== undefined ? { level: action.wish.level, shelves: shelvesFor(action.wish.level) } : {}),
+                    ...(action.wish?.rerolls ? { rerolls: action.wish.rerolls } : {}),
+                }).then(outcome => {
+                    // None of the offers could be paid: the level the table asks is gathered first, next time round. Once
+                    // something is enchanted there, the table shows other offers.
+                    if (outcome.asked !== undefined) this.ledger[ENCHANT_ASKED] = outcome.asked;
+                    else delete this.ledger[ENCHANT_ASKED];
+                    return outcome;
+                });
         }
     }
 }

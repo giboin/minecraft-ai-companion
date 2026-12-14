@@ -2,7 +2,7 @@
 // up: the cells they name, and the kinds of blocks and animals their items can come from.
 import { cropSeenAs, kindOf } from '../crops.ts';
 import { own, type Containers, type WorldView } from '../types.ts';
-import { END_PORTAL, indexOf, sturdyTools } from './knowledge.ts';
+import { ENCHANTING, END_PORTAL, indexOf, sturdyTools } from './knowledge.ts';
 import { menaceOf } from '../threats.ts';
 import { endPortalOf } from './spots.ts';
 import { AIR, type Atom, atoms, type Condition, dist, herdKey, key, type Knowledge, neighbours, type Pos, type State, type Stock } from './model.ts';
@@ -11,7 +11,11 @@ const THREAT_RANGE = 16;
 /** How far around the bot animals to lead are counted. */
 const ANIMAL_RANGE = 48;
 const SHORING_DEPTH = 6;
-const STATIONS = ['crafting_table', 'furnace'] as const;
+const STATIONS = ['crafting_table', 'furnace', ENCHANTING.table, 'anvil'] as const;
+/** What stands for a station once it is worn: an anvil chips as it is used, and works all the same. */
+const WORN_AS: Readonly<Record<string, readonly string[]>> = { anvil: ['chipped_anvil', 'damaged_anvil'] };
+/** The stations the crafting gestures can work without, from the bags (see `stationsFromBags`). */
+const FROM_BAGS: readonly string[] = ['crafting_table', 'furnace'];
 /** Containers further than this are not counted on: a walk that long is not worth a stack of logs. */
 const CONTAINER_RANGE = 512;
 /**
@@ -58,6 +62,11 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
         } else if (atom.kind === 'creatures') start.push(...(know.livestock[atom.mob] ?? []));
         // The End is opened with eyes: what they are made of is looked for too.
         else if (atom.kind === 'in' && atom.dimension === END_PORTAL.to) start.push(END_PORTAL.eye);
+        // An enchanting: the item, what pays for it, the table, and the ores the levels come from.
+        else if (atom.kind === 'enchanted') start.push(...atom.items, ...enchanting(know));
+        else if (atom.kind === 'level') start.push(...Object.values(know.experience).map(worth => worth.item));
+        // An anvil's work: the item, what goes beside it, the anvil, and the ores the levels come from.
+        else if (atom.kind === 'combined') start.push(atom.item, atom.with, 'anvil', ...Object.values(know.experience).map(worth => worth.item));
     }
     // The animals themselves, to lead or to breed.
     const herded = conditions.flatMap(atoms).flatMap(atom => (atom.kind === 'creatures' || atom.kind === 'slain' ? [atom.mob] : []));
@@ -116,6 +125,8 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
             blocks.add(item);
             queue.push(onto);
         }
+        // What comes out of the table under another name (an enchanted book): what it was, and what enchanting takes.
+        for (const [from, into] of Object.entries(know.enchantedAs)) if (into === item) queue.push(from, ...enchanting(know));
         // A crop is put down as its seed: the grass the seeds come from is worth looking at.
         const seed = know.placedWith[item];
         if (seed) queue.push(seed);
@@ -128,6 +139,9 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
     byGoal.set(cacheKey, relevant);
     return relevant;
 }
+
+/** What an enchanting takes besides the item: the lapis, the table, and the ores the levels come from. */
+const enchanting = (know: Knowledge): string[] => [ENCHANTING.lapis, ENCHANTING.table, ...Object.values(know.experience).map(worth => worth.item)];
 
 export interface PerceptionDeps {
     readonly world: WorldView;
@@ -147,6 +161,8 @@ export interface PerceptionDeps {
     readonly endPortals?: () => readonly Pos[];
     /** Where the seed puts the stronghold nearest a spot of the overworld; null, or left out, without the seed tools. */
     readonly stronghold?: (near: Pos) => Pos | null;
+    /** The xp farms the player showed, in every world (see Places.known). */
+    readonly xpFarms?: () => readonly { readonly at: Pos; readonly dimension: string }[];
     /**
      * False to leave out what is seen around (blocks and animals to gather, stations): looking
      * for them is most of the cost of a perception, and a plan worked out of the bags alone does
@@ -247,7 +263,7 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         if (kind !== null && visible[kind] !== undefined && many[kind] === undefined) many[kind] = world.countBlocks?.(kind, MANY_COUNTED) ?? 1;
     }
     const stations = sight && all.some(needsStation)
-        ? STATIONS.filter(station => surroundings.stations.has(station) || (deps.stationsFromBags === true && (inventory[station] ?? 0) > 0))
+        ? STATIONS.filter(station => surroundings.stations.has(station) || (WORN_AS[station] ?? []).some(worn => surroundings.stations.has(worn)) || (deps.stationsFromBags === true && FROM_BAGS.includes(station) && (inventory[station] ?? 0) > 0))
         : [];
 
     const players: State['players'] = {};
@@ -290,8 +306,12 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
 
     // Another world is reached through a portal: the one in sight, else those remembered.
     const dimension = world.whereabouts().dimension;
+    // Levels may be had at an xp farm, of another world too: the way there is part of what is perceived then.
+    const enchants = all.some(atom => atom.kind === 'enchanted' || atom.kind === 'level' || atom.kind === 'combined' || (atom.kind === 'has' && atom.items.some(item => Object.values(know.enchantedAs).includes(item))));
+    const xpFarms = enchants ? (deps.xpFarms?.() ?? []) : [];
+    const away = new Set(xpFarms.map(farm => farm.dimension).filter(farmIn => farmIn !== dimension));
     const portals: Pos[] = [];
-    if (all.some(atom => atom.kind === 'in')) {
+    if (all.some(atom => atom.kind === 'in') || away.size > 0) {
         // In the End, the way out is its exit portal on the fountain: open (its blocks there) once the dragon is dead.
         const seen = sight ? world.nearestBlock(dimension === END_PORTAL.to ? [END_PORTAL.portal] : ['nether_portal']) : null;
         if (seen) portals.push(seen);
@@ -302,7 +322,7 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
     // else the stronghold the seed tells of, whose frame is not seen yet.
     let endPortal: State['endPortal'] = null;
     let stronghold: Pos | null = null;
-    if (dimension === END_PORTAL.from && all.some(atom => atom.kind === 'in' && atom.dimension === END_PORTAL.to)) {
+    if (dimension === END_PORTAL.from && (all.some(atom => atom.kind === 'in' && atom.dimension === END_PORTAL.to) || away.has(END_PORTAL.to))) {
         const seen = endPortalOf(world.endFrames(FRAME_RANGE), END_PORTAL.frames);
         if (seen) endPortal = world.blockAt(seen.at) === END_PORTAL.portal ? { at: seen.at, missing: 0 } : seen;
         else {
@@ -320,6 +340,7 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
 
     const biome = world.whereabouts().biome?.replace(/^minecraft:/, '') ?? null;
     return {
+        ...(enchants ? { xp: world.experience?.() ?? 0, enchanted: { ...world.enchanted?.() }, xpFarms, shelves: world.bookshelves?.() ?? 0 } : {}),
         lying,
         dimension,
         biome,
@@ -356,4 +377,4 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
 }
 
 /** Conditions that may lead to crafting or smelting, hence to asking whether a station is close. */
-const needsStation = (atom: Atom): boolean => atom.kind === 'has' || atom.kind === 'block' || atom.kind === 'delivered';
+const needsStation = (atom: Atom): boolean => atom.kind === 'has' || atom.kind === 'block' || atom.kind === 'delivered' || atom.kind === 'enchanted' || atom.kind === 'combined';

@@ -1,5 +1,6 @@
 // Test double for the game: no Minecraft server, just the state the companion observes.
 import { knowledgeOf } from './engine/knowledge.ts';
+import { levelOf, pointsAt } from './engine/model.ts';
 import { cropKind } from './crops.ts';
 import { inBiome } from './scarce.ts';
 import { createGameData } from './game_data.ts';
@@ -7,7 +8,7 @@ import type { PlannedCell } from './shapes.ts';
 import type { Facing } from './room.ts';
 import { itemsOf, mayTake, withOpened, withPlaced } from './chests.ts';
 import type { ContainerHooks } from './compositions/guard_store.ts';
-import type { AccessRule, BlockName, ContainerRecord, ContainerSeen, Containers, ItemName, Position, SkillOutcome, Skills, Stump, WorldView } from './types.ts';
+import type { AccessRule, BlockName, ContainerRecord, EnchantChoice, ContainerSeen, Containers, ItemName, Position, SkillOutcome, Skills, Stump, WorldView } from './types.ts';
 
 export const data = createGameData('1.21.1');
 const ok: SkillOutcome = { interrupted: false, log: '' };
@@ -113,6 +114,94 @@ export class FakeGame implements Skills, WorldView {
     stump: Position = { x: 3, y: 64, z: 3 };
     logsPerTree = 5;
 
+    /** Experience points, and the enchanted items carried, by kind. Mining an ore that gives experience gives this much per item. */
+    xp = 0;
+    enchants: Record<ItemName, number> = {};
+    xpPerItem = 1;
+    /** The level the table asks for, when it asks for more than is held. */
+    tableAsks = 0;
+    experience() {
+        return this.xp;
+    }
+    enchanted() {
+        return { ...this.enchants };
+    }
+    /** Bookshelves round the enchanting table in sight; null without one. */
+    shelves = 0;
+    /** With no table in sight, where bookshelves already stand round a cell a table would go in. */
+    libraryAt: Position | null = null;
+    library() {
+        return this.visible.has('enchanting_table') ? null : this.libraryAt;
+    }
+    bookshelves() {
+        return this.visible.has('enchanting_table') || this.libraryAt ? this.shelves : null;
+    }
+    /** What the last enchanting was asked to choose. */
+    choice: EnchantChoice | null = null;
+    enchant(item: ItemName, choice: EnchantChoice) {
+        this.choice = choice;
+        const level = levelOf(this.xp);
+        if (this.tableAsks > level) {
+            this.calls.push(`enchant ${item}`);
+            return Promise.resolve({ ...ok, asked: this.tableAsks });
+        }
+        return this.attempt(`enchant ${item}`, () => {
+            if (!this.visible.has('enchanting_table') || (this.inv.lapis_lazuli ?? 0) < 1 || level < 1) return;
+            if ((this.inv[item] ?? 0) <= (this.enchants[item] ?? 0)) return;
+            const paid = Math.min(choice.spend, level, this.inv.lapis_lazuli ?? 0);
+            this.add('lapis_lazuli', -paid);
+            this.xp = pointsAt(level - paid);
+            this.tableAsks = 0;
+            const into = item === 'book' ? 'enchanted_book' : item;
+            if (item === 'book') {
+                this.add('book', -1);
+                this.add('enchanted_book', 1);
+            }
+            this.enchants[into] = (this.enchants[into] ?? 0) + 1;
+        });
+    }
+
+    /** Experience a stay at an xp farm gives; nothing coming down it when 0. */
+    farmGives = Infinity;
+    grind(at: Position, level: number) {
+        this.calls.push(`grind ${at.x},${at.y},${at.z}`);
+        if (this.farmGives === 0) return Promise.resolve({ ...ok, code: 'idle' as const });
+        this.here = { ...at };
+        this.xp = Math.max(this.xp, Math.min(pointsAt(level), this.xp + this.farmGives));
+        return Promise.resolve(ok);
+    }
+
+    /** What is carried that an anvil works on: each piece's enchantments and wear. */
+    gearList: { item: ItemName; enchantments: string[]; wear: number }[] = [];
+    gear() {
+        return this.gearList.map(piece => ({ ...piece, enchantments: [...piece.enchantments] }));
+    }
+    /** The levels the anvil asks for a work. */
+    anvilAsks = 1;
+    anvil(item: ItemName, other: ItemName, enchantments: readonly string[]) {
+        const level = levelOf(this.xp);
+        const anvil = this.visible.has('anvil');
+        if (anvil && this.anvilAsks > level && (this.inv[item] ?? 0) > 0) {
+            this.calls.push(`anvil ${item} ${other}`);
+            return Promise.resolve({ ...ok, asked: this.anvilAsks });
+        }
+        let worked = false;
+        return this.attempt(`anvil ${item} ${other}`, () => {
+            if (!anvil || (this.inv[item] ?? 0) < (other === item ? 2 : 1) || (this.inv[other] ?? 0) < 1) return;
+            const book = other === 'enchanted_book' ? this.gearList.findIndex(piece => piece.item === other && enchantments.every(name => piece.enchantments.includes(name))) : -1;
+            if (other === 'enchanted_book' && book < 0) return;
+            const piece = this.gearList.find(candidate => candidate.item === item);
+            const given = book >= 0 ? this.gearList.splice(book, 1)[0]!.enchantments : [];
+            if (piece) {
+                piece.enchantments.push(...given);
+                if (other !== 'enchanted_book') piece.wear = 0;
+            }
+            this.add(other, -1);
+            this.xp = pointsAt(level - this.anvilAsks);
+            worked = true;
+        }).then(outcome => (worked ? { ...outcome, worked } : outcome));
+    }
+
     mine(blocks: readonly BlockName[], asked: ItemName, count: number, felled?: (stump: Stump) => void) {
         const sapling = asked.replace(/_log$/, '_sapling');
         if (felled && sapling !== asked) felled({ feet: [this.stump], sapling });
@@ -125,6 +214,7 @@ export class FakeGame implements Skills, WorldView {
         const drop = cropKind(block ?? '')?.crop.gives ?? (known ? asked : data.itemNames().find(item => data.blockSources(item).some(s => s.block === block)));
         return this.attempt(`mine ${drop}`, () => {
             if (drop) this.add(drop, count);
+            if (block && knowledgeOf(data).experience[block]) this.xp += this.xpPerItem * count;
         });
     }
 
@@ -222,7 +312,7 @@ export class FakeGame implements Skills, WorldView {
                     this.add(item, -1);
                     this.placed.set(key, cell.block);
                     if (cell.block === 'torch') this.brightness = 14;
-                    if (cell.block === 'crafting_table' || cell.block === 'furnace') this.visible.add(cell.block);
+                    if (['crafting_table', 'furnace', 'enchanting_table', 'anvil'].includes(cell.block)) this.visible.add(cell.block);
                     if (!data.isWalkThrough(cell.block)) this.dug.delete(key);
                 }
             }

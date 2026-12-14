@@ -1,5 +1,6 @@
 // What the engine would do for a condition, worked out without doing anything: how a task is
 // checked before it is promised (validate.ts).
+import { xpFarms } from '../places.ts';
 import { LOCATE_RADIUS } from '../seed.ts';
 import type { Containers, GameData, Places, Seed, WorldView } from '../types.ts';
 import { END_PORTAL } from './knowledge.ts';
@@ -14,7 +15,9 @@ import { plan, type PlanResult } from './planner.ts';
  */
 export function dryRun(condition: Condition, world: WorldView, data: GameData, far = false, containers?: Containers, places?: Pick<Places, 'known'>, seed?: Seed | null): { readonly result: PlanResult; readonly know: Knowledge } {
     const know = knowledgeOf(data);
-    const known = places?.known ? { portals: (dimension: string) => places.known?.('nether_portal', dimension) ?? [], endPortals: () => places.known?.('end_portal', END_PORTAL.from) ?? [] } : {};
+    const known = places?.known
+        ? { portals: (dimension: string) => places.known?.('nether_portal', dimension) ?? [], endPortals: () => places.known?.('end_portal', END_PORTAL.from) ?? [], xpFarms: () => xpFarms((kind, dimension) => places.known?.(kind, dimension) ?? []) }
+        : {};
     const stronghold = seed
         ? {
               stronghold: (near: Pos): Pos | null => {

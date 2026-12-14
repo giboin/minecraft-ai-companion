@@ -35,7 +35,7 @@ export function actionKey(action: Action): string {
 }
 
 /** What is done where the bot stands: the stations put down around it stay put for it. */
-export const STAYS_PUT: ReadonlySet<Action['op']> = new Set<Action['op']>(['craft', 'smelt', 'put', 'collect']);
+export const STAYS_PUT: ReadonlySet<Action['op']> = new Set<Action['op']>(['craft', 'smelt', 'put', 'collect', 'enchant', 'anvil']);
 
 /**
  * What only takes with water right beside its ground (sugar cane) waits for that water: the
@@ -159,6 +159,12 @@ export function describeAction(action: Action, know: Knowledge): string {
             return `herd ${action.mob} x${action.count}`;
         case 'breed':
             return `breed ${action.mob} x${action.pairs}`;
+        case 'enchant':
+            return `enchant ${action.item} x${action.times}`;
+        case 'grind':
+            return `kill at the xp farm up to level ${action.level}`;
+        case 'anvil':
+            return `anvil ${action.item} with ${action.with}`;
         default:
             return action.op;
     }
@@ -189,6 +195,12 @@ export function subjectOf(action: Action, fallback: string | undefined, know: Kn
             return 'end portal';
         case 'topple':
             return action.block;
+        case 'enchant':
+            return action.item;
+        case 'grind':
+            return 'the xp farm';
+        case 'anvil':
+            return action.item;
         default:
             return fallback ?? 'it';
     }

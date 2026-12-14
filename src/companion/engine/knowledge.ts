@@ -128,6 +128,67 @@ const cache = new WeakMap<GameData, Knowledge>();
  */
 const TOPPLED: Readonly<Record<string, string>> = { dragon_egg: 'torch' };
 
+/**
+ * Blocks the world only holds where someone put them, to keep: no source of what drops of them. The bookshelves round an
+ * enchanting table were broken for their books (three each) to make the fifteen shelves the table wanted, beside them.
+ */
+const KEPT: ReadonlySet<string> = new Set(['bookshelf']);
+
+/**
+ * The enchanting table. It shows three offers for what is put on it, paid with one, two or three lapis and as many
+ * experience levels; each asks for a level held beforehand, which the bookshelves around the table raise. Without any,
+ * the first offer asks for one or two levels and the second up to six: `level` is what the bot gathers before it goes to
+ * the table when the player names no level, and the best offer it can then pay for is taken. `spends` is what the best
+ * offer costs, in levels and in lapis, when the player does not hold the bot to less. Offers of a higher level want
+ * bookshelves (`shelf`) round the table. When an enchantment is wanted and no offer shows it, a book (`fodder`) is enchanted
+ * with the cheapest offer, which turns the offers over: `rerolls` times at most, as a player does.
+ */
+export const ENCHANTING = { table: 'enchanting_table', lapis: 'lapis_lazuli', level: 3, spends: 3, shelf: 'bookshelf', fodder: 'book', rerolls: 2 } as const;
+/**
+ * The kinds of enchantments the table deals in (the enchant categories of the game data). An item that only takes the
+ * others (unbreaking, mending, curses: elytra, shears, a flint and steel) is enchanted with an anvil, not at the table.
+ */
+const TABLE_CATEGORIES: ReadonlySet<string> = new Set(['armor', 'weapon', 'sharp_weapon', 'mining', 'bow', 'crossbow', 'trident', 'fishing', 'mace', 'lunge']);
+/** Shears take efficiency (mining) from an anvil only: the game data does not tell the table's items apart. */
+const NOT_AT_TABLE: ReadonlySet<string> = new Set(['shears']);
+/**
+ * The most levels a table's best offer asks for with this many bookshelves round it (the game counts fifteen at most): eight
+ * with none, thirty with fifteen.
+ */
+export function topOffer(bookshelves: number): number {
+    const shelves = Math.min(15, Math.max(0, bookshelves));
+    return Math.max(8 + Math.floor(shelves / 2) + shelves, shelves * 2);
+}
+
+/** The fewest bookshelves round a table for an offer of this level. */
+export function shelvesFor(level: number): number {
+    for (let shelves = 0; shelves < 15; shelves++) if (topOffer(shelves) >= level) return shelves;
+    return 15;
+}
+
+/** The enchantments a table may give this item: those of its kinds, any of them for a book. */
+export function enchantmentsFor(item: string, know: Knowledge): string[] {
+    const kinds = know.enchantCategories[item];
+    if (kinds === undefined) return [];
+    return Object.entries(know.enchantments).filter(([, category]) => know.enchantedAs[item] !== undefined || kinds.includes(category)).map(([name]) => name);
+}
+
+/** What comes out of the table under another name. */
+const ENCHANTED_AS: Readonly<Record<string, string>> = { book: 'enchanted_book' };
+/**
+ * The experience a block gives when it is broken (what drops of it with a pickaxe, not silk touch), as points per item
+ * dropped: coal ore gives one item and 0 to 2 points, lapis ore 4 to 9 lapis and 2 to 5 points. What else gives experience
+ * (a kill, a smelting taken out of the furnace, breeding) comes with the work the bot does anyway.
+ */
+const EXPERIENCE: Readonly<Record<string, number>> = {
+    coal_ore: 1,
+    lapis_ore: 0.5,
+    redstone_ore: 0.6,
+    diamond_ore: 5,
+    emerald_ore: 5,
+    nether_quartz_ore: 3.5,
+};
+
 export function knowledgeOf(data: GameData): Knowledge {
     let know = cache.get(data);
     if (!know) {
@@ -149,7 +210,7 @@ function build(data: GameData): Knowledge {
             recipes.push({ item, count: recipe.resultCount, ingredients: recipe.ingredients, table: recipe.needsTable });
         }
         // A block that is brought down instead (the dragon egg teleports when it is broken) is no source of itself.
-        for (const source of data.blockSources(item)) if (TOPPLED[source.block] === undefined) drops.push({ block: source.block, item, tools: source.tools });
+        for (const source of data.blockSources(item)) if (TOPPLED[source.block] === undefined && !KEPT.has(source.block)) drops.push({ block: source.block, item, tools: source.tools });
         for (const source of data.mobSources(item)) (mobDrops[source.mob] ??= {})[item] = source.yield;
         const inputs = data.smeltInputs(item);
         if (inputs.length > 0) smelting[item] = inputs;
@@ -238,7 +299,20 @@ function build(data: GameData): Knowledge {
     const foods = Object.fromEntries(Object.entries(FOODS).filter(([item]) => data.hasItem(item)));
     const livestock = Object.fromEntries(LIVESTOCK.map(kept => [kept.mob, kept.food.filter(food => data.hasItem(food))] as const).filter(([, food]) => food.length > 0));
     const toppled = Object.fromEntries(Object.entries(TOPPLED).filter(([block, onto]) => data.isBlock(block) && data.hasItem(onto)));
-    return { recipes, drops, mobs, weapons, launchers, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, sownBack, wetBeside, submerged, foods, fuels, underground, passable, livestock, toppled };
+    const enchantable = new Set(data.itemNames().filter(item => !NOT_AT_TABLE.has(item) && (data.enchantCategories?.(item) ?? []).some(category => TABLE_CATEGORIES.has(category))));
+    const enchantCategories = Object.fromEntries([...enchantable].map(item => [item, data.enchantCategories?.(item) ?? []] as const));
+    const enchantments = Object.fromEntries((data.enchantments?.() ?? []).filter(entry => entry.table).map(entry => [entry.name, entry.category] as const));
+    const enchantedAs = Object.fromEntries(Object.entries(ENCHANTED_AS).filter(([item, into]) => data.hasItem(item) && data.hasItem(into)));
+    for (const item of Object.keys(enchantedAs)) enchantable.add(item);
+    // The deepslate ore gives what the ore gives.
+    const experience: Record<string, { item: string; points: number }> = {};
+    for (const [ore, points] of Object.entries(EXPERIENCE)) {
+        for (const block of [ore, `deepslate_${ore}`]) {
+            const drop = drops.find(source => source.block === block);
+            if (drop) experience[block] = { item: drop.item, points };
+        }
+    }
+    return { recipes, drops, mobs, weapons, launchers, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, sownBack, wetBeside, submerged, foods, fuels, underground, passable, livestock, toppled, enchantable, enchantedAs, enchantments, enchantCategories, experience };
 }
 
 // ---- lookups ---------------------------------------------------------------------

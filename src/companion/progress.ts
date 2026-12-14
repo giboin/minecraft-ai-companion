@@ -59,6 +59,8 @@ const REASONS: Readonly<Record<TaskBlockReason, string>> = {
     hazard: 'I hit water or lava and stopped digging',
     unsafe: 'going on meant digging the ground from under my own feet, with nowhere to step aside',
     risky: 'going on means a risk I only take if the player says so (the last attempt says which): tell them, and ask whether to take it',
+    refused: 'the game would not do it with {subject} (the last attempt says why)',
+    idle: 'nothing came down {subject} for a long while: it may not be working (its chunks not loaded, or the mobs spawning elsewhere)',
     not_received: 'I tossed the {subject} on the ground near you but you did not pick it up',
     unreachable: 'could not reach {subject}',
     nothing_to_give: 'no {subject} in the inventory',
@@ -123,6 +125,10 @@ export function describeTask(task: Task): string {
             return `breed ${task.pairs} pair(s) of ${task.mob}`;
         case 'herd':
             return `lead ${task.count} ${task.mob} to ${task.place}`;
+        case 'enchant':
+            return `enchant ${task.count} ${task.item.replaceAll('_', ' ')}`;
+        case 'combine':
+            return `put ${task.item.replaceAll('_', ' ')} with ${task.with.replaceAll('_', ' ')}${task.enchantments?.length ? ` (${task.enchantments.join(', ').replaceAll('_', ' ')})` : ''} on an anvil`;
         case 'kill':
             return `kill ${task.count > 1 ? `${task.count} ` : 'the '}${task.mob.replaceAll('_', ' ')}`;
         case 'search':
@@ -171,6 +177,7 @@ export function describeTask(task: Task): string {
 export function goalOf(task: Task): string | null {
     if (task.purpose?.pattern && task.type !== 'obtain') return `the ${readable(task.purpose.part ?? task.purpose.pattern)}`;
     if (task.type === 'obtain' && !task.trees) return `the ${readable(itemsLabel(task.items))}`;
+    if (task.type === 'enchant') return `the enchanted ${readable(task.item)}`;
     if (task.type === 'build' && task.block && task.shape.kind !== 'space') return `the ${readable(task.shape.kind === 'single' ? task.block : task.shape.kind)}`;
     return null;
 }

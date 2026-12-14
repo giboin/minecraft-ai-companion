@@ -199,10 +199,10 @@ export class Memory implements Places, Rooms, Containers {
     }
 
     /** Name a spot: a spot of the same name is moved here. A name the player gives names the site it is in. */
-    set(name: string, position: Position, where: Whereabouts = { dimension: OLD_DIMENSION, biome: null }, source: Landmark['source'] = 'player'): void {
+    set(name: string, position: Position, where: Whereabouts = { dimension: OLD_DIMENSION, biome: null }, source: Landmark['source'] = 'player', kind = 'mark'): void {
         const key = placeKey(name);
         const landmarks = this.data.landmarks.filter(landmark => landmark.name !== key);
-        landmarks.push({ id: key, kind: 'mark', name: key, at: position, dimension: where.dimension, biome: where.biome, source, since: new Date().toISOString() });
+        landmarks.push({ id: key, kind, name: key, at: position, dimension: where.dimension, biome: where.biome, source, since: new Date().toISOString() });
         this.data.landmarks = landmarks;
         this.write();
     }

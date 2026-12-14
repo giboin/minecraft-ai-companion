@@ -83,3 +83,12 @@ test('what the loop was in the middle of survives a restart, and a file written 
     assert.deepEqual([third.deaths(), third.searchAgreed('carrot'), third.unreported()], [[1000, 2000], false, []]);
     assert.deepEqual(third.facts('louis'), ['likes bread']);
 });
+
+test('a spot the player called an xp farm is known as one after a restart', () => {
+    const path = file();
+    new Memory(path).set('ferme', at, { dimension: 'the_end', biome: null }, 'player', 'xp_farm');
+    const memory = new Memory(path);
+    assert.deepEqual(memory.known('xp_farm', 'the_end'), [at]);
+    assert.deepEqual(memory.known('xp_farm', 'overworld'), []);
+    assert.deepEqual(memory.get('ferme'), at);
+});

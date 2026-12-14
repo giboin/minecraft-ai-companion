@@ -80,7 +80,7 @@ test('coordinates are a spot, however the player writes them', () => {
 
 test('a mark names a spot as it is now: where the player stands, a block hit, coordinates', () => {
     const game = new FakeGame();
-    const mark = (at: string | null): Turn => ({ queue: 'append', tasks: [{ type: 'mark', place: 'well', at }], stance: 'keep', remember: [], reply: '' });
+    const mark = (at: string | null): Turn => ({ queue: 'append', tasks: [{ type: 'mark', place: 'well', at, kind: null }], stance: 'keep', remember: [], reply: '' });
     assert.deepEqual(resolved(game, mark(null)), [{ type: 'mark', place: 'well' }]);
     assert.deepEqual(resolved(game, mark('player')), [{ type: 'mark', place: 'well', at: game.playerAt }]);
     assert.deepEqual(resolved(game, mark('5 70 -8')), [{ type: 'mark', place: 'well', at: { x: 5, y: 70, z: -8 } }]);

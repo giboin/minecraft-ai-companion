@@ -64,6 +64,9 @@ export function freeSpot(world: WorldView, frame: Frame, long: boolean): Positio
     return toWorld(frame, 0, 0, 1);
 }
 
+/** What lies thin on the ground and is replaced by a block put there: a layer of snow. */
+const THIN_COVER: ReadonlySet<string> = new Set(['snow']);
+
 /**
  * Where to put a station down: a free cell beside the bot with ground under it, or failing that one
  * to dig out. Never a cell the work in hand wants open (`spared`): a table put down in the room being
@@ -102,9 +105,14 @@ export function spotBeside(world: WorldView, turn: number, spared: (position: Po
     }
     if (sides.length === 0) sides = around;
     const solid = (position: Position) => world.solidCount([position]) === 1;
+    const below = (position: Position) => ({ ...position, y: position.y - 1 });
+    // A sheet of snow is no ground: what is put on it takes its place, as the game does when it is clicked. Taken for
+    // ground, the enchanting table stood a block above the real one, and the shelves round it had nothing to stand on.
+    const covered = (position: Position) => THIN_COVER.has(world.blockAt(position) ?? '');
+    sides = sides.map(side => (covered(below(side)) && solid(below(below(side))) ? below(side) : side));
     // A station is not put down in a field: the `field` rule would refuse it, and the crop with it.
     const field = (position: Position) => inAField(world.blockAt(position), world.blockAt({ ...position, y: position.y - 1 }));
-    const free = sides.filter(side => !solid(side) && solid({ ...side, y: side.y - 1 }) && !field(side));
+    const free = sides.filter(side => (covered(side) || !solid(side)) && solid(below(side)) && !covered(below(side)) && !field(side));
     const chosen = free[turn % Math.max(1, free.length)];
     if (chosen) return { at: chosen, clear: [] };
     const walled = sides.find(solid) ?? sides[0]!;

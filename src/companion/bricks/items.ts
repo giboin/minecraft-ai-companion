@@ -1,5 +1,6 @@
 // Bricks 8 to 13: what a player does with what it carries.
 import { Vec3 } from 'vec3';
+import type { Item } from 'prismarine-item';
 import { goTo, LIGHT_FOOTED } from './move.ts';
 import { type BrickBot, type Cell, type Done, done, failed, REACH, sleep } from './types.ts';
 
@@ -138,4 +139,60 @@ export async function pickUp(bot: BrickBot, range = 8): Promise<Done> {
     if (!walked.ok && bot.entities[dropped.id] !== undefined) return walked;
     await sleep(300);
     return bot.entities[dropped.id] === undefined ? done : failed('refused', 'it is still on the ground');
+}
+
+/**
+ * True for an item that carries enchantments (an enchanted book its stored ones). Since 1.20.5 they are a component of
+ * the item; before, a tag. prismarine-item throws on a version it does not know how to read them in: not enchanted, then.
+ */
+export function isEnchanted(stack: Item): boolean {
+    const components = (stack as Item & { componentMap?: Map<string, { data?: unknown }> }).componentMap;
+    for (const name of ['enchantments', 'stored_enchantments']) {
+        const component = components?.get?.(name);
+        if (!component) continue;
+        const data = component.data as unknown;
+        const list = Array.isArray(data) ? data : (data as { enchantments?: unknown } | undefined)?.enchantments;
+        if (Array.isArray(list)) return list.length > 0;
+        if (list && typeof list === 'object') return Object.keys(list).length > 0;
+        return true;
+    }
+    try {
+        return (stack.enchants?.length ?? 0) > 0;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * The enchantments an item carries (an enchanted book its stored ones), as the game names them, with their levels. Since
+ * 1.20.5 a component, whose entries name the enchantment by its number in the game's registry; before, a tag.
+ */
+export function enchantmentsOf(registry: { readonly enchantments?: Readonly<Record<number, { readonly name: string } | undefined>> }, stack: Item): { readonly name: string; readonly level: number }[] {
+    const components = (stack as Item & { componentMap?: Map<string, { data?: unknown }> }).componentMap;
+    const data = (components?.get?.('enchantments') ?? components?.get?.('stored_enchantments'))?.data as { enchantments?: unknown } | unknown[] | undefined;
+    let list: unknown = Array.isArray(data) ? data : data?.enchantments;
+    if (list === undefined) {
+        try {
+            list = stack.enchants;
+        } catch {
+            list = [];
+        }
+    }
+    if (!Array.isArray(list)) return [];
+    return (list as { id?: unknown; name?: unknown; level?: unknown; lvl?: unknown }[]).flatMap(entry => {
+        const id = entry.id ?? entry.name;
+        const name = typeof id === 'number' ? registry.enchantments?.[id]?.name : typeof id === 'string' ? id.replace(/^minecraft:/, '') : undefined;
+        return name ? [{ name, level: Number(entry.level ?? entry.lvl ?? 1) }] : [];
+    });
+}
+
+/** How worn an item is, from 0 (new) to 1 (about to break); 0 for one that does not wear. */
+export function wearOf(registry: { readonly itemsByName: Readonly<Record<string, { readonly maxDurability?: number } | undefined>> }, stack: Item): number {
+    const max = registry.itemsByName[stack.name]?.maxDurability ?? 0;
+    if (max <= 0) return 0;
+    try {
+        return Math.min(1, Math.max(0, (stack.durabilityUsed ?? 0) / max));
+    } catch {
+        return 0;
+    }
 }

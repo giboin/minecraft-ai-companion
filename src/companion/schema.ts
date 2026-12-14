@@ -37,7 +37,8 @@ export const TASK_REQUESTS = [
     Type.Object({ type: Type.Literal('store'), item: Type.String(), count: Count, into: Type.Union([Type.String(), Type.Null()]) }, strict),
     Type.Object({ type: Type.Literal('come') }, strict),
     Type.Object({ type: Type.Literal('goto'), place: Type.String() }, strict),
-    Type.Object({ type: Type.Literal('mark'), place: Type.String(), at: Type.Union([Type.String(), Type.Null()]) }, strict),
+    // "kind": what the spot is, when the player says it is something the bot can use there (an xp farm: mobs come to be killed for their experience).
+    Type.Object({ type: Type.Literal('mark'), place: Type.String(), at: Type.Union([Type.String(), Type.Null()]), kind: Type.Union([Type.Literal('xp_farm'), Type.Null()]) }, strict),
     // A task in progress or put aside, by the number [STATE] gives it: taken back with what it already did.
     Type.Object({ type: Type.Literal('resume'), task: Type.Integer({ minimum: 1 }) }, strict),
     Type.Object({ type: Type.Literal('locate'), what: Type.String(), go: Type.Boolean(), y: Count }, strict),
@@ -50,6 +51,22 @@ export const TASK_REQUESTS = [
     // "risky": the player, told of a risk the fight runs (a column to climb over a fall that kills), said to take it.
     Type.Object({ type: Type.Literal('kill'), mob: Type.String(), count: Count, as_is: Type.Boolean(), risky: Type.Boolean() }, strict),
     Type.Object({ type: Type.Literal('herd'), animal: Type.String(), count: Count, to: Type.String() }, strict),
+    // "enchantments": those the player wants, the most wanted first ([] for none in particular). "level": the level of the offer
+    // aimed at, gathered first. "spend": the most levels one enchanting may cost, 1 to 3. Null for the usual.
+    Type.Object(
+        {
+            type: Type.Literal('enchant'),
+            item: Type.String(),
+            count: Count,
+            enchantments: Type.Array(Type.String()),
+            level: Type.Union([Type.Integer({ minimum: 1, maximum: 30 }), Type.Null()]),
+            spend: Type.Union([Type.Integer({ minimum: 1, maximum: 3 }), Type.Null()]),
+        },
+        strict,
+    ),
+    // "with": what goes beside the item on an anvil: an enchanted book, its material to repair it, another of the same item; null
+    // for its material. "enchantments": which book, by what it bears ([] for any).
+    Type.Object({ type: Type.Literal('combine'), item: Type.String(), with: Type.Union([Type.String(), Type.Null()]), enchantments: Type.Array(Type.String()) }, strict),
     Type.Object(
         {
             type: Type.Literal('build'),

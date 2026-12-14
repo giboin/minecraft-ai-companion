@@ -48,6 +48,12 @@ export interface GameData {
     mobSources(item: ItemName): readonly MobSource[];
     /** Alternatives that smelt into the item, empty when it is not smeltable. */
     smeltInputs(item: ItemName): readonly ItemName[];
+    /** The kinds of enchantments the item takes (weapon, mining, armor...), empty for none. */
+    enchantCategories?(item: ItemName): readonly string[];
+    /** The enchantments of the game: the kind of item each goes on, and whether a table offers it (mending only comes from elsewhere). */
+    enchantments?(): readonly { readonly name: string; readonly category: string; readonly table: boolean }[];
+    /** What repairs the item at an anvil (diamond for a diamond pickaxe), empty for one that does not wear or that nothing repairs. */
+    repairWith?(item: ItemName): readonly ItemName[];
 }
 
 export interface BlockLookup {
@@ -132,7 +138,8 @@ type Work =
     /** `far`: the player agreed to a long search for what the way there lacks (what the eyes of the End portal are made of). */
     | { readonly type: 'travel'; readonly dimension: string; readonly far?: true }
     /** `at`: the spot named, when it is not where the bot stands at the time (the player's, a block they hit, coordinates). */
-    | { readonly type: 'mark'; readonly place: string; readonly at?: Position }
+    /** `kind`: a landmark the player says the spot is, which the engine can use (an xp farm). */
+    | { readonly type: 'mark'; readonly place: string; readonly at?: Position; readonly kind?: string }
     /**
      * A rule on what may be taken out of chests (see chests.ts): an item anywhere, the chests around
      * a place, or both. `player` is whoever said it, for "this chest" (the one at their side).
@@ -170,6 +177,30 @@ type Work =
     | { readonly type: 'kill'; readonly mob: MobName; readonly count: number; readonly asIs?: boolean; readonly risky?: boolean }
     /** Lead animals of a kind to a named place, food in hand, and leave them there. */
     | { readonly type: 'herd'; readonly mob: MobName; readonly count: number; readonly place: string }
+    /**
+     * Enchant `count` items of a kind at an enchanting table. `goal`, set when the task starts and saved: how many enchanted
+     * ones are to be held in the end (an enchanted book is held as such), so that a restart does not enchant one too many.
+     */
+    | {
+          readonly type: 'enchant';
+          readonly item: ItemName;
+          readonly count: number;
+          /** Enchantments to look for among the offers of the table, the most wanted first: an offer showing one is taken first. */
+          readonly enchantments?: readonly string[];
+          /** The level of the offer aimed at: that many experience levels are held before going to the table. */
+          readonly level?: number;
+          /** The most levels, and lapis, one enchanting may cost (1 to 3). */
+          readonly spend?: number;
+          /** How many times the offers may be turned over with a book when none shows a wanted enchantment; 0 when no book can be had. */
+          readonly rerolls?: number;
+          readonly goal?: number;
+      }
+    /**
+     * At an anvil, `item` with `with` beside it: an enchanted book (one bearing `enchantments`, when given) puts its
+     * enchantments on it, the item's own material repairs it, another of the same item does both. `done`, saved as soon as the
+     * anvil did it: what was put beside is gone, and the work is not done again after a restart.
+     */
+    | { readonly type: 'combine'; readonly item: ItemName; readonly with: ItemName; readonly enchantments?: readonly string[]; readonly done?: true }
     /** Go far looking for something that is not found around here. Only ever sent once the player agreed to it. */
     | { readonly type: 'search'; readonly items: readonly ItemName[]; readonly count: number }
     /** Go back to where the bot died, to pick up what it dropped there. */
@@ -295,7 +326,11 @@ export type FailureCode =
     /** Explored around without finding the resource; or what was to be killed is not there (dead already). */
     | 'not_found'
     /** Going on meant a risk the bot only takes on the player's word (a column over a fall that kills): the player is asked. */
-    | 'risky';
+    | 'risky'
+    /** The game would not do it: an anvil's work too expensive, two items that do not go together. */
+    | 'refused'
+    /** Nothing came down an xp farm for a long while. */
+    | 'idle';
 
 export type TaskBlockReason =
     /** There is no way to produce the item (trade, other dimension…). */
@@ -383,6 +418,31 @@ export interface SkillOutcome {
     readonly code?: FailureCode;
     /** For a kill: how many died. */
     readonly killed?: number;
+    /** For an enchanting or an anvil: the level asked for, when it was more than was held. */
+    readonly asked?: number;
+    /** For an anvil: the work was done. */
+    readonly worked?: boolean;
+}
+
+/** One item carried or worn, as an anvil sees it. */
+export interface Gear {
+    readonly item: ItemName;
+    readonly enchantments: readonly string[];
+    readonly wear: number;
+}
+
+/** How an offer of an enchanting table is chosen. */
+export interface EnchantChoice {
+    /** Enchantments looked for, the most wanted first; empty for none in particular. */
+    readonly want: readonly string[];
+    /** The most levels, and lapis, the offer may cost: 1 to 3. */
+    readonly spend: number;
+    /** The level of offer the player asked for: offers below it are only taken when there is none at it. */
+    readonly level?: number;
+    /** How many times the offers may be turned over with a book when none shows an enchantment of `want`. */
+    readonly rerolls?: number;
+    /** Bookshelves to have round the table, those carried put down first, for offers of `level`. */
+    readonly shelves?: number;
 }
 
 /** Gestures in the world. Each resolves when the gesture ends, successfully or not. */
@@ -408,6 +468,23 @@ export interface Skills {
     useOnEntity(tool: ItemName, kind: MobName, item: ItemName, count: number): Promise<SkillOutcome>;
     /** Pay villagers `give` for `get`, each at its own offer, until `count` more of `get` is held. */
     trade(kind: MobName, give: ItemName, get: ItemName, count: number): Promise<SkillOutcome>;
+    /**
+     * Enchant one item of a kind, not enchanted yet, at the enchanting table nearby: among the offers that the levels held and
+     * `spend` pay for (those of `level` at least, when there are), the one that shows the first enchantment of `want` it can,
+     * else the best.
+     */
+    enchant(item: ItemName, choice: EnchantChoice): Promise<SkillOutcome>;
+    /**
+     * At the xp farm whose killing spot is `at`: walk there and strike what comes down it by hand, a tool's wear being
+     * no price for a mob the farm left at a heart, until the experience reaches `level`. Fails when nothing comes, or when hurt.
+     */
+    grind(at: Position, level: number): Promise<SkillOutcome>;
+    /**
+     * At the anvil nearby, put `item` with `other` beside it: an enchanted book (one bearing `enchantments`, when given), the
+     * item's own material (the most worn one is repaired) or another of the same item. `worked` once it is done; `asked`, the
+     * levels the anvil asked for when they were more than were held.
+     */
+    anvil(item: ItemName, other: ItemName, enchantments: readonly string[]): Promise<SkillOutcome>;
     /** Feed adults of a kind, two by two, with whichever of these foods is carried. */
     /** Feed grown animals two by two, mates close to each other; those on the ground of `near` when given (see groundOf). */
     breed(mob: MobName, foods: readonly ItemName[], pairs: number, near?: { readonly at: Position; readonly within: number }): Promise<SkillOutcome>;
@@ -485,6 +562,16 @@ export interface WorldView {
     inventory(): Inventory;
     /** Armor worn and what the other hand holds: owned, but not in the bags. */
     worn(): Inventory;
+    /** Experience, in points: the levels held and the way to the next (see `pointsAt` of the engine's model). */
+    experience?(): number;
+    /** Of the items carried or worn, how many of each are enchanted. */
+    enchanted?(): Inventory;
+    /** The bookshelves that count for the enchanting table nearby (they raise its offers), else round the cell `library` gives; null when neither. */
+    bookshelves?(): number | null;
+    /** With no enchanting table nearby, the cell where one would count the most bookshelves already standing: where it goes. */
+    library?(): Position | null;
+    /** The items carried or worn that wear or bear enchantments: each one's enchantments, and how worn it is (0 new, 1 about to break). */
+    gear?(): readonly Gear[];
     /** How lit the spot where the bot stands is, 0 to 15. */
     light(): number;
     surroundings(): Surroundings;
@@ -692,8 +779,8 @@ export interface Seed {
 export interface Places {
     /** A named spot, a landmark by id, or a site by key (see places.ts). */
     get(name: string): Position | undefined;
-    /** Name a spot. `source` is "player" for a spot the player asked to remember. */
-    set(name: string, position: Position, where?: Whereabouts, source?: Landmark['source']): void;
+    /** Name a spot. `source` is "player" for a spot the player asked to remember; `kind`, what the player said it is (an xp farm). */
+    set(name: string, position: Position, where?: Whereabouts, source?: Landmark['source'], kind?: string): void;
     /** Something meaningful was built here (a bed, a chest, a field...). */
     note?(kind: string, position: Position, where: Whereabouts, detail?: string): void;
     /** Where the landmarks of a kind are, in a world (the portals known, to go through one). */

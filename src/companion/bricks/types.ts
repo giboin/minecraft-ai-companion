@@ -4,7 +4,7 @@
 //
 //   hands.ts     the one door every act goes through, where rules are put in force
 //   move.ts      1  go to
-//   blocks.ts    2  break      3  place        4  use the held item on a block   5  activate a block
+//   blocks.ts    2  break      3  place        4  use the held item on a block   5  activate a block (an enchanting table: enchant)
 //   entities.ts  6  attack     7  use the held item on an entity
 //   items.ts     8  hold       9  use the held item      10  transform (craft)
 //                11 move items between slots             12  toss       13  pick up
@@ -44,8 +44,10 @@ export type Failure =
     | 'hidden'
     /** No path to the destination. */
     | 'no_way'
-    /** A villager does not offer this trade (or has sold all of it for now). */
+    /** A villager does not offer this trade (or has sold all of it for now); a table has nothing for this item. */
     | 'no_offer'
+    /** The game asks for more experience levels than are held. */
+    | 'too_low'
     /** The game did not let it happen. */
     | 'refused'
     | 'interrupted';

@@ -9,6 +9,7 @@ import { runBrick } from './bricks/console.ts';
 import * as bricks from './bricks/index.ts';
 import { airToSpare, CLEARING, enforceCaution, HAZARD, installHands, lightAround, permitted } from './bricks/index.ts';
 import { cropKind } from './crops.ts';
+import { pointsAt } from './engine/model.ts';
 import * as gestures from './compositions.ts';
 import type { CompanionBot } from './compositions.ts';
 import type { Facing } from './room.ts';
@@ -133,6 +134,25 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         useOnBlock: (tool, target, leftToRun) => act('use', MINUTES.short, () => gestures.useOnBlock(bot, tool, target, leftToRun)),
         useOnEntity: (tool, kind, item, count) => act('use on', MINUTES.short, () => gestures.useOnEntity(bot, tool, kind, item, count)),
         trade: (kind, give, get, count) => act('trade', MINUTES.short, () => gestures.trade(bot, kind, give, get, count)),
+        enchant: async (item, choice) => {
+            let asked: number | undefined;
+            const outcome = await act('enchant', MINUTES.short, async () => {
+                asked = (await gestures.enchant(bot, item, choice)).asked;
+            });
+            return asked === undefined ? outcome : { ...outcome, asked };
+        },
+        anvil: async (item, other, enchantments) => {
+            let asked: number | undefined;
+            let worked = false;
+            const outcome = await act('anvil', MINUTES.short, async () => {
+                const result = await gestures.anvil(bot, item, other, enchantments);
+                asked = result.asked;
+                worked = result.worked === true;
+                return result.code;
+            });
+            return { ...outcome, ...(asked !== undefined ? { asked } : {}), ...(worked ? { worked } : {}) };
+        },
+        grind: (at, level) => act('grind', MINUTES.dig, () => gestures.grind(bot, at, level)),
         breed: (mob, foods, pairs, near) => act('breed', MINUTES.short, () => gestures.breed(bot, mob, foods, pairs, near)),
         herd: (mob, foods, count, to) => act('herd', MINUTES.long, () => gestures.herd(bot, mob, foods, count, to)),
         consume: item => act('eat', MINUTES.short, () => gestures.consume(bot, item)),
@@ -324,6 +344,36 @@ export function createWorldView(agent: AgentHandle): WorldView {
                 if (stack) counts[stack.name] = (counts[stack.name] ?? 0) + stack.count;
             }
             return counts;
+        },
+        experience() {
+            // Worked out from the level and the bar: the total the game sends is a score, which enchanting does not take back.
+            const { level, progress } = bot.experience;
+            return pointsAt(level) + Math.floor((pointsAt(level + 1) - pointsAt(level)) * (progress ?? 0));
+        },
+        enchanted(): Inventory {
+            const counts: Record<ItemName, number> = {};
+            const stacks = [...bot.inventory.items(), ...[5, 6, 7, 8, 45].flatMap(slot => bot.inventory.slots[slot] ?? [])];
+            for (const stack of stacks) if (bricks.isEnchanted(stack)) counts[stack.name] = (counts[stack.name] ?? 0) + stack.count;
+            return counts;
+        },
+        gear() {
+            const stacks = [...bot.inventory.items(), ...[5, 6, 7, 8, 45].flatMap(slot => bot.inventory.slots[slot] ?? [])];
+            return stacks.flatMap(stack => {
+                const enchantments = bricks.enchantmentsOf(bot.registry, stack).map(on => on.name);
+                const wear = bricks.wearOf(bot.registry, stack);
+                return enchantments.length > 0 || (bot.registry.itemsByName[stack.name]?.maxDurability ?? 0) > 0 ? [{ item: stack.name, enchantments, wear }] : [];
+            });
+        },
+        bookshelves() {
+            const table = gestures.tableNearby(bot);
+            if (table) return gestures.shelvesRound(bot, table);
+            // No table: the shelves already standing where one would go back (see library).
+            return gestures.libraryNearby(bot)?.shelves ?? null;
+        },
+        library() {
+            if (gestures.tableNearby(bot)) return null;
+            const found = gestures.libraryNearby(bot);
+            return found ? { x: found.at.x, y: found.at.y, z: found.at.z } : null;
         },
         light() {
             const feet = bot.entity.position.offset(0, 0.5, 0).floored();

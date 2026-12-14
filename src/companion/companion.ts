@@ -871,8 +871,12 @@ export class Companion {
                 tasks.push({ type: command, place: first });
                 break;
             case 'mark':
-                // !mark <name> [player|hit|x y z]
-                tasks.push({ type: 'mark', place: first, at: args.slice(1).join(' ') || null });
+                // !mark <name> [player|hit|x y z] [xp_farm]
+                {
+                    const rest = args.slice(1);
+                    const kind = rest.at(-1) === 'xp_farm' ? (rest.pop(), 'xp_farm' as const) : null;
+                    tasks.push({ type: 'mark', place: first, at: rest.join(' ') || null, kind });
+                }
                 break;
             case 'resume':
                 if (!/^\d+$/.test(first)) {
