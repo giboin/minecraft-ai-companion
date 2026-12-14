@@ -305,6 +305,10 @@ function build(data: GameData): Knowledge {
     const bought: EntityUse[] = Object.entries(sellers).flatMap(([trade, wares]) =>
         Object.entries(wares).map(([item, [emeralds, many]]) => ({ tools: ['emerald'], on: trade, takes: { emerald: emeralds }, gives: { [item]: many }, trade: true as const, inSight: true as const })),
     );
+    // A librarian's enchanted book: emeralds and a book, for an enchantment of its own choosing. Its price goes with the
+    // enchantment and its level (twice as much for one no table gives, like mending): this is a middle one, and the
+    // gesture tells the plan what the librarian asked when it is more than was carried.
+    bought.push({ tools: ['emerald'], on: 'librarian', takes: { emerald: 20, book: 1 }, gives: { enchanted_book: 1 }, trade: true, inSight: true, bearing: true });
     const entityUses = [...everyEntityUse, ...sold, ...bought].filter(entry => entry.tools.some(tool => data.hasItem(tool)) && Object.keys(entry.gives).every(item => data.hasItem(item)));
     const placedWith = Object.fromEntries(grown.map(crop => [crop.block, crop.seed]));
     const growsOn = Object.fromEntries(grown.filter(crop => crop.ground.length > 0).map(crop => [crop.block, crop.ground]));
@@ -377,3 +381,6 @@ export function sturdyTools(tools: readonly string[]): readonly string[] {
     const sturdy = tools.filter(tool => !/^(wooden|golden)_/.test(tool));
     return sturdy.length > 0 ? sturdy : tools;
 }
+
+/** Is this item offered by a villager with enchantments of its own choosing (an enchanted book): one bearing given ones is asked for as such. */
+export const soldBearing = (item: string, know: Knowledge): boolean => know.entityUses.some(entry => entry.bearing === true && (entry.gives[item] ?? 0) > 0);

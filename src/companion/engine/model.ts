@@ -111,7 +111,8 @@ export type Target = 'self' | { readonly pos: Pos } | { readonly player: string 
 
 export type Atom =
     /** Hold `count` items among `items`; several names when any variant will do (any log). */
-    | { readonly kind: 'has'; readonly items: readonly string[]; readonly count: number }
+    /** `bearing`: only items bearing these enchantments count (a book of mending for an anvil), and only a trade that offers one makes one. */
+    | { readonly kind: 'has'; readonly items: readonly string[]; readonly count: number; readonly bearing?: readonly string[] }
     /** The cell holds one of these blocks; "air" means it is empty. */
     | { readonly kind: 'block'; readonly at: Pos; readonly blocks: readonly string[] }
     /** A crafting table or a furnace stands close enough to be used. */
@@ -216,7 +217,7 @@ export type Action =
      */
     | { readonly op: 'use'; readonly use: number; readonly at: Pos | null }
     /** Brick 7, use an item on creatures, until `count` more of `item` is held. `use` is a line of the knowledge table. */
-    | { readonly op: 'useOnEntity'; readonly use: number; readonly item: string; readonly count: number }
+    | { readonly op: 'useOnEntity'; readonly use: number; readonly item: string; readonly count: number; readonly bearing?: readonly string[] }
     /** Brick 9, use what is in hand: eat. */
     | { readonly op: 'consume'; readonly item: string; readonly times: number }
     | { readonly op: 'surface' }
@@ -311,6 +312,8 @@ export interface EntityUse {
     readonly trade?: true;
     /** Only done with one in sight (a cleric to buy from): nobody sets off to look for a village for what can be had some other way. */
     readonly inSight?: true;
+    /** What the offer bears is the villager's (the enchantment of a librarian's book): only made for named enchantments, which the gesture looks for among the offers. */
+    readonly bearing?: true;
 }
 
 export interface Knowledge {

@@ -577,7 +577,20 @@ export class FakeGame implements Skills, WorldView {
     villagerPrice: Record<string, number> = { wheat: 20 };
     /** What the villagers in sight sell, by their trade: the emeralds, and how many come of one trade. */
     villagerSells: Record<string, Record<string, readonly [number, number]>> = {};
-    trade(kind: string, give: ItemName, get: ItemName, count: number) {
+    /** The enchanted books the villagers in sight offer, by their trade: what each bears, and its price in emeralds (and a book). */
+    villagerBooks: Record<string, { bearing: string[]; price: number }[]> = {};
+    trade(kind: string, give: ItemName, get: ItemName, count: number, bearing: readonly string[] = []) {
+        if (bearing.length > 0) {
+            const book = this.villagerBooks[kind]?.find(offer => bearing.every(name => offer.bearing.includes(name)));
+            const short = book && (this.inv[give] ?? 0) < book.price;
+            return this.attempt(`trade ${give} for ${get} bearing ${bearing.join('+')} with ${kind}`, () => {
+                if (!this.mobs.has(kind) || !book || short || !this.inv.book) return;
+                this.add(give, -book.price);
+                this.add('book', -1);
+                this.add(get, 1);
+                this.gearList.push({ item: get, enchantments: [...book.bearing], wear: 0 });
+            }).then(outcome => (!this.mobs.has(kind) || outcome.interrupted ? outcome : !book ? { ...outcome, code: 'not_sold' as const } : short ? { ...outcome, asked: book.price } : outcome));
+        }
         const offer = this.villagerSells[kind]?.[get];
         return this.attempt(`trade ${give} for ${get} with ${kind}`, () => {
             if (!this.mobs.has(kind)) return;

@@ -219,15 +219,18 @@ export async function useOnEntity(bot: CompanionBot, tool: ItemName, kind: MobNa
 
 /**
  * Pay villagers of a kind (`villager`, or a trade: `cleric`) `give` for `get`, one after the other (the nearest first), until `count`
- * more of `get` is held. Each has its own offers: one that has none of this kind is left, and the next is tried. When none of them
- * had the offer at all, the engine is told (`not_sold`): it gets the thing some other way, or tells the player.
+ * more of `get` is held; with `bearing`, only for an item bearing these enchantments (a librarian's book of mending). Each has its
+ * own offers: one that has none of this kind is left, and the next is tried. When none of them had the offer at all, the engine is
+ * told (`not_sold`): it gets the thing some other way, or tells the player. When one had it at more than the bags hold, the
+ * cheapest such price is told (`asked`): the engine gathers that much first.
  */
-export async function trade(bot: CompanionBot, kind: MobName, give: ItemName, get: ItemName, count: number): Promise<'not_sold' | void> {
+export async function trade(bot: CompanionBot, kind: MobName, give: ItemName, get: ItemName, count: number, bearing: readonly string[] = []): Promise<{ code?: 'not_sold'; asked?: number }> {
     const start = held(bot, get);
     const tried = new Set<number>();
     const why: string[] = [];
     // Whether some villager had the offer, or could not be asked: only when all were asked and none had it is it not sold here.
     let offered = false;
+    let asked: number | undefined;
     while (held(bot, get) - start < count && !bot.interrupt_code) {
         const target = nearestMob(bot, [kind], HUNT_RANGE, tried);
         if (!target) break;
@@ -238,13 +241,16 @@ export async function trade(bot: CompanionBot, kind: MobName, give: ItemName, ge
             why.push('one out of reach');
             continue;
         }
-        const paid = await bricks.trade(bot, target, give, get, count - (held(bot, get) - start));
+        const paid = await bricks.trade(bot, target, give, get, count - (held(bot, get) - start), bearing);
         if (paid.ok || paid.why !== 'no_offer') offered = true;
-        if (!paid.ok) why.push(`${paid.why} ${paid.detail}`.trim());
+        if (!paid.ok && paid.why === 'too_low') asked = Math.min(asked ?? Infinity, Number(paid.detail));
+        if (!paid.ok) why.push(paid.why === 'too_low' ? `${paid.detail} ${give} asked` : `${paid.why} ${paid.detail}`.trim());
     }
     const got = held(bot, get) - start;
     skills.log(bot, `Traded ${give} with ${tried.size} ${kind}, got ${got} ${get}${got > 0 ? '' : ` (${tried.size === 0 ? 'none in sight' : why.join('; ')})`}.`);
-    if (got === 0 && tried.size > 0 && !offered && !bot.interrupt_code) return 'not_sold';
+    if (got > 0 || bot.interrupt_code) return {};
+    if (asked !== undefined && Number.isFinite(asked)) return { asked };
+    return tried.size > 0 && !offered ? { code: 'not_sold' } : {};
 }
 
 /** Eat or drink one of an item, wherever it is kept. */

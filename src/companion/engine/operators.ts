@@ -6,7 +6,7 @@ import { cropSeenAs, kindOf } from '../crops.ts';
 import { scarceKind, whyBeyond } from '../scarce.ts';
 import { menaceOf } from '../threats.ts';
 import { own } from '../types.ts';
-import { ENCHANTING, END_ARRIVAL, END_PORTAL, indexOf, shelvesFor, sturdyTools, topOffer } from './knowledge.ts';
+import { ENCHANTING, END_ARRIVAL, END_PORTAL, indexOf, shelvesFor, soldBearing, sturdyTools, topOffer } from './knowledge.ts';
 import {
     type Action,
     AIR,
@@ -982,15 +982,28 @@ const use: Operator<Of<'use'>> = {
 /** How many times a use is made for `count` of `item`: an offer may give several at once (six loaves for an emerald). */
 const usesFor = (entry: EntityUse, item: string, count: number) => Math.ceil(count / Math.max(1, entry.gives[item] ?? 1));
 
+/** The ledger's entry for what a villager asked for one trade, when it was more than the bags held: the plan pays that much. */
+export const tradeAsked = (use: number) => `trade:${use}:asked`;
+
+/** What one trade takes: the usual price, or what the villager asked when the bags fell short of it. */
+function priceOf(use: number, s: State, know: Knowledge): Record<string, number> {
+    const entry = know.entityUses[use]!;
+    const asked = s.ledger[tradeAsked(use)];
+    const paid = Object.keys(entry.takes)[0];
+    return asked === undefined || paid === undefined ? { ...entry.takes } : { ...entry.takes, [paid]: Math.max(asked, entry.takes[paid] ?? 0) };
+}
+
 const useOnEntity: Operator<Of<'useOnEntity'>> = {
     propose(need, s, know) {
         if (need.kind !== 'has') return [];
         const gap = missing(need, s);
+        const bearing = need.bearing ?? [];
         return know.entityUses.flatMap((entry, index) =>
-            // A trade no villager in sight would make (see the engine's work) is not proposed again in this task.
-            s.unsold?.includes(index) || (entry.inSight && s.visible[entry.on] === undefined)
+            // A trade no villager in sight would make (see the engine's work) is not proposed again in this task. An offer
+            // whose enchantment is the villager's is only for enchantments named.
+            s.unsold?.includes(index) || (entry.inSight && s.visible[entry.on] === undefined) || (entry.bearing === true) !== bearing.length > 0
                 ? []
-                : need.items.filter(item => (entry.gives[item] ?? 0) > 0).map(item => ({ op: 'useOnEntity' as const, use: index, item, count: gap })),
+                : need.items.filter(item => (entry.gives[item] ?? 0) > 0).map(item => ({ op: 'useOnEntity' as const, use: index, item, count: gap, ...(bearing.length > 0 ? { bearing } : {}) })),
         );
     },
     needs(action, s, know) {
@@ -1000,14 +1013,15 @@ const useOnEntity: Operator<Of<'useOnEntity'>> = {
         const requires: Condition[] = !usedUp && held(s, entry.tools) === 0 ? [has(entry.tools, 1)] : [];
         requires.push({ kind: 'sees', what: [entry.on] });
         const times = usesFor(entry, action.item, action.count);
-        return { requires, consumes: Object.fromEntries(Object.entries(entry.takes).map(([item, n]) => [item, n * times])) };
+        return { requires, consumes: Object.fromEntries(Object.entries(priceOf(action.use, s, know)).map(([item, n]) => [item, n * times])) };
     },
     // Buying spends emeralds the player may have been keeping: what the bags make at once (bread from the wheat carried) comes first.
     cost: (action, _s, know) => (know.entityUses[action.use]?.inSight ? 4 : 1.5),
     apply(action, s, know) {
         const entry = know.entityUses[action.use]!;
         const times = usesFor(entry, action.item, action.count);
-        for (const [item, n] of Object.entries(entry.takes)) add(s, item, -n * times);
+        for (const [item, n] of Object.entries(priceOf(action.use, s, know))) add(s, item, -n * times);
+        delete s.ledger[tradeAsked(action.use)];
         add(s, action.item, times * (entry.gives[action.item] ?? 1));
     },
     merge: (a, b) => (a.use === b.use && a.item === b.item ? { ...a, count: a.count + b.count } : null),
@@ -1238,11 +1252,13 @@ export const ANVIL_ASKED = 'anvil:asked';
  */
 const anvil: Operator<Of<'anvil'>> = {
     propose: need => (need.kind === 'combined' && need.with !== GRINDSTONE ? [{ op: 'anvil' as const, key: need.key, item: need.item, with: need.with, ...(need.enchantments ? { enchantments: need.enchantments } : {}) }] : []),
-    needs(action, s) {
+    needs(action, s, know) {
         const same = action.with === action.item;
+        // What bears the enchantments asked for (a book of mending) is one that bears them, not any: asked for as such.
+        const bearing = action.enchantments && action.enchantments.length > 0 && soldBearing(action.with, know) ? action.enchantments : undefined;
         return {
-            requires: [has([action.item], same ? 2 : 1), { kind: 'level', min: Math.max(1, s.ledger[ANVIL_ASKED] ?? 0) }, { kind: 'station', block: ANVIL }],
-            consumes: { [action.with]: 1 },
+            requires: [...(bearing ? [{ kind: 'has' as const, items: [action.with], count: 1, bearing }] : []), has([action.item], same ? 2 : 1), { kind: 'level', min: Math.max(1, s.ledger[ANVIL_ASKED] ?? 0) }, { kind: 'station', block: ANVIL }],
+            consumes: bearing ? {} : { [action.with]: 1 },
         };
     },
     cost: () => 2,

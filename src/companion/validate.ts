@@ -499,7 +499,7 @@ function resolveEnchant(request: Extract<TaskRequest, { type: 'enchant' }>, cont
             const combine = `{"type":"combine","item":"${item}","with":"${BOOK}","enchantments":["${name}"]}`;
             return book
                 ? `${name} is never offered by an enchanting table, but I carry an enchanted book of it: send ${combine} instead, which puts it on ${item} at an anvil.`
-                : `${name} is never offered by an enchanting table: it comes on an enchanted book, from trading with villagers, fishing or the chests of structures, none of which I do. Send no task. Tell the player so: once they give me a book of ${name}, I put it on ${item} with an anvil (${combine}).`;
+                : `${name} is never offered by an enchanting table: it comes on an enchanted book, which a librarian villager may sell. Send ${combine} instead: it buys the book from a librarian in sight that offers it, and puts it on ${item} at an anvil.`;
         }
         const known = everyone.some(entry => entry.name === name) || know.enchantments[name] !== undefined;
         return `${known ? `${name} does not go on ${item}` : `"${name}" is not an enchantment`}. What a table may give ${item}: ${fits.join(', ')}. Use those names in "enchantments", or [] for none in particular.`;
@@ -553,9 +553,12 @@ function resolveCombine(request: Extract<TaskRequest, { type: 'combine' }>, cont
         }
         const books = gear.filter(piece => piece.item === BOOK);
         const bearing = books.filter(book => want.every(name => book.enchantments.includes(name)));
-        if (bearing.length === 0) {
+        // None carried: a librarian in sight may sell one (the dry run below says whether one is there, and the means to pay).
+        const bought = want.length > 0 && bearing.length === 0 && dryRun({ kind: 'combined', key: 'validate', item, with: other, enchantments: want }, world, data, false, context.containers, context.places).result.ok;
+        if (bearing.length === 0 && !bought) {
             const held = books.map(book => book.enchantments.join(' and ')).filter(Boolean);
-            return `I carry no enchanted book${want.length > 0 ? ` of ${want.join(' and ')}` : ''}${held.length > 0 ? `; the ones I carry bear ${held.join(', ')}` : ''}. Send no task: tell the player, and ask them to give me one, or name one I carry.`;
+            const librarian = want.length > 0 ? ' A librarian villager may sell one: I see none here that I could buy it from.' : '';
+            return `I carry no enchanted book${want.length > 0 ? ` of ${want.join(' and ')}` : ''}${held.length > 0 ? `; the ones I carry bear ${held.join(', ')}` : ''}.${librarian} Send no task: tell the player, and ask them to give me one, or name one I carry.`;
         }
     } else if (other !== item && !materials.includes(other)) {
         return `${other} does not go with ${item} at an anvil. What may: ${ways}.`;

@@ -2,6 +2,7 @@
 import type { Entity } from 'prismarine-entity';
 import type { Vec3 } from 'vec3';
 import { refusals } from './hands.ts';
+import { enchantmentsOf } from './items.ts';
 import { type BrickBot, type Done, done, failed, REACH, sleep } from './types.ts';
 
 const tooFar = (bot: BrickBot, entity: Entity) => bot.entity.position.distanceTo(entity.position) > REACH;
@@ -55,24 +56,37 @@ export async function useOnEntity(bot: BrickBot, item: string | null, entity: En
 /**
  * Brick 19: trade with a villager, its offers read at the time (what a villager buys or sells is its own: a farmer buys wheat, a
  * cleric sells ender pearls, and the price is the villager's). `give` is paid for `get`, as many times as the bags and the villager
- * allow until `count` more of `get` are held (an offer may give several at once: six loaves of bread for an emerald). A trade that
- * cannot be made is a failure that says why.
+ * allow until `count` more of `get` are held (an offer may give several at once: six loaves of bread for an emerald). What the offer
+ * asks besides (a librarian's book) is paid too. With `bearing`, only an offer whose item bears these enchantments will do (a
+ * book of mending). A trade that cannot be made is a failure that says why: `too_low` with the price of one trade as its detail
+ * when the bags hold less of `give` than that.
  */
-export async function trade(bot: BrickBot, villager: Entity, give: string, get: string, count: number): Promise<Done> {
+export async function trade(bot: BrickBot, villager: Entity, give: string, get: string, count: number, bearing: readonly string[] = []): Promise<Done> {
     if (gone(bot, villager)) return failed('no_target');
     if (tooFar(bot, villager)) return failed('out_of_reach');
     let window: Awaited<ReturnType<BrickBot['openVillager']>> | undefined;
     try {
         await bot.lookAt(villager.position.offset(0, villager.height * 0.6, 0), true);
         window = await bot.openVillager(villager);
-        const index = window.trades.findIndex(offer => offer.inputItem1.name === give && offer.outputItem.name === get && !offer.hasItem2);
+        const named = (stack: Parameters<typeof enchantmentsOf>[1]) => enchantmentsOf(bot.registry, stack);
+        const kind = window.trades.filter(offer => offer.inputItem1.name === give && offer.outputItem.name === get);
+        const index = window.trades.findIndex(offer => kind.includes(offer) && bearing.every(name => named(offer.outputItem).some(on => on.name === name)));
         const offer = window.trades[index];
-        if (!offer) return failed('no_offer', `${give} for ${get}`);
+        if (!offer) {
+            // What it has of the kind instead (the books it offers), for the player to hear.
+            const instead = bearing.length > 0 ? kind.map(other => named(other.outputItem).map(on => `${on.name} ${on.level}`).join(' and ')).filter(Boolean) : [];
+            return failed('no_offer', `${give} for ${get}${bearing.length > 0 ? ` bearing ${bearing.join(' and ')}` : ''}${instead.length > 0 ? ` (it offers ${instead.join('; ')})` : ''}`);
+        }
         const left = (offer.maximumNbTradeUses ?? 0) - (offer.nbTradeUses ?? 0);
         if (offer.tradeDisabled || left <= 0) return failed('no_offer', `${give} for ${get}: sold out`);
-        const afford = Math.floor(bot.inventory.count(offer.inputItem1.type, null) / Math.max(1, offer.realPrice ?? offer.inputItem1.count));
+        const price = Math.max(1, offer.realPrice ?? offer.inputItem1.count);
+        const second = offer.hasItem2 && offer.inputItem2 ? offer.inputItem2 : null;
+        const afford = Math.min(
+            Math.floor(bot.inventory.count(offer.inputItem1.type, null) / price),
+            second ? Math.floor(bot.inventory.count(second.type, null) / Math.max(1, second.count)) : Infinity,
+        );
         const made = Math.min(Math.ceil(count / Math.max(1, offer.outputItem.count)), left, afford);
-        if (made <= 0) return failed('no_item', give);
+        if (made <= 0) return second && bot.inventory.count(second.type, null) < second.count ? failed('no_item', second.name) : failed('too_low', String(price));
         await bot.trade(window, index, made);
         return done;
     } catch (err) {

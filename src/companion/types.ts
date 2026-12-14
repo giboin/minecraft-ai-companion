@@ -429,7 +429,7 @@ export interface SkillOutcome {
     readonly code?: FailureCode;
     /** For a kill: how many died. */
     readonly killed?: number;
-    /** For an enchanting or an anvil: the level asked for, when it was more than was held. */
+    /** For an enchanting or an anvil: the level asked for, when it was more than was held. For a trade: what one trade asked of what is paid. */
     readonly asked?: number;
     /** For an anvil: the work was done. */
     readonly worked?: boolean;
@@ -480,7 +480,7 @@ export interface Skills {
     /** Use an item on creatures of a kind until `count` more of `item` is held. */
     useOnEntity(tool: ItemName, kind: MobName, item: ItemName, count: number): Promise<SkillOutcome>;
     /** Pay villagers `give` for `get`, each at its own offer, until `count` more of `get` is held. */
-    trade(kind: MobName, give: ItemName, get: ItemName, count: number): Promise<SkillOutcome>;
+    trade(kind: MobName, give: ItemName, get: ItemName, count: number, bearing?: readonly string[]): Promise<SkillOutcome>;
     /**
      * Enchant one item of a kind, not enchanted yet, at the enchanting table nearby: among the offers that the levels held and
      * `spend` pay for (those of `level` at least, when there are), the one that shows the first enchantment of `want` it can,

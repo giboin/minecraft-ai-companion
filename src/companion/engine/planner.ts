@@ -18,7 +18,7 @@ const MAX_ROUNDS = 16;
 function pursuit(atom: Atom): string {
     switch (atom.kind) {
         case 'has':
-            return `has:${atom.items.join('|')}`;
+            return `has:${atom.items.join('|')}${atom.bearing ? `@${atom.bearing.join('+')}` : ''}`;
         case 'block':
             return `block:${atom.at.x},${atom.at.y},${atom.at.z}:${atom.blocks.join('|')}`;
         case 'support':
@@ -45,7 +45,9 @@ const prerequisites = (action: Action, s: State, know: Knowledge): Condition[] =
  * sought as they make: cooking meat to have more to eat leaves as much to eat as before.
  */
 function proposalsFor(c: Atom, s: State, know: Knowledge): Action[] {
-    const proposals = allOperators().flatMap(operator => operator.propose(c, s, know));
+    const all = allOperators().flatMap(operator => operator.propose(c, s, know));
+    // What has to bear given enchantments comes only from a way that looks for them: any other gives an item bearing who knows what.
+    const proposals = c.kind === 'has' && c.bearing ? all.filter(action => 'bearing' in action && action.bearing !== undefined) : all;
     if (c.kind !== 'has') return proposals;
     return proposals.filter(action => {
         const consumes = operatorOf(action).needs(action, s, know).consumes;

@@ -39,7 +39,7 @@ import type {
 } from '../types.ts';
 import { ENCHANTING, END_PORTAL, indexOf, knowledgeOf, shelvesFor } from './knowledge.ts';
 import { type Action, AIR, all, type Atom, type Wish, atoms, type Condition, count, dist, enchantedHeld, has, held, holds, key, type Knowledge, neighbours, type Pos, type State, unmet } from './model.ts';
-import { ANVIL_ASKED, ENCHANT_ASKED, operatorOf } from './operators.ts';
+import { ANVIL_ASKED, ENCHANT_ASKED, operatorOf, tradeAsked } from './operators.ts';
 import { FREE_SLOTS, spareJunk } from '../junk.ts';
 import { actionKey, describeAction, keepCourse, STAYS_PUT, searchFor as lookingFor, stepInfo, subjectOf, waterFirst, withoutChurn } from './actions.ts';
 import { FRAME_RANGE, perceive } from './perception.ts';
@@ -1845,7 +1845,12 @@ export class Engine {
             // None of the villagers in sight has the offer: another way to it is planned, or the player is told.
             if (outcome.code === 'not_sold' && first.op === 'useOnEntity') {
                 this.unsold.add(first.use);
-                notSold = { item: first.item, log: outcome.log };
+                notSold = { item: first.bearing ? `${first.item} of ${first.bearing.join(' and ')}` : first.item, log: outcome.log };
+                continue;
+            }
+            // A villager has it, at more than the bags hold: the plan pays that much, and gathers it first.
+            if (first.op === 'useOnEntity' && outcome.asked !== undefined && !outcome.code) {
+                this.ledger[tradeAsked(first.use)] = outcome.asked;
                 continue;
             }
             if (outcome.code) return blocked(outcome.code, subjectOf(first, options.subject, this.know), outcome.log);
@@ -2008,7 +2013,7 @@ export class Engine {
             case 'useOnEntity': {
                 const entry = this.know.entityUses[action.use];
                 if (!entry) return Promise.resolve({ interrupted: false, log: '' });
-                if (entry.trade) return skills.trade(entry.on, Object.keys(entry.takes)[0] ?? '', action.item, action.count);
+                if (entry.trade) return skills.trade(entry.on, Object.keys(entry.takes)[0] ?? '', action.item, action.count, action.bearing);
                 const tool = entry.tools.find(item => count(state, item) > 0) ?? entry.tools[0] ?? '';
                 return skills.useOnEntity(tool, entry.on, action.item, action.count);
             }

@@ -145,7 +145,7 @@ test('the enchantments asked for: named as the game names them, refused when no 
     const sword = ask(game, { item: 'iron_sword', enchantments: ['Sharpness II', 'fire aspect'] });
     assert.ok(sword.ok, errors(sword));
     if (sword.ok) assert.deepEqual(sword.tasks, [{ type: 'enchant', item: 'iron_sword', count: 1, enchantments: ['sharpness', 'fire_aspect'] }]);
-    assert.match(errors(ask(game, { item: 'iron_sword', enchantments: ['mending'] })), /never offered by an enchanting table/);
+    assert.match(errors(ask(game, { item: 'iron_sword', enchantments: ['mending'] })), /never offered by an enchanting table: it comes on an enchanted book, which a librarian villager may sell/);
     const bow = errors(ask(game, { item: 'bow', enchantments: ['sharpness'] }));
     assert.match(bow, /sharpness does not go on bow/);
     assert.match(bow, /power/);
@@ -334,6 +334,52 @@ test('mending, which no table offers, is put on from a book at an anvil', async 
     // A book the bot does not carry, or one that does not go on the item, is refused.
     assert.match(errors(combine(game, { item: 'diamond_pickaxe', with: 'enchanted_book', enchantments: ['unbreaking'] })), /no enchanted book of unbreaking/);
     assert.match(errors(combine(game, { item: 'diamond_pickaxe', with: 'enchanted_book', enchantments: ['sharpness'] })), /sharpness does not go on diamond_pickaxe/);
+});
+
+test('a book of mending none carries is bought from a librarian in sight, at the price it asks, and put on at the anvil', async () => {
+    const { game, executor, reports } = setup();
+    game.visible.add('anvil');
+    game.mobs.add('librarian');
+    game.inv = { diamond_pickaxe: 1, emerald: 40, book: 1, enchanted_book: 1, wheat: 100 };
+    game.gearList = [
+        { item: 'diamond_pickaxe', enchantments: [], wear: 0.2 },
+        { item: 'enchanted_book', enchantments: ['sharpness'], wear: 0 },
+    ];
+    game.villagerBooks = { librarian: [{ bearing: ['efficiency'], price: 8 }, { bearing: ['mending'], price: 45 }] };
+    game.villagerPrice = { wheat: 20 };
+    game.mobs.add('villager');
+    game.xp = pointsAt(5);
+    const turn = combine(game, { item: 'diamond_pickaxe', with: 'enchanted_book', enchantments: ['mending'] });
+    assert.ok(turn.ok, errors(turn));
+    if (!turn.ok) return;
+    await executor.submit('replace', turn.tasks);
+    await executor.settled();
+    assert.deepEqual(reports().map(report => report.outcome), ['done'], JSON.stringify(reports()));
+    // It asked 45 where 40 were carried: wheat was sold for the rest first.
+    assert.deepEqual(game.gearList.find(piece => piece.item === 'diamond_pickaxe')?.enchantments, ['mending']);
+    assert.equal(game.inv.emerald ?? 0, 40 + 5 - 45);
+    // The sharpness book stays: it was never the one meant.
+    assert.deepEqual(game.gearList.filter(piece => piece.item === 'enchanted_book').map(piece => piece.enchantments), [['sharpness']]);
+});
+
+test('a librarian without the book: the player is told what it offers instead, and no librarian at all is no promise', async () => {
+    const { game, executor, reports } = setup();
+    game.visible.add('anvil');
+    game.inv = { diamond_pickaxe: 1, emerald: 40, book: 1 };
+    game.gearList = [{ item: 'diamond_pickaxe', enchantments: [], wear: 0 }];
+    game.xp = pointsAt(5);
+    assert.match(errors(combine(game, { item: 'diamond_pickaxe', with: 'enchanted_book', enchantments: ['mending'] })), /A librarian villager may sell one: I see none here/);
+    game.mobs.add('librarian');
+    game.villagerBooks = { librarian: [{ bearing: ['efficiency'], price: 8 }] };
+    const turn = combine(game, { item: 'diamond_pickaxe', with: 'enchanted_book', enchantments: ['mending'] });
+    assert.ok(turn.ok, errors(turn));
+    if (!turn.ok) return;
+    await executor.submit('replace', turn.tasks);
+    await executor.settled();
+    const [report] = reports();
+    assert.equal(report?.outcome === 'blocked' && report.reason, 'not_sold');
+    assert.equal(report?.outcome === 'blocked' && report.subject, 'enchanted_book of mending');
+    assert.equal(game.inv.emerald, 40);
 });
 
 test('a worn tool is repaired with its material, once the anvil had the levels it asked for', async () => {

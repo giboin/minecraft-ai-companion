@@ -2,7 +2,7 @@
 // up: the cells they name, and the kinds of blocks and animals their items can come from.
 import { cropSeenAs, kindOf } from '../crops.ts';
 import { own, type Containers, type WorldView } from '../types.ts';
-import { ENCHANTING, END_PORTAL, indexOf, sturdyTools } from './knowledge.ts';
+import { ENCHANTING, END_PORTAL, indexOf, soldBearing, sturdyTools } from './knowledge.ts';
 import { menaceOf } from '../threats.ts';
 import { endPortalOf } from './spots.ts';
 import { AIR, type Atom, atoms, type Condition, dist, herdKey, key, type Knowledge, neighbours, type Pos, type State, type Stock } from './model.ts';
@@ -119,7 +119,7 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
         for (const use of know.entityUses) {
             if ((use.gives[item] ?? 0) === 0) continue;
             mobs.add(use.on);
-            queue.push(...use.tools);
+            queue.push(...use.tools, ...Object.keys(use.takes));
         }
         // A block brought down onto something (the dragon egg onto a torch): it is looked for, what it falls onto carried.
         const onto = know.toppled[item];
@@ -189,6 +189,12 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
     // What is worn is owned too: armor put on as soon as it is made must not be made again.
     const inventory: Record<string, number> = { ...world.inventory() };
     for (const [item, n] of Object.entries(world.worn())) inventory[item] = (inventory[item] ?? 0) + n;
+    // Put on an item at an anvil, enchantments named come on what bears them (a book of mending): only such ones count.
+    for (const atom of all) {
+        if (atom.kind !== 'combined' || !atom.enchantments?.length || !soldBearing(atom.with, know)) continue;
+        const wanted = atom.enchantments;
+        inventory[atom.with] = (world.gear?.() ?? []).filter(piece => piece.item === atom.with && wanted.every(name => piece.enchantments.includes(name))).length;
+    }
 
     const cells: Record<string, string> = {};
     // A cell is what its goal names if it holds that, else rock or nothing: grass and water count as nothing.
