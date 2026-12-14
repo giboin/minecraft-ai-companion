@@ -2071,6 +2071,8 @@ export class Engine {
                     return outcome;
                 });
             }
+            case 'brew':
+                return skills.brew(action.from, action.steps, action.count);
             case 'grind':
                 this.grinding = true;
                 return skills.grind(action.at, action.level).finally(() => {

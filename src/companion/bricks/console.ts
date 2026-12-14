@@ -1,6 +1,6 @@
 // Calling a brick by hand, from the chat: `!brick break 10 64 -3`. For trying bricks out one
 // by one in the game; nothing else goes through here.
-import { activateBlock, breakBlock, placeBlock, useOnBlock } from './blocks.ts';
+import { activateBlock, breakBlock, brew, placeBlock, useOnBlock } from './blocks.ts';
 import { attack, trade, useOnEntity } from './entities.ts';
 import { hold, moveItems, pickUp, toss, transform, useItem, type Wear } from './items.ts';
 import { lightOf } from './light.ts';
@@ -12,7 +12,7 @@ import type { BrickBot, Cell, Done } from './types.ts';
 export const BRICK_USAGE =
     'goto x y z [within] | away distance | row x z | break x y z | place item x y z | use item x y z | activate x y z | attack kind | ' +
     'useon item|hand kind | trade give get [count] | hold item [where] | eat | press [ms] | craft item [times] [x y z] | put item count x y z [slot] | ' +
-    'take item count x y z [slot] | toss item [count] | pickup | wait ms | look | light x y z | block x y z | creatures kind [range] | say text | write x y z text';
+    'take item count x y z [slot] | brew bottles count ingredient x y z | toss item [count] | pickup | wait ms | look | light x y z | block x y z | creatures kind [range] | say text | write x y z text';
 
 const report = (result: Done): string => (result.ok ? 'ok' : `failed (${result.why})${result.detail ? `: ${result.detail}` : ''}`);
 
@@ -80,6 +80,10 @@ export async function runBrick(bot: BrickBot, words: readonly string[]): Promise
             if (!args[0] || !at) return missing;
             const slot = args[5] === 'input' || args[5] === 'fuel' || args[5] === 'output' ? args[5] : undefined;
             return report(await moveItems(bot, at, [{ item: args[0], count: number(1, 1), way: name === 'put' ? 'in' : 'out', ...(slot ? { slot } : {}) }]));
+        }
+        case 'brew': {
+            const at = cell(3);
+            return args[0] && args[2] && at ? report(await brew(bot, at, args[0], number(1, 3), args[2])) : missing;
         }
         case 'toss':
             return args[0] ? report(await toss(bot, args[0], number(1, 1))) : missing;

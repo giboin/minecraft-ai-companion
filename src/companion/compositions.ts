@@ -35,7 +35,8 @@ export { LYING_RANGE, droppedItem, gather, lyingAround } from './compositions/ga
 export { slay } from './compositions/slay.ts';
 export { enchant, libraryNearby, shelvesRound, tableNearby } from './compositions/enchant.ts';
 export { anvil, grindstone } from './compositions/anvil.ts';
+export { brew } from './compositions/brew.ts';
 export { grind } from './compositions/grind.ts';
 export { canShoot } from './compositions/archery.ts';
-export { drinkFireResistance, fireResistance } from './compositions/potion.ts';
+export { drinkFireResistance, fireResistance, watchDives } from './compositions/potion.ts';
 export { dimensionOf } from './compositions/shared.ts';

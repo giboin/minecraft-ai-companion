@@ -3,7 +3,7 @@ import type { Block } from 'prismarine-block';
 import { Vec3 } from 'vec3';
 import type { Facing } from '../room.ts';
 import { yawToFace } from './orientation.ts';
-import { enchantmentsOf, isEnchanted, wearOf } from './items.ts';
+import { enchantmentsOf, isEnchanted, kindOf, wearOf } from './items.ts';
 import { pouredOwn } from './rules.ts';
 import { type BrickBot, type Cell, type Done, done, failed, REACH, sleep } from './types.ts';
 
@@ -109,9 +109,20 @@ function withinReach(bot: BrickBot, cell: Cell): boolean {
     return bot.entity.position.offset(0, bot.entity.height, 0).distanceTo(vec(cell).offset(0.5, 0.5, 0.5)) <= REACH + 1;
 }
 
+/** How many of a kind are carried, stack by stack (a bucket or a bottle does not stack): a water bottle by what it holds. */
 function buckets(bot: BrickBot, item: string): number {
-    return bot.inventory.items().filter(stack => stack.name === item).length + (bot.inventory.slots[45]?.name === item ? 1 : 0);
+    const offHand = bot.inventory.slots[45];
+    return bot.inventory.items().filter(stack => kindOf(stack) === item).length + (offHand && kindOf(offHand) === item ? 1 : 0);
 }
+
+/**
+ * What is filled from a liquid where the look meets it, and what it becomes: a bucket from a source only, a glass bottle from
+ * any water. Used as an item, not on the block's face: a bottle clicked on water as on a block filled nothing.
+ */
+const FILLED: Readonly<Record<string, Readonly<Record<string, { readonly into: string; readonly source: boolean }>>>> = {
+    bucket: { water: { into: 'water_bucket', source: true }, lava: { into: 'lava_bucket', source: true } },
+    glass_bottle: { water: { into: 'water_bottle', source: false } },
+};
 
 function carried(bot: BrickBot, item: string) {
     return bot.inventory.items().find(stack => stack.name === item) ?? (bot.inventory.slots[45]?.name === item ? bot.inventory.slots[45] : null);
@@ -231,9 +242,11 @@ export async function useOnBlock(bot: BrickBot, item: string, cell: Cell, face: 
     if (!block) return failed('no_target');
     if (!withinReach(bot, cell)) return failed('out_of_reach');
     // Only a source fills a bucket: running water or lava is clicked in vain.
-    const filling = item === 'bucket' ? (['water', 'lava'] as const).find(liquid => block.name === liquid) : undefined;
-    if (item === 'bucket' && (!filling || !isSource(block, filling))) return failed('refused', `${block.name} at ${cell.x},${cell.y},${cell.z} is not a source to fill a bucket from`);
-    const filledBefore = filling ? buckets(bot, `${filling}_bucket`) : 0;
+    const fills = FILLED[item];
+    const filling = fills?.[block.name] ? block.name : undefined;
+    const filled = filling ? fills![filling]! : undefined;
+    if (fills && (!filled || (filled.source && !isSource(block, filling!)))) return failed('refused', `${block.name} at ${cell.x},${cell.y},${cell.z} is not ${filled ? 'a source ' : ''}to fill a ${item.replaceAll('_', ' ')} from`);
+    const filledBefore = filled ? buckets(bot, filled.into) : 0;
     try {
         await bot.equip(stack, 'hand');
         if (filling) {
@@ -243,12 +256,12 @@ export async function useOnBlock(bot: BrickBot, item: string, cell: Cell, face: 
         } else {
             await bot.lookAt(block.position.offset(0.5 + face.x * 0.5, 0.5 + face.y * 0.5, 0.5 + face.z * 0.5), true);
         }
-        // A bucket is emptied or filled where the bot looks; anything else is applied to the block's face.
-        if (item.endsWith('bucket')) {
+        // A bucket is emptied or filled where the bot looks, a bottle filled; anything else is applied to the block's face.
+        if (item.endsWith('bucket') || filled) {
             // Emptied where the look lands: on the block in front of a hole at the bottom of it, a
             // block higher, water then runs over the field. Not emptied at all rather than there.
             const into = block.position.plus(face);
-            if (item !== 'bucket' && !(await aimInto(bot, into))) {
+            if (!filled && !(await aimInto(bot, into))) {
                 const why = `no face around ${into.x},${into.y},${into.z} in sight to empty it against`;
                 console.log(`[brick] ${item} not emptied: ${why}`);
                 return failed('hidden', why);
@@ -271,11 +284,11 @@ export async function useOnBlock(bot: BrickBot, item: string, cell: Cell, face: 
                 if (liquid === 'water') pouredOwn(bot, into);
             }
             // A bucket filled is one more in the bags; none means the click met something else.
-            if (filling) {
+            if (filling && filled) {
                 await sleep(250);
-                if (buckets(bot, `${filling}_bucket`) <= filledBefore) {
+                if (buckets(bot, filled.into) <= filledBefore) {
                     const seen = sightOf(bot, filling);
-                    return failed('hidden', `no ${filling}_bucket after clicking the ${filling} at ${cell.x},${cell.y},${cell.z} (the look met ${seen ? `${seen.name} at ${seen.position.x},${seen.position.y},${seen.position.z}` : 'nothing'}, standing at ${bot.entity.position.floored().toString()})`);
+                    return failed('hidden', `no ${filled.into} after clicking the ${filling} at ${cell.x},${cell.y},${cell.z} (the look met ${seen ? `${seen.name} at ${seen.position.x},${seen.position.y},${seen.position.z}` : 'nothing'}, standing at ${bot.entity.position.floored().toString()})`);
                 }
             }
         } else {
@@ -476,6 +489,87 @@ export async function combine(bot: BrickBot, cell: Cell, first: Pick, second?: P
     } finally {
         bot._client.removeListener('craft_progress_bar', onProperty);
         // What is left on the anvil (a second item that was not taken, the rest of a stack of material) comes back as it closes.
+        if (window) bot.closeWindow(window);
+    }
+}
+
+/** The slots of a brewing stand's window: three bottles, the ingredient over them, the fuel. */
+const STAND = { bottles: [0, 1, 2], ingredient: 3, fuel: 4 } as const;
+/** A brewing takes twenty seconds: what is waited for at most, a little more. */
+const BREW_MS = 25_000;
+/** The stand starts brewing as soon as it can: when its brew time has not started by then, nothing comes of the two. */
+const BREW_START_MS = 2500;
+const STAND_FUEL = 'blaze_powder';
+
+/**
+ * Brick 5 continued, at a brewing stand within reach: put up to `count` bottles of `bottles` in it, one `ingredient` over them,
+ * a blaze powder in when it has no fuel, and take the bottles back once brewed (twenty seconds). What the stand held in its
+ * bottle and ingredient slots comes back to the bags first. Fails with `no_item` when the bags lack the bottles, the
+ * ingredient or the fuel the stand wants, `no_offer` when nothing brews of the two.
+ */
+export async function brew(bot: BrickBot, cell: Cell, bottles: string, count: number, ingredient: string): Promise<Done> {
+    const block = bot.blockAt(vec(cell));
+    if (block?.name !== 'brewing_stand') return failed('no_target');
+    if (!withinReach(bot, cell)) return failed('out_of_reach');
+    let window: Awaited<ReturnType<BrickBot['openBlock']>> | undefined;
+    // The stand tells its brew time (property 0, counting down from 400 ticks) and its fuel (property 1, brewings left).
+    // Read by window: the game sends them as the window opens, before the window is known here. Missed, a stand that still
+    // had fuel was given a powder, which stayed in its slot.
+    const brewingOf = new Map<number, number>();
+    const fuelOf = new Map<number, number>();
+    const onProperty = (packet: { windowId: number; property: number; value: number }) => {
+        if (packet.property === 0) brewingOf.set(packet.windowId, packet.value);
+        if (packet.property === 1) fuelOf.set(packet.windowId, packet.value);
+    };
+    bot._client.on('craft_progress_bar', onProperty);
+    try {
+        await bot.lookAt(vec(cell).offset(0.5, 0.5, 0.5), true);
+        window = await bot.openBlock(block);
+        const open = window;
+        const brewing = () => brewingOf.get(open.id) ?? 0;
+        const mine = (kind: string) => open.items().filter(stack => kindOf(stack) === kind);
+        // One of a stack put in a slot: picked up, one let go with the other button, the rest put back.
+        const putOne = async (kind: string, slot: number): Promise<boolean> => {
+            const stack = mine(kind)[0];
+            if (!stack) return false;
+            await bot.clickWindow(stack.slot, 0, 0);
+            await bot.clickWindow(slot, 1, 0);
+            await bot.clickWindow(stack.slot, 0, 0);
+            return true;
+        };
+        // What does not belong there goes back to the bags: someone else's leftovers, an ingredient not used up.
+        for (const slot of [...STAND.bottles, STAND.ingredient]) {
+            const there = open.slots[slot];
+            if (there && !(STAND.bottles.includes(slot as 0) && kindOf(there) === bottles)) await bot.clickWindow(slot, 0, 1);
+        }
+        // Fuel: a stand with none says so as it opens; a powder in its slot is burnt as soon as the fuel runs out.
+        await sleep(OFFERS_STILL_MS);
+        if (!open.slots[STAND.fuel] && (fuelOf.get(open.id) ?? 0) === 0 && !(await putOne(STAND_FUEL, STAND.fuel))) return failed('no_item', STAND_FUEL);
+        let put = STAND.bottles.filter(slot => open.slots[slot] && kindOf(open.slots[slot]!) === bottles).length;
+        for (const slot of STAND.bottles) {
+            if (put >= count || open.slots[slot]) continue;
+            const stack = mine(bottles)[0];
+            if (!stack) break;
+            await bot.moveSlotItem(stack.slot, slot);
+            put++;
+        }
+        if (put === 0) return failed('no_item', bottles);
+        if (!(await putOne(ingredient, STAND.ingredient))) return failed('no_item', ingredient);
+        // The brew time comes once both are in; then the ingredient is used up when the bottles are done.
+        const started = Date.now();
+        for (const until = started + BREW_MS; Date.now() < until && open.slots[STAND.ingredient]; ) {
+            if (brewing() === 0 && Date.now() - started > BREW_START_MS) return failed('no_offer', `${bottles} with ${ingredient}`);
+            await sleep(OFFERS_POLL_MS * 4);
+        }
+        if (open.slots[STAND.ingredient]) return failed('refused', `still brewing ${bottles} with ${ingredient}`);
+        // The bottles changed a moment before or after the ingredient went: they are taken once they have.
+        await sleep(OFFERS_STILL_MS);
+        for (const slot of STAND.bottles) if (open.slots[slot]) await bot.clickWindow(slot, 0, 1);
+        return done;
+    } catch (err) {
+        return failed('refused', err instanceof Error ? err.message : String(err));
+    } finally {
+        bot._client.removeListener('craft_progress_bar', onProperty);
         if (window) bot.closeWindow(window);
     }
 }

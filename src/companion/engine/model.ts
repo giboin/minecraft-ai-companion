@@ -242,6 +242,12 @@ export type Action =
      * item's own material repairs it, another of the same item does both. Counted in the ledger under `key`.
      */
     | { readonly op: 'anvil'; readonly key: string; readonly item: string; readonly with: string; readonly enchantments?: readonly string[] }
+    /**
+     * At a brewing stand, `count` bottles (three at most) of `from` brewed with each ingredient of `steps` in turn into
+     * `gives`, on one powder of fuel: water into an awkward potion with nether wart, then into a potion of fire resistance
+     * with magma cream.
+     */
+    | { readonly op: 'brew'; readonly from: string; readonly steps: readonly string[]; readonly gives: string; readonly count: number }
     /** At a grindstone, the enchantments of `item` taken off, its curses aside. Counted in the ledger under `key`. */
     | { readonly op: 'grindstone'; readonly key: string; readonly item: string }
     /** Kill what comes down an xp farm, by hand, until the experience reaches `level`. */
@@ -370,6 +376,8 @@ export interface Knowledge {
     readonly enchantCategories: Readonly<Record<string, readonly string[]>>;
     /** Blocks whose breaking gives experience: what drops of them, and the points one such item is worth on average. */
     readonly experience: Readonly<Record<string, { readonly item: string; readonly points: number }>>;
+    /** At a brewing stand, what bottles become with an ingredient (potions.ts), those whose every item the game knows. */
+    readonly brews?: readonly { readonly from: string; readonly with: string; readonly gives: string }[];
 }
 
 // ---- reading a state -------------------------------------------------------------

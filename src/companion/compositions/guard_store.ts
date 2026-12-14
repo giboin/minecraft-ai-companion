@@ -5,6 +5,7 @@ import * as world from '../../agent/library/world.js';
 import { isHostile } from '../../utils/mcdata.js';
 import { Vec3 } from 'vec3';
 import { CONTAINER_BLOCKS } from '../chests.ts';
+import { kindOfStack } from '../potions.ts';
 import type { ContainerSeen, FailureCode, ItemName, Position } from '../types.ts';
 import { type CompanionBot, containersInRange, goals, wait } from './shared.ts';
 
@@ -73,7 +74,10 @@ const sameCell = (a: Position, b: Position) => a.x === b.x && a.y === b.y && a.z
 /** What an open container holds, by item. */
 function contentsOf(container: { containerItems(): { name: string; count: number }[] }): Record<string, number> {
     const items: Record<string, number> = {};
-    for (const stack of container.containerItems()) items[stack.name] = (items[stack.name] ?? 0) + stack.count;
+    for (const stack of container.containerItems()) {
+        const kind = kindOfStack(stack);
+        items[kind] = (items[kind] ?? 0) + stack.count;
+    }
     return items;
 }
 
@@ -108,11 +112,14 @@ export async function store(bot: CompanionBot, item: ItemName, count: number, at
         if (bot.interrupt_code) break;
         const container = await bot.openContainer(block);
         try {
-            for (const stack of bot.inventory.items().filter(s => s.name === item)) {
+            // Looked up in the container's window, whose slot numbers the shift-click of a potion goes by.
+            for (const stack of container.items().filter(s => kindOfStack(s as never) === item)) {
                 if (left <= 0) break;
                 const amount = Math.min(stack.count, left);
                 try {
-                    await container.deposit(stack.type, null, amount);
+                    // A potion is told by what it holds, not by its item: moved stack by stack, or any potion would go.
+                    if (stack.name === item) await container.deposit(stack.type, null, amount);
+                    else await bot.clickWindow(stack.slot, 0, 1);
                 } catch {
                     break; // no room left in this container
                 }
@@ -156,11 +163,12 @@ export async function take(bot: CompanionBot, item: ItemName | null, count: numb
     const container = await bot.openContainer(block);
     let taken = 0;
     try {
-        for (const stack of item === null ? [] : container.containerItems().filter(s => s.name === item)) {
+        for (const stack of item === null ? [] : container.containerItems().filter(s => kindOfStack(s as never) === item)) {
             if (taken >= count) break;
             const amount = Math.min(stack.count, count - taken);
             try {
-                await container.withdraw(stack.type, null, amount);
+                if (stack.name === item) await container.withdraw(stack.type, null, amount);
+                else await bot.clickWindow(stack.slot, 0, 1);
             } catch {
                 break; // no room left in the bags
             }

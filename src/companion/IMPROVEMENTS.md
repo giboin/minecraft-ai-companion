@@ -30,8 +30,6 @@ What is left to do, from play sessions.
   platform endermen spawn on, a drop or a gap they are struck through), and mark it.
 - Beds in the overworld: the bot never sleeps nor sets its spawn. A bed it carries could be put down and slept in at
   night (no monster close, the place lit or walled), which also makes it come back there after a death.
-- Potions: only a potion of fire resistance that is carried is drunk (`compositions/potion.ts`). Nothing is brewed:
-  no brewing stand, no nether wart grown for it, no water breathing before the sea or a monument.
 - Netherite: ancient debris is dug in the Nether, but nothing turns it into scrap, ingots and an upgrade of a diamond
   tool at a smithing table (the template included). The climb from wood to the best gear stops one step short.
 - Fishing: the rod is not used. `validate.ts` names fishing only to refuse what comes from it. An early food, and the

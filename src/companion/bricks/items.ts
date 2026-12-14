@@ -1,12 +1,25 @@
 // Bricks 8 to 13: what a player does with what it carries.
 import { Vec3 } from 'vec3';
 import type { Item } from 'prismarine-item';
+import { kindOfStack } from '../potions.ts';
 import { goTo, LIGHT_FOOTED } from './move.ts';
 import { type BrickBot, type Cell, type Done, done, failed, REACH, sleep } from './types.ts';
 
 export type Wear = 'hand' | 'off-hand' | 'head' | 'torso' | 'legs' | 'feet';
 
-const find = (bot: BrickBot, item: string) => bot.inventory.items().find(stack => stack.name === item) ?? (bot.inventory.slots[45]?.name === item ? bot.inventory.slots[45] : null);
+/** What a stack is, by the names of the companion: a potion by what it holds (see potions.ts), anything else by its item. */
+export const kindOf = (stack: Item): string => kindOfStack(stack as never);
+
+const find = (bot: BrickBot, item: string) => {
+    const offHand = bot.inventory.slots[45];
+    return bot.inventory.items().find(stack => kindOf(stack) === item) ?? (offHand && kindOf(offHand) === item ? offHand : null);
+};
+
+/**
+ * A kind that is no item of the game's (a potion, named by what it holds): what is moved of it is told by the stack, not the
+ * item's number, or any potion would do.
+ */
+const byStack = (bot: BrickBot, item: string): boolean => bot.registry.itemsByName[item] === undefined;
 
 /** Brick 8: take an item in hand, or put a piece of armor on. */
 export async function hold(bot: BrickBot, item: string, where: Wear = 'hand'): Promise<Done> {
@@ -102,6 +115,19 @@ export async function moveItems(bot: BrickBot, cell: Cell, moves: readonly Move[
         const chest = await bot.openContainer(block);
         try {
             for (const move of moves) {
+                if (byStack(bot, move.item)) {
+                    // Stack by stack, each moved across with a shift-click: the game takes it to the other side.
+                    const side = move.way === 'in' ? chest.items() : chest.containerItems();
+                    const stacks = side.filter(stack => kindOf(stack) === move.item);
+                    if (stacks.length === 0) return failed('no_item', move.item);
+                    let left = move.count;
+                    for (const stack of stacks) {
+                        if (left <= 0) break;
+                        await bot.clickWindow(stack.slot, 0, 1);
+                        left -= stack.count;
+                    }
+                    continue;
+                }
                 const id = bot.registry.itemsByName[move.item]?.id;
                 if (id === undefined) return failed('no_item', move.item);
                 if (move.way === 'in') await chest.deposit(id, null, move.count);
@@ -121,6 +147,15 @@ export async function toss(bot: BrickBot, item: string, count: number): Promise<
     const stack = find(bot, item);
     if (!stack) return failed('no_item', item);
     try {
+        if (byStack(bot, item)) {
+            // One stack after the other, those of this kind only: tossed by the item's number, any potion would go.
+            let left = count;
+            for (let next: Item | null = stack; next && left > 0; next = find(bot, item)) {
+                left -= next.count;
+                await bot.tossStack(next);
+            }
+            return done;
+        }
         await bot.toss(stack.type, null, Math.min(count, stack.count));
         return done;
     } catch (err) {

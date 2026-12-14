@@ -35,7 +35,7 @@ export function actionKey(action: Action): string {
 }
 
 /** What is done where the bot stands: the stations put down around it stay put for it. */
-export const STAYS_PUT: ReadonlySet<Action['op']> = new Set<Action['op']>(['craft', 'smelt', 'put', 'collect', 'enchant', 'anvil', 'grindstone']);
+export const STAYS_PUT: ReadonlySet<Action['op']> = new Set<Action['op']>(['craft', 'smelt', 'put', 'collect', 'enchant', 'anvil', 'grindstone', 'brew']);
 
 /**
  * What only takes with water right beside its ground (sugar cane) waits for that water: the
@@ -168,6 +168,8 @@ export function describeAction(action: Action, know: Knowledge): string {
             return `anvil ${action.item} with ${action.with}`;
         case 'grindstone':
             return `grindstone ${action.item}`;
+        case 'brew':
+            return `brew ${action.count} ${action.from} with ${action.steps.join(', then ')} into ${action.gives}`;
         default:
             return action.op;
     }
@@ -205,6 +207,8 @@ export function subjectOf(action: Action, fallback: string | undefined, know: Kn
         case 'anvil':
         case 'grindstone':
             return action.item;
+        case 'brew':
+            return action.gives;
         default:
             return fallback ?? 'it';
     }

@@ -5,6 +5,7 @@
 import { cropSeenAs, kindOf } from '../crops.ts';
 import { scarceKind, whyBeyond } from '../scarce.ts';
 import { menaceOf } from '../threats.ts';
+import { BOTTLES_PER_BREW, BREWING_FUEL, BREWING_STAND } from '../potions.ts';
 import { own } from '../types.ts';
 import { ENCHANTING, END_ARRIVAL, END_PORTAL, indexOf, shelvesFor, soldBearing, sturdyTools, topOffer } from './knowledge.ts';
 import {
@@ -98,7 +99,7 @@ const leftBySomeone = (kind: string, s: State): boolean => (LEFT_BY_SOMEONE.has(
 export const ANVIL = 'anvil';
 /** The station that takes enchantments off, and what `with` of a `combined` names to send an item there. */
 export const GRINDSTONE = 'grindstone';
-export const STATIONS: ReadonlySet<string> = new Set(['crafting_table', 'furnace', ENCHANTING.table, ANVIL, GRINDSTONE]);
+export const STATIONS: ReadonlySet<string> = new Set(['crafting_table', 'furnace', ENCHANTING.table, ANVIL, GRINDSTONE, BREWING_STAND]);
 const PROVISIONS = 3;
 const SPARE_STICKS = 2;
 const LOGS_PER_TRIP = 4;
@@ -1283,6 +1284,59 @@ const grindstone: Operator<Of<'grindstone'>> = {
     },
 };
 
+/** The most brewings strung on one powder of fuel: water, awkward, the potion, longer, thrown. */
+const LONGEST_BREW = 5;
+
+/**
+ * The ways a potion is brewed, each from a bottle the bags may already hold: a potion of fire resistance from water bottles
+ * (nether wart, then magma cream), or from awkward potions (magma cream alone). What is carried decides which is cheaper.
+ */
+const brewingsOf = new WeakMap<Knowledge, Map<string, { from: string; steps: string[] }[]>>();
+function brewings(gives: string, know: Knowledge): { from: string; steps: string[] }[] {
+    let known = brewingsOf.get(know);
+    if (!known) brewingsOf.set(know, (known = new Map()));
+    const cached = known.get(gives);
+    if (cached) return cached;
+    const found: { from: string; steps: string[] }[] = [];
+    const back = (item: string, steps: string[], through: ReadonlySet<string>): void => {
+        if (steps.length >= LONGEST_BREW) return;
+        for (const brew of know.brews ?? []) {
+            if (brew.gives !== item || through.has(brew.from)) continue;
+            const chain = [brew.with, ...steps];
+            found.push({ from: brew.from, steps: chain });
+            back(brew.from, chain, new Set([...through, brew.from]));
+        }
+    };
+    back(gives, [], new Set([gives]));
+    known.set(gives, found);
+    return found;
+}
+
+/**
+ * At a brewing stand, up to three bottles brewed with one ingredient after the other, on a powder of fuel. The stand is put
+ * down once and stays for the brewings that follow; the powder is counted as spent, the stand put down by the bot holding
+ * none (it burns as soon as it is put in, and a stand taken back loses what it burnt).
+ */
+const brew: Operator<Of<'brew'>> = {
+    propose(need, s, know) {
+        if (need.kind !== 'has') return [];
+        const count = Math.min(BOTTLES_PER_BREW, missing(need, s));
+        if (count <= 0) return [];
+        return need.items.flatMap(gives => brewings(gives, know).map(way => ({ op: 'brew' as const, from: way.from, steps: way.steps, gives, count })));
+    },
+    needs(action) {
+        const consumes: Record<string, number> = { [action.from]: action.count, [BREWING_FUEL]: 1 };
+        for (const step of action.steps) consumes[step] = (consumes[step] ?? 0) + 1;
+        return { requires: [{ kind: 'station', block: BREWING_STAND }], consumes };
+    },
+    // A brewing is twenty seconds of waiting by the stand.
+    cost: action => 2 + action.steps.length,
+    apply(action, s) {
+        for (const [item, n] of Object.entries(brew.needs(action, s, undefined as never).consumes)) add(s, item, -n);
+        add(s, action.gives, action.count);
+    },
+};
+
 /** Where the bot stands to strike at an xp farm: the spot the player showed, to the block. */
 export const FARM_REACH = 1;
 
@@ -1339,6 +1393,7 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     grind,
     anvil,
     grindstone,
+    brew,
 };
 
 /** The operator of an action, typed loosely: the action's own tag guarantees the match. */

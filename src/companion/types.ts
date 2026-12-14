@@ -500,6 +500,11 @@ export interface Skills {
     anvil(item: ItemName, other: ItemName, enchantments: readonly string[]): Promise<SkillOutcome>;
     /** At the grindstone nearby, take the enchantments off `item`, its curses aside. `worked` once it is done. */
     grindstone(item: ItemName): Promise<SkillOutcome>;
+    /**
+     * At the brewing stand nearby, brew `count` bottles of `from` (three at most) with each ingredient of `steps` in turn,
+     * fuelling the stand with a blaze powder when it has none.
+     */
+    brew(from: ItemName, steps: readonly ItemName[], count: number): Promise<SkillOutcome>;
     /** Feed adults of a kind, two by two, with whichever of these foods is carried. */
     /** Feed grown animals two by two, mates close to each other; those on the ground of `near` when given (see groundOf). */
     breed(mob: MobName, foods: readonly ItemName[], pairs: number, near?: { readonly at: Position; readonly within: number }): Promise<SkillOutcome>;

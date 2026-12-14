@@ -160,6 +160,13 @@ export function suggestItems(raw: string, data: GameData, max = 3): readonly Ite
         .map(entry => entry.candidate);
 }
 
+/** A potion's name in the order of its label (potions.ts): "fire_resistance_potion" is "potion_of_fire_resistance". */
+function potionAsLabelled(name: string): string {
+    const plural = name.replace(/^(splash_|lingering_)?potions_of_/, '$1potion_of_').replace(/_potions$/, '_potion');
+    const after = /^(long_|strong_)?(.+?)_(splash_|lingering_)?potion$/.exec(plural);
+    return after ? `${after[3] ?? ''}potion_of_${after[1] ?? ''}${after[2]}` : plural;
+}
+
 /** Turn a free-form name into the game item(s) it designates. */
 export function resolveItem(raw: string, data: GameData): ItemResolution {
     const name = normalize(raw);
@@ -168,6 +175,9 @@ export function resolveItem(raw: string, data: GameData): ItemResolution {
     const alias = ITEM_ALIASES.get(name);
     if (alias && data.hasItem(alias)) return { ok: true, items: [alias] };
     if (data.hasItem(name)) return { ok: true, items: [name] };
+    // A potion as players say it: "fire resistance potion", "potions of healing", "long swiftness splash potion".
+    const potion = potionAsLabelled(name);
+    if (potion !== name && data.hasItem(potion)) return { ok: true, items: [potion] };
     // "sticks" -> "stick", "torches" -> "torch"
     for (const singular of [name.replace(/s$/, ''), name.replace(/es$/, '')]) {
         if (singular !== name && data.hasItem(singular)) return { ok: true, items: [singular] };

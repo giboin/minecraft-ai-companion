@@ -9,6 +9,7 @@ import type { Facing } from './room.ts';
 import { itemsOf, mayTake, withOpened, withPlaced } from './chests.ts';
 import type { ContainerHooks } from './compositions/guard_store.ts';
 import type { AccessRule, BlockName, ContainerRecord, EnchantChoice, ContainerSeen, Containers, ItemName, Position, SkillOutcome, Skills, Stump, WorldView } from './types.ts';
+import { BREWING_FUEL, BREWING_STAND, BREWS } from './potions.ts';
 
 export const data = createGameData('1.21.1');
 const ok: SkillOutcome = { interrupted: false, log: '' };
@@ -283,6 +284,29 @@ export class FakeGame implements Skills, WorldView {
         });
     }
 
+    brew(from: ItemName, steps: readonly ItemName[], count: number) {
+        return this.attempt(`brew ${from} ${steps.join(' ')}`, () => {
+            if (!this.visible.has(BREWING_STAND) || (this.inv[from] ?? 0) < count) return;
+            // The stand put down by the bot has no fuel: the first brewing burns a powder.
+            if (!this.fuelled) {
+                if ((this.inv[BREWING_FUEL] ?? 0) < 1) return;
+                this.add(BREWING_FUEL, -1);
+                this.fuelled = true;
+            }
+            let bottles = from;
+            for (const ingredient of steps) {
+                const into = BREWS.find(entry => entry.from === bottles && entry.with === ingredient)?.gives;
+                if (!into || (this.inv[ingredient] ?? 0) < 1) break;
+                this.add(ingredient, -1);
+                this.add(bottles, -count);
+                this.add(into, count);
+                bottles = into;
+            }
+        });
+    }
+    /** Whether the brewing stand has fuel. */
+    fuelled = false;
+
     collect(block: BlockName) {
         return this.attempt(`collect ${block}`, () => {
             for (const [key, placed] of this.placed) {
@@ -336,7 +360,7 @@ export class FakeGame implements Skills, WorldView {
                     this.add(item, -1);
                     this.placed.set(key, cell.block);
                     if (cell.block === 'torch') this.brightness = 14;
-                    if (['crafting_table', 'furnace', 'enchanting_table', 'anvil', 'grindstone'].includes(cell.block)) this.visible.add(cell.block);
+                    if (['crafting_table', 'furnace', 'enchanting_table', 'anvil', 'grindstone', BREWING_STAND].includes(cell.block)) this.visible.add(cell.block);
                     if (!data.isWalkThrough(cell.block)) this.dug.delete(key);
                 }
             }
@@ -539,6 +563,9 @@ export class FakeGame implements Skills, WorldView {
                 if (tool === 'bucket') {
                     this.add('bucket', -1);
                     this.add('water_bucket', 1);
+                } else if (tool === 'glass_bottle') {
+                    this.add('glass_bottle', -1);
+                    this.add('water_bottle', 1);
                 } else if (tool === 'water_bucket') {
                     this.add('water_bucket', -1);
                     this.add('bucket', 1);

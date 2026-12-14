@@ -62,6 +62,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
     gestures.watchFireballs(bot);
     gestures.watchBreath(bot);
     gestures.watchFalls(bot);
+    gestures.watchDives(bot);
     gestures.watchMissiles(bot);
     watchAnger(bot);
     // Whether to fight, hide or run is decided in one place, the engine. Mindcraft's own reflexes
@@ -169,6 +170,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
             });
             return { ...outcome, ...(worked ? { worked } : {}) };
         },
+        brew: (from, steps, count) => act('brew', MINUTES.short, () => gestures.brew(bot, from, steps, count)),
         grind: (at, level) => act('grind', MINUTES.dig, () => gestures.grind(bot, at, level)),
         breed: (mob, foods, pairs, near) => act('breed', MINUTES.short, () => gestures.breed(bot, mob, foods, pairs, near)),
         herd: (mob, foods, count, to) => act('herd', MINUTES.long, () => gestures.herd(bot, mob, foods, count, to)),
@@ -357,7 +359,8 @@ export function createWorldView(agent: AgentHandle): WorldView {
         // Main inventory and hotbar only: worn armor is not something to craft with or hand over.
         inventory(): Inventory {
             const counts: Record<ItemName, number> = {};
-            for (const stack of bot.inventory.items()) counts[stack.name] = (counts[stack.name] ?? 0) + stack.count;
+            // A potion by what it holds: one of fire resistance is not one of water breathing.
+            for (const stack of bot.inventory.items()) counts[bricks.kindOf(stack)] = (counts[bricks.kindOf(stack)] ?? 0) + stack.count;
             return counts;
         },
         freeSlots() {

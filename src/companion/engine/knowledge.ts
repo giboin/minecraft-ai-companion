@@ -1,6 +1,7 @@
 // What the engine knows of the game, read once from the game data.
 import { CROPS, kindOf, leavesOf } from '../crops.ts';
 import { LIVESTOCK } from '../livestock.ts';
+import { BREWS } from '../potions.ts';
 import { SCARCE } from '../scarce.ts';
 import type { GameData } from '../types.ts';
 import type { BlockUse, Drop, EntityUse, Knowledge, Mob, Recipe } from './model.ts';
@@ -252,6 +253,8 @@ function build(data: GameData): Knowledge {
         { tools: ['flint_and_steel'], on: 'any', change: { cell: 'above', into: ['nether_portal', 'fire'] }, takes: {}, gives: {}, reveals: null },
         { tools: ['water_bucket'], on: 'any', change: { cell: 'above', into: ['water'] }, takes: { water_bucket: 1 }, gives: { bucket: 1 }, reveals: null },
         { tools: ['bucket'], on: ['water'], change: null, takes: { bucket: 1 }, gives: { water_bucket: 1 }, reveals: null },
+        // A glass bottle filled at water: what a brewing starts from.
+        { tools: ['glass_bottle'], on: ['water'], change: null, takes: { glass_bottle: 1 }, gives: { water_bottle: 1 }, reveals: null },
         // Water over a lake of lava turns it into obsidian.
         { tools: ['water_bucket'], on: ['lava'], change: null, takes: { water_bucket: 1 }, gives: { bucket: 1 }, reveals: 'obsidian', leftToRun: true },
         // Shears carve a pumpkin where it stands; the carved one is then mined like any block.
@@ -335,7 +338,8 @@ function build(data: GameData): Knowledge {
             if (drop) experience[block] = { item: drop.item, points };
         }
     }
-    return { recipes, drops, mobs, weapons, launchers, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, sownBack, wetBeside, submerged, foods, fuels, underground, passable, livestock, toppled, enchantable, enchantedAs, enchantments, enchantCategories, experience };
+    const brews = BREWS.filter(brew => data.hasItem(brew.from) && data.hasItem(brew.with) && data.hasItem(brew.gives));
+    return { recipes, drops, mobs, weapons, launchers, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, sownBack, wetBeside, submerged, foods, fuels, underground, passable, livestock, toppled, enchantable, enchantedAs, enchantments, enchantCategories, experience, brews };
 }
 
 // ---- lookups ---------------------------------------------------------------------

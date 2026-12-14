@@ -1,4 +1,4 @@
-// The nineteen bricks, in one place. See types.ts for what a brick is and is not.
+// The bricks, in one place. See types.ts for what a brick is and is not.
 //
 // Every brick that reports whether it did its one thing is handed out traced (trace.ts):
 // whoever strings bricks together goes through this file, so whatever watches the bot sees
@@ -17,7 +17,7 @@ export { traceTo, type Trace } from './trace.ts';
 export { halt, movementsFor, DETERMINED, DROWNING, LIGHT_FOOTED, type Destination, type Gait } from './move.ts';
 export { TOP } from './blocks.ts';
 export { boatOf } from './row.ts';
-export { enchantmentsOf, isEnchanted, wearOf, type Move, type Wear } from './items.ts';
+export { enchantmentsOf, isEnchanted, kindOf, wearOf, type Move, type Wear } from './items.ts';
 export { look, blockAt, creatures, isYoung, kindsOf, professionOf, say, type Glance } from './senses.ts';
 export { airToSpare, bubblesToSurface, CAN_SPRINT_ABOVE, wayUp } from './breath.ts';
 export { DARK, SPAWNER_QUIET, forgetLight, lightAround, lightOf, skyAround, type Light } from './light.ts';
@@ -31,6 +31,7 @@ export const useOnBlock = traced('use_on_block', blocks.useOnBlock);
 export const activateBlock = traced('activate', blocks.activateBlock);
 export const enchant = traced('enchant', blocks.enchant);
 export const combine = traced('combine', blocks.combine);
+export const brew = traced('brew', blocks.brew);
 export const attack = traced('attack', entities.attack);
 export const useOnEntity = traced('use_on_entity', entities.useOnEntity);
 export const trade = traced('trade', entities.trade);

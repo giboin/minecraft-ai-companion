@@ -1,4 +1,5 @@
 import minecraftData from 'minecraft-data';
+import { isPotionName, POTION_NAMES } from './potions.ts';
 import { own, type BlockSource, type GameData, type ItemName, type MobSource, type Recipe } from './types.ts';
 
 // minecraft-data has no furnace recipes, so the useful ones are listed here.
@@ -133,14 +134,15 @@ export function createGameData(version: string): GameData {
         }
     }
 
-    const names = data.itemsArray.map(item => item.name);
+    // A potion is named by what it holds (potions.ts): those names are items for whoever asks, the game's own `potion` too.
+    const names = [...data.itemsArray.map(item => item.name), ...POTION_NAMES];
     const none: readonly never[] = [];
 
     return {
         // The tables of minecraft-data are objects, and the name asked about may be the model's: see `own`.
-        hasItem: name => own(data.itemsByName, name) !== undefined,
+        hasItem: name => own(data.itemsByName, name) !== undefined || isPotionName(name),
         itemNames: () => names,
-        stackSize: item => own(data.itemsByName, item)?.stackSize ?? 64,
+        stackSize: item => own(data.itemsByName, item)?.stackSize ?? (isPotionName(item) ? 1 : 64),
         isBlock: item => own(data.blocksByName, item) !== undefined,
         isWalkThrough: block => own(data.blocksByName, block)?.boundingBox === 'empty',
         recipes: item => recipesByItem.get(item) ?? none,
