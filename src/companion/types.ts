@@ -365,7 +365,12 @@ export type TaskBlockReason =
     | 'unknown_place';
 
 export type TaskReport =
-    | { readonly outcome: 'done'; readonly task: Task }
+    | {
+          readonly outcome: 'done';
+          readonly task: Task;
+          /** What the task made, as the bags tell it after the gesture (what an enchanted item bears): the player is told that, not a guess. */
+          readonly result?: string;
+      }
     | {
           readonly outcome: 'blocked';
           readonly task: Task;
@@ -428,6 +433,8 @@ export interface SkillOutcome {
 export interface Gear {
     readonly item: ItemName;
     readonly enchantments: readonly string[];
+    /** The level of each enchantment, when the world tells it. */
+    readonly levels?: Readonly<Record<string, number>>;
     readonly wear: number;
 }
 

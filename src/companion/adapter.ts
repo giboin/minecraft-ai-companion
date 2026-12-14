@@ -359,9 +359,11 @@ export function createWorldView(agent: AgentHandle): WorldView {
         gear() {
             const stacks = [...bot.inventory.items(), ...[5, 6, 7, 8, 45].flatMap(slot => bot.inventory.slots[slot] ?? [])];
             return stacks.flatMap(stack => {
-                const enchantments = bricks.enchantmentsOf(bot.registry, stack).map(on => on.name);
+                const on = bricks.enchantmentsOf(bot.registry, stack);
+                const enchantments = on.map(enchantment => enchantment.name);
+                const levels = Object.fromEntries(on.map(enchantment => [enchantment.name, enchantment.level]));
                 const wear = bricks.wearOf(bot.registry, stack);
-                return enchantments.length > 0 || (bot.registry.itemsByName[stack.name]?.maxDurability ?? 0) > 0 ? [{ item: stack.name, enchantments, wear }] : [];
+                return enchantments.length > 0 || (bot.registry.itemsByName[stack.name]?.maxDurability ?? 0) > 0 ? [{ item: stack.name, enchantments, levels, wear }] : [];
             });
         },
         bookshelves() {

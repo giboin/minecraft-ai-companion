@@ -287,6 +287,8 @@ export function describeReport(report: TaskReport, dropped: readonly Task[]): st
         if (task.type === 'build' && task.shape.kind === 'space' && task.shape.mode === 'light' && task.cells?.length === 0) {
             return `TASK DONE: ${describeTask(task)}: it was lit already, no torch was needed.`;
         }
+        // What it made, read in the bags: told as it is, or the model makes up what an enchanted item bears.
+        if (report.result) return `TASK DONE: ${describeTask(task)}. Now in the bags: ${report.result}. Tell the player that, nothing more.`;
         return `TASK DONE: ${describeTask(task)}.`;
     }
     // Not a failure: there is simply nothing to do until it has grown.

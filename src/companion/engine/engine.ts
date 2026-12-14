@@ -21,6 +21,7 @@ import type {
     Containers,
     DigLocation,
     ExecutorEvent,
+    Gear,
     ExecutorState,
     GameData,
     ItemName,
@@ -309,13 +310,15 @@ export class Engine {
             if (task) {
                 announcedEmpty = false;
                 this.deps.emit({ type: 'task_started', task });
+                this.made = [];
                 const verdict = await this.runTask(task, run);
                 if (run.cancelled || verdict === 'cancelled') return;
                 let report: TaskReport;
                 let dropped: Task[] = [];
                 if (verdict === 'done') {
                     // The task as it ended, with what it was laid out into: a space already lit had no torch to place.
-                    report = { outcome: 'done', task: this.queue.shift() ?? task };
+                    const finished = this.queue.shift() ?? task;
+                    report = { outcome: 'done', task: finished, ...(this.made.length > 0 ? { result: this.made.join('; ') } : {}) };
                 } else if (task.type === 'recover') {
                     // Not getting its things back does not stop the bot from doing what it was asked.
                     this.queue.shift();
@@ -447,6 +450,29 @@ export class Engine {
     private hunting: readonly string[] = [];
     /** True while the bot strikes at an xp farm. */
     private grinding = false;
+    /**
+     * What the task under way made at a table or an anvil, read in the bags after the gesture. Told the player with the
+     * report: with only "done" to go by, the model said a pickaxe bore efficiency 5, or silk touch the table never gave.
+     */
+    private made: string[] = [];
+
+    /** Note what of `item` came out of a gesture changed, against the gear carried before it. */
+    private noteMade(item: ItemName, before: readonly Gear[], repaired = false): void {
+        const key = (piece: Gear) => JSON.stringify([piece.item, piece.enchantments, piece.levels ?? null, Math.round(piece.wear * 100)]);
+        const left = before.filter(piece => piece.item === item).map(key);
+        for (const piece of this.deps.world.gear?.() ?? []) {
+            if (piece.item !== item) continue;
+            const at = left.indexOf(key(piece));
+            if (at >= 0) {
+                left.splice(at, 1);
+                continue;
+            }
+            const bears = piece.enchantments.map(name => `${name.replaceAll('_', ' ')}${piece.levels?.[name] !== undefined ? ` ${piece.levels[name]}` : ''}`);
+            // How worn, after a repair or when it is not new.
+            const worn = repaired || piece.wear > 0 ? `, ${Math.round(piece.wear * 100)}% worn` : '';
+            this.made.push(`${piece.item.replaceAll('_', ' ')} bears ${bears.length > 0 ? bears.join(', ') : 'no enchantment'}${worn}`);
+        }
+    }
 
     /** Whether a cell hidden from the shooters of fire is near: a search of the cells around, so it is remembered for a moment. */
     private coverNear(): boolean {
@@ -1951,8 +1977,10 @@ export class Engine {
                 return skills.herd(action.mob, this.know.livestock[action.mob] ?? [], action.total, action.at);
             case 'breed':
                 return skills.breed(action.mob, this.know.livestock[action.mob] ?? [], action.pairs, { at: action.at, within: action.within });
-            case 'anvil':
+            case 'anvil': {
+                const before = this.deps.world.gear?.() ?? [];
                 return skills.anvil(action.item, action.with, action.enchantments ?? []).then(outcome => {
+                    if (outcome.worked) this.noteMade(action.item, before, true);
                     // More levels asked than held: that many are gathered first, next time round.
                     if (outcome.asked !== undefined) this.ledger[ANVIL_ASKED] = outcome.asked;
                     else delete this.ledger[ANVIL_ASKED];
@@ -1963,12 +1991,14 @@ export class Engine {
                     }
                     return outcome;
                 });
+            }
             case 'grind':
                 this.grinding = true;
                 return skills.grind(action.at, action.level).finally(() => {
                     this.grinding = false;
                 });
-            case 'enchant':
+            case 'enchant': {
+                const before = this.deps.world.gear?.() ?? [];
                 return skills.enchant(action.item, {
                     want: action.wish?.want ?? [],
                     spend: action.wish?.spend ?? ENCHANTING.spends,
@@ -1979,8 +2009,11 @@ export class Engine {
                     // something is enchanted there, the table shows other offers.
                     if (outcome.asked !== undefined) this.ledger[ENCHANT_ASKED] = outcome.asked;
                     else delete this.ledger[ENCHANT_ASKED];
+                    // Of the item only: the books that turned the offers over came out enchanted too.
+                    this.noteMade(this.know.enchantedAs[action.item] ?? action.item, before);
                     return outcome;
                 });
+            }
         }
     }
 }

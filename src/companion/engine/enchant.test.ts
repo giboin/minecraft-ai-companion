@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { data, FakeContainers, FakeGame } from '../fake_game.ts';
-import type { ExecutorEvent, ExecutorState, Position, Task } from '../types.ts';
+import type { ExecutorEvent, ExecutorState, Position, Task, TaskReport } from '../types.ts';
+import { describeReport } from '../progress.ts';
 import { validateTurn } from '../validate.ts';
 import { Engine } from './engine.ts';
 import { knowledgeOf } from './knowledge.ts';
@@ -35,6 +36,9 @@ function setup(places: Map<string, Position> = new Map<string, Position>()) {
     const reports = () => events.flatMap(event => (event.type === 'task_finished' ? [event.report] : []));
     return { game, executor, reports, saved: () => saved };
 }
+
+/** What a report says the task made, when it is done. */
+const resultOf = (report: TaskReport | undefined) => (report?.outcome === 'done' ? report.result : undefined);
 
 const enchant = (item: string, count = 1): Task => ({ type: 'enchant', item, count });
 
@@ -289,6 +293,21 @@ const combine = (game: FakeGame, request: { item: string; with: string | null; e
         { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false },
     );
 
+test('the report says what the item bears, as the bags tell it, and not the books that turned the offers over', async () => {
+    const { game, executor, reports } = setup();
+    game.visible.add('enchanting_table');
+    game.inv = { iron_pickaxe: 1, lapis_lazuli: 9 };
+    game.gearList = [{ item: 'iron_pickaxe', enchantments: [], wear: 0 }];
+    game.rerollsMade = 1;
+    game.xp = pointsAt(30);
+    await executor.submit('replace', [{ type: 'enchant', item: 'iron_pickaxe', count: 1, enchantments: ['efficiency'] }]);
+    await executor.settled();
+    const [report] = reports();
+    assert.ok(report?.outcome === 'done');
+    assert.equal(report.result, 'iron pickaxe bears efficiency 3');
+    assert.match(describeReport(report, []), /^TASK DONE: .*Now in the bags: iron pickaxe bears efficiency 3\. Tell the player that, nothing more\.$/);
+});
+
 test('mending, which no table offers, is put on from a book at an anvil', async () => {
     const { game, executor, reports, saved } = setup();
     game.visible.add('anvil').add('enchanting_table');
@@ -309,6 +328,7 @@ test('mending, which no table offers, is put on from a book at an anvil', async 
     await executor.settled();
     assert.deepEqual(reports().map(report => report.outcome), ['done']);
     assert.deepEqual(game.gearList.find(piece => piece.item === 'diamond_pickaxe')?.enchantments, ['efficiency', 'mending']);
+    assert.equal(resultOf(reports()[0]), 'diamond pickaxe bears efficiency, mending, 40% worn');
     assert.equal(game.inv.enchanted_book, 1);
     assert.equal(saved().queue.length, 0);
     // A book the bot does not carry, or one that does not go on the item, is refused.
@@ -332,6 +352,7 @@ test('a worn tool is repaired with its material, once the anvil had the levels i
     assert.equal(game.calls.filter(call => call === 'anvil iron_pickaxe iron_ingot').length, 2);
     assert.ok(game.calls.includes('mine coal'));
     assert.equal(game.gearList[0]?.wear, 0);
+    assert.equal(resultOf(reports()[0]), 'iron pickaxe bears no enchantment, 0% worn');
     // A tool that is not worn has nothing to repair; something that goes with nothing is refused.
     assert.match(errors(combine(game, { item: 'iron_pickaxe', with: null })), /not worn/);
     assert.match(errors(combine(game, { item: 'iron_pickaxe', with: 'dirt' })), /dirt does not go with iron_pickaxe/);

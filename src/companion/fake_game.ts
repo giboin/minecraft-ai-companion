@@ -158,6 +158,15 @@ export class FakeGame implements Skills, WorldView {
                 this.add('enchanted_book', 1);
             }
             this.enchants[into] = (this.enchants[into] ?? 0) + 1;
+            // The piece carried takes the enchantment wanted most (unbreaking, none being), at level 3.
+            const name = choice.want[0] ?? 'unbreaking';
+            const piece = this.gearList.find(candidate => candidate.item === into && candidate.enchantments.length === 0);
+            if (piece) {
+                piece.enchantments.push(name);
+                piece.levels = { [name]: 3 };
+            }
+            // What the gesture turned the offers over with comes out enchanted as well.
+            if (this.rerollsMade > 0) this.gearList.push({ item: 'enchanted_book', enchantments: ['protection'], wear: 0 });
         });
     }
 
@@ -172,9 +181,11 @@ export class FakeGame implements Skills, WorldView {
     }
 
     /** What is carried that an anvil works on: each piece's enchantments and wear. */
-    gearList: { item: ItemName; enchantments: string[]; wear: number }[] = [];
+    gearList: { item: ItemName; enchantments: string[]; levels?: Record<string, number>; wear: number }[] = [];
+    /** Books the table gesture enchants to turn its offers over, each time it is asked. */
+    rerollsMade = 0;
     gear() {
-        return this.gearList.map(piece => ({ ...piece, enchantments: [...piece.enchantments] }));
+        return this.gearList.map(piece => ({ ...piece, enchantments: [...piece.enchantments], ...(piece.levels ? { levels: { ...piece.levels } } : {}) }));
     }
     /** The levels the anvil asks for a work. */
     anvilAsks = 1;
