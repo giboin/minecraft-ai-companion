@@ -259,7 +259,7 @@ test('the turn: what is far to seek is said before anything is promised, and sea
     // What "obtain" would refuse as well is not sent there: the one refusal says it cannot be done.
     assert.match(check({ type: 'search', item: 'trident', count: 1 })[0] ?? '', /^I have no way to obtain "trident".*tell the player it cannot be done\.$/);
     // What a villager sells, none of its trade in sight: who sells it is said.
-    assert.match(check({ type: 'obtain', item: 'saddle', count: 1 })[0] ?? '', /^I have no way to obtain "saddle" here: a leatherworker villager sells it, for about 6 emeralds/);
+    assert.match(check({ type: 'obtain', item: 'experience_bottle', count: 1 })[0] ?? '', /^I have no way to obtain "experience_bottle" here: a cleric villager sells it, for about 3 emeralds/);
     // A word of a longer name is that name before anything spelt alike.
     assert.match(check({ type: 'obtain', item: 'milk', count: 1 })[0] ?? '', /^"milk" is not an item\. Closest names: milk_bucket/);
     assert.match(check({ type: 'obtain', item: 'nether_wart', count: 1 })[0] ?? '', /^There is no way to get nether_wart from here: nether_wart only comes from a fortress in the Nether, and I am in the overworld, not the Nether, and I only cross a portal when the player asks me to\. Send no task/);

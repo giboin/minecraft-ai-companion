@@ -27,6 +27,7 @@ export { watchBreath } from './compositions/breath.ts';
 export { watchFalls } from './compositions/fall.ts';
 export { cross, fillFrame, reachDeep } from './compositions/portal.ts';
 export { topple } from './compositions/topple.ts';
+export { fish } from './compositions/fish.ts';
 export { barter } from './compositions/barter.ts';
 export { sightEye } from './compositions/eye.ts';
 export { darkCells, quell } from './compositions/spawner.ts';

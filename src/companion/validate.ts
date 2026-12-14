@@ -642,7 +642,7 @@ function unobtainable(item: ItemName, lacking: ItemName, context: ValidationCont
     if (lacking !== item) {
         return `${start}: it needs "${lacking}", which does not come from crafting, mining, hunting or smelting. Asking for "${lacking}" will not work either: tell the player it cannot be done.`;
     }
-    return `${start}: it does not come from crafting, mining, hunting or smelting (it may come from trading, fishing, looting or another dimension). Asking for what it is made of will not work either: tell the player it cannot be done.`;
+    return `${start}: it does not come from crafting, mining, hunting or smelting (it may come from trading, looting or another dimension). Asking for what it is made of will not work either: tell the player it cannot be done.`;
 }
 
 /**

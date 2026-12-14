@@ -452,7 +452,7 @@ test('what a villager sells is bought with the emeralds carried, the seller in s
 });
 
 test('nothing is bought from a villager out of sight, nor what the bags make at once', () => {
-    const away = plan(has(['saddle'], 1), state({ inventory: { emerald: 10 } }), know);
+    const away = plan(has(['experience_bottle'], 1), state({ inventory: { emerald: 10 } }), know);
     assert.equal(away.ok, false);
     assert.deepEqual(steps(has(['bread'], 1), state({ inventory: { emerald: 3, wheat: 3, crafting_table: 1 }, visible: { farmer: 0 } })).filter(step => step.startsWith('buy')), []);
 });

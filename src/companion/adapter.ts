@@ -180,6 +180,8 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         breed: (mob, foods, pairs, near) => act('breed', MINUTES.short, () => gestures.breed(bot, mob, foods, pairs, near)),
         herd: (mob, foods, count, to) => act('herd', MINUTES.long, () => gestures.herd(bot, mob, foods, count, to)),
         consume: item => act('eat', MINUTES.short, () => gestures.consume(bot, item)),
+        // A name tag is a catch in a hundred and twenty: the composition stops by itself when nothing bites any more.
+        fish: (item, count, open) => act('fish', MINUTES.endless, () => gestures.fish(bot, item, count, open)),
         collect: block => act('collect', MINUTES.short, () => skills.collectBlock(bot, block, 1)),
         surface: () => act('surface', MINUTES.short, () => gestures.surface(bot)),
         wear: (item, slot) =>

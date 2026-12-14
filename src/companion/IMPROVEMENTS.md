@@ -28,10 +28,6 @@ What is left to do, from play sessions.
 - Xp farms: one the player showed (a `mark` of kind `xp_farm`) is used, none is built. The bot could make one itself from a
   spawner it found (a dark room the mobs are led out of to a drop that leaves them one blow from death) or in the End (a
   platform endermen spawn on, a drop or a gap they are struck through), and mark it.
-- Fishing: the rod is not used. `validate.ts` names fishing only to refuse what comes from it. An early food, and the
-  usual way to a name tag or a saddle.
-- Food: `FOODS` holds meat, bread, baked potato and apple. Fish, stews, golden carrots, pumpkin pie, cake and cookies
-  are missing, while what they are made of is already farmed. Each is a line of the table, once it can be made.
 - Riding: boats are rowed (`sail.ts`), but horses with a saddle, donkeys or llamas that carry, and minecarts are not.
 - Dangerous places: the warden is only a threat in `threats.ts`. Ancient cities (walking quietly), ocean monuments
   (water breathing), trial chambers and a raid on a village are not played.

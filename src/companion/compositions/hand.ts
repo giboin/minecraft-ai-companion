@@ -253,8 +253,50 @@ export async function trade(bot: CompanionBot, kind: MobName, give: ItemName, ge
     return tried.size > 0 && !offered ? { code: 'not_sold' } : {};
 }
 
+/** A cake is eaten put down, a slice at a time, while there is room in the hunger bar for one. */
+const CAKE = 'cake';
+const CAKE_SLICES = 7;
+/** What a block put down takes the place of. */
+const REPLACEABLE: ReadonlySet<string> = new Set(['short_grass', 'tall_grass', 'fern', 'snow', 'dead_bush']);
+const FULL = 20;
+
+/** Slices off the cake at `cell` until the bot is full or the cake is gone. */
+async function eatCakeAt(bot: CompanionBot, cell: Vec3Class): Promise<number> {
+    let slices = 0;
+    while (slices < CAKE_SLICES && bot.food < FULL && bot.blockAt(cell)?.name === CAKE && !bot.interrupt_code) {
+        const bitten = await bricks.activateBlock(bot, cell);
+        if (!bitten.ok) break;
+        slices++;
+        await bricks.wait(bot, 250);
+    }
+    return slices;
+}
+
+/** A cake put down by anyone within reach is eaten first; else the one carried is put down beside the bot. */
+async function eatCake(bot: CompanionBot): Promise<string> {
+    const near = bot.findBlock({ matching: bot.registry.blocksByName[CAKE]!.id, maxDistance: 4 });
+    if (near) return `Ate ${await eatCakeAt(bot, near.position)} slice(s) of the cake at hand.`;
+    const feet = bot.entity.position.floored();
+    // On firm ground, where nothing stands or what stands gives way to a block (grass, a layer of snow), off the bot's own cell.
+    const free = (cell: Vec3Class) => {
+        const here = bot.blockAt(cell);
+        return !!here && (here.name === 'air' || REPLACEABLE.has(here.name)) && bot.blockAt(cell.offset(0, -1, 0))?.boundingBox === 'block';
+    };
+    const cells: Vec3Class[] = [];
+    for (const dy of [0, -1, 1]) for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) if ((dx !== 0 || dz !== 0) && Math.abs(dx) + Math.abs(dz) <= 3) cells.push(feet.offset(dx, dy, dz));
+    const cell = cells.sort((a, b) => a.distanceTo(feet) - b.distanceTo(feet)).find(free);
+    if (!cell) return 'No room beside me to put the cake down.';
+    const put = await bricks.placeBlock(bot, CAKE, cell);
+    if (!put.ok) return `Could not put the cake down: ${put.why} ${put.detail}`;
+    return `Put a cake down and ate ${await eatCakeAt(bot, cell)} slice(s) of it.`;
+}
+
 /** Eat or drink one of an item, wherever it is kept. */
 export async function consume(bot: CompanionBot, item: ItemName): Promise<void> {
+    if (item === CAKE) {
+        skills.log(bot, await eatCake(bot));
+        return;
+    }
     const taken = await bricks.hold(bot, item);
     const eaten = taken.ok ? await bricks.useItem(bot, 'eat') : taken;
     skills.log(bot, eaten.ok ? `Ate ${item}.` : `Could not eat ${item}: ${eaten.why} ${eaten.detail}`);

@@ -541,6 +541,11 @@ export interface Skills {
     herd(mob: MobName, foods: readonly ItemName[], count: number, to: Position): Promise<SkillOutcome>;
     /** Eat or drink one of an item. */
     consume(item: ItemName): Promise<SkillOutcome>;
+    /**
+     * Cast a fishing rod into the water nearby and reel in what bites, until `count` more of `item` is held. `open`: what is
+     * wanted only bites in open water (a treasure), and the bot fishes from where the water is wide and deep enough.
+     */
+    fish(item: ItemName, count: number, open: boolean): Promise<SkillOutcome>;
     /** Take back a crafting table or a furnace standing close by. */
     collect(block: BlockName): Promise<SkillOutcome>;
     /** Get the head out of the water. */

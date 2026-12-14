@@ -4,7 +4,7 @@ import { LIVESTOCK } from '../livestock.ts';
 import { BREWS } from '../potions.ts';
 import { SCARCE } from '../scarce.ts';
 import type { GameData } from '../types.ts';
-import type { BlockUse, Drop, EntityUse, Knowledge, Mob, Recipe, Smithing } from './model.ts';
+import type { BlockUse, Catch, Drop, EntityUse, Knowledge, Mob, Recipe, Smithing } from './model.ts';
 
 // What minecraft-data does not say: how tough the animals are.
 const ANIMAL_HEALTH: Readonly<Record<string, number>> = { cow: 10, mooshroom: 10, pig: 10, sheep: 8, chicken: 4, rabbit: 3 };
@@ -60,20 +60,76 @@ const ORE_LEVELS: Readonly<Record<string, number>> = {
     diamond_ore: -52,
 };
 
-// What is worth eating, with how much of the hunger bar it fills. Raw chicken is left out: it poisons.
+// What is worth eating, with how much of the hunger bar it fills. Raw chicken is left out: it poisons, and so do a
+// pufferfish, a spider eye and rotten flesh. A golden apple is kept for what it heals, a chorus fruit throws the eater
+// about, a suspicious stew is a draw. A stew leaves its bowl. A cake is eaten put down, a slice of two points at a time,
+// seven of them: what the hunger bar has no room for stays on the ground, as a player leaves it.
 const FOODS: Readonly<Record<string, number>> = {
+    rabbit_stew: 10,
     cooked_beef: 8,
     cooked_porkchop: 8,
+    pumpkin_pie: 8,
     cooked_mutton: 6,
     cooked_chicken: 6,
+    cooked_salmon: 6,
+    golden_carrot: 6,
+    mushroom_stew: 6,
+    beetroot_soup: 6,
+    honey_bottle: 6,
     cooked_rabbit: 5,
+    cooked_cod: 5,
     bread: 5,
     baked_potato: 5,
+    cake: 14,
     apple: 4,
     beef: 3,
     porkchop: 3,
-    mutton: 2,
     rabbit: 3,
+    carrot: 3,
+    mutton: 2,
+    cod: 2,
+    salmon: 2,
+    cookie: 2,
+    melon_slice: 2,
+    sweet_berries: 2,
+    glow_berries: 2,
+    dried_kelp: 1,
+    beetroot: 1,
+    potato: 1,
+};
+
+/** The least a food fills to count as a meal to take along, cooked or as it is: a berry or a cookie does not. */
+const MEAL = 3;
+
+/**
+ * What a fishing rod reels in, from the game's tables (`gameplay/fishing`, without Luck of the Sea or Lure): a fish 85 times
+ * in a hundred (cod 60, salmon 25, pufferfish 13, tropical fish 2), junk 10 times, a treasure 5 times, the treasure only
+ * when the bobber floats in open water (in a narrow pool its share goes to the other two). One ink sac line gives ten.
+ * What is told apart by what it bears is left out (the enchanted book, bow and rod of the treasures, the worn boots and the
+ * water bottle of the junk): an average cannot promise it.
+ */
+/** The rod that fishes, carried. */
+export const FISHING_ROD = 'fishing_rod';
+const FISH = 0.85;
+const JUNK = 0.1;
+const TREASURE = 0.05;
+const FISHED: Readonly<Record<string, Catch>> = {
+    cod: { perCatch: FISH * 0.6 },
+    salmon: { perCatch: FISH * 0.25 },
+    pufferfish: { perCatch: FISH * 0.13 },
+    tropical_fish: { perCatch: FISH * 0.02 },
+    lily_pad: { perCatch: JUNK * 0.17 },
+    bowl: { perCatch: JUNK * 0.1 },
+    leather: { perCatch: JUNK * 0.1 },
+    bone: { perCatch: JUNK * 0.1 },
+    rotten_flesh: { perCatch: JUNK * 0.1 },
+    tripwire_hook: { perCatch: JUNK * 0.1 },
+    string: { perCatch: JUNK * 0.05 },
+    stick: { perCatch: JUNK * 0.05 },
+    ink_sac: { perCatch: JUNK * 0.01 * 10 },
+    name_tag: { perCatch: TREASURE / 6, open: true },
+    saddle: { perCatch: TREASURE / 6, open: true },
+    nautilus_shell: { perCatch: TREASURE / 6, open: true },
 };
 
 /**
@@ -360,6 +416,10 @@ function build(data: GameData): Knowledge {
     // The plant and its stem: both stand in water.
     const submerged = grown.filter(crop => crop.inWater).flatMap(crop => [crop.block, ...(crop.sprout && data.isBlock(crop.sprout) ? [crop.sprout] : [])]);
     const foods = Object.fromEntries(Object.entries(FOODS).filter(([item]) => data.hasItem(item)));
+    // Raw mutton or a raw cod is a meal once cooked; a berry never is.
+    const cooksInto = (item: string) => Object.entries(smelting).some(([output, inputs]) => (foods[output] ?? 0) >= MEAL && inputs.includes(item));
+    const meals = Object.keys(foods).filter(item => (foods[item] ?? 0) >= MEAL || cooksInto(item));
+    const caught = Object.fromEntries(Object.entries(FISHED).filter(([item]) => data.hasItem(item)));
     const livestock = Object.fromEntries(LIVESTOCK.map(kept => [kept.mob, kept.food.filter(food => data.hasItem(food))] as const).filter(([, food]) => food.length > 0));
     const toppled = Object.fromEntries(Object.entries(TOPPLED).filter(([block, onto]) => data.isBlock(block) && data.hasItem(onto)));
     const enchantable = new Set(data.itemNames().filter(item => !NOT_AT_TABLE.has(item) && (data.enchantCategories?.(item) ?? []).some(category => TABLE_CATEGORIES.has(category))));
@@ -382,7 +442,7 @@ function build(data: GameData): Knowledge {
             .map(base => ({ base, addition: tier.addition, template: tier.template, gives: tier.to + base.slice(tier.from.length) })),
     );
     const looted = Object.fromEntries(Object.entries(LOOTED).filter(([item]) => data.hasItem(item)));
-    return { recipes, drops, mobs, weapons, launchers, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, sownBack, wetBeside, submerged, foods, fuels, underground, passable, livestock, toppled, enchantable, enchantedAs, enchantments, enchantCategories, experience, brews, smithing, looted };
+    return { recipes, drops, mobs, weapons, launchers, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, sownBack, wetBeside, submerged, foods, meals, caught, fuels, underground, passable, livestock, toppled, enchantable, enchantedAs, enchantments, enchantCategories, experience, brews, smithing, looted };
 }
 
 // ---- lookups ---------------------------------------------------------------------

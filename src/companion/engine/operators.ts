@@ -7,7 +7,7 @@ import { scarceKind, whyBeyond } from '../scarce.ts';
 import { menaceOf } from '../threats.ts';
 import { BOTTLES_PER_BREW, BREWING_FUEL, BREWING_STAND } from '../potions.ts';
 import { own } from '../types.ts';
-import { ENCHANTING, END_ARRIVAL, END_PORTAL, indexOf, shelvesFor, soldBearing, sturdyTools, topOffer } from './knowledge.ts';
+import { ENCHANTING, END_ARRIVAL, END_PORTAL, FISHING_ROD, indexOf, shelvesFor, soldBearing, sturdyTools, topOffer } from './knowledge.ts';
 import {
     type Action,
     AIR,
@@ -354,7 +354,7 @@ const hunt: Operator<Of<'hunt'>> = {
  */
 export function provisionsOf(mob: string, know: Knowledge, s?: State): Condition[] {
     return (menaceOf(mob).provisions ?? []).flatMap(({ items, count: n }) => {
-        const kinds = items === 'food' ? Object.keys(know.foods) : items;
+        const kinds = items === 'food' ? know.meals : items;
         return s && held(s, kinds) * 2 >= n ? [] : [has(kinds, n)];
     });
 }
@@ -439,7 +439,7 @@ const prospect: Operator<Of<'prospect'>> = {
         const tools = s.dimension !== 'overworld' ? sturdy.filter(tool => !remadeFromRock(tool, know)) : sturdy.includes('stone_pickaxe') ? ['stone_pickaxe'] : sturdy;
         requires.push(...toolKit(s, tools, know));
         // Nothing to eat down there either: a few meals go along.
-        if (tools.length > 0) requires.push(has(Object.keys(know.foods), PROVISIONS));
+        if (tools.length > 0) requires.push(has(know.meals, PROVISIONS));
         // Not in the nether: no monster spawns there for want of light, and a torch asks for wood, which that world has none of.
         if (s.dimension === 'overworld' && count(s, 'torch') < TORCHES_FOR_A_GALLERY && count(s, 'coal') + count(s, 'charcoal') > 0) requires.push(has(['torch'], TORCHES_FOR_A_GALLERY));
         return { requires, consumes: {} };
@@ -699,7 +699,7 @@ const delve: Operator<Of<'delve'>> = {
         // One way down and no more: no makings of a spare pickaxe, as a gallery dug for ore takes along.
         const tools = sturdyTools(indexOf(know).tools.get('stone') ?? []);
         if (tools.length === 0) return { requires: eyes, consumes: {} };
-        return { requires: [...eyes, ...(held(s, tools) === 0 ? [has(tools, 1)] : []), has(Object.keys(know.foods), PROVISIONS)], consumes: {} };
+        return { requires: [...eyes, ...(held(s, tools) === 0 ? [has(tools, 1)] : []), has(know.meals, PROVISIONS)], consumes: {} };
     },
     // The throws are walks of their own: two, and two more from close by.
     cost: (action, s) => 5 + (action.byEyes ? 4 : 0) + dist(s.at, action.at) / 512,
@@ -1046,6 +1046,30 @@ const useOnEntity: Operator<Of<'useOnEntity'>> = {
         add(s, action.item, entry.barter ? action.count : times * (entry.gives[action.item] ?? 1));
     },
     merge: (a, b) => (a.use === b.use && a.item === b.item ? { ...a, count: a.count + b.count } : null),
+};
+
+/**
+ * What one catch adds to the cost: a bite comes after five to thirty seconds, about what three animals of a hunt take. A
+ * cod is a cheap catch when there is nothing to hunt; a name tag, one catch in a hundred and twenty, is worth it only when
+ * nothing else gives one.
+ */
+const CATCH_COST = 0.3;
+const catchesFor = (know: Knowledge, item: string, count: number) => Math.ceil(count / (know.caught[item]?.perCatch ?? 1));
+
+const fish: Operator<Of<'fish'>> = {
+    propose(need, s, know) {
+        if (need.kind !== 'has') return [];
+        const gap = missing(need, s);
+        return need.items.filter(item => know.caught[item] !== undefined).map(item => ({ op: 'fish' as const, item, count: gap }));
+    },
+    // The rod wears one point a catch out of sixty-four: one carried is enough, the next is made once it breaks.
+    needs: () => ({ requires: [has([FISHING_ROD], 1), { kind: 'sees', what: ['water'] }], consumes: {} }),
+    cost: (action, _s, know) => 1 + catchesFor(know, action.item, action.count) * CATCH_COST,
+    apply(action, s) {
+        // What else bites is not counted on: what was asked is.
+        add(s, action.item, action.count);
+    },
+    merge: (a, b) => (a.item === b.item ? { ...a, count: a.count + b.count } : null),
 };
 
 /**
@@ -1423,6 +1447,7 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     gather,
     use,
     useOnEntity,
+    fish,
     consume,
     surface,
     cross,

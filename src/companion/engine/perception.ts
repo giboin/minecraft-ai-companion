@@ -2,7 +2,7 @@
 // up: the cells they name, and the kinds of blocks and animals their items can come from.
 import { cropSeenAs, kindOf } from '../crops.ts';
 import { own, type Containers, type WorldView } from '../types.ts';
-import { ENCHANTING, END_PORTAL, indexOf, soldBearing, sturdyTools } from './knowledge.ts';
+import { ENCHANTING, END_PORTAL, FISHING_ROD, indexOf, soldBearing, sturdyTools } from './knowledge.ts';
 import { menaceOf } from '../threats.ts';
 import { endPortalOf } from './spots.ts';
 import { AIR, type Atom, atoms, type Condition, dist, herdKey, key, type Knowledge, neighbours, type Pos, type State, type Stock } from './model.ts';
@@ -122,6 +122,11 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
             mobs.add(use.on);
             queue.push(...use.tools, ...Object.keys(use.takes));
         }
+        // What a rod reels in: the water it is cast into, and the rod.
+        if (know.caught[item] !== undefined) {
+            blocks.add('water');
+            queue.push(FISHING_ROD);
+        }
         // A block brought down onto something (the dragon egg onto a torch): it is looked for, what it falls onto carried.
         const onto = know.toppled[item];
         if (onto !== undefined) {
@@ -134,7 +139,7 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
         const seed = know.placedWith[item];
         if (seed) queue.push(seed);
         // Whoever goes down for ore takes meals along.
-        if (index.drops.get(item)?.some(drop => know.underground[drop.block] !== undefined && drop.block !== 'stone')) queue.push(...Object.keys(know.foods));
+        if (index.drops.get(item)?.some(drop => know.underground[drop.block] !== undefined && drop.block !== 'stone')) queue.push(...know.meals);
         const inputs = know.smelting[item];
         if (inputs) queue.push(...inputs, 'furnace', ...Object.keys(know.fuels));
         // A potion: the bottles it is brewed from, the ingredient, the stand and its fuel.

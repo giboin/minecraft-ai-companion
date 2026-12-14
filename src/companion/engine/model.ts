@@ -222,6 +222,8 @@ export type Action =
     | { readonly op: 'useOnEntity'; readonly use: number; readonly item: string; readonly count: number; readonly bearing?: readonly string[] }
     /** Brick 9, use what is in hand: eat. */
     | { readonly op: 'consume'; readonly item: string; readonly times: number }
+    /** Cast a fishing rod into the water in sight and reel in what bites, until `count` more of `item` is held. */
+    | { readonly op: 'fish'; readonly item: string; readonly count: number }
     | { readonly op: 'surface' }
     /** Walk into the portal at `portal` and come out in `dimension`. */
     | { readonly op: 'cross'; readonly portal: Pos; readonly dimension: string }
@@ -336,6 +338,13 @@ export interface EntityUse {
     readonly wears?: readonly string[];
 }
 
+/** One item of what a fishing rod reels in (see `caught`). */
+export interface Catch {
+    readonly perCatch: number;
+    /** A treasure: only reeled in where the bobber floats in open water (five by five of water, two deep, and air above). */
+    readonly open?: true;
+}
+
 export interface Knowledge {
     readonly recipes: readonly Recipe[];
     readonly drops: readonly Drop[];
@@ -367,6 +376,10 @@ export interface Knowledge {
     readonly wetBeside: readonly string[];
     /** Food -> how much of the hunger bar one item fills. */
     readonly foods: Readonly<Record<string, number>>;
+    /** The foods that make a meal to take along (down a mine, into a lair): a berry or a slice of melon is no meal. */
+    readonly meals: readonly string[];
+    /** What a fishing rod reels in, by item: how many of it one catch gives on average, and whether it only bites in open water (a treasure). */
+    readonly caught: Readonly<Record<string, Catch>>;
     /** Fuel -> how many items one unit smelts. */
     readonly fuels: Readonly<Record<string, number>>;
     /** Blocks that are dug for rather than walked to, with the height at which they are most common. */

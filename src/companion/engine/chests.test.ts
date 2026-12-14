@@ -265,14 +265,14 @@ test('"the chest at the player\'s side" is refused when the player is not in sig
 test('what only a chest can give is promised when the bot knows the chest, and refused when it does not', () => {
     const game = new FakeGame();
     const ask = (containers?: FakeContainers) =>
-        validateTurn(turnOf({ type: 'obtain', item: 'saddle', count: 1 }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, ...(containers ? { containers } : {}) });
-    // A saddle is found, not made: nothing but a chest can hand one over.
+        validateTurn(turnOf({ type: 'obtain', item: 'heart_of_the_sea', count: 1 }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, ...(containers ? { containers } : {}) });
+    // A heart of the sea is found, not made: nothing but a chest can hand one over.
     assert.equal(ask().ok, false);
     const known = new FakeContainers();
-    known.opened({ block: 'chest', at: { x: 5, y: 64, z: 5 }, dimension: 'overworld', items: { saddle: 1 } });
+    known.opened({ block: 'chest', at: { x: 5, y: 64, z: 5 }, dimension: 'overworld', items: { heart_of_the_sea: 1 } });
     assert.equal(ask(known).ok, true);
     // And not when a rule keeps it out of reach.
-    known.addRule({ item: 'saddle', area: null, allowed: false });
+    known.addRule({ item: 'heart_of_the_sea', area: null, allowed: false });
     assert.equal(ask(known).ok, false);
 });
 

@@ -78,6 +78,8 @@ const IDLE_POLL_MS = 300;
 const SETTLE_MS = 2500;
 const HALT_RETRY_MS = 200;
 const MAX_STEP_FAILURES = 3;
+/** How long a food that would not be eaten is left in the bags before it is tried again. */
+const UNEATEN_MS = 60_000;
 const PICKUP_MS = 3000;
 /** How far from a shelter its "outside" spot is: room for a field or a pen. */
 const CLEARANCE = 12;
@@ -603,12 +605,20 @@ export class Engine {
 
     /** One step of the plan that makes a vital goal true again. */
     private async mend(goal: Atom, state: State, run: Run, danger: boolean): Promise<'calm' | 'acted' | 'cancelled'> {
+        // What would not be eaten a moment ago is left in the bags for now: a cake with no room to put it down was tried
+        // again and again while the cod carried went uneaten, until the bot starved.
+        for (const [item, until] of this.uneaten) {
+            if (Date.now() > until) this.uneaten.delete(item);
+            else state.inventory[item] = 0;
+        }
         const planned = plan(goal, state, this.know);
         const action = planned.ok ? planned.actions[0] : undefined;
         // Only a danger that will not go away is given up on: finding food takes as many steps as it takes.
         if (!action || (danger && ++this.struggles > MAX_STRUGGLES)) return this.giveItARest();
+        const before = action.op === 'consume' ? (this.deps.world.inventory()[action.item] ?? 0) : 0;
         const outcome = await this.gesture(run, () => this.perform(action, [action], state), true);
         if (!outcome) return 'cancelled';
+        if (action.op === 'consume' && !outcome.interrupted && (this.deps.world.inventory()[action.item] ?? 0) >= before) this.uneaten.set(action.item, Date.now() + UNEATEN_MS);
         await this.sleep(STEP_PAUSE_MS);
         return 'acted';
     }
@@ -1000,6 +1010,8 @@ export class Engine {
     }
     /** The trades none of the villagers in sight made during the work under way: the plan gets the thing some other way. */
     private unsold = new Set<number>();
+    /** Foods that could not be eaten, until when they are left alone (see mend). */
+    private uneaten = new Map<string, number>();
 
     /** Where the seed puts the stronghold nearest a spot of the overworld: worked out once, the strongholds do not move. */
     private stronghold(near: Pos): Pos | null {
@@ -1921,11 +1933,12 @@ export class Engine {
             // the blocks in sight cannot be reached, more are looked for, as for ore.
             // What works by luck (bone meal) is tried again on the block in sight, not looked for elsewhere.
             const luck = first.op === 'use' ? this.know.uses[first.use]?.tries : undefined;
-            const gathers = first.op === 'mine' || first.op === 'hunt' || first.op === 'slay' || (first.op === 'use' && first.at === null && luck === undefined);
+            // Fishing too: water where nothing bites, or none wide enough for a treasure, sends the bot to look for other water.
+            const gathers = first.op === 'mine' || first.op === 'hunt' || first.op === 'slay' || first.op === 'fish' || (first.op === 'use' && first.at === null && luck === undefined);
             // Out of sight, or in sight but out of reach twice: look somewhere else.
             if (first.op === 'explore' || first.op === 'prospect' || (gathers && failed === MAX_STEP_FAILURES - 1)) {
                 // What was not found is what this search was for, not what the plan gathers later on.
-                const wanted = actions.find(action => action.op === 'mine' || action.op === 'hunt');
+                const wanted = actions.find(action => action.op === 'mine' || action.op === 'hunt' || action.op === 'fish');
                 const sought = first.op === 'explore' && first.what.length > 0 ? first.what[0] : undefined;
                 const subject = sought ?? (wanted && 'item' in wanted ? wanted.item : (options.subject ?? 'it'));
                 const scouting = first.op === 'explore' && first.key !== null;
@@ -2165,6 +2178,8 @@ export class Engine {
             }
             case 'consume':
                 return skills.consume(action.item);
+            case 'fish':
+                return skills.fish(action.item, action.count, this.know.caught[action.item]?.open === true);
             case 'surface':
                 return skills.surface();
             case 'cross':

@@ -142,6 +142,8 @@ export function describeAction(action: Action, know: Knowledge): string {
         }
         case 'consume':
             return `eat ${action.item}`;
+        case 'fish':
+            return `fish for ${action.item} x${action.count}`;
         case 'cross':
             return `cross a portal to ${action.dimension.replaceAll('_', ' ')}`;
         case 'fill':
@@ -190,6 +192,7 @@ export function subjectOf(action: Action, fallback: string | undefined, know: Kn
         case 'store':
         case 'take':
         case 'gather':
+        case 'fish':
             return action.item;
         case 'smelt':
             return action.output;
@@ -249,7 +252,9 @@ export function searchFor(
               ? [action.mob]
               : action.op === 'mine'
                 ? [action.block]
-                : Array.isArray(usedOn)
+                : action.op === 'fish'
+                  ? ['water']
+                  : Array.isArray(usedOn)
                   ? usedOn
                   : [];
     if (named.length === 0) return { kinds: [], what: 'blocks', level: null };

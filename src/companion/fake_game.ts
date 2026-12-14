@@ -661,9 +661,25 @@ export class FakeGame implements Skills, WorldView {
             this.add(get, times);
         }).then(outcome => (get !== 'emerald' && !offer && this.mobs.has(kind) && !outcome.interrupted ? { ...outcome, code: 'not_sold' as const } : outcome));
     }
+    /** What a cast reels in, one after the other, when water is in sight; once they are all out, what was asked each time. */
+    catches: ItemName[] = [];
+    /** After how many hops of exploring the water in sight is open (wide and deep enough for a treasure). */
+    openWaterAfter = 0;
+    fish(item: ItemName, count: number, open: boolean) {
+        return this.attempt(`fish ${item}${open ? ' in open water' : ''}`, () => {
+            if (!this.visible.has('water') || !this.inv.fishing_rod || (open && this.hops < this.openWaterAfter)) return;
+            for (let got = 0; got < count; ) {
+                const caught = this.catches.shift() ?? item;
+                this.add(caught, 1);
+                if (caught === item) got++;
+            }
+        });
+    }
+    /** Foods the game will not let the bot eat here (a cake with no room to put it down). */
+    uneatable = new Set<string>();
     consume(item: ItemName) {
         return this.attempt(`eat ${item}`, () => {
-            if (!this.inv[item]) return;
+            if (!this.inv[item] || this.uneatable.has(item)) return;
             this.add(item, -1);
             this.hunger = Math.min(20, this.hunger + 8);
         });
