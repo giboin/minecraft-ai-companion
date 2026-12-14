@@ -1,6 +1,8 @@
 // Bricks 14 to 17: time, perception and words.
+import type { Entity } from 'prismarine-entity';
 import { Vec3 } from 'vec3';
 import { lightAround } from './light.ts';
+import { menaceOf } from '../threats.ts';
 import { type BrickBot, type Cell, type Done, done, failed, REACH, sleep } from './types.ts';
 
 /** Brick 14: let time pass, for `ms`, or until something becomes true (a furnace done, a crop grown, day). */
@@ -119,4 +121,13 @@ export function runningWater(block: { name: string; getProperties?: () => Record
     // Optional call: blocks made up by hand (tests) may have no properties.
     const level = Number(block.getProperties?.().level ?? 0);
     return level !== STREAM_END;
+}
+
+/** How close its young must be for a mother to charge: the game's reach for a polar bear and its cub. */
+const YOUNG_REACH = 8;
+
+/** A grown creature that charges whoever comes near while its young is by it (threats.ts, `guardsYoung`), with its young by it now. */
+export function guardsYoung(bot: BrickBot, entity: Entity): boolean {
+    if (!entity.name || menaceOf(entity.name).guardsYoung !== true || isYoung(bot, entity)) return false;
+    return Object.values(bot.entities).some(other => other !== entity && other.name === entity.name && isYoung(bot, other) && other.position.distanceTo(entity.position) <= YOUNG_REACH);
 }

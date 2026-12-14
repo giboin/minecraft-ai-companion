@@ -108,6 +108,26 @@ export function withoutChurn(actions: readonly Action[]): readonly Action[] {
     }
 }
 
+/** About how long one catch of a fishing rod takes: a bite after five to thirty seconds, and the cast. */
+const CATCH_SECONDS = 25;
+/** A step of a plan expected to take longer than this is told to the player, who agrees to it first. */
+export const LONG_MINUTES = 10;
+
+/**
+ * The slow part of a plan, when there is one: a step whose length is a matter of luck rather than of distance (fishing
+ * for one catch in a hundred), with the minutes it should take. Null when no step of it takes long.
+ */
+export function slowPart(actions: readonly Action[], know: Knowledge): { readonly item: string; readonly minutes: number; readonly how: string } | null {
+    for (const action of actions) {
+        if (action.op !== 'fish') continue;
+        const perCatch = know.caught[action.item]?.perCatch ?? 1;
+        const catches = Math.ceil(action.count / perCatch);
+        const minutes = Math.round((catches * CATCH_SECONDS) / 60);
+        if (minutes >= LONG_MINUTES) return { item: action.item, minutes, how: `fishing, about one catch in ${Math.round(1 / perCatch)} being one` };
+    }
+    return null;
+}
+
 export function describeAction(action: Action, know: Knowledge): string {
     switch (action.op) {
         case 'craft':

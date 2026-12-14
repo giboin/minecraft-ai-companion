@@ -284,3 +284,14 @@ test('the prey is no danger while there is no more of it than can be handled; a 
     assert.equal(decide({ threats: three, hunting: ['zombie'] }).do, 'shelter');
     assert.equal(decide({ threats: three, hunting: ['zombie'], armor: 20 }).do, 'nothing');
 });
+
+test('a polar bear by its cub is walked away from before it charges, and fought or hidden from once it has struck', () => {
+    const mother = { kind: 'polar_bear', distance: 12, guarding: true };
+    assert.equal(decide({ threats: [mother] }).do, 'retreat');
+    // Far enough, it is let be; alone, it is left alone.
+    assert.deepEqual(decide({ threats: [{ ...mother, distance: 17 }] }), { do: 'nothing' });
+    assert.deepEqual(decide({ threats: [{ kind: 'polar_bear', distance: 4 }] }), { do: 'nothing' });
+    // Once it struck, an enemy like any other: fought armed, hidden from bare-handed.
+    assert.equal(decide({ threats: [{ ...mother, distance: 4, angry: true }] }).do, 'fight');
+    assert.equal(decide({ weapon: 1, threats: [{ ...mother, distance: 4, angry: true }] }).do, 'shelter');
+});

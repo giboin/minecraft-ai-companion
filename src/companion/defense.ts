@@ -30,7 +30,7 @@ export interface Situation {
     readonly bow?: boolean;
     /** A shield is in the off-hand: blows and arrows from the front are blocked. */
     readonly shield?: boolean;
-    readonly threats: readonly { readonly kind: string; readonly distance: number; /** A neutral mob that has been provoked: it is then a melee enemy like any other. */ readonly angry?: boolean }[];
+    readonly threats: readonly { readonly kind: string; readonly distance: number; /** A neutral mob that has been provoked: it is then a melee enemy like any other. */ readonly angry?: boolean; /** A mother with its young by it: given a wide berth before it charges. */ readonly guarding?: boolean }[];
     /** What armor is worn, by name. */
     readonly worn?: readonly string[];
     /** The world the bot is in; left out for the overworld. */
@@ -71,6 +71,8 @@ export const HORIZON = 18;
 export const CLOSE = 6;
 /** How far to stay from what blows up. */
 const BLAST = 7;
+/** A mother by its young is not come closer to than this: at ten, one charged before the bot had turned away. */
+const GUARDED = 16;
 /** Below this health, any monster in the neighbourhood is one too many. */
 export const HURT = 8;
 /** The least a weapon does: a wooden sword. Bare hands and tools do not count. */
@@ -124,6 +126,10 @@ export function respond(situation: Situation): Response {
     const real = situation.threats.filter(threat => menaceOfThreat(threat).manner !== 'leave_alone' && !calm(threat.kind) && !hunted(threat.kind) && !owned(threat.kind));
     const coming = real.filter(threat => threat.distance <= HORIZON);
     const around = real.filter(threat => threat.distance <= ALERT);
+    // A mother by its young charges whoever comes near: walked away from before it does, as a player gives it a wide berth.
+    // Once it has struck it is an enemy like any other, and the rules below take it on.
+    const mother = situation.threats.find(threat => threat.guarding && !threat.angry && threat.distance <= GUARDED);
+    if (mother) return { do: 'retreat', distance: GUARDED + 6, why: `a ${mother.kind} is ${Math.round(mother.distance)} blocks away with its young` };
     if (coming.length === 0) return { do: 'nothing' };
 
     const explosive = around.find(threat => menaceOfThreat(threat).manner === 'keep_away' && threat.distance <= BLAST);

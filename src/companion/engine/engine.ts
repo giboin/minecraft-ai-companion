@@ -457,7 +457,7 @@ export class Engine {
         const threats = world
             .threats(HORIZON)
             .filter(threat => !held(threat.position))
-            .map(threat => ({ kind: threat.kind, angry: threat.angry, distance: Math.hypot(threat.position.x - here.x, threat.position.y - here.y, threat.position.z - here.z) }));
+            .map(threat => ({ kind: threat.kind, angry: threat.angry, guarding: threat.guarding, distance: Math.hypot(threat.position.x - here.x, threat.position.y - here.y, threat.position.z - here.z) }));
         // Only asked when there is something to run from: this is read several times a second.
         const portal = dimension !== 'overworld' && threats.length > 0 ? this.nearestPortal() : null;
         // Looking for a wall is not free: only when there is something that needs one.

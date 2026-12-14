@@ -676,7 +676,7 @@ export interface WorldView {
     fireResistance(): 'active' | 'carried' | 'none';
     /** Is there a cell near that is hidden from the shooters of fire in view? */
     coverNear(): boolean;
-    threats(range: number): { readonly id: number; readonly kind: MobName; readonly position: Position; /** A neutral mob that has struck the bot lately. */ readonly angry?: boolean }[];
+    threats(range: number): { readonly id: number; readonly kind: MobName; readonly position: Position; /** A neutral mob that has struck the bot lately. */ readonly angry?: boolean; /** A mother with its young by it, which charges whoever comes near (threats.ts, `guardsYoung`). */ readonly guarding?: boolean }[];
     /** Is there a wall near enough to dig into, as cover from what is too tall to follow? */
     nicheNear(): boolean;
     chestNearby(): boolean;

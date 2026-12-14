@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { data, FakeContainers, FakeGame } from '../fake_game.ts';
 import type { ExecutorEvent, ItemName, Task } from '../types.ts';
 import { openWater } from '../compositions/fish.ts';
+import { validateTurn } from '../validate.ts';
 import { Engine } from './engine.ts';
 import { knowledgeOf } from './knowledge.ts';
 
@@ -133,4 +134,22 @@ test('open water is five by five of water, two deep, under two of air', () => {
     assert.equal(openWater(pond, air, { x: 1, y: 0, z: 0 }), false);
     const shallow = (x: number, y: number, z: number) => pond(x, y, z) && y === 0;
     assert.equal(openWater(shallow, air, { x: 0, y: 0, z: 0 }), false);
+});
+
+test('what takes long to fish for is told to the player, and only sent once they answered', () => {
+    const game = new FakeGame();
+    game.inv = { fishing_rod: 1 };
+    game.visible.add('water');
+    const told = new Set<string>();
+    const answered = new Set<string>();
+    const searches = { agreed: (item: string) => answered.has(item), offered: (item: string) => void told.add(item) };
+    const ask = (item: string) => validateTurn({ queue: 'replace', tasks: [{ type: 'obtain', item, count: 1 }], stance: 'keep', remember: [], reply: '' }, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches });
+    const first = ask('nautilus_shell');
+    assert.equal(first.ok, false);
+    assert.match(first.ok ? '' : first.errors.join(' '), /about 50 minutes of fishing.*ask whether to go ahead/);
+    assert.deepEqual([...told], ['long:nautilus_shell']);
+    answered.add('long:nautilus_shell');
+    assert.equal(ask('nautilus_shell').ok, true);
+    // A few fish are quick: nothing to ask.
+    assert.equal(ask('cod').ok, true);
 });

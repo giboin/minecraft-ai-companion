@@ -1,5 +1,4 @@
 import { type Vec3, Vec3 as Vec3Class } from 'vec3';
-import pathfinder from 'mineflayer-pathfinder';
 import * as bricks from '../bricks/index.ts';
 import * as skills from '../../agent/library/skills.js';
 import { BIOME_HEIGHTS, inBiome } from '../scarce.ts';
@@ -22,6 +21,7 @@ export const SPIRAL_RESET_MS = 120_000;
 
 interface Spiral {
     origin: { x: number; z: number };
+    dimension: string;
     hop: number;
     lastHopAt: number;
 }
@@ -205,8 +205,11 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
 
     const here = bot.entity.position;
     let spiral = spirals.get(bot);
-    if (!spiral || Date.now() - spiral.lastHopAt > SPIRAL_RESET_MS) {
-        spiral = { origin: { x: here.x, z: here.z }, hop: 0, lastHopAt: 0 };
+    // Nor one the bot was taken away from (a portal, a death, a teleport): a spiral round where it spawned was walked back to
+    // from eight thousand blocks off. Its hops never take the bot further than a couple of them past its last ring.
+    const away = spiral && (spiral.dimension !== dimensionOf(bot) || Math.hypot(here.x - spiral.origin.x, here.z - spiral.origin.z) > (Math.sqrt(spiral.hop) + 2) * HOP);
+    if (!spiral || away || Date.now() - spiral.lastHopAt > SPIRAL_RESET_MS) {
+        spiral = { origin: { x: here.x, z: here.z }, dimension: dimensionOf(bot), hop: 0, lastHopAt: 0 };
         spirals.set(bot, spiral);
     }
     // Nothing to find out at sea: skip the hops that would end in water.
@@ -231,11 +234,10 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
     }, 1000);
     const from = bot.entity.position.clone();
     try {
-        // Looking around leaves no trace: no block broken, none placed to bridge or climb, and no swimming across.
-        const movements = new pathfinder.Movements(bot);
-        movements.canDig = false;
-        movements.allow1by1towers = false;
-        movements.scafoldingBlocks = [];
+        // Looking around leaves no trace: no block broken, none placed to bridge or climb, and no swimming across. Nor a
+        // walk on the bed of the sea, which the walk's own movements make dear: under the ice of a frozen sea it had no
+        // way up for air, and it took forty seconds to a hop.
+        const movements = bricks.movementsFor(bot, bricks.LIGHT_FOOTED);
         // In the library, missing from its type declarations.
         (movements as unknown as { liquidCost: number }).liquidCost = 20;
         bot.pathfinder.setMovements(movements);

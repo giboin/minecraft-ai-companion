@@ -17,6 +17,7 @@ import { type PlaceFound, placeKey } from './places.ts';
 import type { TaskRequest, Turn } from './schema.ts';
 import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type DigLocation, type GameData, type ItemName, type Containers, type Position, type Seed, type Stance, type Task, type Whereabouts, type WorldView } from './types.ts';
 import { describeTask } from './progress.ts';
+import { slowPart } from './engine/actions.ts';
 
 export interface ValidationContext {
     readonly data: GameData;
@@ -824,6 +825,12 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
                 if (result.stuck.kind === 'sees' && result.stuck.what.every(kind => !foundIn(here, kind))) return notInThisWorld(first, result.stuck.what, here, context);
                 const lacking = result.stuck.kind === 'has' ? (result.stuck.items[0] ?? first) : first;
                 return unobtainable(first, lacking, context);
+            }
+            // What only luck gives, slowly (a treasure fished for): the player is told how long first, and agrees.
+            const slow = slowPart(result.actions, knowledgeOf(data));
+            if (slow && context.searches && !context.searches.agreed(`long:${first}`)) {
+                context.searches.offered(`long:${first}`);
+                return `The player has not agreed yet: ${count} ${first} takes a long time, about ${slow.minutes} minutes of ${slow.how} (${slow.item}), and luck may make it longer. Send no task. Tell the player how long it takes and ask whether to go ahead; send the "obtain" again only once they have answered yes.`;
             }
             return { type: 'obtain', items: resolved.items, count, ...(typeof request.trees === 'number' ? { trees: request.trees } : {}) };
         }

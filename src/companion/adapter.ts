@@ -232,7 +232,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
                 // Away from the nearest monster, not just away from here.
                 const here = bot.entity.position;
                 const nearest = Object.values(bot.entities)
-                    .filter(entity => entity !== bot.entity && isHostile(entity))
+                    .filter(entity => entity !== bot.entity && (isHostile(entity) || bricks.guardsYoung(bot, entity)))
                     .sort((a, b) => a.position.distanceTo(here) - b.position.distanceTo(here))[0];
                 // Through the brick, which reports a walk cut short (a reflex taking the feet: a dodge of the dragon's breath) instead of throwing.
                 const cell = here.floored();
@@ -526,12 +526,13 @@ export function createWorldView(agent: AgentHandle): WorldView {
         threats(range) {
             const here = bot.entity.position;
             return Object.values(bot.entities)
-                .filter(entity => entity !== bot.entity && isHostile(entity) && entity.position.distanceTo(here) <= range)
-                // A monster behind a wall of rock is no threat yet, and digging to it would make it one.
-                .filter(entity => gestures.inLineOfSight(bot, entity.position))
+                .filter(entity => entity !== bot.entity && (isHostile(entity) || bricks.guardsYoung(bot, entity)) && entity.position.distanceTo(here) <= range)
+                // A monster behind a wall of rock is no threat yet, and digging to it would make it one. A mother by its young is
+                // seen all the same: one swimming in a hole of a frozen sea was behind the ice, and climbed out to charge.
+                .filter(entity => gestures.inLineOfSight(bot, entity.position) || bricks.guardsYoung(bot, entity))
                 .map(entity => {
                     const { x, y, z } = entity.position;
-                    return { id: entity.id, kind: entity.name ?? "", angry: isAngry(entity) || undefined, position: { x: Math.floor(x), y: Math.floor(y + 0.5), z: Math.floor(z) } };
+                    return { id: entity.id, kind: entity.name ?? "", angry: isAngry(entity) || undefined, guarding: bricks.guardsYoung(bot, entity) || undefined, position: { x: Math.floor(x), y: Math.floor(y + 0.5), z: Math.floor(z) } };
                 });
         },
         nicheNear: () => gestures.findNiche(bot) !== null,

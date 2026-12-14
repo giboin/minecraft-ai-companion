@@ -17,6 +17,11 @@ export interface Menace {
     readonly calmedBy?: string;
     /** Its attack sets the bot on fire: worth a place to hide from, and a potion of fire resistance. */
     readonly fiery?: true;
+    /**
+     * Charges whoever comes near while its young is by it, without being struck first (a polar bear and its cub): kept away
+     * from, as a player gives it a wide berth, and an enemy like any other once it has struck.
+     */
+    readonly guardsYoung?: true;
     /** Too tall (three blocks) to follow into a gap two blocks high: once angry, the bot hides from it in one, whatever it carries. */
     readonly tall?: boolean;
     /** Not to be stood next to, but an arrow reaches it: one who carries a bow shoots it from afar rather than run from it. */
@@ -115,8 +120,9 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     allay: { manner: 'leave_alone', weight: 0 },
     // Animals of the game data that strike back, or strike first near their young: harmless until they hit, then enemies
     // like any other (bricks/anger.ts). A polar bear went on mauling a bot on its way, six a blow, until it died: being an
-    // animal, it never counted.
-    polar_bear: { manner: 'leave_alone', weight: 2 },
+    // animal, it never counted. With its cub by it, it charges whoever comes near: a bot exploring a frozen sea walked up to
+    // one twice and died twice.
+    polar_bear: { manner: 'leave_alone', weight: 2, guardsYoung: true },
     wolf: { manner: 'leave_alone', weight: 1 },
     bee: { manner: 'leave_alone', weight: 0.5 },
     goat: { manner: 'leave_alone', weight: 1 },
