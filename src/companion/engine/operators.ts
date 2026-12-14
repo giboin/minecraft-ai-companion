@@ -78,7 +78,12 @@ const FILLERS = ['dirt', 'cobblestone'];
 /** Blocks that only exist where someone left them, or in another dimension. */
 export const LEFT_BY_SOMEONE: ReadonlySet<string> = new Set(['cobblestone', 'cobbled_deepslate', 'blackstone', 'obsidian', 'carved_pumpkin']);
 /** Of those, what lies about naturally in another world: blackstone is the ground of the basalt deltas, and of the bastions. */
-const NATIVE_TO: Readonly<Record<string, string>> = { blackstone: 'the_nether' };
+const NATIVE_TO: Readonly<Record<string, string>> = { blackstone: 'the_nether', dragon_head: 'the_end' };
+/**
+ * A mob's head is put down by a player: it drops from a creature a charged creeper blows up, and the only one the world lays
+ * out is the dragon's, on the ships of the End. Walked about for, a zombie's head was looked for until the bot gave up.
+ */
+const HEAD = /_(head|skull)$/;
 /**
  * A world that is made of a few blocks only: walking about it finds nothing else. The End is end stone, the obsidian of
  * its pillars and the chorus that grows on the outer islands, with the purpur of the cities; no tree, no ore.
@@ -88,7 +93,7 @@ const ONLY_BLOCKS_OF: Readonly<Record<string, ReadonlySet<string>>> = {
 };
 /** False for a block that walking about this world never finds: no tree in the End. */
 export const foundIn = (dimension: string, kind: string): boolean => ONLY_BLOCKS_OF[dimension]?.has(kind) ?? true;
-const leftBySomeone = (kind: string, s: State): boolean => LEFT_BY_SOMEONE.has(kind) && NATIVE_TO[kind] !== s.dimension;
+const leftBySomeone = (kind: string, s: State): boolean => (LEFT_BY_SOMEONE.has(kind) || HEAD.test(kind)) && NATIVE_TO[kind] !== s.dimension;
 /** The anvil the bot puts down: one worn down by use is still an anvil, found by the gesture. */
 export const ANVIL = 'anvil';
 /** The station that takes enchantments off, and what `with` of a `combined` names to send an item there. */

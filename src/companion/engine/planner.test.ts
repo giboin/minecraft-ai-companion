@@ -256,6 +256,13 @@ test('obsidian is made, not found: a bucket of water poured over lava, then a di
     assert.deepEqual(noLava, ['dig for lava', 'use water_bucket on lava', 'mine obsidian x1']);
 });
 
+test('a mob head is never walked about for: none lies in the world, only one a player put down', () => {
+    const far = state({ far: true, inventory: { stone_pickaxe: 1, bread: 3 } });
+    assert.equal(plan(has(['zombie_head'], 1), far, know).ok, false);
+    // One standing in sight is broken all the same.
+    assert.deepEqual(steps(has(['zombie_head'], 1), state({ inventory: { stone_pickaxe: 1 }, visible: { zombie_head: 2 } })), ['mine zombie_head x1']);
+});
+
 test('ore in sight is mined with the pickaxe in hand: no trip up for the sticks of a pickaxe the rock cannot make', () => {
     const deep = state({ at: at(0, 0, -50), inventory: { iron_pickaxe: 1, bread: 3 }, visible: { deepslate_diamond_ore: 3, deepslate: 1 } });
     assert.deepEqual(steps(has(['diamond'], 2), deep), ['mine diamond x2']);
