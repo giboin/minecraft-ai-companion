@@ -111,6 +111,16 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     zombified_piglin: { manner: 'leave_alone', weight: 2 },
     // The game data files it under mobs; it follows a player about and is never an enemy.
     allay: { manner: 'leave_alone', weight: 0 },
+    // Animals of the game data that strike back, or strike first near their young: harmless until they hit, then enemies
+    // like any other (bricks/anger.ts). A polar bear went on mauling a bot on its way, six a blow, until it died: being an
+    // animal, it never counted.
+    polar_bear: { manner: 'leave_alone', weight: 2 },
+    wolf: { manner: 'leave_alone', weight: 1 },
+    bee: { manner: 'leave_alone', weight: 0.5 },
+    goat: { manner: 'leave_alone', weight: 1 },
+    panda: { manner: 'leave_alone', weight: 1 },
+    llama: { manner: 'leave_alone', weight: 0.5 },
+    trader_llama: { manner: 'leave_alone', weight: 0.5 },
     // Neutral only to someone wearing gold, which the bot does not: they charge, and a bastion holds many.
     piglin: { manner: 'melee', weight: 1.5, calmedBy: 'golden_' },
 };

@@ -114,7 +114,9 @@ export function isHostile(mob) {
     // What is only angry once it is hit (enderman, zombified piglin...) is not an enemy until it has struck (bricks/anger.ts).
     // Some animals of the game data attack on sight (hoglin): the table of threats names them.
     if (HOSTILE_ANYWAY.has(mob.name)) return true;
-    return (mob.type === 'mob' || mob.type === 'hostile') && mob.name !== 'iron_golem' && mob.name !== 'snow_golem' && (!isLeftAlone(mob.name) || isAngry(mob));
+    // What is left alone becomes an enemy once it strikes, whatever the game data files it under: a polar bear is an animal.
+    if (isLeftAlone(mob.name)) return isAngry(mob);
+    return (mob.type === 'mob' || mob.type === 'hostile') && mob.name !== 'iron_golem' && mob.name !== 'snow_golem';
 }
 
 // blocks that don't work with collectBlock, need to be manually collected

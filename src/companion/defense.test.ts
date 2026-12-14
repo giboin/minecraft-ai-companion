@@ -100,6 +100,11 @@ test('what is harmless until provoked is neither fought nor run from', () => {
 test('what is only angry when hit is not an enemy for the old skills either', () => {
     for (const kind of ['enderman', 'zombified_piglin', 'allay']) assert.equal(isHostile({ name: kind, type: kind === 'allay' ? 'mob' : 'hostile' }), false, kind);
     for (const kind of ['zombie', 'guardian', 'evoker']) assert.equal(isHostile({ name: kind, type: 'hostile' }), true, kind);
+    // An animal that strikes back is an enemy once it has struck, and only then.
+    const bear = { name: 'polar_bear', type: 'animal' } as { name: string; type: string; angryUntil?: number };
+    assert.equal(isHostile(bear), false);
+    bear.angryUntil = Date.now() + 60_000;
+    assert.equal(isHostile(bear), true);
 });
 
 test('the hostile mobs the table was missing are weighed, not taken for ordinary ones', () => {
