@@ -125,6 +125,12 @@ const GRIND_OWNS = 6;
 const FARM_SPAWNER_RANGE = 24;
 /** How often the spawners around are looked for: a search of the blocks around, between two steps. */
 const SPAWNER_PAUSE_MS = 3000;
+/** Out of bed again (morning, or the others got up): not back to bed at once. */
+const BED_PAUSE_MS = 5000;
+/** Monsters too near to sleep: tried again a little later, they may be gone. */
+const BED_RETRY_MS = 20_000;
+/** No bed to be had: not looked for again before a while, the player still lying there. */
+const NO_BED_MS = 180_000;
 /** What digging leaves in the bags and that fills a hole without falling or flowing. */
 const FILLERS = /^(cobblestone|dirt|stone|deepslate|cobbled_deepslate|granite|diorite|andesite|tuff|netherrack)$/;
 
@@ -215,6 +221,12 @@ export class Engine {
     private struggles = 0;
     private calmUntil = 0;
     private readonly idleWatch: ReturnType<typeof setInterval>;
+    /** Told to stay up when the players go to bed. */
+    private awake = false;
+    /** Not to bed before this time: just got up, or found no bed. */
+    private nextBedtime = 0;
+    /** Set while the bot goes to bed or lies in it: going to bed is then no reason to cut the gesture. */
+    private retiring = false;
 
     constructor(deps: EngineDeps) {
         this.deps = deps;
@@ -222,7 +234,7 @@ export class Engine {
         this.sleep = deps.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
         // With nothing to do the loop is not running: something still has to notice a monster.
         this.idleWatch = setInterval(() => {
-            if (!this.loop && this.endangered()) this.start(true);
+            if (!this.loop && (this.endangered() || this.bedtime() !== null)) this.start(true);
         }, WATCH_MS);
         this.idleWatch.unref();
     }
@@ -232,7 +244,7 @@ export class Engine {
     }
 
     state(): ExecutorState {
-        return { queue: [...this.queue], stance: this.stance };
+        return { queue: [...this.queue], stance: this.stance, ...(this.awake ? { awake: true } : {}) };
     }
 
     currentTask(): Task | null {
@@ -243,6 +255,7 @@ export class Engine {
     restore(state: ExecutorState): void {
         this.queue = [...state.queue];
         this.stance = state.stance;
+        this.awake = state.awake === true;
         this.start();
     }
 
@@ -260,6 +273,12 @@ export class Engine {
     async setStance(stance: Stance): Promise<void> {
         this.stance = stance;
         this.changed();
+    }
+
+    /** Whether to stay up when the players go to bed (`sleep` of `never`), or go with them: kept at once, whatever the queue holds. */
+    setAwake(awake: boolean): void {
+        this.awake = awake;
+        this.deps.persist(this.state());
     }
 
     /** Wait until the queue is empty and no stance keeps the loop alive. */
@@ -534,7 +553,8 @@ export class Engine {
     /** Let a gesture run, cutting it short as soon as a standing goal breaks. */
     private async watched<T>(gesture: Promise<T>): Promise<T> {
         const watch = setInterval(() => {
-            const why = this.alarm();
+            // A player going to bed takes the bot from its work, as it would a player beside them: the night passes only once all sleep.
+            const why = this.alarm() ?? (!this.retiring && this.bedtime() !== null ? 'bedtime' : null);
             if (why !== null) {
                 this.alarmed = why;
                 void this.deps.skills.stop();
@@ -551,6 +571,8 @@ export class Engine {
     private async survive(run: Run): Promise<'calm' | 'acted' | 'cancelled'> {
         if (!this.endangered()) {
             this.struggles = 0;
+            const retired = await this.retire(run);
+            if (retired !== 'calm') return retired;
             const armed = await this.getArmed(run);
             if (armed !== 'calm') return armed;
             const quelled = await this.quell(run);
@@ -797,6 +819,44 @@ export class Engine {
         if (nextPiece(carried(), world.worn(), nether(), end())?.item === piece.item) this.nextDressing = Date.now() + ARMING_PAUSE_MS;
         await this.sleep(STEP_PAUSE_MS);
         return 'acted';
+    }
+
+    /** A player in sight lies in a bed and the bot goes to bed with them: that player, else null. Cheap: asked several times a second. */
+    private bedtime(): string | null {
+        const { world, skills } = this.deps;
+        if (this.awake || !skills.sleep || Date.now() < this.nextBedtime || world.asleep?.()) return null;
+        const sleepers = world.sleepers?.() ?? [];
+        if (sleepers.length === 0 || world.whereabouts().dimension !== 'overworld') return null;
+        return sleepers[0] ?? null;
+    }
+
+    /** With nothing pressing: a player in sight went to bed, so the bot goes too, unless it was told to stay up. */
+    private async retire(run: Run): Promise<'calm' | 'acted' | 'cancelled'> {
+        const player = this.bedtime();
+        if (player === null) return 'calm';
+        console.log(`[bed] ${player} is asleep: going to bed too`);
+        this.deps.emit({ type: 'bedtime', player });
+        const outcome = await this.lieDown(run, player);
+        if (!outcome) return 'cancelled';
+        if (outcome.code) this.deps.emit({ type: 'sleepless', code: outcome.code });
+        return 'acted';
+    }
+
+    /** The gesture of going to bed, and the pause after it: short once up again, longer when no bed would do. */
+    private async lieDown(run: Run, beside: string | null): Promise<SkillOutcome | null> {
+        const sleep = this.deps.skills.sleep?.bind(this.deps.skills);
+        if (!sleep) return null;
+        this.retiring = true;
+        let outcome: SkillOutcome | null;
+        try {
+            outcome = await this.gesture(run, () => sleep(beside));
+        } finally {
+            this.retiring = false;
+        }
+        const pause = outcome?.code === 'unsafe' ? BED_RETRY_MS : outcome?.code ? NO_BED_MS : BED_PAUSE_MS;
+        this.nextBedtime = Date.now() + pause;
+        if (outcome) await this.sleep(STEP_PAUSE_MS);
+        return outcome;
     }
 
     /** With nothing pressing: at night, or with monsters in the neighbourhood, be armed before they come. */
@@ -1054,6 +1114,8 @@ export class Engine {
                 return Promise.resolve('done');
             case 'reserve':
                 return Promise.resolve(this.reserve(task));
+            case 'sleep':
+                return this.goToBed(task, run);
             case 'take':
                 return this.takeFrom(task, run);
             case 'locate':
@@ -1293,6 +1355,21 @@ export class Engine {
         const record = containers.containers(world.whereabouts(found.at).dimension).find(known => known.at.x === found.at.x && known.at.y === found.at.y && known.at.z === found.at.z);
         this.deps.emit({ type: 'chest_opened', block: found.block, items: record?.items ?? {} });
         if (task.items !== null && taken === 0) return blocked('not_in_chest', task.items[0] ?? 'it');
+        return 'done';
+    }
+
+    /** Go to bed now, or say whether to go with the players from now on. */
+    private async goToBed(task: Extract<Task, { type: 'sleep' }>, run: Run): Promise<Verdict> {
+        if (task.when !== 'now') {
+            this.setAwake(task.when === 'never');
+            return 'done';
+        }
+        if (!this.deps.skills.sleep) return blocked('unsupported', 'bed');
+        const night = this.deps.world.vitals().night;
+        const outcome = await this.lieDown(run, null);
+        if (!outcome) return 'cancelled';
+        if (outcome.code) return blocked(outcome.code, 'bed', outcome.log);
+        if (!night) this.made.push('it is day: the bot did not lie down, one only sleeps at night; clicking the bed set its spawn there');
         return 'done';
     }
 

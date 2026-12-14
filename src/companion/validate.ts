@@ -978,6 +978,10 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
         }
         case 'explore':
             return { type: 'explore' };
+        case 'sleep':
+            // Only the overworld has nights to sleep through: elsewhere a bed blows up.
+            if (request.when === 'now' && world.whereabouts().dimension !== 'overworld') return 'There is no sleeping outside the overworld: a bed blows up here. Tell the player so, with no task.';
+            return { type: 'sleep', when: request.when };
         case 'breed': {
             const animal = livestockNamed(request.animal);
             if (!animal) return `"${request.animal}" is not an animal I know how to breed. I breed: ${LIVESTOCK.map(kept => kept.mob).join(', ')}.`;

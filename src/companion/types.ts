@@ -162,6 +162,11 @@ type Work =
     | { readonly type: 'locate'; readonly what: string; readonly go: boolean; readonly y: number | null }
     | { readonly type: 'reserve'; readonly item: ItemName | null; readonly place: string | null; readonly allowed: boolean; readonly player: string | null }
     | { readonly type: 'explore' }
+    /**
+     * Bed: `now` goes to bed (by day, the click on the bed only sets the spawn there); `never` keeps the bot up when the
+     * players go to bed, `with_players` has it go to bed with them again, as it does unless told otherwise.
+     */
+    | { readonly type: 'sleep'; readonly when: 'now' | 'with_players' | 'never' }
     /** Feed adults of a kind in pairs so that they breed. */
     | {
           readonly type: 'breed';
@@ -411,6 +416,10 @@ export type ExecutorEvent =
     /** `why` is what the engine saw when it cut the gesture short; absent when the stop came from elsewhere (a reflex of Mindcraft, a new order). */
     | { readonly type: 'interrupted'; readonly why?: string }
     | { readonly type: 'resumed' }
+    /** A player in sight went to bed: the bot goes too. */
+    | { readonly type: 'bedtime'; readonly player: string }
+    /** It could not: no bed to be had (`not_found`), monsters too near (`unsafe`), or none would do (`refused`). */
+    | { readonly type: 'sleepless'; readonly code: FailureCode }
     /** `dropped` lists the queued tasks abandoned along with a blocked one. */
     | { readonly type: 'task_finished'; readonly report: TaskReport; readonly dropped: readonly Task[] }
     | { readonly type: 'queue_empty' };
@@ -418,6 +427,8 @@ export type ExecutorEvent =
 export interface ExecutorState {
     readonly queue: readonly Task[];
     readonly stance: Stance;
+    /** Told to stay up when the players go to bed; left out, it goes with them. */
+    readonly awake?: boolean;
 }
 
 // ---- ports towards the game ---------------------------------------------------
@@ -539,6 +550,11 @@ export interface Skills {
     sightEye?(): Promise<SkillOutcome & { readonly sight?: EyeSight }>;
     /** Bring a block that is not mined (the dragon egg) down onto a carried `onto` (a torch), and pick it up. */
     topple(block: string, onto: string): Promise<SkillOutcome>;
+    /**
+     * Go to bed: a free one near, else one carried put down near `beside` (a player asleep) or the bot. Stays in it until
+     * morning, or until nobody in sight sleeps when it went with `beside`. By day the bed is only clicked: the spawn is set.
+     */
+    sleep?(beside: string | null): Promise<SkillOutcome>;
     /** Deal with a spawner: light the cells it spawns in until it is quiet, or break it (`destroy`). */
     quell(at: Position, destroy: boolean): Promise<SkillOutcome>;
     /**
@@ -637,6 +653,10 @@ export interface WorldView {
     spawners(range: number): readonly { readonly at: Position; readonly mob: MobName | null; readonly dark: number }[];
     /** How many creatures of a kind stand within `within` blocks of a position (of the bot when null), grown and young. */
     creatures(mob: MobName, near: Position | null, within: number): { readonly adults: number; readonly young: number };
+    /** The players in sight lying in a bed, the bot left out. */
+    sleepers?(): readonly string[];
+    /** Whether the bot lies in a bed. */
+    asleep?(): boolean;
     /** How many hostile mobs are within this range, seen or not: what is heard through a wall. */
     hostiles(range: number): number;
     /** Hostile mobs within this range. */

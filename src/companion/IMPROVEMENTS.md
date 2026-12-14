@@ -28,8 +28,6 @@ What is left to do, from play sessions.
 - Xp farms: one the player showed (a `mark` of kind `xp_farm`) is used, none is built. The bot could make one itself from a
   spawner it found (a dark room the mobs are led out of to a drop that leaves them one blow from death) or in the End (a
   platform endermen spawn on, a drop or a gap they are struck through), and mark it.
-- Beds in the overworld: the bot never sleeps nor sets its spawn. A bed it carries could be put down and slept in at
-  night (no monster close, the place lit or walled), which also makes it come back there after a death.
 - Netherite: ancient debris is dug in the Nether, but nothing turns it into scrap, ingots and an upgrade of a diamond
   tool at a smithing table (the template included). The climb from wood to the best gear stops one step short.
 - Fishing: the rod is not used. `validate.ts` names fishing only to refuse what comes from it. An early food, and the

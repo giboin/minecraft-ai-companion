@@ -742,6 +742,23 @@ export class FakeGame implements Skills, WorldView {
             }
         });
     }
+    /** Players in sight lying in a bed; whether a bed is to be had, and the bot lies in one. */
+    sleeperList: string[] = [];
+    bedAvailable = true;
+    inBed = false;
+    sleepers() {
+        return this.sleeperList;
+    }
+    asleep() {
+        return this.inBed;
+    }
+    sleep(beside: string | null): Promise<SkillOutcome> {
+        this.calls.push(`sleep${beside ? ` beside ${beside}` : ''}`);
+        if (!this.bedAvailable) return Promise.resolve({ interrupted: false, log: 'No free bed around, and none carried.', code: 'not_found' });
+        // The night passes: everyone gets up.
+        this.sleeperList = [];
+        return Promise.resolve(ok);
+    }
     /** Hostile mobs around; fighting or fleeing gets rid of them. */
     monsters: { id: number; kind: string; position: Position; angry?: boolean }[] = [];
     threats() {

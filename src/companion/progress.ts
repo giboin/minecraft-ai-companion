@@ -20,6 +20,9 @@ export const DEFAULT_LINES = {
     sheltering: 'Monsters I cannot take on: I am digging in until they are gone.',
     withdrawing: 'Monsters I cannot take on, and nowhere to dig in here: I am leaving through the portal.',
     resumed: 'Back to it.',
+    bedtime: 'You are going to bed: me too.',
+    /** Said when the bot could not go to bed with the others: {why} is the reason. */
+    sleepless: 'I cannot go to bed: {why}.',
     heading: 'The nearest {place} is about {away} blocks {way}: a long way, but that is where to look, so I am going.',
     done: 'Done: {task}.',
     blocked: 'I could not finish ({task}): {reason}.',
@@ -69,6 +72,13 @@ const REASONS: Readonly<Record<TaskBlockReason, string>> = {
 };
 
 const readable = (name: string) => name.replaceAll('_', ' ');
+
+/** Why the bot could not go to bed, by the code of the gesture. */
+const SLEEPLESS: Partial<Record<TaskBlockReason, string>> = {
+    not_found: 'I have no bed, and there is no free one around',
+    unsafe: 'there are monsters too near',
+    refused: 'none of the beds around would do',
+};
 
 function fill(template: string, values: Readonly<Record<string, string>>): string {
     return template.replace(/\{(\w+)\}/g, (whole, key: string) => values[key] ?? whole);
@@ -122,6 +132,8 @@ export function describeTask(task: Task): string {
             return `${task.allowed ? 'allow' : 'forbid'} taking ${task.item ?? 'anything'} out of ${task.place === null ? 'any chest' : task.place === 'player' ? 'the chest at your side' : `the chests around ${task.place}`}`;
         case 'explore':
             return 'explore';
+        case 'sleep':
+            return task.when === 'now' ? 'go to bed' : task.when === 'never' ? 'stay up when the players go to bed' : 'go to bed with the players';
         case 'breed':
             return `breed ${task.pairs} pair(s) of ${task.mob}`;
         case 'herd':
@@ -255,6 +267,9 @@ export function activityAfter(activity: Activity | null, event: ExecutorEvent, n
         }
         case 'heading':
             return { ...activity, doing: `walking to the nearest ${readable(event.what)}, to search there` };
+        case 'bedtime':
+            return { ...activity, held: 'gone to bed with the players' };
+        case 'sleepless':
         case 'chest_opened':
         case 'located':
             return activity;
@@ -391,6 +406,12 @@ export class Progress {
             case 'resumed':
                 message = this.line('resumed');
                 break;
+            case 'bedtime':
+            case 'sleepless':
+                // Said whatever was said a moment ago: the player in bed waits on the bot, and has to know whether it comes.
+                this.touch();
+                this.say(event.type === 'bedtime' ? this.line('bedtime') : this.line('sleepless', { why: SLEEPLESS[event.code] ?? 'no bed would do' }));
+                return;
             case 'located':
                 // Never held back by the pace of the other lines: what is not certain is said, whatever was said a moment ago.
                 if (event.spot.estimate) {

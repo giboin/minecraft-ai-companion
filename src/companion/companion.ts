@@ -670,7 +670,7 @@ export class Companion {
             `Current task: ${current ? `${numberedTask(current)}${describePurpose(current) ? ` (${describePurpose(current)})` : ''}` : 'none'}${queued.length > 0 ? `, then: ${queued.map(numberedTask).join('; ')}` : ''}.${current ? describeActivity(this.activity, current, Date.now()) : ''}`,
             // Said only when there is something: most turns have nothing put aside, and the line would be noise.
             ...(aside.length > 0 ? [`Put aside when the player asked for something else, most recent first: ${aside.map(entry => `${numberedTask(entry.task)}${entry.note ? ` (${entry.note} when put aside)` : ''}`).join('; ')}.`] : []),
-            `Stance: ${describeStance(stance)}.`,
+            `Stance: ${describeStance(stance)}${this.executor.state().awake ? '; you stay up when the players go to bed' : ''}.`,
             `In sight: ${inSight || 'nothing notable'}.`,
             `You are at: ${this.options.memory.view(position, world.whereabouts()).here ?? 'no place you know'}.`,
             `Earlier outcomes, oldest first: ${lately.join(' | ') || 'none beyond the conversation'}`,
@@ -769,6 +769,10 @@ export class Companion {
             if (memory.addFacts(this.speaker, turn.remember)) this.factsToConsolidate = this.speaker;
         }
         if (stance) await this.executor.setStance(stance);
+        // Whether to go to bed with the players holds from now, not behind the tasks queued: a request alone touches no task.
+        const settled = this.settle(tasks);
+        if (settled.length < tasks.length && settled.length === 0 && queueMode === 'replace') queueMode = 'keep';
+        tasks = settled;
         if (queueMode !== 'replace') {
             // Small models tend to repeat the running tasks when asked how it is going.
             const queued = new Set(this.executor.state().queue.map(bare));
@@ -783,6 +787,16 @@ export class Companion {
             await this.queue(queueMode === 'replace' ? 'replace' : 'append', tasks, trigger.kind === 'player');
         }
         await history.save();
+    }
+
+    /** Applies at once what a turn says about going to bed with the players, and gives back the other tasks. */
+    private settle(tasks: readonly Task[]): Task[] {
+        const rest: Task[] = [];
+        for (const task of tasks) {
+            if (task.type === 'sleep' && task.when !== 'now') this.executor.setAwake(task.when === 'never');
+            else rest.push(task);
+        }
+        return rest;
     }
 
     /**
@@ -1005,8 +1019,13 @@ export class Companion {
             case 'state':
                 this.say(this.stateText().replaceAll('\n', ' '));
                 return;
+            case 'sleep':
+                // !sleep [now|with_players|never]
+                tasks.push({ type: 'sleep', when: first === 'never' || first === 'with_players' ? first : 'now' });
+                if (first !== 'never' && first !== 'with_players') queue = 'replace';
+                break;
             default:
-                this.say('Commands: !obtain !search !kill !breed !herd !give !store !come !goto !mark !resume !explore !dig !build !do !stance !stop !plan !state !say !brick');
+                this.say('Commands: !obtain !search !kill !breed !herd !give !store !come !goto !mark !resume !explore !sleep !dig !build !do !stance !stop !plan !state !say !brick');
                 return;
         }
 
@@ -1017,7 +1036,8 @@ export class Companion {
         }
         this.debugOrigin = true;
         if (validation.stance) await this.executor.setStance(validation.stance);
-        if (queue === 'replace' || validation.tasks.length > 0) await this.queue(queue, validation.tasks, true);
+        const settled = this.settle(validation.tasks);
+        if ((queue === 'replace' && settled.length === validation.tasks.length) || settled.length > 0) await this.queue(queue, settled, true);
         this.say(command === 'stop' ? 'Stopped.' : `OK: ${text}`);
     }
 }

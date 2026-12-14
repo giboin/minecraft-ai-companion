@@ -29,6 +29,7 @@ export { cross, fillFrame, reachDeep } from './compositions/portal.ts';
 export { topple } from './compositions/topple.ts';
 export { sightEye } from './compositions/eye.ts';
 export { darkCells, quell } from './compositions/spawner.ts';
+export { bedSpot, goToBed, sleepers } from './compositions/bed.ts';
 export { findCover, takeCover } from './compositions/cover.ts';
 export { watchMissiles } from './compositions/shield.ts';
 export { fight } from './compositions/fight.ts';
