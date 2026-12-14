@@ -388,7 +388,10 @@ export function installHands(bot: BrickBot): void {
         finder.goto = async (goal: Parameters<typeof goto>[0]) => {
             const start = Date.now();
             const kind = goal?.constructor?.name ?? 'goal';
-            const described = `${kind} ${cellOf(goal) ?? ''}`.trim();
+            // A goal of looking at a block (the collect plugin's) keeps its block in `pos`: without it, hundreds of walks that
+            // found no way said nothing of where they were going.
+            const target = cellOf(goal) ?? cellOf((goal as { pos?: unknown } | undefined)?.pos);
+            const described = `${kind} ${target ?? ''}`.trim();
             await cutLoose(bot);
             // Marking time on the spot (a way the path-finder keeps trying and never takes) is given
             // up as a failed walk, so that whoever asked can try another way. Not when following or

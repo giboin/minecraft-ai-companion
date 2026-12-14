@@ -82,7 +82,9 @@ about 6,000 lines), compiled to WebAssembly as the seed tools are, behind `brick
 - **The search is not where the walks fail.** In the 7,708 walks of the journals (2026-11 to 2026-12-14): 6,597 reached
   their goal, 696 ended in "No path to the goal!", in 51 ms at the median and 160 ms at the ninth decile, and none ran
   into the 5 s the search is allowed. The search gives its answer quickly; when it says there is no way, the cause is
-  what the movements or the goal allow (365 of the 696 are `GoalLookAtBlock`), which a faster search would not change.
+  what the movements or the goal allow, which a faster search would not change. 365 of the 696 came from one afternoon
+  (2026-12-09): the bot on the crown of a spruce, which the rules of then left no way down from (fixed on 2026-12-11,
+  kept by a test of `walk.test.ts`), the collect plugin's `GoalLookAtBlock` failing every 50 ms between two tries.
   91 walks stood still, and the slow climb up a jungle trunk of `IMPROVEMENTS.md` is a walk under way: both are the
   execution, not the search.
 

@@ -9,6 +9,8 @@ import minecraftData from 'minecraft-data';
 import pathfinder from 'mineflayer-pathfinder';
 import prismarineBlock from 'prismarine-block';
 import { Vec3 } from 'vec3';
+import { installHands } from './hands.ts';
+import { enforceCaution } from './rules.ts';
 import { installStride } from './stride.ts';
 import type { BrickBot } from './types.ts';
 
@@ -91,11 +93,20 @@ interface Walk {
 }
 
 /** Walks to a cell, a tick at a time; `during` is called at each tick, to change the world on the way. */
-async function walk(goal: Vec3, options: { stride: boolean; during?: (bot: StandIn, tick: number) => void; setup?: (bot: StandIn) => void; limit?: number }): Promise<Walk> {
+async function walk(
+    goal: Vec3 | InstanceType<typeof pathfinder.goals.Goal>,
+    options: { stride: boolean; rules?: boolean; at?: Vec3; during?: (bot: StandIn, tick: number) => void; setup?: (bot: StandIn) => void; limit?: number },
+): Promise<Walk> {
     const bot = new StandIn();
+    if (options.at) bot.entity.position = options.at.clone();
     options.setup?.(bot);
     pathfinder.pathfinder(bot as never);
     if (options.stride) installStride(bot as unknown as BrickBot);
+    // The rules of caution, as in game: the hands they are told to, and the path-finder's movements through them.
+    if (options.rules) {
+        enforceCaution();
+        installHands(bot as unknown as BrickBot);
+    }
     bot.pathfinder.setMovements(new pathfinder.Movements(bot as never));
     const resets: string[] = [];
     bot.on('path_reset', (reason: string) => resets.push(reason));
@@ -103,7 +114,7 @@ async function walk(goal: Vec3, options: { stride: boolean; during?: (bot: Stand
     bot.once('goal_reached', () => {
         reached = true;
     });
-    bot.pathfinder.setGoal(new pathfinder.goals.GoalBlock(goal.x, goal.y, goal.z));
+    bot.pathfinder.setGoal(goal instanceof Vec3 ? new pathfinder.goals.GoalBlock(goal.x, goal.y, goal.z) : goal);
     const result = { bot, resets, turns: 0, ticks: null as number | null };
     let yaw = bot.entity.yaw;
     for (let tick = 0; tick < (options.limit ?? 600); tick++) {
@@ -174,4 +185,29 @@ test('blocks dug on the way do not make the path-finder think the way out again'
     assert.ok(result.ticks !== null, 'reached');
     assert.equal(result.bot.blockAt(new Vec3(0, GROUND, -6)).type, AIR, 'dug through');
     assert.deepEqual(result.resets, []);
+});
+
+/** A spruce as the game grows one: a trunk of nine logs on dirt, and layers of leaves narrowing to a tip, with gaps between. */
+function spruce(bot: StandIn): void {
+    const log = data.blocksByName.spruce_log!.id;
+    const leaves = data.blocksByName.spruce_leaves!.id;
+    const put = (x: number, y: number, z: number, type: number) => bot.placed.set(new Vec3(x, y, z).toString(), type);
+    for (let y = GROUND; y <= GROUND + 8; y++) put(0, y, 0, log);
+    // Radius of each layer of leaves, from the tip down; a square without its corners.
+    const layers: Record<number, number> = { 75: 0, 74: 1, 73: 2, 72: 1, 71: 2, 70: 3, 69: 1, 68: 2, 67: 3 };
+    for (const [y, radius] of Object.entries(layers)) {
+        for (let x = -radius; x <= radius; x++) {
+            for (let z = -radius; z <= radius; z++) {
+                if (radius > 0 && Math.abs(x) === radius && Math.abs(z) === radius) continue;
+                if (x === 0 && z === 0 && Number(y) <= GROUND + 8) continue;
+                put(x, Number(y), z, leaves);
+            }
+        }
+    }
+}
+
+test('from the top of a spruce, the bot finds its way down to the foot', async () => {
+    // Where a session of 2026-12-09 left it: on the leaves two blocks from the trunk, ten above its foot.
+    const result = await walk(new pathfinder.goals.GoalNear(0, GROUND, 0, 2), { stride: false, rules: true, at: new Vec3(2.5, 74, 0.5), setup: spruce, limit: 1200 });
+    assert.ok(result.ticks !== null, `stuck at ${result.bot.entity.position}, resets: ${result.resets.join(', ')}`);
 });
