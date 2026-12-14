@@ -432,9 +432,10 @@ test('tilled earth is walked on, never jumped or dropped on, and its water is no
         getMoveJumpUp: (_node: unknown, _dir: unknown, neighbors: Neighbour[]) => void neighbors.push({ x: 2, y: 64, z: 2 }, { x: 3, y: 64, z: 2 }),
     };
     bot.pathfinder.setMovements(movements as never);
+    const once = movements.exclusionAreasStep.length;
     bot.pathfinder.setMovements(movements as never);
-    // Added once, however often the rules of walking are handed over.
-    assert.equal(movements.exclusionAreasStep.length, 1);
+    // Added once, however often the rules of walking are handed over. The field's comes first (other rules add their own).
+    assert.equal(movements.exclusionAreasStep.length, once);
     const cost = movements.exclusionAreasStep[0]!;
     // A little dearer than plain ground, so that a way round of the same length is taken, no more.
     assert.equal(cost({ position: new Vec3(2, 64, 2) }), 1);
