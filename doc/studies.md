@@ -36,7 +36,13 @@ Smaller: endermen in warped forests (a habitat of `scarce.ts`), hay bales as foo
 Not worth taking: the Baritone plumbing, its fall and fire chains, its dragon tasks, the bucket portal (a speedrun trick),
 its recipe catalogue, the speedrun settings (an opinion about play).
 
-Taken on 2026-12-14: 1 to 5 (see the commits of that day).
+Taken on 2026-12-14 (`b654d49`): 1 to 5, and the five-blazes lesson of 1 as a rule of `defense.ts` (two or more of the
+prey, more than can be handled, are a danger again). Tried in game: the junk dropped a stack at a time down to six free
+slots; a cursed helmet refused, a plain pair of boots put on; a tripwire across a corridor walked round (straight through
+once it was gone); a zombie spawner left dark through a kill of zombies. Not tried in game: the meal chosen, the fight odds
+(tests only). Mindcraft's `mineflayer-armor-manager` is no longer loaded: it put on whatever was picked up, past `armor.ts`.
+
+Next from this list: 6 (a stronghold found with eyes, without the seed), then 7, 8 and 9 as pieces of their own.
 
 ## Left to look at
 
