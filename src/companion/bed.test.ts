@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { data, FakeContainers, FakeGame } from './fake_game.ts';
 import { Engine } from './engine/engine.ts';
+import { DEFAULT_LINES, Progress } from './progress.ts';
 import type { ExecutorEvent, ExecutorState, Task } from './types.ts';
 
 function engine(game: FakeGame) {
@@ -63,4 +64,12 @@ test('asked to go to bed by day: the task is done, and says the spawn is set rat
     const finished = events.find(event => event.type === 'task_finished');
     assert.ok(finished?.type === 'task_finished' && finished.report.outcome === 'done');
     assert.match(finished.report.outcome === 'done' ? (finished.report.result ?? '') : '', /did not lie down/);
+});
+
+test('cut short to go to bed, the bot only says it goes to bed', () => {
+    const said: string[] = [];
+    const progress = new Progress({ say: line => void said.push(line), minIntervalMs: 0 });
+    progress.onEvent({ type: 'interrupted', why: 'bedtime' });
+    progress.onEvent({ type: 'bedtime', player: 'louis' });
+    assert.deepEqual(said, [DEFAULT_LINES.bedtime]);
 });

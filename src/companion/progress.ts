@@ -395,6 +395,8 @@ export class Progress {
                 message = this.line(event.type, { count: String(event.remaining) });
                 break;
             case 'interrupted':
+                // Cut short to go to bed: the line that says so follows at once.
+                if (event.why === 'bedtime') return;
                 message = this.line('interrupted');
                 break;
             case 'sheltering':
