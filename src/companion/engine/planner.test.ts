@@ -289,6 +289,15 @@ test('a hurt bot eats until it can heal, even when it is not hungry yet', () => 
     assert.deepEqual(steps(fed, state({ food: 16, health: 6, inventory: { bread: 2 } })), ['eat bread']);
 });
 
+test('the meal that fills the bar without spilling over is the one eaten', () => {
+    const fed = { kind: 'fed' as const, min: 14 };
+    const bags = { cooked_beef: 4, apple: 4 };
+    // Hurt and nearly full: an apple fills the bar, a steak would throw half of itself away.
+    assert.deepEqual(steps(fed, state({ food: 16, health: 6, inventory: bags })), ['eat apple']);
+    // Starving: one steak does more than two apples.
+    assert.deepEqual(steps(fed, state({ food: 4, inventory: bags })), ['eat cooked_beef']);
+});
+
 test('wool for a bed: any colour will do, and with shears in hand the sheep are shorn rather than killed', () => {
     const beds = ['white_bed', 'gray_bed'];
     const kit = { oak_planks: 3, crafting_table: 1 };

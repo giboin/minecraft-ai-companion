@@ -172,6 +172,13 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
                 const put = await bricks.hold(bot, item, slot);
                 if (!put.ok) skills.log(bot, `Could not put ${item} on: ${put.why} ${put.detail}`);
             }),
+        discard: (item, count) =>
+            act('discard', MINUTES.short, async () => {
+                // Left on the ground: the item-collecting reflex would take it right back.
+                bot.no_pickup_until = Date.now() + NO_PICKUP_AFTER_GIVE_MS;
+                const tossed = await bricks.toss(bot, item, count);
+                if (!tossed.ok) skills.log(bot, `Could not drop ${item}: ${tossed.why} ${tossed.detail}`);
+            }),
         cross: portal => act('cross', MINUTES.short, () => gestures.cross(bot, portal)),
         // The frames may lie at the far end of a stronghold, through its rock: a long walk.
         fillFrame: middle => act('fill', MINUTES.long, () => gestures.fillFrame(bot, middle)),
@@ -344,6 +351,9 @@ export function createWorldView(agent: AgentHandle): WorldView {
             const counts: Record<ItemName, number> = {};
             for (const stack of bot.inventory.items()) counts[stack.name] = (counts[stack.name] ?? 0) + stack.count;
             return counts;
+        },
+        freeSlots() {
+            return bot.inventory.emptySlotCount();
         },
         worn(): Inventory {
             const counts: Record<ItemName, number> = {};

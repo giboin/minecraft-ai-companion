@@ -7,6 +7,7 @@ import { type CompanionBot, dimensionOf, entrances, held, isLiquid, isUndergroun
 import { isDiggable } from './dig.ts';
 import { build } from './build.ts';
 import { SPIRAL_RESET_MS } from './explore.ts';
+import { FREE_SLOTS, JUNK } from '../junk.ts';
 
 // ---- tunnel ----------------------------------------------------------------------
 
@@ -47,33 +48,14 @@ const bottoms = new WeakMap<CompanionBot, Bottom>();
 /** How far from the old staircase going back down it beats digging a new one. */
 const BOTTOM_REACH = 48;
 
-/**
- * Rock that digging fills the bags with, and how much of it is worth keeping (to fill a hole,
- * make a furnace). A gallery yields a stack every few legs: with the bags full, the ore it is
- * dug for would be left on the ground.
- */
-const RUBBLE: Readonly<Record<string, number>> = {
-    cobblestone: 64,
-    dirt: 32,
-    cobbled_deepslate: 0,
-    deepslate: 0,
-    stone: 0,
-    diorite: 0,
-    granite: 0,
-    andesite: 0,
-    tuff: 0,
-    gravel: 0,
-    calcite: 0,
-    netherrack: 0,
-};
-/** Below this many free slots, the rubble goes. */
-const FREE_SLOTS = 6;
+// A gallery yields a stack of rock every few legs: with the bags full, the ore it is dug for would be left on the ground.
+// What goes and how much is kept is the junk table (junk.ts).
 /** Long enough to walk on from what was dropped without picking it back up. */
 const NO_PICKUP_AFTER_DROP_MS = 10_000;
 
 async function dropRubble(bot: CompanionBot): Promise<void> {
     if (bot.inventory.emptySlotCount() >= FREE_SLOTS) return;
-    for (const [item, keep] of Object.entries(RUBBLE)) {
+    for (const [item, keep] of Object.entries(JUNK)) {
         // One stack per toss.
         for (let extra = held(bot, item) - keep; extra > 0; extra = held(bot, item) - keep) {
             bot.no_pickup_until = Date.now() + NO_PICKUP_AFTER_DROP_MS;

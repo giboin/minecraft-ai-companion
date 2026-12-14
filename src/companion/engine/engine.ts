@@ -39,11 +39,12 @@ import type {
 } from '../types.ts';
 import { ENCHANTING, END_PORTAL, indexOf, knowledgeOf, shelvesFor } from './knowledge.ts';
 import { type Action, AIR, all, type Atom, type Wish, atoms, type Condition, count, dist, enchantedHeld, has, held, holds, key, type Knowledge, neighbours, type Pos, type State, unmet } from './model.ts';
-import { ANVIL_ASKED, ENCHANT_ASKED } from './operators.ts';
+import { ANVIL_ASKED, ENCHANT_ASKED, operatorOf } from './operators.ts';
+import { FREE_SLOTS, spareJunk } from '../junk.ts';
 import { actionKey, describeAction, keepCourse, STAYS_PUT, searchFor as lookingFor, stepInfo, subjectOf, waterFirst, withoutChurn } from './actions.ts';
 import { FRAME_RANGE, perceive } from './perception.ts';
 import { plan } from './planner.ts';
-import { nextPiece } from '../armor.ts';
+import { armorPoints, nextPiece } from '../armor.ts';
 import { endPortalOf, freeSpot, hearth, insidePortalFrame, spotBeside } from './spots.ts';
 import { blocked, type Verdict, whyStuck } from './verdict.ts';
 
@@ -415,7 +416,7 @@ export class Engine {
         const worn = world.worn();
         const weapon = Object.entries(this.know.weapons).reduce((best, [item, damage]) => ((carried[item] ?? 0) + (worn[item] ?? 0) > 0 ? Math.max(best, damage) : best), 1);
         const bow = Object.entries(this.know.launchers ?? {}).some(([launcher, ammo]) => (carried[launcher] ?? 0) > 0 && ammo.some(shot => (carried[shot] ?? 0) > 0));
-        const armor = Object.keys(worn).filter(item => /_(helmet|chestplate|leggings|boots)$/.test(item)).length;
+        const armor = armorPoints(worn);
         const { dimension } = world.whereabouts();
         // What stands in an xp farm the player showed is held there, weakened: no danger. Seen from a few blocks off, the
         // mobs at the bottom of one made the bot dig in before it went to strike them.
@@ -448,6 +449,8 @@ export class Engine {
     }
     /** The creatures the hunt under way goes after. */
     private hunting: readonly string[] = [];
+    /** The creatures the plan of the task under way hunts or kills: their spawners are where they come from, never lit. */
+    private quarry: readonly string[] = [];
     /** True while the bot strikes at an xp farm. */
     private grinding = false;
     /**
@@ -541,7 +544,9 @@ export class Engine {
             const armed = await this.getArmed(run);
             if (armed !== 'calm') return armed;
             const quelled = await this.quell(run);
-            return quelled === 'calm' ? this.dress(run) : quelled;
+            if (quelled !== 'calm') return quelled;
+            const dressed = await this.dress(run);
+            return dressed === 'calm' ? this.unburden(run) : dressed;
         }
         // Dug in: nothing else happens until it is time to come out.
         if (this.dugIn) return this.waitItOut(run);
@@ -707,7 +712,13 @@ export class Engine {
         const { world, skills } = this.deps;
         const nether = () => world.whereabouts().dimension === 'the_nether';
         const end = () => world.whereabouts().dimension === END_PORTAL.to;
-        const piece = nextPiece(world.inventory(), world.worn(), nether(), end());
+        // A cursed piece is never put on (the rule `cursed`): left out here, it is not offered again and again.
+        const carried = () => {
+            const bags: Record<string, number> = { ...world.inventory() };
+            for (const gear of world.gear?.() ?? []) if (gear.enchantments.includes('binding_curse') && bags[gear.item]) bags[gear.item] = bags[gear.item]! - 1;
+            return bags;
+        };
+        const piece = nextPiece(carried(), world.worn(), nether(), end());
         if (!piece) {
             this.nextDressing = Date.now() + ARMING_PAUSE_MS;
             return 'calm';
@@ -715,7 +726,7 @@ export class Engine {
         const outcome = await this.gesture(run, () => skills.wear(piece.item, piece.slot), true);
         if (!outcome) return 'cancelled';
         // A piece that did not go on is not tried again at once.
-        if (nextPiece(world.inventory(), world.worn(), nether(), end())?.item === piece.item) this.nextDressing = Date.now() + ARMING_PAUSE_MS;
+        if (nextPiece(carried(), world.worn(), nether(), end())?.item === piece.item) this.nextDressing = Date.now() + ARMING_PAUSE_MS;
         await this.sleep(STEP_PAUSE_MS);
         return 'acted';
     }
@@ -747,7 +758,13 @@ export class Engine {
         // The spawner of an xp farm is what the farm is built round: lit, it would make nothing more.
         const farms = this.deps.places.known?.(XP_FARM, world.whereabouts().dimension) ?? [];
         const farmed = (at: Pos) => farms.some(farm => dist(farm, at) <= FARM_SPAWNER_RANGE);
-        const spawner = world.spawners(SPAWNER_RANGE).find(found => !this.leftAlone.has(key(found.at)) && !farmed(found.at) && (broken(found.mob) || (found.dark > 0 && torches)));
+        // Nor the spawner of what the task is after: lit, the blaze spawner of a fortress gave no more rods (AltoClef waits by it).
+        // The task at the head of the queue tells it before any plan: the reflex runs first thing, before the task is begun.
+        const head = this.queue[0];
+        const hunted = indexOf(this.know).hunted;
+        const asked = head?.type === 'kill' ? [head.mob] : head?.type === 'obtain' ? head.items.flatMap(item => hunted.get(item) ?? []) : [];
+        const sought = (mob: string | null) => mob !== null && (this.quarry.includes(mob) || asked.includes(mob));
+        const spawner = world.spawners(SPAWNER_RANGE).find(found => !this.leftAlone.has(key(found.at)) && !farmed(found.at) && !sought(found.mob) && (broken(found.mob) || (found.dark > 0 && torches)));
         // Nothing to do: not looked for again for a moment. Once one is dealt with, the next is looked for at once.
         if (!spawner) {
             this.nextSpawnerLook = Date.now() + SPAWNER_PAUSE_MS;
@@ -765,6 +782,30 @@ export class Engine {
         return 'acted';
     }
     private nextSpawnerLook = 0;
+
+    /**
+     * Bags nearly full: what is worth less than its room goes (junk.ts), past what is kept to build with. Full, a vein mined
+     * or a hunt picked nothing more up, and said nothing of it. What the work under way asks for stays, junk or not.
+     */
+    private async unburden(run: Run): Promise<'calm' | 'acted' | 'cancelled'> {
+        const { world, skills } = this.deps;
+        const free = world.freeSlots?.();
+        if (free === undefined || free >= FREE_SLOTS || !skills.discard) return 'calm';
+        const carried = world.inventory();
+        // Before the task is begun, its own words name what it is for.
+        const head = this.queue[0] as { readonly item?: unknown; readonly items?: unknown } | undefined;
+        const asked = [head?.item, ...(Array.isArray(head?.items) ? head.items : [])].filter((item): item is string => typeof item === 'string');
+        const extra = Object.entries(carried).find(([item, n]) => !this.wanted.has(item) && !asked.includes(item) && spareJunk(item, n) > 0);
+        if (!extra) return 'calm';
+        const [item, n] = extra;
+        console.log(`[bags] ${free} free slot(s): dropping ${spareJunk(item, n)} ${item}`);
+        const discard = skills.discard.bind(skills);
+        const outcome = await this.gesture(run, () => discard(item, spareJunk(item, n)), true);
+        if (!outcome) return 'cancelled';
+        return outcome.code ? 'calm' : 'acted';
+    }
+    /** The items the work under way names, in its goal or its plan: never dropped as junk. */
+    private wanted: ReadonlySet<string> = new Set();
     /** Spawners that could not be dealt with, by "x,y,z". */
     private readonly leftAlone = new Set<string>();
 
@@ -1666,6 +1707,11 @@ export class Engine {
         const open = new Set(atoms(goal).flatMap(atom => (atom.kind === 'block' && atom.blocks.includes(AIR) ? [`${atom.at.x},${atom.at.y},${atom.at.z}`] : [])));
         this.spared = position => open.has(`${position.x},${position.y},${position.z}`);
 
+        // What this work hunts, known before the first reflex between two steps: after a restart in a fortress, that is
+        // the moment the bot stands by the blaze spawner.
+        const first = this.perceiveAndPlan(goal);
+        this.quarry = quarryOf(first.planned.actions, this.know);
+        this.wanted = wantedBy(goal, first.planned.actions, first.state, this.know);
         // Where the time of a step goes, for the log: waiting for the bot, thinking, acting.
         let lapStart = Date.now();
         while (true) {
@@ -1688,6 +1734,8 @@ export class Engine {
             const sown = waterFirst(withoutChurn(planned.actions), this.know, at => this.deps.world.blockAt(at));
             const actions = keepCourse(course, sown, state, this.know);
             course = actions;
+            this.quarry = quarryOf(actions, this.know);
+            this.wanted = wantedBy(goal, actions, state, this.know);
             const first = actions[0];
             if (!first) return 'done';
             // What the bot is about to do and why, whenever it changes: the first thing to read when it does something odd.
@@ -2042,4 +2090,24 @@ export class Engine {
             }
         }
     }
+}
+
+/** The creatures a plan hunts or kills: for a hunt, every one that gives what it is for. */
+function quarryOf(actions: readonly Action[], know: Knowledge): readonly string[] {
+    const hunted = indexOf(know).hunted;
+    return [...new Set(actions.flatMap(action => (action.op === 'slay' ? [action.mob] : action.op === 'hunt' ? [action.mob, ...(hunted.get(action.item) ?? [])] : [])))];
+}
+
+/** The items a goal and its plan name: what they are for, and what each step uses up or puts down. */
+function wantedBy(goal: Condition, actions: readonly Action[], state: State, know: Knowledge): ReadonlySet<string> {
+    const named = new Set<string>();
+    for (const atom of atoms(goal)) if (atom.kind === 'has') for (const item of atom.items) named.add(item);
+    for (const action of actions) {
+        try {
+            for (const item of Object.keys(operatorOf(action).needs(action, state, know).consumes)) named.add(item);
+        } catch {
+            // An operator that cannot say what it needs in this state names nothing.
+        }
+    }
+    return named;
 }

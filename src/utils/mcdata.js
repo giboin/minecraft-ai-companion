@@ -12,8 +12,6 @@ import { pathfinder } from 'mineflayer-pathfinder';
 import { plugin as pvp } from 'mineflayer-pvp';
 import { plugin as collectblock } from 'mineflayer-collectblock';
 import { plugin as autoEat } from 'mineflayer-auto-eat';
-import plugin from 'mineflayer-armor-manager';
-const armorManager = plugin;
 let mc_version = settings.minecraft_version;
 let mcdata = null;
 let Item = null;
@@ -89,7 +87,9 @@ export function initBot(username) {
     bot.loadPlugin(pvp);
     bot.loadPlugin(collectblock);
     bot.loadPlugin(autoEat);
-    bot.loadPlugin(armorManager); // auto equip armor
+    // No mineflayer-armor-manager: it put on whatever it picked up, unwatched, where the companion dresses by its own rules
+    // (armor.ts: gold kept on in the nether, the pumpkin in the End, never a cursed piece), and a refusal it did not catch
+    // would bring the process down.
     bot.once('resourcePack', () => {
         bot.acceptResourcePack();
     });

@@ -17,6 +17,7 @@ import { BED_POWER, blastOn } from './blast.ts';
 import { torchWall, whenPut } from './blocks.ts';
 import { type Act, addRule, hasPermit, type Movements, type Rule } from './hands.ts';
 import { DARK, lightAround, skyAround } from './light.ts';
+import { enchantmentsOf } from './items.ts';
 import { isYoung, runningWater } from './senses.ts';
 import { type CellView, cutsWayBack, MAX_DROP, stepBeside, TREE } from './wayback.ts';
 import type { BrickBot } from './types.ts';
@@ -480,6 +481,42 @@ export const hazard: Rule = {
         if (act.kind !== 'place' && act.kind !== 'activate' && act.kind !== 'use') return null;
         const held = bot.heldItem?.name;
         return held !== undefined && DANGEROUS.has(held) && !hasPermit(bot, HAZARD) ? `${held} is only used when it was asked for` : null;
+    },
+};
+
+/**
+ * A piece of armor with the curse of binding never comes off once on: a worse piece found in a chest would be worn for good,
+ * and a carved pumpkin could never go on in the End. Loot comes cursed (AltoClef refuses it); a player would not put it on.
+ */
+export const cursed: Rule = {
+    name: 'cursed',
+    before: (bot, act) => (act.kind === 'wear' && enchantmentsOf(bot.registry, act.item).some(on => on.name === 'binding_curse') ? `${act.item.name} bears the curse of binding: it would never come off` : null),
+};
+
+/** What sets off a trap underfoot: a plate or a tripwire. A plate is a trap with TNT under it (the desert temple's). */
+const TRIGGER = /pressure_plate$|^tripwire$/;
+/** How far under a plate the TNT of a trap lies: the temple's is two blocks down. */
+const TRAP_DEPTH = 3;
+
+/** A trap: a tripwire (a jungle temple's arrows, a desert one's TNT), or a plate with TNT under it. Stepped on, it goes off. */
+export function isTrap(bot: BrickBot, at: Vec3): boolean {
+    const name = bot.blockAt(at)?.name ?? '';
+    if (!TRIGGER.test(name)) return false;
+    if (name === 'tripwire') return true;
+    for (let down = 1; down <= TRAP_DEPTH; down++) if (bot.blockAt(at.offset(0, -down, 0))?.name === 'tnt') return true;
+    return false;
+}
+
+/** Traps are not stepped on. Breaking the plate first is how a player makes one safe, so digging is left alone. */
+const keepingOffTraps = new WeakSet<object>();
+export const traps: Rule = {
+    name: 'traps',
+    movements(bot, movements) {
+        const steps = stepCosts(movements);
+        if (!Array.isArray(steps) || steps.some(step => keepingOffTraps.has(step))) return;
+        const keepOff: StepCost = block => (block?.position && isTrap(bot, block.position) ? NEVER : 0);
+        keepingOffTraps.add(keepOff);
+        steps.push(keepOff);
     },
 };
 
@@ -1002,7 +1039,7 @@ export const torch: Rule = {
 };
 
 /** The rules of caution, in the order they are asked. */
-export const CAUTION: readonly Rule[] = [reach, footing, chasm, flood, caveIn, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, sweep, breeders, hazard, elsewhere, wayBack, carefulWalk, portals, thrift, afloat, trample, wary, torch, replant];
+export const CAUTION: readonly Rule[] = [reach, footing, chasm, flood, caveIn, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, sweep, breeders, hazard, elsewhere, wayBack, carefulWalk, portals, thrift, afloat, trample, wary, torch, replant, cursed, traps];
 
 let enforced = false;
 

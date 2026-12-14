@@ -20,6 +20,24 @@ const PUMPKIN = 'carved_pumpkin';
 
 const PIECE = /^(leather|golden|chainmail|iron|diamond|netherite)_(helmet|chestplate|leggings|boots)$/;
 
+/** The armor points of each piece, as the game counts them (twenty for a whole set of diamond), by tier then piece. */
+const POINTS: Readonly<Record<(typeof TIERS)[number], Readonly<Record<keyof typeof SLOTS, number>>>> = {
+    leather: { helmet: 1, chestplate: 3, leggings: 2, boots: 1 },
+    golden: { helmet: 2, chestplate: 5, leggings: 3, boots: 1 },
+    chainmail: { helmet: 2, chestplate: 5, leggings: 4, boots: 1 },
+    iron: { helmet: 2, chestplate: 6, leggings: 5, boots: 2 },
+    diamond: { helmet: 3, chestplate: 8, leggings: 6, boots: 3 },
+    netherite: { helmet: 3, chestplate: 8, leggings: 6, boots: 3 },
+};
+
+/** The armor points of what is worn, 0 to 20: what a blow is softened by, where the number of pieces made leather worth diamond. */
+export function armorPoints(worn: Inventory): number {
+    return Object.keys(worn).reduce((sum, item) => {
+        const found = parse(item);
+        return sum + (found ? POINTS[TIERS[found.tier]!][found.piece] : item === 'turtle_helmet' ? 2 : 0);
+    }, 0);
+}
+
 function parse(item: string): { tier: number; piece: keyof typeof SLOTS } | null {
     const found = PIECE.exec(item);
     return found ? { tier: TIERS.indexOf(found[1] as (typeof TIERS)[number]), piece: found[2] as keyof typeof SLOTS } : null;

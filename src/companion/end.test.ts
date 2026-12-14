@@ -184,6 +184,38 @@ test('a spawner near is lit when torches are carried, a silverfish one broken, o
     );
 });
 
+test('the spawner of what the task hunts is left dark: lit, it would make no more of them', async () => {
+    const game = new FakeGame();
+    game.inv = { torch: 10, stone_sword: 1 };
+    game.mobs = new Set(['skeleton']);
+    game.spawnerList = [
+        { at: { x: 5, y: 60, z: 2 }, mob: 'skeleton', dark: 14 },
+        { at: { x: -3, y: 60, z: 4 }, mob: 'zombie', dark: 14 },
+    ];
+    const { executor } = engine(game);
+    await executor.submit('replace', [{ type: 'kill', mob: 'skeleton', count: 1 }]);
+    await executor.settled();
+    assert.ok(!game.mobs.has('skeleton'), 'the skeleton was killed');
+    assert.deepEqual(
+        game.spawnerList.map(found => [found.mob, found.dark]),
+        [
+            ['skeleton', 14],
+            ['zombie', 0],
+        ],
+    );
+});
+
+test('bags nearly full: the junk past what is kept goes, what the task asks for stays', async () => {
+    const game = new FakeGame();
+    game.inv = { netherrack: 40, cobblestone: 80, dirt: 50, end_stone: 3 };
+    game.slots = 8;
+    const { executor } = engine(game);
+    await executor.submit('replace', [{ type: 'obtain', items: ['end_stone'], count: 3 }]);
+    await executor.settled();
+    // Netherrack all goes, dirt down to the 32 kept, cobblestone to 64; the end stone is what the task is for.
+    assert.deepEqual(game.inv, { cobblestone: 64, dirt: 32, end_stone: 3 });
+});
+
 test('without torches a dark spawner is left be; a silverfish one is broken all the same', async () => {
     const game = new FakeGame();
     game.inv = { dirt: 1 };
@@ -370,13 +402,13 @@ test('in the End, a fight cut short by a reflex is taken up again: neither the d
 });
 
 test('in its lair the dragon and its endermen are its fight\'s, hurt or not: no hole is dug beside the perched dragon', () => {
-    const near = { health: 7, armor: 4, weapon: 7, world: 'the_end', threats: [{ kind: 'ender_dragon', distance: 4 }, { kind: 'enderman', distance: 6, angry: true }], niche: true };
+    const near = { health: 7, armor: 15, weapon: 7, world: 'the_end', threats: [{ kind: 'ender_dragon', distance: 4 }, { kind: 'enderman', distance: 6, angry: true }], niche: true };
     assert.equal(respond({ ...near, owned: ['ender_dragon', 'enderman'] }).do, 'nothing');
     assert.notEqual(respond({ ...near, hunting: ['ender_dragon'] }).do, 'nothing');
 });
 
 test('with no fight asked, the dragon flying about is left to the reflexes of the body while the bot is healthy; hurt, it digs in', () => {
-    const idle = { health: 20, armor: 4, weapon: 7, world: 'the_end', threats: [{ kind: 'ender_dragon', distance: 6 }] };
+    const idle = { health: 20, armor: 15, weapon: 7, world: 'the_end', threats: [{ kind: 'ender_dragon', distance: 6 }] };
     assert.equal(respond(idle).do, 'nothing');
     assert.equal(respond({ ...idle, health: 6 }).do, 'shelter');
 });

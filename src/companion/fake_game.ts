@@ -607,6 +607,16 @@ export class FakeGame implements Skills, WorldView {
             this.air = 20;
         });
     }
+    /** Empty slots of the bags: each kind carried takes one. */
+    slots = 36;
+    freeSlots() {
+        return this.slots - Object.values(this.inv).filter(n => n > 0).length;
+    }
+    discard(item: ItemName, count: number) {
+        return this.attempt(`discard ${item}`, () => {
+            this.add(item, -Math.min(count, this.inv[item] ?? 0));
+        });
+    }
     wear(item: ItemName, _slot: string) {
         return this.attempt(`wear ${item}`, () => {
             if (!this.inv[item]) return;

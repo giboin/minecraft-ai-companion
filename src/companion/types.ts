@@ -513,6 +513,8 @@ export interface Skills {
     surface(): Promise<SkillOutcome>;
     /** Put a piece of armor on, in its slot ("head", "torso", "legs", "feet"). */
     wear(item: ItemName, slot: 'head' | 'torso' | 'legs' | 'feet' | 'off-hand'): Promise<SkillOutcome>;
+    /** Drop `count` of an item on the ground and walk on without picking it back up: what is worth less than its room. */
+    discard?(item: ItemName, count: number): Promise<SkillOutcome>;
     /** Walk into the portal at this position and wait for the other world to load. */
     cross(portal: Position): Promise<SkillOutcome>;
     /** Put an eye of ender in each frame of the End portal round this middle that has none, walking to each. */
@@ -577,6 +579,8 @@ export interface WorldView {
     inventory(): Inventory;
     /** Armor worn and what the other hand holds: owned, but not in the bags. */
     worn(): Inventory;
+    /** Empty slots of the bags (hotbar included). */
+    freeSlots?(): number;
     /** Experience, in points: the levels held and the way to the next (see `pointsAt` of the engine's model). */
     experience?(): number;
     /** Of the items carried or worn, how many of each are enchanted. */

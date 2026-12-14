@@ -12,6 +12,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type pathfinder from 'mineflayer-pathfinder';
 import type { Block } from 'prismarine-block';
 import type { Entity } from 'prismarine-entity';
+import type { Item } from 'prismarine-item';
 import type { Vec3 } from 'vec3';
 import { whenPut } from './blocks.ts';
 import { forgetLight } from './light.ts';
@@ -39,7 +40,9 @@ export type Act =
     | { readonly kind: 'use' }
     | { readonly kind: 'attack'; readonly entity: Entity }
     /** Click a creature, with or without something in hand. */
-    | { readonly kind: 'use_on'; readonly entity: Entity };
+    | { readonly kind: 'use_on'; readonly entity: Entity }
+    /** Put a piece of armor on. */
+    | { readonly kind: 'wear'; readonly item: Item; readonly slot: string };
 
 export interface Rule {
     readonly name: string;
@@ -117,6 +120,9 @@ const STUBBORN = 3;
 const STUBBORN_WINDOW_MS = 15_000;
 
 /** Whether the rules would let an act through, asked beforehand: nothing is refused, logged or counted. */
+/** The slots of armor, as `bot.equip` names them. */
+const ARMOR_SLOTS = new Set(['head', 'torso', 'legs', 'feet']);
+
 const allowed = (bot: BrickBot, act: Act): boolean => rules.every(rule => !rule.before?.(bot, act));
 
 function refusal(bot: BrickBot, act: Act): Refused | null {
@@ -317,10 +323,15 @@ export function installHands(bot: BrickBot): void {
     const block = (value: unknown): Block | null => (typeof value === 'object' && value !== null && 'position' in value ? (value as Block) : null);
     const entity = (value: unknown): Entity | null => (typeof value === 'object' && value !== null && 'position' in value ? (value as Entity) : null);
 
-    // Taking something in hand waits too: the path-finder takes its tool before it asks for a dig.
+    // Taking something in hand waits too: the path-finder takes its tool before it asks for a dig. Putting armor on is an act
+    // the rules see (a cursed piece never comes off).
     const equip = owner.equip;
     if (typeof equip === 'function') {
         owner.equip = ((...args: unknown[]) => {
+            const [item, slot] = args;
+            const worn = typeof item === 'object' && item !== null && typeof slot === 'string' && ARMOR_SLOTS.has(slot);
+            const refused = worn ? refusal(bot, { kind: 'wear', item: item as Item, slot }) : null;
+            if (refused) return Promise.reject(refused);
             const first = settled(bot);
             const hold = () => (equip as (...all: unknown[]) => unknown).apply(bot, args);
             return first ? first.then(hold) : hold();

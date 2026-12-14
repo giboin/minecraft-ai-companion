@@ -1,0 +1,50 @@
+# Other bots, looked at for what the companion could take
+
+What was taken from Azalea, and why the rest of it was not, is in `rust-port.md`. This page keeps the other studies:
+what each project holds, what was taken, and what is left to look at. Licences matter: the companion is MIT, and the
+desktop app ships it, so GPL code is never embedded; it may run beside the bot as a tool.
+
+## AltoClef (MIT, archived, Minecraft 1.18.2), looked at on 2026-12-14
+
+A Fabric mod on Baritone that tries to beat the game by tasks. No fishing, brewing, villager trade, grindstone, riding or
+pets; its smithing predates the template. Its dragon fight, survival reflexes and recipes are behind ours.
+
+Worth taking, in order (`AC/` is `src/main/java/adris/altoclef/`):
+
+1. Spawners: it uses the blaze spawner (`AC/tasks/resources/CollectBlazeRodsTask.java`: within 32 blocks, waits within 4,
+   puts out fire within 5, ignores blazes 23 up or over lava, leaves with more than 5 blazes and health under 5). Ours lit
+   the spawner of the creature being hunted.
+2. Food (`AC/chains/FoodChain.java`): eats at hunger 10 or health under 14; an exact fit under 15; saturation first under
+   health 8; price = hunger wasted x2 + hunger left x1, rotten flesh 100.
+3. Fight odds (`AC/chains/MobDefenseChain.java`): armor points and sword damage, `ceil(armor*3.6/20 + (1+damage)*0.8) + 1`;
+   vulnerable at (armor <=15, health <3), (armor <10, health <10), (armor <5, health <18); 10 blocks from a creeper.
+4. Junk (`AC/util/helpers/StorageHelper.java`, `AC/Settings.java`): netherrack, basalt, blackstone, soul sand and soil,
+   magma, nether bricks, end stone, leaves; 64 building blocks kept; junk that is no block first, then the lower tier of
+   two tools.
+5. Traps and curses: a desert temple is a stone pressure plate over cut sandstone over TNT (`AC/util/helpers/WorldHelper.java`);
+   loot refuses curse of binding.
+6. A stronghold without the seed (`AC/tasks/movement/LocateStrongholdCoordinatesTask.java`): an eye thrown from Y>=68, a
+   second one 30 blocks aside, the two lines crossed, thrown again within 10 blocks; 14 eyes for 12 frames.
+7. Piglin barter for pearls (`AC/tasks/resources/TradeWithPiglinsTask.java`): golden boots, 32 gold, no hoglin within 64,
+   within 72 of a piglin at work, piglins within 10, 2 s timeout per piglin.
+8. Bed and spawn (`AC/tasks/misc/PlaceBedAndSetSpawnTask.java`): a bed found is slept in; else a clear 3x2x1 within 10
+   blocks; sleeps from time 13000; spawn set within 8 blocks of the End portal before the fight.
+9. Structure chests: a whitelist (golden apple, obsidian, flint and steel, fire charge, gold, iron, diamond, flint, golden
+   boots); a ruined portal's chest only at Y>=50, not under water, within 150 blocks.
+
+Smaller: endermen in warped forests (a habitat of `scarce.ts`), hay bales as food, items dropped in the End gone back for.
+Not worth taking: the Baritone plumbing, its fall and fire chains, its dragon tasks, the bucket portal (a speedrun trick),
+its recipe catalogue, the speedrun settings (an opinion about play).
+
+Taken on 2026-12-14: 1 to 5 (see the commits of that day).
+
+## Left to look at
+
+- **Grim** (GPL-3.0, beside the bot only): an anticheat that simulates vanilla movement exactly. On a test server its
+  alerts would point at every move a player's client could not make: a measure of the strides of `bricks/stride.ts`.
+  Not checked: a build for 26.1.
+- **Baritone** (LGPL-3.0, ideas only): its cache of regions seen, to plan far outside the loaded chunks.
+- **Schematics**: `.schem` / `.litematic` read into the `structure` of a user pattern (prismarine-schematic, MIT).
+- **nether-pathfinder** (babbaj, no licence file: ask its author): elytra flight, once elytra are played.
+- Not worth it: the 2b2t and Hypixel exploits (dupes, anticheat bypass, PvP cheats: against playing like a person),
+  ZenithProxy (AGPL, an AFK proxy), Meteor, Wurst, Botcraft (GPL).

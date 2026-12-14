@@ -40,16 +40,19 @@ test('bare-handed, or with a tool for a weapon, the bot digs in', () => {
     assert.equal(decide({ weapon: 1, threats: [at('zombie', 20)] }).do, 'nothing');
 });
 
-test('outnumbered, it digs in; each piece of armor is worth half a monster', () => {
+test('outnumbered, it digs in; armor counts by its points, a better blade a little', () => {
     // Three on their way are already too many, before the first one is within reach.
     assert.equal(decide({ threats: [at('zombie', 14), at('zombie', 15), at('zombie', 16)] }).do, 'shelter');
     const three = [at('zombie', 3), at('zombie', 4), at('zombie', 5)];
     assert.equal(decide({ threats: three }).do, 'shelter');
-    assert.equal(decide({ threats: three, armor: 1 }).do, 'shelter');
-    assert.equal(decide({ threats: three, armor: 2 }).do, 'fight');
+    // A whole set of leather is seven points, of iron fifteen.
+    assert.equal(decide({ threats: three, armor: 7 }).do, 'shelter');
+    assert.equal(decide({ threats: three, armor: 15 }).do, 'fight');
+    assert.equal(decide({ threats: three, weapon: 7 }).do, 'shelter');
+    assert.equal(decide({ threats: three, armor: 7, weapon: 8 }).do, 'fight');
     // A vindicator alone is more than two zombies.
     assert.equal(decide({ threats: [at('vindicator', 3)] }).do, 'shelter');
-    assert.equal(decide({ threats: [at('vindicator', 3)], armor: 4 }).do, 'fight');
+    assert.equal(decide({ threats: [at('vindicator', 3)], armor: 20 }).do, 'fight');
 });
 
 test('hurt, any monster in the neighbourhood sends it to ground, armed or not', () => {
@@ -267,4 +270,12 @@ test('a blaze: hidden from when there is cover and no fire resistance, struck wh
     // No cover to be had: the earlier rules stand.
     assert.equal(decide({ ...base, cover: false }).do, 'fight');
     assert.equal(decide({ ...base, cover: false, weapon: 1 }).do, 'retreat');
+});
+
+test('the prey is no danger while there is no more of it than can be handled; a pack of it is', () => {
+    const one = [at('zombie', 4)];
+    const three = [at('zombie', 3), at('zombie', 4), at('zombie', 5)];
+    assert.equal(decide({ threats: one, hunting: ['zombie'] }).do, 'nothing');
+    assert.equal(decide({ threats: three, hunting: ['zombie'] }).do, 'shelter');
+    assert.equal(decide({ threats: three, hunting: ['zombie'], armor: 20 }).do, 'nothing');
 });

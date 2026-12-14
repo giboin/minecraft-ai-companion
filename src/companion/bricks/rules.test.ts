@@ -548,3 +548,22 @@ test('chasm: the floor beside the feet is not dug out over a deep drop, over fir
     const far = world({ '3,63,0': 'stone' });
     assert.equal(await far.dig(3, 63, 0), null);
 });
+
+test('cursed: a piece of armor with the curse of binding is not put on; one without it is', async () => {
+    const { bot } = world();
+    const helmet = (enchants: { name: string; lvl: number }[]) => ({ name: 'iron_helmet', count: 1, enchants });
+    await assert.rejects(bot.equip(helmet([{ name: 'binding_curse', lvl: 1 }]) as never, 'head'), /curse of binding/);
+    await bot.equip(helmet([{ name: 'protection', lvl: 2 }]) as never, 'head');
+    // In hand it does nothing to whoever holds it.
+    await bot.equip(helmet([{ name: 'binding_curse', lvl: 1 }]) as never, 'hand');
+});
+
+test('traps: the plate over TNT and a tripwire are not stepped on, a plate on plain ground is', () => {
+    const { bot, at } = world({ '2,64,0': 'stone_pressure_plate', '2,63,0': 'cut_sandstone', '2,62,0': 'tnt', '4,64,0': 'stone_pressure_plate', '6,64,0': 'tripwire' });
+    const movements = { blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>(), exclusionAreasStep: [] as ((block: unknown) => number)[], exclusionAreasPlace: [] };
+    bot.pathfinder.setMovements(movements as never);
+    const cost = (x: number) => movements.exclusionAreasStep.reduce((sum, step) => sum + step(at(x, 64, 0)), 0);
+    assert.ok(cost(2) >= 1000);
+    assert.equal(cost(4), 0);
+    assert.ok(cost(6) >= 1000);
+});

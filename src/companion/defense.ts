@@ -22,7 +22,7 @@ const menaceOfThreat = (threat: { readonly kind: string; readonly angry?: boolea
 
 export interface Situation {
     readonly health: number;
-    /** Pieces of armor worn, 0 to 4. */
+    /** Armor points worn, 0 to 20 (armor.ts). */
     readonly armor: number;
     /** Damage of the best weapon carried; 1 with bare hands. */
     readonly weapon: number;
@@ -75,6 +75,8 @@ const BLAST = 7;
 export const HURT = 8;
 /** The least a weapon does: a wooden sword. Bare hands and tools do not count. */
 export const ARMED = 4;
+/** The damage of a stone sword: what an armed bot's two monsters are counted with. */
+const SHARP = 5;
 const FIGHT_REACH = 8;
 /** A burning shooter this close is struck rather than hidden from. */
 export const FIERY_STRIKE = 4;
@@ -95,13 +97,29 @@ function hide(situation: Situation, why: string, shooters: readonly { readonly k
 
 const shoots = (threat: { readonly kind: string }): boolean => menaceOf(threat.kind).manner === 'ranged';
 
+/**
+ * How many ordinary monsters the bot takes on at once. Armed, two; a whole set of diamond (twenty armor points) is worth two
+ * more, each point of a blade past stone a quarter (AltoClef weighs armor points and sword damage alike), a shield one (it
+ * blocks what comes from the front, blows and arrows alike), a bow half (one of them is shot on its way in).
+ */
+function capacityOf(situation: Situation): number {
+    if (situation.weapon < ARMED) return 0;
+    const blade = Math.max(0, situation.weapon - SHARP) / 4;
+    return 2 + situation.armor / 10 + blade + (situation.shield ? 1 : 0) + (situation.bow ? 0.5 : 0);
+}
+
 export function respond(situation: Situation): Response {
     const calm = (kind: string) => {
         const { calmedBy } = menaceOf(kind);
         return calmedBy !== undefined && (situation.worn ?? []).some(item => item.startsWith(calmedBy));
     };
-    // Hurt, even the prey counts: the hunt gives way to the rules below.
-    const hunted = (kind: string) => situation.health >= HURT && (situation.hunting ?? []).includes(kind);
+    // Hurt, even the prey counts: the hunt gives way to the rules below. So it does when more of it is about than can be
+    // handled: a spawner left dark for the hunt (its blazes) sends them on, and a bot hunting three zombies at once was dead
+    // in two seconds, before it was hurt enough to count them (AltoClef leaves a spawner with more than five blazes around).
+    const prey = situation.threats.filter(threat => threat.distance <= HORIZON && (situation.hunting ?? []).includes(threat.kind));
+    // One is what a hunt is: it is taken on, however strong.
+    const outnumbered = prey.length > 1 && prey.reduce((sum, threat) => sum + menaceOfThreat(threat).weight, 0) > capacityOf(situation);
+    const hunted = (kind: string) => situation.health >= HURT && !outnumbered && (situation.hunting ?? []).includes(kind);
     const owned = (kind: string) => (situation.owned ?? []).includes(kind);
     const real = situation.threats.filter(threat => menaceOfThreat(threat).manner !== 'leave_alone' && !calm(threat.kind) && !hunted(threat.kind) && !owned(threat.kind));
     const coming = real.filter(threat => threat.distance <= HORIZON);
@@ -142,9 +160,7 @@ export function respond(situation: Situation): Response {
     // the retreat above takes over, the bow again after.
     const shot = (threat: { readonly kind: string; readonly distance: number }) => situation.bow === true && menaceOfThreat(threat).shot === true && threat.distance > BLAST;
     const load = fightable.filter(threat => !shot(threat)).reduce((sum, threat) => sum + menaceOfThreat(threat).weight, 0);
-    // An armed bot takes on two ordinary monsters; each piece of armor is worth half a monster more, a shield one (it blocks
-    // what comes from the front, blows and arrows alike), a bow half (one of them is shot on its way in).
-    const capacity = situation.weapon < ARMED ? 0 : 2 + situation.armor / 2 + (situation.shield ? 1 : 0) + (situation.bow ? 0.5 : 0);
+    const capacity = capacityOf(situation);
     // More than can be handled is hidden from as soon as it is on its way: digging in takes a few
     // seconds, which are not there once they have arrived.
     if (load > capacity) {

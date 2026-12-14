@@ -81,7 +81,7 @@ export function describeRecord(event: MonitorRecord): string | null {
         case 'dug':
             return `dug ${event.block} at ${event.at} holding ${event.holding}`;
         case 'refused':
-            return `rule ${event.rule} refused ${event.act} at ${event.at}: ${event.reason}`;
+            return `rule ${event.rule} refused ${event.act}${event.at ? ` at ${event.at}` : ''}: ${event.reason}`;
         case 'rule_failed':
             return `RULE ${event.rule} THREW after ${event.act}: ${event.error.split('\n')[0]}`;
         case 'warning':

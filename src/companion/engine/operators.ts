@@ -1008,6 +1008,13 @@ const useOnEntity: Operator<Of<'useOnEntity'>> = {
     merge: (a, b) => (a.use === b.use && a.item === b.item ? { ...a, count: a.count + b.count } : null),
 };
 
+/**
+ * What a point of hunger eaten past a full bar costs, against one meal taken from the bags: a steak eaten one short of full
+ * throws six points away, where an apple fills it. AltoClef weighs the waste twice the hunger left (`FoodChain.java`); here a
+ * meal is the unit, and four points wasted make one more meal.
+ */
+const WASTED_HUNGER = 0.25;
+
 const consume: Operator<Of<'consume'>> = {
     propose(need, s, know) {
         if (need.kind !== 'fed') return [];
@@ -1015,7 +1022,7 @@ const consume: Operator<Of<'consume'>> = {
         return Object.entries(know.foods).map(([item, value]) => ({ op: 'consume' as const, item, times: Math.ceil(gap / value) }));
     },
     needs: action => ({ requires: [], consumes: { [action.item]: action.times } }),
-    cost: action => action.times,
+    cost: (action, s, know) => action.times + WASTED_HUNGER * Math.max(0, s.food + (know.foods[action.item] ?? 0) * action.times - 20),
     apply(action, s, know) {
         add(s, action.item, -action.times);
         s.food = Math.min(20, s.food + (know.foods[action.item] ?? 0) * action.times);
