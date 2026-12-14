@@ -1,0 +1,177 @@
+// The path-finder as the bot walks with it (mineflayer-pathfinder and patches/), on a stand-in for
+// the bot in a flat world of stone, moved tick by tick by the game's physics: strides along the
+// way, and a path that holds or is mended when a block changes near it instead of thought out again.
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { createRequire } from 'node:module';
+import { test } from 'node:test';
+import minecraftData from 'minecraft-data';
+import pathfinder from 'mineflayer-pathfinder';
+import prismarineBlock from 'prismarine-block';
+import { Vec3 } from 'vec3';
+import { installStride } from './stride.ts';
+import type { BrickBot } from './types.ts';
+
+const require = createRequire(import.meta.url);
+const { Physics, PlayerState } = require('prismarine-physics');
+
+const VERSION = '1.21.6';
+const data = minecraftData(VERSION);
+const Block = prismarineBlock(VERSION);
+const GROUND = 64;
+const STONE = data.blocksByName.stone!.id;
+const AIR = data.blocksByName.air!.id;
+
+/** A stand-in for mineflayer's bot: what the path-finder reads and the keys it presses, over a world it can change. */
+class StandIn extends EventEmitter {
+    readonly registry = data;
+    readonly version = VERSION;
+    readonly game = { minY: 0 };
+    readonly entities = {};
+    readonly food = 20;
+    readonly oxygenLevel = 20;
+    readonly inventory = { items: () => [], slots: [] };
+    readonly controlState: Record<string, boolean> = { forward: false, back: false, left: false, right: false, jump: false, sprint: false, sneak: false };
+    readonly entity = { position: new Vec3(0.5, GROUND, 0.5), velocity: new Vec3(0, 0, 0), onGround: true, isInWater: false, isInLava: false, isInWeb: false, isCollidedHorizontally: false, isCollidedVertically: true, elytraFlying: false, yaw: 0, pitch: 0, effects: {}, height: 1.8, width: 0.6 };
+    jumpTicks = 0;
+    jumpQueued = false;
+    fireworkRocketDuration = 0;
+    readonly placed = new Map<string, number>();
+    readonly world = { getBlock: (pos: Vec3) => this.blockAt(pos), setBlockStateId: () => {} };
+    readonly physics = Physics(data, this.world);
+    declare pathfinder: BrickBot['pathfinder'] & { stride?: unknown };
+
+    blockAt(pos: Vec3): InstanceType<typeof Block> {
+        const cell = pos.floored();
+        const type = this.placed.get(cell.toString()) ?? (cell.y < GROUND ? STONE : AIR);
+        const block = new Block(type, 0, 0);
+        block.position = cell;
+        return block;
+    }
+    /** Puts a block down (or air), and tells whoever listens, as the server would. */
+    set(cell: Vec3, type: number): void {
+        const old = this.blockAt(cell);
+        this.placed.set(cell.toString(), type);
+        this.emit('blockUpdate', old, this.blockAt(cell));
+    }
+    setControlState(key: string, on: boolean): void {
+        this.controlState[key] = on;
+    }
+    getControlState(key: string): boolean {
+        return this.controlState[key] ?? false;
+    }
+    clearControlStates(): void {
+        for (const key of Object.keys(this.controlState)) this.controlState[key] = false;
+    }
+    look(yaw: number, pitch: number): Promise<void> {
+        this.entity.yaw = yaw;
+        this.entity.pitch = pitch;
+        return Promise.resolve();
+    }
+    lookAt(): Promise<void> {
+        return Promise.resolve();
+    }
+    equip(): Promise<void> {
+        return Promise.resolve();
+    }
+    dig(block: { position: Vec3 }): Promise<void> {
+        this.set(block.position, AIR);
+        return Promise.resolve();
+    }
+    stopDigging(): void {}
+}
+
+interface Walk {
+    readonly bot: StandIn;
+    readonly resets: string[];
+    /** Turns of the heading by more than a few degrees: a zigzag shows as many. */
+    turns: number;
+    /** Ticks to the goal, or null when not reached in time. */
+    readonly ticks: number | null;
+}
+
+/** Walks to a cell, a tick at a time; `during` is called at each tick, to change the world on the way. */
+async function walk(goal: Vec3, options: { stride: boolean; during?: (bot: StandIn, tick: number) => void; setup?: (bot: StandIn) => void; limit?: number }): Promise<Walk> {
+    const bot = new StandIn();
+    options.setup?.(bot);
+    pathfinder.pathfinder(bot as never);
+    if (options.stride) installStride(bot as unknown as BrickBot);
+    bot.pathfinder.setMovements(new pathfinder.Movements(bot as never));
+    const resets: string[] = [];
+    bot.on('path_reset', (reason: string) => resets.push(reason));
+    let reached = false;
+    bot.once('goal_reached', () => {
+        reached = true;
+    });
+    bot.pathfinder.setGoal(new pathfinder.goals.GoalBlock(goal.x, goal.y, goal.z));
+    const result = { bot, resets, turns: 0, ticks: null as number | null };
+    let yaw = bot.entity.yaw;
+    for (let tick = 0; tick < (options.limit ?? 600); tick++) {
+        options.during?.(bot, tick);
+        bot.physics.simulatePlayer(new PlayerState(bot, bot.controlState), bot.world).apply(bot);
+        bot.emit('physicsTick');
+        // The dig and the equip are promises: let them settle as the event loop of the game would.
+        await Promise.resolve();
+        if (bot.controlState.forward && Math.abs(bot.entity.yaw - yaw) > 0.2) result.turns++;
+        yaw = bot.entity.yaw;
+        if (reached) {
+            result.ticks = tick;
+            break;
+        }
+    }
+    return result;
+}
+
+test('a slanting walk goes in strides, quicker and without the zigzag', async () => {
+    // Twenty blocks north for eight east: the nodes go straight and diagonal by turns.
+    const goal = new Vec3(8, GROUND, -20);
+    const nodeByNode = await walk(goal, { stride: false });
+    const strides = await walk(goal, { stride: true });
+    assert.ok(nodeByNode.ticks !== null && strides.ticks !== null, `reached: ${nodeByNode.ticks}, ${strides.ticks}`);
+    assert.ok(strides.ticks < nodeByNode.ticks * 0.9, `${strides.ticks} ticks in strides against ${nodeByNode.ticks}`);
+    assert.ok(strides.turns < nodeByNode.turns / 2, `${strides.turns} turns against ${nodeByNode.turns}`);
+});
+
+test('a block put down beside the path leaves it as it was', async () => {
+    const result = await walk(new Vec3(0, GROUND, -20), {
+        stride: false,
+        during: (bot, tick) => {
+            if (tick === 10) bot.set(new Vec3(1, GROUND, -12), STONE);
+        },
+    });
+    assert.ok(result.ticks !== null, 'reached');
+    assert.deepEqual(result.resets, []);
+});
+
+test('a block put down on the path ahead is gone round without thinking the whole way out again', async () => {
+    const result = await walk(new Vec3(0, GROUND, -30), {
+        stride: false,
+        during: (bot, tick) => {
+            if (tick === 10) {
+                bot.set(new Vec3(0, GROUND, -16), STONE);
+                bot.set(new Vec3(0, GROUND + 1, -16), STONE);
+            }
+        },
+    });
+    assert.ok(result.ticks !== null, 'reached');
+    assert.deepEqual(result.resets, []);
+    assert.equal(result.bot.blockAt(new Vec3(0, GROUND, -16)).type, STONE, 'gone round, not dug through');
+});
+
+test('blocks dug on the way do not make the path-finder think the way out again', async () => {
+    // A wall of stone across a tunnel: the way is through it.
+    const result = await walk(new Vec3(0, GROUND, -12), {
+        stride: false,
+        setup: bot => {
+            for (let z = -14; z <= 2; z++) {
+                for (const x of [-1, 1]) for (const y of [GROUND, GROUND + 1]) bot.placed.set(new Vec3(x, y, z).toString(), STONE);
+                bot.placed.set(new Vec3(0, GROUND + 2, z).toString(), STONE);
+            }
+            // Shut at both ends, and a wall across the middle.
+            for (const z of [-14, 2, -6]) for (const y of [GROUND, GROUND + 1]) bot.placed.set(new Vec3(0, y, z).toString(), STONE);
+        },
+    });
+    assert.ok(result.ticks !== null, 'reached');
+    assert.equal(result.bot.blockAt(new Vec3(0, GROUND, -6)).type, AIR, 'dug through');
+    assert.deepEqual(result.resets, []);
+});

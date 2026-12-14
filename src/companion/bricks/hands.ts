@@ -15,6 +15,7 @@ import type { Entity } from 'prismarine-entity';
 import type { Vec3 } from 'vec3';
 import { whenPut } from './blocks.ts';
 import { forgetLight } from './light.ts';
+import { installStride } from './stride.ts';
 import { holdFor, toolFor } from './tools.ts';
 import { cellOf, trace } from './trace.ts';
 import type { BrickBot } from './types.ts';
@@ -364,6 +365,8 @@ export function installHands(bot: BrickBot): void {
     // Every walk, whoever asks for it: a path-finder that gives up again and again is the
     // first sign of a bot going round in circles.
     keepOffEdges(bot);
+    // A walk in strides, as a player takes it, where the rules of movement let it cut across.
+    installStride(bot);
     // A stop is obeyed, whoever asks for it (a stalled walk, a reflex, the player's "stop"). The
     // path-finder waits for a safe point between two steps, which a bot stuck mid-step never
     // reaches: then the goal itself is taken away. Left waiting, the walk never came back and

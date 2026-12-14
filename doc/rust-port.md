@@ -61,6 +61,45 @@ the tests, and the Rust engine over its real bridge with a Node body serving tha
   for furnaces, trading or beds, a path-finder that breaks blocks but was not seen to place any, and no goal to follow
   an entity.
 
+## Azalea's path-finder alone, inside Node (looked at on 2026-12-14)
+
+The narrower question: keep mineflayer, and take only the search for a way from Azalea (MIT, `azalea/src/pathfinder`,
+about 6,000 lines), compiled to WebAssembly as the seed tools are, behind `bricks/move.ts`.
+
+- **It would come out.** The search reads the world through four bit sets per section of 16³ (passable, solid,
+  standable, water) and a block's state for the price of breaking it. Those sets can be filled on the Node side from
+  mineflayer's own blocks, which also leaves aside Azalea's one version of the game at a time. What does not come out:
+  each move bundles its search with its execution (`MoveData.execute`, events of its ECS), so about 3,500 lines would
+  be forked and rewritten, then kept in step by hand. Building needs Rust nightly; running would not.
+- **It does less than what it would replace.** Its moves are walk, ascend, descend, diagonal, dig down and parkour of
+  one to three blocks. It breaks blocks on the way but places none: no tower, no bridge, where `DETERMINED`,
+  `DROWNING` and the way back up count on mineflayer-pathfinder's.
+- **The rules would have to be said twice.** Of the 26 rules of `rules.ts`, about thirteen shape the walk through
+  mineflayer-pathfinder's `Movements`: by wrapping it (`getNeighbors`, `getMoveDown`) or by a JavaScript function called
+  for each block weighed (`exclusionAreasBreak`, `exclusionAreasStep`). A search in WebAssembly calling back into JavaScript for each block
+  meets the cost of the bridge measured above; turned into data instead, the rules would no longer go through the one
+  door of the hands.
+- **The search is not where the walks fail.** In the 7,708 walks of the journals (2026-11 to 2026-12-14): 6,597 reached
+  their goal, 696 ended in "No path to the goal!", in 51 ms at the median and 160 ms at the ninth decile, and none ran
+  into the 5 s the search is allowed. The search gives its answer quickly; when it says there is no way, the cause is
+  what the movements or the goal allow (365 of the 696 are `GoalLookAtBlock`), which a faster search would not change.
+  91 walks stood still, and the slow climb up a jungle trunk of `IMPROVEMENTS.md` is a walk under way: both are the
+  execution, not the search.
+
+What was worth taking was ported rather than linked (2026-12-14):
+
+- `execute/simulation.rs` became `bricks/stride.ts`: at each node reached on land, prismarine-physics is run ahead
+  towards a node up to 20 further, sprint and jump timings tried, and the quickest run that hits nothing, falls
+  little and can go on to the next node is held. Off the path every cell the body overlaps is weighed as the
+  path-finder weighs a step, so a rule's price on a cell keeps the stride off it (the reason mineflayer-pathfinder's
+  own shortcut was off). In `walk.test.ts`, a slanting walk of 20 blocks by 8: 68 ticks against 89, 3 turns against 16.
+- `execute/patching.rs` went into the path-finder (`patches/mineflayer-pathfinder`): a block that changes near the path
+  no longer throws it away. The path is checked node by node with the moves the search would make now, a node
+  reached less cheaply than planned counting as cut off; a path that holds is kept, a cut is searched round over 20
+  nodes. Before, every block dug on the way had the whole way thought out again.
+
+Neither was tried in game yet.
+
 ## Conclusion
 
 The bot stays in TypeScript. What a player waits for is the model and the gestures, and neither is in the layers Rust

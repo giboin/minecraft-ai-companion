@@ -1,5 +1,5 @@
 diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflayer-pathfinder/index.js
-index b38bd30..34c64a4 100644
+index b38bd30..d5f37a7 100644
 --- a/node_modules/mineflayer-pathfinder/index.js
 +++ b/node_modules/mineflayer-pathfinder/index.js
 @@ -14,6 +14,7 @@ const interactableBlocks = require('./lib/interactable.json')
@@ -10,7 +10,7 @@ index b38bd30..34c64a4 100644
    const ladderId = bot.registry.blocksByName.ladder.id
    const vineId = bot.registry.blocksByName.vine.id
    let stateMovements = new Movements(bot)
-@@ -26,8 +27,29 @@ function inject (bot) {
+@@ -26,8 +27,41 @@ function inject (bot) {
    let digging = false
    let placing = false
    let placingBlock = null
@@ -18,6 +18,18 @@ index b38bd30..34c64a4 100644
 +  let placingDest = null
 +  let resetGeneration = 0
    let lastNodeTime = performance.now()
++  // The node the bot last stood on: where the rest of the path is checked from when the world changes.
++  let lastNode = null
++  // A block changed near the path: whether it still holds is checked at the next tick, once for all
++  // the changes of that tick (an explosion is a hundred of them).
++  let obstructionToCheck = false
++  // The stride being held towards a node ahead (src/companion/bricks/stride.ts), and the node from
++  // which none was found: none is looked for again before the next one is reached.
++  let striding = null
++  let strideMissed = null
++  const MEND_SPAN = 20 // nodes searched again past the one a change of the world cut off (Azalea's patching)
++  const MEND_MS = 50 // time given to that search before the whole way is thought out again
++  const CHECK_MS = 10 // time the check of a path after a change of the world may take
 +  // Out of breath enough to come up: the head is kept out of the water until the bar is full again.
 +  let breathing = false
 +  const AIR_MARGIN = 7 // bubbles left on top of what the climb costs
@@ -40,7 +52,7 @@ index b38bd30..34c64a4 100644
    let stopPathing = false
    const physics = new Physics(bot)
    const lockPlaceBlock = new Lock()
-@@ -61,6 +83,10 @@ function inject (bot) {
+@@ -61,6 +95,10 @@ function inject (bot) {
    }
  
    bot.pathfinder.getPathTo = (movements, goal, timeout) => {
@@ -51,7 +63,7 @@ index b38bd30..34c64a4 100644
      const generator = bot.pathfinder.getPathFromTo(movements, bot.entity.position, goal, { timeout })
      const { value: { result, astarContext: context } } = generator.next()
      astarContext = context
-@@ -121,6 +147,8 @@ function inject (bot) {
+@@ -121,8 +159,14 @@ function inject (bot) {
    }
  
    function resetPath (reason, clearStates = true) {
@@ -59,10 +71,21 @@ index b38bd30..34c64a4 100644
 +    resetGeneration++
      if (!stopPathing && path.length > 0) bot.emit('path_reset', reason)
      path = []
++    lastNode = null
++    obstructionToCheck = false
++    striding = null
++    strideMissed = null
      if (digging) {
-@@ -170,6 +198,16 @@ function inject (bot) {
+       bot.on('diggingAborted', detectDiggingStopped)
+       bot.on('diggingCompleted', detectDiggingStopped)
+@@ -169,7 +213,21 @@ function inject (bot) {
+     for (let i = 0; i < path.length; i++) {
        const curPoint = path[i]
        if (curPoint.toBreak.length > 0 || curPoint.toPlace.length > 0) break
++      // Already turned into a place to stand: a path kept after a dig is gone over again from its
++      // start, and only the nodes the dig held back are left to do.
++      if (curPoint.standing) continue
++      curPoint.standing = true
        const b = bot.blockAt(new Vec3(curPoint.x, curPoint.y, curPoint.z))
 +
 +      // openned doors have small Collision box
@@ -77,7 +100,7 @@ index b38bd30..34c64a4 100644
        if (b && (b.type === waterType || ((b.type === ladderId || b.type === vineId) && i + 1 < path.length && path[i + 1].y < curPoint.y))) {
          curPoint.x = Math.floor(curPoint.x) + 0.5
          curPoint.y = Math.floor(curPoint.y)
-@@ -389,6 +427,7 @@ function inject (bot) {
+@@ -389,6 +447,7 @@ function inject (bot) {
  
    function stop () {
      stopPathing = false
@@ -85,17 +108,122 @@ index b38bd30..34c64a4 100644
      stateGoal = null
      path = []
      bot.emit('path_stop')
-@@ -397,6 +436,9 @@ function inject (bot) {
+@@ -397,8 +456,13 @@ function inject (bot) {
  
    bot.on('blockUpdate', (oldBlock, newBlock) => {
      if (!oldBlock || !newBlock) return
 +    // The cell being filled with scaffolding changes twice by our own doing (the placeholder written
 +    // before placing, then the block the server confirms): neither is news that calls for a new path.
 +    if (placingDest && oldBlock.position.equals(placingDest)) return
++    // Not thought out again at once: most changes leave the path as good as it was (the bot's own
++    // digs on the way first of all), and the next tick checks whether it still holds.
      if (isPositionNearPath(oldBlock.position, path) && oldBlock.type !== newBlock.type) {
-       resetPath('block_updated', false)
+-      resetPath('block_updated', false)
++      obstructionToCheck = true
      }
-@@ -449,8 +491,21 @@ function inject (bot) {
+   })
+ 
+@@ -416,6 +480,83 @@ function inject (bot) {
+     }
+   })
+ 
++  // Where the bot stands, as the node a search would start from (the same reckoning as getPathFromTo's).
++  function standingMove () {
++    const p = bot.entity.position.floored()
++    const dy = bot.entity.position.y - p.y
++    const b = bot.blockAt(p)
++    const offset = (b && dy > 0.001 && bot.entity.onGround && !stateMovements.emptyBlocks.has(b.type)) ? 1 : 0
++    return new Move(p.x, p.y + offset, p.z, stateMovements.countScaffoldingItems(), 0)
++  }
++
++  // A node of the path as the search knows it: the block it is in (its hash; its x, y, z were moved
++  // to where the body stands), with the scaffolding it had left.
++  function asMove (node) {
++    const [x, y, z] = node.hash.split(',').map(Number)
++    return new Move(x, y, z, node.remainingBlocks ?? 0, 0)
++  }
++
++  // The first node of the path that can no longer be reached from the one before it as cheaply as
++  // when the path was found, by the moves the search would make now (the rules of movement
++  // included); -1 when the whole path still holds. Dearer counts as cut off (Azalea's test): a
++  // block put down across the way leaves the node reachable by digging, which the node never planned.
++  function obstructedAt () {
++    let from = lastNode ? asMove(lastNode) : standingMove()
++    const started = performance.now()
++    for (let i = 0; i < path.length; i++) {
++      // A long way is checked as far as a tick allows (Azalea's 10 ms); further on it is taken as it was found.
++      if (performance.now() - started > CHECK_MS) return -1
++      const { hash, cost } = path[i]
++      if (!stateMovements.getNeighbors(from).some(move => move.hash === hash && move.cost <= cost + 1e-6)) return i
++      from = asMove(path[i])
++    }
++    return -1
++  }
++
++  // After a change of the world near the path (Azalea's patching, azalea-rs/azalea, MIT): a path
++  // that still holds is kept, a cut near its end is cut off (the rest is thought out on arrival),
++  // and a cut further on is searched round, from the node before it to MEND_SPAN nodes past it.
++  // Thinking the whole way out again at each change made the walk hesitate and change its mind
++  // after every block dug on the way. False when only a new search from scratch will do.
++  function mendPath () {
++    const at = obstructedAt()
++    if (at < 0) {
++      // A dig on the way leaves the nodes after it to be turned into places to stand.
++      path = postProcessPath(path)
++      return true
++    }
++    if (at === 0) return false
++    if (at + 5 > path.length) {
++      path.length = at
++      return true
++    }
++    const end = Math.min(at + MEND_SPAN, path.length - 1)
++    const [x, y, z] = path[end].hash.split(',').map(Number)
++    const { GoalBlock } = require('./lib/goals')
++    const search = bot.pathfinder.getPathFromTo(stateMovements, null, new GoalBlock(x, y, z), { startMove: asMove(path[at - 1]), timeout: MEND_MS, resetEntityIntersects: false })
++    const mended = search.next().value.result
++    if (mended.status !== 'success' || mended.path.length === 0) return false
++    path.splice(at, end - at + 1, ...mended.path)
++    if (striding && !path.includes(striding.target)) striding = null
++    return true
++  }
++
++  // A stride towards a node ahead, when the companion hands one (bot.pathfinder.stride).
++  function startStride (p) {
++    let plan = null
++    try {
++      plan = bot.pathfinder.stride(path)
++    } catch (err) {
++      console.error(err)
++    }
++    if (!plan) {
++      strideMissed = path[0]
++      return false
++    }
++    striding = { ...plan, target: path[plan.at], fromX: Math.floor(p.x) + 0.5, fromZ: Math.floor(p.z) + 0.5, until: performance.now() + (plan.ticks + 20) * 50 }
++    return true
++  }
++
+   function monitorMovement () {
+     // Test freemotion
+     if (stateMovements && stateMovements.allowFreeMotion && stateGoal && stateGoal.entity) {
+@@ -439,18 +580,37 @@ function inject (bot) {
+       }
+     }
+ 
++    if (obstructionToCheck && path.length > 0) {
++      obstructionToCheck = false
++      if (!mendPath()) resetPath('block_updated', false)
++    }
++
+     if (astarContext && astartTimedout) {
+       const results = astarContext.compute()
+       results.path = postProcessPath(results.path)
+       pathFromPlayer(results.path)
+       bot.emit('path_update', results)
+       path = results.path
++      lastNode = standingMove()
+       astartTimedout = results.status === 'partial'
      }
  
      if (bot.pathfinder.LOSWhenPlacingBlocks && returningPos) {
@@ -119,7 +247,15 @@ index b38bd30..34c64a4 100644
      }
  
      if (path.length === 0) {
-@@ -524,6 +579,9 @@ function inject (bot) {
+@@ -463,6 +623,7 @@ function inject (bot) {
+             fullStop()
+           }
+         } else if (!pathUpdated) {
++          lastNode = standingMove()
+           const results = bot.pathfinder.getPathTo(stateMovements, stateGoal)
+           bot.emit('path_update', results)
+           path = results.path
+@@ -524,6 +685,9 @@ function inject (bot) {
          bot.activateBlock(bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))).then(() => {
            lockUseBlock.release()
            placingBlock = nextPoint.toPlace.shift()
@@ -129,7 +265,7 @@ index b38bd30..34c64a4 100644
          }, err => {
            console.error(err)
            lockUseBlock.release()
-@@ -545,11 +603,15 @@ function inject (bot) {
+@@ -545,11 +709,15 @@ function inject (bot) {
        }
        if (canPlace) {
          if (!lockEquipItem.tryAcquire()) return
@@ -145,7 +281,7 @@ index b38bd30..34c64a4 100644
              if (interactableBlocks.includes(refBlock.name)) {
                bot.setControlState('sneak', true)
              }
-@@ -557,18 +619,28 @@ function inject (bot) {
+@@ -557,18 +725,28 @@ function inject (bot) {
                .then(function () {
                  // Dont release Sneak if the block placement was not successful
                  bot.setControlState('sneak', false)
@@ -176,7 +312,7 @@ index b38bd30..34c64a4 100644
        }
        return
      }
-@@ -576,7 +648,10 @@ function inject (bot) {
+@@ -576,20 +754,41 @@ function inject (bot) {
      let dx = nextPoint.x - p.x
      const dy = nextPoint.y - p.y
      let dz = nextPoint.z - p.z
@@ -184,11 +320,33 @@ index b38bd30..34c64a4 100644
 +    // Sprinting through water covers 0.18 of a block a tick and cannot stop on a point: a wider one is reached.
 +    const reach = bot.entity.isInWater && bot.getControlState('sprint') ? 0.45 : 0.175
 +    const reachY = bot.entity.isInWater && bot.getControlState('sprint') ? 1.5 : 1
-+    if (Math.abs(dx) <= reach && Math.abs(dz) <= reach && Math.abs(dy) < reachY) {
++    // A stride held towards a node ahead: once the body is in that node's block, the path goes on
++    // from there, the nodes on the way skipped.
++    let strode = false
++    if (striding) {
++      const at = path.indexOf(striding.target)
++      if (at < 0 || bot.entity.isInWater || performance.now() > striding.until) {
++        striding = null
++        strideMissed = path[0]
++      } else if (Math.floor(p.x) === Math.floor(striding.target.x) && Math.floor(p.z) === Math.floor(striding.target.z) && Math.floor(p.y) === Math.floor(striding.target.y)) {
++        path.splice(0, at)
++        nextPoint = path[0]
++        striding = null
++        strode = true
++      }
++    }
++    if (strode || (Math.abs(dx) <= reach && Math.abs(dz) <= reach && Math.abs(dy) < reachY)) {
        // arrived at next point
        lastNodeTime = performance.now()
        if (stopPathing) {
-@@ -590,6 +665,9 @@ function inject (bot) {
+         stop()
+         return
+       }
+-      path.shift()
++      lastNode = path.shift()
+       if (path.length === 0) { // done
+         // If the block the bot is standing on is not a full block only checking for the floored position can fail as
+         // the distance to the goal can get greater then 0 when the vector is floored.
          if (!dynamicGoal && stateGoal && (stateGoal.isEnd(p.floored()) || stateGoal.isEnd(p.floored().offset(0, 1, 0)))) {
            bot.emit('goal_reached', stateGoal)
            stateGoal = null
@@ -198,7 +356,7 @@ index b38bd30..34c64a4 100644
          }
          fullStop()
          return
-@@ -609,6 +687,58 @@ function inject (bot) {
+@@ -609,8 +808,67 @@ function inject (bot) {
      bot.setControlState('jump', false)
  
      if (bot.entity.isInWater) {
@@ -256,7 +414,27 @@ index b38bd30..34c64a4 100644
 +    } else if (bot.entity.isInLava) {
        bot.setControlState('jump', true)
        bot.setControlState('sprint', false)
++    } else if (bot.pathfinder.stride && (striding || (strideMissed !== path[0] && startStride(p)))) {
++      // The keys the simulation found quickest: one heading, the sprint, and the jump between its two distances.
++      bot.look(striding.yaw, 0)
++      bot.setControlState('sprint', striding.sprint)
++      const toTarget = Math.hypot(striding.target.x - p.x, striding.target.z - p.z)
++      const fromStart = Math.hypot(striding.fromX - p.x, striding.fromZ - p.z)
++      bot.setControlState('jump', striding.jump && toTarget > striding.jumpUntil && fromStart > striding.jumpAfter)
      } else if (stateMovements.allowSprinting && physics.canStraightLine(path, true)) {
+       bot.setControlState('jump', false)
+       bot.setControlState('sprint', true)
+@@ -628,8 +886,8 @@ function inject (bot) {
+       bot.setControlState('sprint', false)
+     }
+ 
+-    // check for futility
+-    if (performance.now() - lastNodeTime > 3500) {
++    // check for futility (a stride passes nodes without stopping on them, and has its own time)
++    if (!striding && performance.now() - lastNodeTime > 3500) {
+       // should never take this long to go to the next node
+       resetPath('stuck')
+     }
 diff --git a/node_modules/mineflayer-pathfinder/lib/goto.js b/node_modules/mineflayer-pathfinder/lib/goto.js
 index 0b8b9de..7a71845 100644
 --- a/node_modules/mineflayer-pathfinder/lib/goto.js
