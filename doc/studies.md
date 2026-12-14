@@ -42,7 +42,15 @@ slots; a cursed helmet refused, a plain pair of boots put on; a tripwire across 
 once it was gone); a zombie spawner left dark through a kill of zombies. Not tried in game: the meal chosen, the fight odds
 (tests only). Mindcraft's `mineflayer-armor-manager` is no longer loaded: it put on whatever was picked up, past `armor.ts`.
 
-Next from this list: 6 (a stronghold found with eyes, without the seed), then 7, 8 and 9 as pieces of their own.
+Taken on 2026-12-14 (`e740e76`): 6. Two eyes thrown 40 blocks apart, their lines crossed (`engine/stronghold.ts`), the spot
+noted as a landmark and thrown at again from close by; the eye that drops is picked up, thirteen asked for (twelve frames
+and one to spare). Tried in game: from 300 and from 1013 blocks the spot came out 1 to 3 blocks from the true one, the
+walk of 1013 blocks went through a night of fighting, and the bot crossed into the End in 8 minutes. Fixed on the way: the
+lava under the frames covered first (a silverfish knocked the bot into it), a spot far under the feet reached by a
+staircase that does not dig its own way back, the path-finder no longer asks for the block under the body, and mineflayer's
+`findBlocks` no longer searches a section of a single block cell by cell (1.7 s to 15 ms for the frames, 160 blocks round).
+
+Next from this list: 7, 8 and 9 as pieces of their own.
 
 ## Left to look at
 
