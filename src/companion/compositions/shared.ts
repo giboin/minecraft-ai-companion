@@ -63,6 +63,32 @@ export function cropsAt(bot: CompanionBot, crop: Crop, stage: Stage, range: numb
         .filter(position => stageOf(crop, { age: ageAt(bot, position), onItsOwnKind: ofPlant(crop, bot.blockAt(position.offset(0, footSide(crop), 0))?.name), berries: String(bot.blockAt(position)?.getProperties().berries) === 'true' }) === stage);
 }
 
+/** The nearest plant of each crop at its stage ("wheat:ripe", "carrots:growing"), in one search of the world. */
+function cropsOfEach(bot: CompanionBot, kinds: readonly BlockName[], range: number): Map<BlockName, Vec3> {
+    const found = new Map<BlockName, Vec3>();
+    const wanted = new Set(kinds);
+    // The crop each block is, under its own name or as a shoot.
+    const byId = new Map<number, Crop>();
+    for (const kind of kinds) {
+        const { crop } = cropKind(kind)!;
+        for (const name of [crop.block, ...(crop.sprout ? [crop.sprout] : [])]) {
+            const id = bot.registry.blocksByName[name]?.id;
+            if (id !== undefined) byId.set(id, crop);
+        }
+    }
+    if (byId.size === 0) return found;
+    const crops = new Set(byId.values()).size;
+    // Nearest first: the first of each kind and stage is the one kept.
+    for (const position of bot.findBlocks({ matching: [...byId.keys()], maxDistance: range, count: FIELD_CANDIDATES * crops })) {
+        if (found.size === wanted.size) break;
+        const crop = byId.get(bot.blockAt(position)?.type ?? -1);
+        if (!crop || isUnreachable(bot, position)) continue;
+        const kind = `${crop.block}:${stageOf(crop, { age: ageAt(bot, position), onItsOwnKind: ofPlant(crop, bot.blockAt(position.offset(0, footSide(crop), 0))?.name), berries: String(bot.blockAt(position)?.getProperties().berries) === 'true' })}`;
+        if (wanted.has(kind) && !found.has(kind)) found.set(kind, position);
+    }
+    return found;
+}
+
 /** How long a block the bot could not get to stays out of its sight. */
 const UNREACHABLE_FOR_MS = 5 * 60_000;
 const unreachable = new WeakMap<CompanionBot, Map<string, number>>();
@@ -113,17 +139,10 @@ interface Section {
  * of kinds held the process up for seconds, and the game dropped the bot.
  */
 export function nearestOfEach(bot: CompanionBot, kinds: readonly BlockName[], range: number): Map<BlockName, Vec3> {
-    const found = new Map<BlockName, Vec3>();
-    const plain: BlockName[] = [];
-    for (const kind of kinds) {
-        // A crop at a given stage ("wheat:ripe"): the same block, told apart by its age.
-        const staged = cropKind(kind);
-        if (!staged) plain.push(kind);
-        else {
-            const crop = cropsAt(bot, staged.crop, staged.stage, range)[0];
-            if (crop) found.set(kind, crop);
-        }
-    }
+    const plain = kinds.filter(kind => !cropKind(kind));
+    // A crop at a given stage ("wheat:ripe"): the same block, told apart by its age. All of them in one search: one each held
+    // the process up for seconds, a plan wanting every crop the game has.
+    const found = cropsOfEach(bot, kinds.filter(kind => cropKind(kind)), range);
     const byType = new Map<number, BlockName>();
     // A liquid's source alone ("water:source"): the one state of the block a bucket is filled from.
     const byState = new Map<number, BlockName>();
