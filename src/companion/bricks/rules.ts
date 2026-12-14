@@ -75,6 +75,18 @@ export const reach: Rule = {
     },
 };
 
+/**
+ * A block one comes down from block by block, digging it out from under the feet: on top of a pillar
+ * there is no stepping aside, and no unknown under it either. A pillar is a block the bot put down
+ * itself, or one with nothing beside it on any side; a log or leaves of a tree too. What is under it
+ * has to be solid, so that the fall is one block.
+ */
+function comesDownFrom(bot: BrickBot, at: Vec3, name: string): boolean {
+    if (bot.blockAt(at.offset(0, -1, 0))?.boundingBox !== 'block') return false;
+    if (ownOf(bot).has(keyOf(at)) || TREE.test(name)) return true;
+    return SIDES.every(way => bot.blockAt(at.plus(way))?.boundingBox !== 'block');
+}
+
 /** Never dig the block one stands on: what is under it is not known, and it may be a cave or lava. */
 export const footing: Rule = {
     name: 'footing',
@@ -82,19 +94,16 @@ export const footing: Rule = {
         const block = dig(act);
         // Digging in to hide is the one case where going straight down is the right thing.
         if (!block || !bot.entity.onGround || hasPermit(bot, BURROW)) return null;
-        // On top of a pillar there is no stepping aside, and no unknown under it either: one comes
-        // down it block by block. A pillar is a block the bot put down itself, or one with nothing
-        // beside it on any side; and what is under it has to be solid, so that the fall is one block.
-        const below = bot.blockAt(block.position.offset(0, -1, 0));
-        const alone = SIDES.every(way => bot.blockAt(block.position.plus(way))?.boundingBox !== 'block');
-        if (below?.boundingBox === 'block' && same(block.position, groundOf(bot)) && (alone || ownOf(bot).has(keyOf(block.position)) || TREE.test(block.name))) return null;
+        if (same(block.position, groundOf(bot)) && comesDownFrom(bot, block.position, block.name)) return null;
         // Coming down one's own column whose foot is gone (the dragon flies through blocks): what is under it is known, and the
         // descent has weighed the fall (compositions/pillar.ts).
         if (hasPermit(bot, DESCENT) && same(block.position, groundOf(bot)) && ownOf(bot).has(keyOf(block.position))) return null;
         return same(block.position, groundOf(bot)) ? `I am standing on that ${block.name}` : null;
     },
     // Told to the path-finder too: going straight down by digging out the block underfoot is
-    // the very act refused above, and planning it anyway only brings refusal after refusal.
+    // the very act refused above, and planning it anyway only brings refusal after refusal. What is
+    // let through above is let through here alone: told only of trees, the path-finder left the bot
+    // on top of its own pillar of earth, a fall too long to jump down and no way to dig it down.
     // Dropping through what is already open stays allowed.
     movements(bot, movements) {
         // Made-up rules of movement (tests) may have no such move.
@@ -104,8 +113,7 @@ export const footing: Rule = {
         movements.getMoveDown = (node, neighbors) => {
             // A node is a position as far as the path-finder's own lookups go.
             const floor = movements.getBlock(node as unknown as Vec3, 0, -1, 0);
-            const crown = TREE.test(floor.name ?? '') && movements.getBlock(node as unknown as Vec3, 0, -2, 0).physical;
-            if (!hasPermit(bot, BURROW) && floor.physical && !crown) return;
+            if (!hasPermit(bot, BURROW) && floor.physical && !(floor.position && comesDownFrom(bot, floor.position, floor.name ?? ''))) return;
             getMoveDown(node, neighbors);
         };
     },

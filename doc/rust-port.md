@@ -100,7 +100,11 @@ What was worth taking was ported rather than linked (2026-12-14):
   reached less cheaply than planned counting as cut off; a path that holds is kept, a cut is searched round over 20
   nodes. Before, every block dug on the way had the whole way thought out again.
 
-Neither was tried in game yet.
+Tried in game on 2026-12-14 (26.1, a LAN world): a walk of 33 blocks on a slant over grass and snow, there and back
+twice, took 5.6 to 6.2 s in strides against 9.4 to 10.8 s node by node; a stride was looked for 33 times, in 2.9 ms on
+average and 11.2 ms at most. Felling a spruce from its crown went through without a walk that found no way. The same
+tries showed the bot left on top of its own pillar of earth: `footing` let the hands dig it down but told the
+path-finder of trees only (fixed, `walk.test.ts`).
 
 ## Conclusion
 

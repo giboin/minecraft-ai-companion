@@ -211,3 +211,16 @@ test('from the top of a spruce, the bot finds its way down to the foot', async (
     const result = await walk(new pathfinder.goals.GoalNear(0, GROUND, 0, 2), { stride: false, rules: true, at: new Vec3(2.5, 74, 0.5), setup: spruce, limit: 1200 });
     assert.ok(result.ticks !== null, `stuck at ${result.bot.entity.position}, resets: ${result.resets.join(', ')}`);
 });
+
+test('from the top of a pillar of earth it put down itself, the bot comes down and walks off', async () => {
+    const dirt = data.blocksByName.dirt!.id;
+    const result = await walk(new Vec3(12, GROUND, -30), {
+        stride: false,
+        rules: true,
+        at: new Vec3(0.5, GROUND + 3, 0.5),
+        setup: bot => {
+            for (let y = GROUND; y < GROUND + 3; y++) bot.placed.set(new Vec3(0, y, 0).toString(), dirt);
+        },
+    });
+    assert.ok(result.ticks !== null, `stuck at ${result.bot.entity.position}, resets: ${result.resets.join(', ')}`);
+});
