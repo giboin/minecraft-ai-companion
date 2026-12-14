@@ -36,7 +36,8 @@ function madeOf(names: readonly string[], know: Knowledge): string[] {
         const next: string[] = [];
         for (const name of layer) {
             const parts = [
-                ...(index.recipes.get(name) ?? []).flatMap(recipe => Object.keys(know.recipes[recipe]?.ingredients ?? {})),
+                // A copy (a smithing template, with diamonds) takes what it makes: it is no way to the first one.
+                ...(index.recipes.get(name) ?? []).flatMap(recipe => (know.recipes[recipe]?.ingredients[name] ? [] : Object.keys(know.recipes[recipe]?.ingredients ?? {}))),
                 ...(know.smelting[name] ?? []),
             ];
             for (const part of parts) {

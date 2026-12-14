@@ -633,6 +633,12 @@ function unobtainable(item: ItemName, lacking: ItemName, context: ValidationCont
         const of = lacking === item ? 'it' : `"${lacking}", which it needs`;
         return `${start} here: a ${seller.on} villager sells ${of}, for about ${seller.takes.emerald ?? '?'} emeralds, and I see none around. Send no task: tell the player, who may take me to a village or bring me beside one.`;
     }
+    // What lies in the chests of a structure: the player gives it, or shows the chest.
+    const where = knowledgeOf(data).looted?.[lacking];
+    if (where !== undefined) {
+        const of = lacking === item ? 'it' : `"${lacking}", which it needs`;
+        return `${start} yet: ${of} is only found in ${where}, and I carry none. Send no task: tell the player so; once they give me one, or show me a chest that holds one, I can make it (and copy the template with diamonds).`;
+    }
     if (lacking !== item) {
         return `${start}: it needs "${lacking}", which does not come from crafting, mining, hunting or smelting. Asking for "${lacking}" will not work either: tell the player it cannot be done.`;
     }

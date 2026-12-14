@@ -99,7 +99,9 @@ const leftBySomeone = (kind: string, s: State): boolean => (LEFT_BY_SOMEONE.has(
 export const ANVIL = 'anvil';
 /** The station that takes enchantments off, and what `with` of a `combined` names to send an item there. */
 export const GRINDSTONE = 'grindstone';
-export const STATIONS: ReadonlySet<string> = new Set(['crafting_table', 'furnace', ENCHANTING.table, ANVIL, GRINDSTONE, BREWING_STAND]);
+/** The station that upgrades an item with an addition and a template. */
+export const SMITHING_TABLE = 'smithing_table';
+export const STATIONS: ReadonlySet<string> = new Set(['crafting_table', 'furnace', ENCHANTING.table, ANVIL, GRINDSTONE, BREWING_STAND, SMITHING_TABLE]);
 const PROVISIONS = 3;
 /** Eyes of ender carried beyond the frame's twelve when the stronghold is located by throwing them. */
 const EYES_TO_SPARE = 1;
@@ -179,11 +181,13 @@ const craft: Operator<Of<'craft'>> = {
         if (need.kind !== 'has') return [];
         const gap = missing(need, s);
         return need.items.flatMap(item =>
-            (indexOf(know).recipes.get(item) ?? []).map(recipe => ({
-                op: 'craft' as const,
-                recipe,
-                times: Math.ceil(gap / know.recipes[recipe]!.count),
-            })),
+            (indexOf(know).recipes.get(item) ?? []).flatMap(recipe => {
+                // A recipe that takes what it makes is a copy (a smithing template, with diamonds): it adds one to one carried,
+                // and is no way to the first.
+                const kept = know.recipes[recipe]!.ingredients[item] ?? 0;
+                if (kept > 0 && count(s, item) < kept) return [];
+                return [{ op: 'craft' as const, recipe, times: Math.ceil(gap / (know.recipes[recipe]!.count - kept)) }];
+            }),
         );
     },
     needs(action, s, know) {
@@ -1344,6 +1348,30 @@ const brew: Operator<Of<'brew'>> = {
     },
 };
 
+/**
+ * At a smithing table, an item upgraded with an addition and a template, all three used up: a diamond pickaxe and a netherite
+ * ingot into a netherite pickaxe. The table is put down once, as a crafting table is. The template is the scarce part: the
+ * plan crafts a copy of one carried (a recipe of the game), and a first one is the player's to give.
+ */
+const smith: Operator<Of<'smith'>> = {
+    propose(need, s, know) {
+        if (need.kind !== 'has') return [];
+        const count = missing(need, s);
+        if (count <= 0) return [];
+        return (know.smithing ?? []).filter(way => need.items.includes(way.gives)).map(way => ({ op: 'smith' as const, ...way, count }));
+    },
+    needs: action => ({
+        requires: [{ kind: 'station', block: SMITHING_TABLE }],
+        consumes: { [action.base]: action.count, [action.addition]: action.count, [action.template]: action.count },
+    }),
+    cost: () => 1,
+    apply(action, s) {
+        for (const item of [action.base, action.addition, action.template]) add(s, item, -action.count);
+        add(s, action.gives, action.count);
+    },
+    merge: (a, b) => (a.gives === b.gives && a.base === b.base ? { ...a, count: a.count + b.count } : null),
+};
+
 /** Where the bot stands to strike at an xp farm: the spot the player showed, to the block. */
 export const FARM_REACH = 1;
 
@@ -1401,6 +1429,7 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     anvil,
     grindstone,
     brew,
+    smith,
 };
 
 /** The operator of an action, typed loosely: the action's own tag guarantees the match. */

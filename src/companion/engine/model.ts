@@ -252,6 +252,11 @@ export type Action =
     | { readonly op: 'brew'; readonly from: string; readonly steps: readonly string[]; readonly gives: string; readonly count: number }
     /** At a grindstone, the enchantments of `item` taken off, its curses aside. Counted in the ledger under `key`. */
     | { readonly op: 'grindstone'; readonly key: string; readonly item: string }
+    /**
+     * At a smithing table, `count` of `base` each upgraded into `gives` with one `addition` and one `template` (a diamond
+     * pickaxe into a netherite one): what the base bears stays on it.
+     */
+    | { readonly op: 'smith'; readonly base: string; readonly addition: string; readonly template: string; readonly gives: string; readonly count: number }
     /** Kill what comes down an xp farm, by hand, until the experience reaches `level`. */
     | { readonly op: 'grind'; readonly at: Pos; readonly dimension: string; readonly level: number };
 
@@ -380,6 +385,18 @@ export interface Knowledge {
     readonly experience: Readonly<Record<string, { readonly item: string; readonly points: number }>>;
     /** At a brewing stand, what bottles become with an ingredient (potions.ts), those whose every item the game knows. */
     readonly brews?: readonly { readonly from: string; readonly with: string; readonly gives: string }[];
+    /** At a smithing table, what an item becomes with an addition and a template, all three used up (knowledge.ts, `SMITHING`). */
+    readonly smithing?: readonly Smithing[];
+    /** What is only found in the chests of a structure, by where: said to the player, never searched for. */
+    readonly looted?: Readonly<Record<string, string>>;
+}
+
+/** One upgrade at a smithing table: `base` with `addition` and `template` gives `gives`. */
+export interface Smithing {
+    readonly base: string;
+    readonly addition: string;
+    readonly template: string;
+    readonly gives: string;
 }
 
 // ---- reading a state -------------------------------------------------------------

@@ -227,6 +227,21 @@ export class FakeGame implements Skills, WorldView {
         }).then(outcome => (worked ? { ...outcome, worked } : outcome));
     }
 
+    smith(template: ItemName, base: ItemName, addition: ItemName, count: number) {
+        return this.attempt(`smith ${base} with ${addition}`, () => {
+            if (!this.visible.has('smithing_table')) return;
+            for (let done = 0; done < count; done++) {
+                if ([template, base, addition].some(item => (this.inv[item] ?? 0) < 1)) return;
+                for (const item of [template, base, addition]) this.add(item, -1);
+                const gives = base.replace(/^diamond_/, 'netherite_');
+                this.add(gives, 1);
+                // What the base bore stays on the upgrade.
+                const piece = this.gearList.find(candidate => candidate.item === base);
+                if (piece) piece.item = gives;
+            }
+        });
+    }
+
     mine(blocks: readonly BlockName[], asked: ItemName, count: number, felled?: (stump: Stump) => void) {
         const sapling = asked.replace(/_log$/, '_sapling');
         if (felled && sapling !== asked) felled({ feet: [this.stump], sapling });
@@ -360,7 +375,7 @@ export class FakeGame implements Skills, WorldView {
                     this.add(item, -1);
                     this.placed.set(key, cell.block);
                     if (cell.block === 'torch') this.brightness = 14;
-                    if (['crafting_table', 'furnace', 'enchanting_table', 'anvil', 'grindstone', BREWING_STAND].includes(cell.block)) this.visible.add(cell.block);
+                    if (['crafting_table', 'furnace', 'enchanting_table', 'anvil', 'grindstone', BREWING_STAND, 'smithing_table'].includes(cell.block)) this.visible.add(cell.block);
                     if (!data.isWalkThrough(cell.block)) this.dug.delete(key);
                 }
             }

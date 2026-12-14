@@ -12,7 +12,7 @@ const THREAT_RANGE = 16;
 /** How far around the bot animals to lead are counted. */
 const ANIMAL_RANGE = 48;
 const SHORING_DEPTH = 6;
-const STATIONS = ['crafting_table', 'furnace', ENCHANTING.table, 'anvil', 'grindstone', BREWING_STAND] as const;
+const STATIONS = ['crafting_table', 'furnace', ENCHANTING.table, 'anvil', 'grindstone', BREWING_STAND, 'smithing_table'] as const;
 /** What stands for a station once it is worn: an anvil chips as it is used, and works all the same. */
 const WORN_AS: Readonly<Record<string, readonly string[]>> = { anvil: ['chipped_anvil', 'damaged_anvil'] };
 /** The stations the crafting gestures can work without, from the bags (see `stationsFromBags`). */

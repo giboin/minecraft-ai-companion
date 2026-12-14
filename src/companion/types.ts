@@ -527,6 +527,11 @@ export interface Skills {
      * fuelling the stand with a blaze powder when it has none.
      */
     brew(from: ItemName, steps: readonly ItemName[], count: number): Promise<SkillOutcome>;
+    /**
+     * At the smithing table nearby, upgrade `count` of `base` with `addition` and `template` (a diamond pickaxe with a netherite
+     * ingot): the most enchanted one first, what it bears stays on it.
+     */
+    smith(template: ItemName, base: ItemName, addition: ItemName, count: number): Promise<SkillOutcome>;
     /** Feed adults of a kind, two by two, with whichever of these foods is carried. */
     /** Feed grown animals two by two, mates close to each other; those on the ground of `near` when given (see groundOf). */
     breed(mob: MobName, foods: readonly ItemName[], pairs: number, near?: { readonly at: Position; readonly within: number }): Promise<SkillOutcome>;

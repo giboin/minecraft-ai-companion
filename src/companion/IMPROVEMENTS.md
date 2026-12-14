@@ -28,8 +28,8 @@ What is left to do, from play sessions.
 - Xp farms: one the player showed (a `mark` of kind `xp_farm`) is used, none is built. The bot could make one itself from a
   spawner it found (a dark room the mobs are led out of to a drop that leaves them one blow from death) or in the End (a
   platform endermen spawn on, a drop or a gap they are struck through), and mark it.
-- Netherite: ancient debris is dug in the Nether, but nothing turns it into scrap, ingots and an upgrade of a diamond
-  tool at a smithing table (the template included). The climb from wood to the best gear stops one step short.
+- Loot of structures: the chests of a bastion, a fortress, a stronghold are never opened by the bot. The first netherite
+  upgrade template lies there (`looted` in `knowledge.ts`): today the player gives it, or shows the chest (`take`).
 - Fishing: the rod is not used. `validate.ts` names fishing only to refuse what comes from it. An early food, and the
   usual way to a name tag or a saddle.
 - Food: `FOODS` holds meat, bread, baked potato and apple. Fish, stews, golden carrots, pumpkin pie, cake and cookies

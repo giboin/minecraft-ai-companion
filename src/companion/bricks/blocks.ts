@@ -426,32 +426,41 @@ const ANVIL_MS = 3000;
 /** The game refuses a work of the anvil that costs this many levels or more, whoever does it ("Too Expensive!"). */
 export const TOO_EXPENSIVE = 40;
 
-/** Which stack of the bags is meant: one of an item, bearing these enchantments when given, the most worn of them when `worn`. */
+/**
+ * Which stack of the bags is meant: one of an item, bearing these enchantments when given, the most worn of them when `worn`,
+ * the one bearing the most enchantments when `richest` (the one worth upgrading).
+ */
 export interface Pick {
     readonly item: string;
     readonly bearing?: readonly string[];
     readonly worn?: boolean;
+    readonly richest?: boolean;
 }
 
 /** The grindstone: the same window as an anvil's, free of charge. */
 const GRINDSTONE = 'grindstone';
+/** The smithing table: a template, the item, what is added to it, and the result in the fourth slot; free of charge too. */
+const SMITHING_TABLE = 'smithing_table';
 
 /**
- * Brick 5 continued, at an anvil or a grindstone within reach: put one item on it and another beside it, and take what comes
- * of the two. At an anvil it is paid in experience levels and the second is used up: an enchanted book gives its enchantments,
- * the item's own material repairs it, another of the same item does both. At a grindstone the item alone (or with another of
- * its kind) comes out bare of all but its curses, for nothing, and the experience of what it bore falls out in orbs. Fails
- * with `too_low` and the levels asked as its detail when more are asked than are held, `no_offer` when nothing comes of the
- * two, `refused` when the game finds it too expensive.
+ * Brick 5 continued, at an anvil, a grindstone or a smithing table within reach: put the items in its slots in order, and take
+ * what comes of them. At an anvil it is paid in experience levels and the second is used up: an enchanted book gives its
+ * enchantments, the item's own material repairs it, another of the same item does both. At a grindstone the item alone (or
+ * with another of its kind) comes out bare of all but its curses, for nothing, and the experience of what it bore falls out in
+ * orbs. At a smithing table a template, an item and an addition make the item upgraded, all three used up, what it bore kept.
+ * Fails with `too_low` and the levels asked as its detail when more are asked than are held, `no_offer` when nothing comes of
+ * them, `refused` when the game finds it too expensive.
  */
-export async function combine(bot: BrickBot, cell: Cell, first: Pick, second?: Pick): Promise<Done> {
+export async function combine(bot: BrickBot, cell: Cell, first: Pick, second?: Pick, third?: Pick): Promise<Done> {
     const block = bot.blockAt(vec(cell));
-    if (!block || !(ANVILS.has(block.name) || block.name === GRINDSTONE)) return failed('no_target');
-    // A grindstone shows no cost: its result is all there is to wait for.
-    const paid = block.name !== GRINDSTONE;
-    // An anvil has nothing to do with one item alone.
-    if (paid && !second) return failed('no_item');
+    if (!block || !(ANVILS.has(block.name) || block.name === GRINDSTONE || block.name === SMITHING_TABLE)) return failed('no_target');
+    const smithing = block.name === SMITHING_TABLE;
+    // Only an anvil shows a cost: the result of the others is all there is to wait for.
+    const paid = ANVILS.has(block.name);
+    // An anvil has nothing to do with one item alone, a smithing table with fewer than three.
+    if ((paid && !second) || (smithing && !(second && third))) return failed('no_item');
     if (!withinReach(bot, cell)) return failed('out_of_reach');
+    const output = smithing ? 3 : 2;
     let cost = 0;
     let window: Awaited<ReturnType<BrickBot['openBlock']>> | undefined;
     // The cost comes as the first property of the window, once the server has worked out the result.
@@ -462,26 +471,35 @@ export async function combine(bot: BrickBot, cell: Cell, first: Pick, second?: P
         await bot.lookAt(vec(cell).offset(0.5, 0.75, 0.5), true);
         window = await bot.openBlock(block);
         bot._client.on('craft_progress_bar', onProperty);
-        // The slots of the bags are numbered from the window that is open: the stacks are looked up in the anvil's.
+        // The slots of the bags are numbered from the window that is open: the stacks are looked up in the station's.
         const stacks = window.items();
-        const pick = (wanted: Pick, besides?: number) => {
-            const fits = stacks.filter(stack => stack.name === wanted.item && stack.slot !== besides && (wanted.bearing ?? []).every(name => enchantmentsOf(bot.registry, stack).some(on => on.name === name)));
-            return wanted.worn ? fits.sort((a, b) => wearOf(bot.registry, b) - wearOf(bot.registry, a))[0] : fits[0];
+        const taken = new Set<number>();
+        const pick = (wanted: Pick) => {
+            const fits = stacks.filter(stack => stack.name === wanted.item && !taken.has(stack.slot) && (wanted.bearing ?? []).every(name => enchantmentsOf(bot.registry, stack).some(on => on.name === name)));
+            if (wanted.worn) fits.sort((a, b) => wearOf(bot.registry, b) - wearOf(bot.registry, a));
+            if (wanted.richest) fits.sort((a, b) => enchantmentsOf(bot.registry, b).length - enchantmentsOf(bot.registry, a).length);
+            return fits[0];
         };
-        const left = pick(first);
-        if (!left) return failed('no_item', first.item);
-        const right = second ? pick(second, left.slot) : undefined;
-        if (second && !right) return failed('no_item', second.item);
-        await bot.moveSlotItem(left.slot, 0);
-        if (right) await bot.moveSlotItem(right.slot, 1);
-        for (const until = Date.now() + ANVIL_MS; Date.now() < until && !(window.slots[2] && (cost > 0 || !paid)); ) await sleep(OFFERS_POLL_MS);
+        const wanted = [first, second, third].filter((one): one is Pick => one !== undefined);
+        for (const [slot, one] of wanted.entries()) {
+            const stack = pick(one);
+            if (!stack) return failed('no_item', one.item);
+            taken.add(stack.slot);
+            // One of a stack goes in (a template, an ingot): the rest stays in the bags.
+            if (smithing && stack.count > 1) {
+                await bot.clickWindow(stack.slot, 0, 0);
+                await bot.clickWindow(slot, 1, 0);
+                await bot.clickWindow(stack.slot, 0, 0);
+            } else await bot.moveSlotItem(stack.slot, slot);
+        }
+        for (const until = Date.now() + ANVIL_MS; Date.now() < until && !(window.slots[output] && (cost > 0 || !paid)); ) await sleep(OFFERS_POLL_MS);
         // A moment more: the cost may come after the result.
         await sleep(OFFERS_STILL_MS);
-        if (!window.slots[2]) return failed('no_offer', `${first.item}${second ? ` with ${second.item}` : ''}`);
+        if (!window.slots[output]) return failed('no_offer', wanted.map(one => one.item).join(' with '));
         if (cost >= TOO_EXPENSIVE) return failed('refused', `too expensive: ${cost} levels`);
         if (cost > bot.experience.level) return failed('too_low', String(cost));
         const level = bot.experience.level;
-        await bot.putAway(2);
+        await bot.putAway(output);
         for (const until = Date.now() + ANVIL_MS; Date.now() < until && bot.experience.level === level && cost > 0; ) await sleep(OFFERS_POLL_MS);
         return done;
     } catch (err) {

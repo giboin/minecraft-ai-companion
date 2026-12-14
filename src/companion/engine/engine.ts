@@ -2216,6 +2216,14 @@ export class Engine {
             }
             case 'brew':
                 return skills.brew(action.from, action.steps, action.count);
+            case 'smith': {
+                // What the base bore stays on the upgrade: the report says it, read in the bags rather than told by the model.
+                const before = this.deps.world.gear?.() ?? [];
+                return skills.smith(action.template, action.base, action.addition, action.count).then(outcome => {
+                    this.noteMade(action.gives, before);
+                    return outcome;
+                });
+            }
             case 'grind':
                 this.grinding = true;
                 return skills.grind(action.at, action.level).finally(() => {

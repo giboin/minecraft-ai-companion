@@ -4,7 +4,7 @@ import { LIVESTOCK } from '../livestock.ts';
 import { BREWS } from '../potions.ts';
 import { SCARCE } from '../scarce.ts';
 import type { GameData } from '../types.ts';
-import type { BlockUse, Drop, EntityUse, Knowledge, Mob, Recipe } from './model.ts';
+import type { BlockUse, Drop, EntityUse, Knowledge, Mob, Recipe, Smithing } from './model.ts';
 
 // What minecraft-data does not say: how tough the animals are.
 const ANIMAL_HEALTH: Readonly<Record<string, number>> = { cow: 10, mooshroom: 10, pig: 10, sheep: 8, chicken: 4, rabbit: 3 };
@@ -190,6 +190,23 @@ const EXPERIENCE: Readonly<Record<string, number>> = {
     nether_quartz_ore: 3.5,
 };
 
+/**
+ * The upgrades of a smithing table, as a tier, the tier it becomes, what it takes and the template that shows how: every
+ * diamond tool, weapon or piece of armor that has a netherite one (a block of diamond is no such thing). The game has no other upgrade; the trims of armor change
+ * nothing the bot could want.
+ */
+const SMITHING: readonly { readonly from: string; readonly to: string; readonly addition: string; readonly template: string }[] = [
+    { from: 'diamond_', to: 'netherite_', addition: 'netherite_ingot', template: 'netherite_upgrade_smithing_template' },
+];
+
+/**
+ * What lies only in the chests of a structure, and where. The bot does not raid them: the player gives one, or shows it the
+ * chest (`take`). A copy is crafted of the one carried, when the game has a recipe for it.
+ */
+const LOOTED: Readonly<Record<string, string>> = {
+    netherite_upgrade_smithing_template: 'the chests of a bastion remnant in the Nether (always in the treasure room)',
+};
+
 export function knowledgeOf(data: GameData): Knowledge {
     let know = cache.get(data);
     if (!know) {
@@ -339,7 +356,13 @@ function build(data: GameData): Knowledge {
         }
     }
     const brews = BREWS.filter(brew => data.hasItem(brew.from) && data.hasItem(brew.with) && data.hasItem(brew.gives));
-    return { recipes, drops, mobs, weapons, launchers, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, sownBack, wetBeside, submerged, foods, fuels, underground, passable, livestock, toppled, enchantable, enchantedAs, enchantments, enchantCategories, experience, brews };
+    const smithing: Smithing[] = SMITHING.flatMap(tier =>
+        data.itemNames()
+            .filter(item => item.startsWith(tier.from) && !data.isBlock(item) && data.hasItem(tier.to + item.slice(tier.from.length)) && data.hasItem(tier.addition) && data.hasItem(tier.template))
+            .map(base => ({ base, addition: tier.addition, template: tier.template, gives: tier.to + base.slice(tier.from.length) })),
+    );
+    const looted = Object.fromEntries(Object.entries(LOOTED).filter(([item]) => data.hasItem(item)));
+    return { recipes, drops, mobs, weapons, launchers, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, sownBack, wetBeside, submerged, foods, fuels, underground, passable, livestock, toppled, enchantable, enchantedAs, enchantments, enchantCategories, experience, brews, smithing, looted };
 }
 
 // ---- lookups ---------------------------------------------------------------------
