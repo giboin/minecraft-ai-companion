@@ -8,7 +8,7 @@ import type { PlannedCell } from './shapes.ts';
 import type { Facing } from './room.ts';
 import { itemsOf, mayTake, withOpened, withPlaced } from './chests.ts';
 import type { ContainerHooks } from './compositions/guard_store.ts';
-import type { AccessRule, BlockName, ContainerRecord, EnchantChoice, ContainerSeen, Containers, ItemName, Position, SkillOutcome, Skills, Stump, WorldView } from './types.ts';
+import type { AccessRule, BlockName, ContainerRecord, EnchantChoice, EyeSight, ContainerSeen, Containers, ItemName, Position, SkillOutcome, Skills, Stump, WorldView } from './types.ts';
 import { BREWING_FUEL, BREWING_STAND, BREWS } from './potions.ts';
 
 export const data = createGameData('1.21.1');
@@ -672,6 +672,29 @@ export class FakeGame implements Skills, WorldView {
             const end = this.frames.length === 12 && this.frames.every(frame => frame.eye && Math.hypot(frame.at.x - portal.x, frame.at.z - portal.z) <= 3);
             this.dimension = end ? 'the_end' : (this.crossesTo[this.dimension] ?? this.dimension);
         });
+    }
+    /**
+     * Where the nearest stronghold really is, for an eye of ender thrown: it flies twelve blocks towards it, or onto it from
+     * nearer, and breaks one throw in `eyeBreaksEvery` (0: never).
+     */
+    strongholdTrue: { x: number; z: number } | null = null;
+    eyeBreaksEvery = 0;
+    eyesThrown = 0;
+    sightEye() {
+        let sight: EyeSight | undefined;
+        return this.attempt('throw ender_eye', () => {
+            if (!this.inv.ender_eye || !this.strongholdTrue) return;
+            const from = { ...this.here };
+            const dx = this.strongholdTrue.x - from.x;
+            const dz = this.strongholdTrue.z - from.z;
+            const away = Math.hypot(dx, dz);
+            const over = away < 12;
+            const toward = away === 0 ? { x: 0, z: 0 } : { x: dx / away, z: dz / away };
+            const flown = over ? away : 12;
+            const broke = this.eyeBreaksEvery > 0 && ++this.eyesThrown % this.eyeBreaksEvery === 0;
+            if (broke) this.add('ender_eye', -1);
+            sight = { from, toward, end: { x: Math.floor(from.x + toward.x * flown), y: from.y + 8, z: Math.floor(from.z + toward.z * flown) }, over, kept: !broke };
+        }).then(outcome => (sight ? { ...outcome, sight } : outcome));
     }
     /** The frames of an End portal, once the bot is close enough to them: they are told within `framesSeenWithin` blocks. */
     frames: { at: Position; eye: boolean }[] = [];

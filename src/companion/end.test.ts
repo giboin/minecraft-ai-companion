@@ -54,8 +54,11 @@ test('with the seed, the way to the End is to make the eyes, find the stronghold
     const ops = plan.actions.map(action => action.op);
     assert.deepEqual(ops.slice(-3), ['delve', 'fill', 'cross']);
     assert.ok(ops.indexOf('craft') < ops.indexOf('delve'), 'the eyes are made before the long walk');
-    // Without the seed, no stronghold is known: no way at all.
-    assert.equal(dryRun({ kind: 'in', dimension: 'the_end' }, game, data, false).result.ok, false);
+    // Without the seed, eyes of ender are thrown to find it: one more is made, to throw.
+    game.inv = { ...KIT, blaze_powder: 13, ender_pearl: 13 };
+    const byEyes = dryRun({ kind: 'in', dimension: 'the_end' }, game, data, false).result;
+    assert.ok(byEyes.ok, JSON.stringify(byEyes));
+    assert.ok(byEyes.actions.some(action => action.op === 'delve' && action.byEyes));
 });
 
 test('a frame in sight asks only for the eyes it lacks', () => {
@@ -72,9 +75,16 @@ test('a frame in sight asks only for the eyes it lacks', () => {
     assert.equal(fill?.op === 'fill' && fill.eyes, 2);
 });
 
-test('"the end" is checked before it is promised: the seed tools, then the eyes', () => {
+test('"the end" is checked before it is promised: the eyes, one more of them without the seed', () => {
     const noSeed = check(new FakeGame(), null);
-    assert.match(!noSeed.ok ? noSeed.error : '', /stronghold.*seed tools/);
+    assert.match(!noSeed.ok ? noSeed.error : '', /ender_pearl/);
+    // Without the seed one eye is thrown beyond the twelve of the frame: twelve pearls are one short.
+    const twelve = new FakeGame();
+    twelve.inv = { ...KIT };
+    assert.equal(check(twelve, null).ok, false);
+    const thirteen = new FakeGame();
+    thirteen.inv = { ...KIT, blaze_powder: 13, ender_pearl: 13 };
+    assert.deepEqual(check(thirteen, null), { ok: true, tasks: [{ type: 'travel', dimension: 'the_end' }] });
 
     const powderOnly = new FakeGame();
     powderOnly.inv = { blaze_powder: 12, stone_pickaxe: 1, cooked_beef: 8 };
@@ -93,12 +103,15 @@ test('a search for pearls the player agreed to makes the way to the End one that
     assert.deepEqual(check(game, seed, ['ender_pearl']), { ok: true, tasks: [{ type: 'travel', dimension: 'the_end', far: true }] });
 });
 
-function engine(game: FakeGame) {
+function engine(game: FakeGame, withSeed: Seed | null = seed) {
     const events: ExecutorEvent[] = [];
-    // What the engine remembers of places, with how far the game had got when it did.
-    const noted: { kind: string; after: number }[] = [];
-    const places = Object.assign(new Map<string, Position>(), { note: (kind: string) => void noted.push({ kind, after: game.calls.length }) });
-    const executor = new Engine({ data, world: game, skills: game, places, rooms: { last: () => undefined, save: () => {} }, containers: new FakeContainers(), seed, emit: event => events.push(event), persist: () => {}, sleep: () => new Promise(resolve => setImmediate(resolve)) });
+    // What the engine remembers of places, with how far the game had got when it did, and where.
+    const noted: { kind: string; after: number; at: Position; dimension: string }[] = [];
+    const places = Object.assign(new Map<string, Position>(), {
+        note: (kind: string, at: Position, where: { dimension: string }) => void noted.push({ kind, after: game.calls.length, at, dimension: where.dimension }),
+        known: (kind: string, dimension: string) => noted.filter(note => note.kind === kind && note.dimension === dimension).map(note => note.at),
+    });
+    const executor = new Engine({ data, world: game, skills: game, places, rooms: { last: () => undefined, save: () => {} }, containers: new FakeContainers(), seed: withSeed, emit: event => events.push(event), persist: () => {}, sleep: () => new Promise(resolve => setImmediate(resolve)) });
     const outcomes = () => events.flatMap(event => (event.type === 'task_finished' ? [event.report.outcome] : []));
     return { events, executor, outcomes, noted };
 }
@@ -124,6 +137,37 @@ test('given the blaze powder, the bot walks to the stronghold, fills the frame a
     // The portal is remembered as soon as it is open, before it is gone through: a trip back up for something leaves it known.
     const opened = noted.find(note => note.kind === 'end_portal');
     assert.equal(opened?.after, game.calls.indexOf('fill') + 1, JSON.stringify(noted));
+});
+
+test('without the seed, eyes of ender thrown find the stronghold: two lines crossed, then thrown again from close by', async () => {
+    const game = new FakeGame();
+    game.inv = { ender_eye: 13, stone_pickaxe: 1, cooked_beef: 8 };
+    game.strongholdTrue = { x: STRONGHOLD.x + 30, z: STRONGHOLD.z - 20 };
+    game.endPortalAt({ x: STRONGHOLD.x + 30, y: -20, z: STRONGHOLD.z - 20 }, 0);
+    game.framesSeenWithin = 120;
+    game.columnLeg = 400;
+    const { events, executor, outcomes, noted } = engine(game, null);
+    await executor.submit('replace', [{ type: 'travel', dimension: 'the_end' }]);
+    await executor.settled();
+    assert.deepEqual(outcomes(), ['done'], JSON.stringify(events.filter(event => event.type === 'task_finished')));
+    assert.equal(game.dimension, 'the_end');
+    const marks = noted.filter(note => note.kind === 'stronghold');
+    assert.ok(marks.length >= 1);
+    const last = marks[marks.length - 1]!.at;
+    assert.ok(Math.hypot(last.x - game.strongholdTrue.x, last.z - game.strongholdTrue.z) <= 2, JSON.stringify(marks));
+    assert.ok(events.some(event => event.type === 'heading' && event.source === 'eyes'));
+    // Thrown and picked up again: the frame took its twelve, one is left.
+    assert.equal(game.inv.ender_eye, 1);
+});
+
+test('the place the eyes pointed at is kept: after a restart the walk goes on there, no eye thrown again', () => {
+    const game = new FakeGame();
+    game.inv = { ender_eye: 12, stone_pickaxe: 1, cooked_beef: 8 };
+    const known = (kind: string) => (kind === 'stronghold' ? [{ x: 900, y: 64, z: 250 }] : []);
+    const planned = dryRun({ kind: 'in', dimension: 'the_end' }, game, data, false, undefined, { known }, null).result;
+    assert.ok(planned.ok, JSON.stringify(planned));
+    const delve = planned.actions.find(action => action.op === 'delve');
+    assert.ok(delve?.op === 'delve' && !delve.byEyes && delve.at.x === 900 && delve.at.z === 250, JSON.stringify(delve));
 });
 
 test('hunger that cuts short a leg of the long walk is fed before the next leg', async () => {
@@ -291,7 +335,8 @@ test('the dragon is not promised to a bot with only a stone sword and no iron, n
     lost.inv = { iron_sword: 1 };
     const noWay = validateTurn(killDragon, { data, world: lost, player: 'louis', knownPlaces: [], hasRoom: false, places: { find: () => ({ kind: 'none' as const, known: [] }), known: () => [] }, seed: null });
     assert.ok(!noWay.ok);
-    assert.match(noWay.errors.join(' '), /lives in the End.*seed tools/);
+    // No seed: the eyes find the stronghold, and what they are made of is what is lacking.
+    assert.match(noWay.errors.join(' '), /lives in the End.*ender_pearl/);
 });
 
 test('the arrows, the meals and the blocks go into the End with the bot: twenty arrows are made up to a fight\'s worth at home, a few shot on the way are not', () => {

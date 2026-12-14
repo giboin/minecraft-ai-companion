@@ -2,6 +2,7 @@ import { Vec3 } from 'vec3';
 import * as skills from '../../agent/library/skills.js';
 import type { PlannedCell } from '../shapes.ts';
 import * as bricks from '../bricks/index.ts';
+import { cutsWayBackAt } from '../bricks/rules.ts';
 import type { BlockName, FailureCode, Position } from '../types.ts';
 import { type CompanionBot, dimensionOf, entrances, held, isLiquid, isUnderground, nearestInSight, torchWall, wait, workable } from './shared.ts';
 import { isDiggable } from './dig.ts';
@@ -395,6 +396,21 @@ export async function tunnel(bot: CompanionBot, searchFor: readonly BlockName[],
             const dx = toward.x - start.x;
             const dz = toward.z - start.z;
             if (dx !== 0 || dz !== 0) gallery.forward = Math.abs(dx) > Math.abs(dz) ? { x: Math.sign(dx), z: 0 } : { x: 0, z: Math.sign(dz) };
+            // A spot almost straight under the bot: its way may be up the steps just come down, whose floor the rule of the
+            // way back keeps. Seventy blocks over an open portal, the bot asked for it again and again and stood still.
+            // Another way down, the nearest to the spot's first.
+            const barred = (way: { x: number; z: number }) =>
+                upStairs(bot, start, way) ||
+                [0, 1, 2].some(dy => {
+                    const block = bot.blockAt(new Vec3(start.x + way.x, start.y - 1 + dy, start.z + way.z));
+                    return block !== null && block.boundingBox === 'block' && cutsWayBackAt(bot, block) !== null;
+                });
+            if (barred(gallery.forward)) {
+                const f = gallery.forward;
+                const others = [{ x: f.z, z: f.x }, { x: -f.z, z: -f.x }, { x: -f.x, z: -f.z }];
+                others.sort((a, b) => Math.hypot(toward.x - start.x - a.x, toward.z - start.z - a.z) - Math.hypot(toward.x - start.x - b.x, toward.z - start.z - b.z));
+                gallery.forward = others.find(way => !barred(way)) ?? f;
+            }
         }
         // One block forward and one block down per step, counted from where the stretch starts.
         const steps = Math.min(DESCENT_STEPS, start.y - level);

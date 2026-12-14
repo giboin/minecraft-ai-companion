@@ -117,6 +117,20 @@ export const footing: Rule = {
             if (!hasPermit(bot, BURROW) && floor.physical && !(floor.position && comesDownFrom(bot, floor.position, floor.name ?? ''))) return;
             getMoveDown(node, neighbors);
         };
+        // The search starts from the last node reached, which may be the cell beside the one the body still stands in: from
+        // there a step forward and down lands in the body's own cell, and asks for its floor. Seventy blocks over a portal room,
+        // that was asked again and again. Whatever move it is, the block the body stands on is not dug from under it.
+        if (typeof movements.getNeighbors !== 'function') return;
+        const getNeighbors = movements.getNeighbors.bind(movements);
+        movements.getNeighbors = node => {
+            const neighbors = getNeighbors(node);
+            if (hasPermit(bot, BURROW)) return neighbors;
+            const ground = groundOf(bot);
+            // What the gate lets through above stays open: one's own pillar of earth, a column come down.
+            const floor = bot.blockAt(ground);
+            if (floor && (comesDownFrom(bot, ground, floor.name) || (hasPermit(bot, DESCENT) && ownOf(bot).has(keyOf(ground))))) return neighbors;
+            return neighbors.filter(move => !move.toBreak?.some(cell => cell.x === ground.x && cell.y === ground.y && cell.z === ground.z));
+        };
     },
 };
 

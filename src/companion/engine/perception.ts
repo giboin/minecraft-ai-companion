@@ -164,8 +164,10 @@ export interface PerceptionDeps {
     readonly portals?: (dimension: string) => readonly Pos[];
     /** The End portals remembered (see Places.known): those the bot opened or went through. */
     readonly endPortals?: () => readonly Pos[];
-    /** Where the seed puts the stronghold nearest a spot of the overworld; null, or left out, without the seed tools. */
+    /** Where the stronghold nearest a spot of the overworld is: the seed's, or the one eyes of ender pointed at; null when none is known. */
     readonly stronghold?: (near: Pos) => Pos | null;
+    /** None known, eyes of ender thrown find one: the way to it is then a stronghold yet to be located (`unlocated`). */
+    readonly byEyes?: boolean;
     /** The xp farms the player showed, in every world (see Places.known). */
     readonly xpFarms?: () => readonly { readonly at: Pos; readonly dimension: string }[];
     /**
@@ -333,6 +335,7 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
     // else the stronghold the seed tells of, whose frame is not seen yet.
     let endPortal: State['endPortal'] = null;
     let stronghold: Pos | null = null;
+    let unlocated = false;
     if (dimension === END_PORTAL.from && (all.some(atom => atom.kind === 'in' && atom.dimension === END_PORTAL.to) || away.has(END_PORTAL.to))) {
         const seen = endPortalOf(world.endFrames(FRAME_RANGE), END_PORTAL.frames);
         if (seen) endPortal = world.blockAt(seen.at) === END_PORTAL.portal ? { at: seen.at, missing: 0 } : seen;
@@ -340,6 +343,11 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
             const opened = [...(deps.endPortals?.() ?? [])].sort((a, b) => dist(a, at) - dist(b, at))[0];
             if (opened) endPortal = { at: opened, missing: 0 };
             else stronghold = deps.stronghold?.(at) ?? null;
+            // None known: eyes thrown find it. Until then it stands for the spot the bot is on, a placeholder no plan acts on.
+            if (!endPortal && stronghold === null && deps.byEyes) {
+                stronghold = at;
+                unlocated = true;
+            }
         }
     }
 
@@ -359,6 +367,7 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         portals,
         endPortal,
         stronghold,
+        ...(unlocated ? { unlocated } : {}),
         at,
         wanted,
         health: world.vitals().health,

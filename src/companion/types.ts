@@ -391,7 +391,7 @@ export type ExecutorEvent =
     /** The seed told where the nearest of a kind is: for the player to be told. */
     | { readonly type: 'located'; readonly spot: SeedSpot }
     /** A far search heads for where what it looks for lives, before it looks: `what` is the biome or structure, `source` how it was found. */
-    | { readonly type: 'heading'; readonly what: string; readonly x: number; readonly z: number; readonly away: number; readonly way: string; readonly source: 'seed' | 'chunks' }
+    | { readonly type: 'heading'; readonly what: string; readonly x: number; readonly z: number; readonly away: number; readonly way: string; readonly source: 'seed' | 'chunks' | 'eyes' }
     /** A chest the player pointed at was opened: what it holds now, for the player to be told. */
     | { readonly type: 'chest_opened'; readonly block: string; readonly items: Readonly<Record<string, number>> }
     | { readonly type: 'task_started'; readonly task: Task }
@@ -433,6 +433,17 @@ export interface SkillOutcome {
     readonly asked?: number;
     /** For an anvil: the work was done. */
     readonly worked?: boolean;
+}
+
+/** What one eye of ender thrown showed: where it was let go, which way it flew along the ground (of length one), where it ended. */
+export interface EyeSight {
+    readonly from: Position;
+    readonly toward: { readonly x: number; readonly z: number };
+    readonly end: Position;
+    /** It flew to the stronghold itself, less than twelve blocks off: `end` is over it. */
+    readonly over: boolean;
+    /** It dropped and was picked back up, rather than broken. */
+    readonly kept: boolean;
 }
 
 /** One item carried or worn, as an anvil sees it. */
@@ -524,6 +535,8 @@ export interface Skills {
     cross(portal: Position): Promise<SkillOutcome>;
     /** Put an eye of ender in each frame of the End portal round this middle that has none, walking to each. */
     fillFrame(middle: Position): Promise<SkillOutcome>;
+    /** Throw an eye of ender, follow its flight and pick it back up: the line on the ground the nearest stronghold lies on. */
+    sightEye?(): Promise<SkillOutcome & { readonly sight?: EyeSight }>;
     /** Bring a block that is not mined (the dragon egg) down onto a carried `onto` (a torch), and pick it up. */
     topple(block: string, onto: string): Promise<SkillOutcome>;
     /** Deal with a spawner: light the cells it spawns in until it is quiet, or break it (`destroy`). */

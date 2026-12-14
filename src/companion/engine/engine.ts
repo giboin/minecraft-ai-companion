@@ -30,6 +30,7 @@ import type {
     Stump,
     Rooms,
     Seed,
+    EyeSight,
     SkillOutcome,
     Skills,
     Stance,
@@ -41,6 +42,7 @@ import { ENCHANTING, END_PORTAL, indexOf, knowledgeOf, shelvesFor } from './know
 import { type Action, AIR, all, type Atom, type Wish, atoms, type Condition, count, dist, enchantedHeld, has, held, holds, key, type Knowledge, neighbours, type Pos, type State, unmet } from './model.ts';
 import { ANVIL_ASKED, ENCHANT_ASKED, operatorOf, tradeAsked } from './operators.ts';
 import { FREE_SLOTS, spareJunk } from '../junk.ts';
+import { crossRays, STRONGHOLD_MARK, strongholdNear } from './stronghold.ts';
 import { actionKey, describeAction, keepCourse, STAYS_PUT, searchFor as lookingFor, stepInfo, subjectOf, waterFirst, withoutChurn } from './actions.ts';
 import { FRAME_RANGE, perceive } from './perception.ts';
 import { plan } from './planner.ts';
@@ -106,6 +108,14 @@ const HEADING_MIN = 60;
 const MAX_HEADINGS = 3;
 /** Arrived over a stronghold: how many times its portal room is looked for while the world loads in round the bot. */
 const FRAME_LOOKS = 3;
+/** How far aside of the first eye's line the second is thrown: two lines a few degrees apart from a thousand blocks off. */
+const EYE_BASELINE = 40;
+/** Times the eyes are thrown again from close by when the portal room is not in sight where they pointed. */
+const MAX_REFINES = 2;
+/** How far round the bot an eye thrown is looked for on the ground: twelve blocks of flight, and the slope it rolled down. */
+const EYE_LYING_RANGE = 24;
+/** Throws made for one line when something cuts them short. */
+const EYE_TRIES = 3;
 const FRAME_LOOK_MS = 2000;
 /** How far round the bot a spawner is dealt with: one near where it works, that it can get to. */
 const SPAWNER_RANGE = 16;
@@ -674,18 +684,76 @@ export class Engine {
      * was wrong about it, and the task says so.
      */
     private async delve(action: Extract<Action, { op: 'delve' }>, run: Run): Promise<Verdict> {
+        // None known: located first; the next plan walks to where the eyes pointed.
+        if (action.byEyes) return this.locateByEyes(run);
         const { world } = this.deps;
         const subject = END_PORTAL.structure;
         const here = world.position();
+        const byEyes = this.strongholdAt == null;
         const away = Math.round(Math.hypot(action.at.x - here.x, action.at.z - here.z));
-        if (away > HEADING_MIN) this.deps.emit({ type: 'heading', what: subject, x: action.at.x, z: action.at.z, away, way: compass(action.at.x - here.x, action.at.z - here.z), source: 'seed' });
+        if (away > HEADING_MIN) this.deps.emit({ type: 'heading', what: subject, x: action.at.x, z: action.at.z, away, way: compass(action.at.x - here.x, action.at.z - here.z), source: byEyes ? 'eyes' : 'seed' });
         const arrived = await this.walkToColumn(action.at, subject, run);
         if (arrived !== 'done') return arrived;
         for (let look = 0; look < FRAME_LOOKS; look++) {
             if (endPortalOf(world.endFrames(FRAME_RANGE), END_PORTAL.frames)) return 'done';
             await this.sleep(FRAME_LOOK_MS);
         }
+        // Two lines crossed from far off miss by tens of blocks: thrown again from here, they cross over it (AltoClef throws
+        // again once within ten blocks of its first guess). A few times, then the task says it was not found.
+        if (byEyes && this.refined < MAX_REFINES) {
+            this.refined++;
+            return this.locateByEyes(run);
+        }
         return blocked('not_found', 'end portal');
+    }
+
+    /** Times the place the eyes pointed at was worked out again from close by, in the work under way. */
+    private refined = 0;
+
+    /**
+     * Where the stronghold is, from eyes of ender: one thrown here, one from a few dozen blocks aside of its line, and where
+     * the two lines cross. An eye that flew down onto it tells it at once. Kept as a landmark, for the walk and for a restart.
+     */
+    private async locateByEyes(run: Run): Promise<Verdict> {
+        const { world, skills, places } = this.deps;
+        const subject = END_PORTAL.structure;
+        const sightEye = skills.sightEye?.bind(skills);
+        if (!sightEye) return blocked('unsupported', subject);
+        const throwOne = async (tries = EYE_TRIES): Promise<EyeSight | Verdict> => {
+            if ((world.inventory()[END_PORTAL.eye] ?? 0) === 0) return blocked('missing_blocks', END_PORTAL.eye);
+            let sight: EyeSight | undefined;
+            const outcome = await this.gesture(run, async () => {
+                const thrown = await sightEye();
+                sight = thrown.sight;
+                return thrown;
+            });
+            if (!outcome) return 'cancelled';
+            // A fight that cut the throw short left the eye on the ground: gone back for once it is over.
+            const lying = world.lying([END_PORTAL.eye], EYE_LYING_RANGE)[END_PORTAL.eye] ?? 0;
+            if (lying > 0 && !(await this.gesture(run, () => skills.gather(END_PORTAL.eye, lying)))) return 'cancelled';
+            // Cut short before the eye showed its way (a monster to fight): thrown again.
+            if (!sight && outcome.interrupted && tries > 1) return throwOne(tries - 1);
+            return sight ?? blocked(outcome.code ?? 'not_found', subject, outcome.log);
+        };
+        const keep = (at: { readonly x: number; readonly z: number }): Verdict => {
+            const here = world.position();
+            places.note?.(STRONGHOLD_MARK, { x: Math.round(at.x), y: here.y, z: Math.round(at.z) }, world.whereabouts());
+            console.log(`[eyes] the stronghold is about ${Math.round(Math.hypot(at.x - here.x, at.z - here.z))} blocks off, at ${Math.round(at.x)} ${Math.round(at.z)}`);
+            return 'done';
+        };
+        const first = await throwOne();
+        if (!isSight(first)) return first;
+        if (first.over) return keep(first.end);
+        // A step aside, square to the line: far enough for the two lines to part, near enough to be a short walk.
+        const aside = { x: first.from.x - first.toward.z * EYE_BASELINE, z: first.from.z + first.toward.x * EYE_BASELINE };
+        const walked = await this.walkToColumn(aside, subject, run);
+        if (walked !== 'done') return walked;
+        const second = await throwOne();
+        if (!isSight(second)) return second;
+        if (second.over) return keep(second.end);
+        const met = crossRays(first, second);
+        if (!met) return blocked('not_found', subject, 'the two eyes of ender flew along the same line');
+        return keep(met);
     }
 
     /**
@@ -864,7 +932,7 @@ export class Engine {
     // ---- tasks: what was asked, as a condition -----------------------------------
 
     private perceive(conditions: readonly Condition[], sight = true): State {
-        const state = perceive(conditions, { world: this.deps.world, know: this.know, containers: this.deps.containers, portals: dimension => this.deps.places.known?.('nether_portal', dimension) ?? [], endPortals: () => this.deps.places.known?.('end_portal', END_PORTAL.from) ?? [], stronghold: near => this.stronghold(near), xpFarms: () => this.xpFarms(), ledger: this.ledger, placed: this.stations.map(station => station.block), stationsFromBags: this.clumsy, far: this.far, sight });
+        const state = perceive(conditions, { world: this.deps.world, know: this.know, containers: this.deps.containers, portals: dimension => this.deps.places.known?.('nether_portal', dimension) ?? [], endPortals: () => this.deps.places.known?.('end_portal', END_PORTAL.from) ?? [], stronghold: near => this.stronghold(near), byEyes: this.deps.skills.sightEye !== undefined, xpFarms: () => this.xpFarms(), ledger: this.ledger, placed: this.stations.map(station => station.block), stationsFromBags: this.clumsy, far: this.far, sight });
         if (this.unsold.size > 0) state.unsold = [...this.unsold];
         return state;
     }
@@ -873,13 +941,10 @@ export class Engine {
 
     /** Where the seed puts the stronghold nearest a spot of the overworld: worked out once, the strongholds do not move. */
     private stronghold(near: Pos): Pos | null {
-        const { seed } = this.deps;
-        if (!seed) return null;
-        if (this.strongholdAt === undefined) {
-            const spot = seed.locate(END_PORTAL.structure, near, LOCATE_RADIUS, END_PORTAL.from);
-            this.strongholdAt = spot && spot.dimension === END_PORTAL.from ? { x: spot.x, y: near.y, z: spot.z } : null;
-        }
-        return this.strongholdAt;
+        const { seed, places } = this.deps;
+        if (seed && this.strongholdAt === undefined) this.strongholdAt = strongholdNear(near, seed, undefined);
+        // Else where the eyes pointed, read again each time: a throw from closer moves it.
+        return this.strongholdAt ?? strongholdNear(near, null, places.known?.bind(places));
     }
     private strongholdAt: Pos | null | undefined;
 
@@ -1709,6 +1774,7 @@ export class Engine {
 
         // What this work hunts, known before the first reflex between two steps: after a restart in a fortress, that is
         // the moment the bot stands by the blaze spawner.
+        this.refined = 0;
         const first = this.perceiveAndPlan(goal);
         this.quarry = quarryOf(first.planned.actions, this.know);
         this.wanted = wantedBy(goal, first.planned.actions, first.state, this.know);
@@ -2118,3 +2184,6 @@ function wantedBy(goal: Condition, actions: readonly Action[], state: State, kno
     }
     return named;
 }
+
+/** A throw that showed a line, rather than the verdict of one that did not. */
+const isSight = (thrown: EyeSight | Verdict): thrown is EyeSight => typeof thrown === 'object' && 'toward' in thrown;

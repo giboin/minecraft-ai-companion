@@ -341,8 +341,8 @@ function resolveBuild(request: Extract<TaskRequest, { type: 'build' }>, context:
 }
 
 /**
- * Why the End cannot be reached from here, and what to say instead. The End portal lies in a stronghold, which the seed
- * tools find; it opens with an eye of ender in each of its twelve frames.
+ * Why the End cannot be reached from here, and what to say instead. The End portal lies in a stronghold, which eyes of
+ * ender thrown or the seed tools find; it opens with an eye of ender in each of its twelve frames.
  */
 function noWayToTheEnd(stuck: Atom, context: ValidationContext): string {
     const { world, data } = context;
@@ -351,7 +351,7 @@ function noWayToTheEnd(stuck: Atom, context: ValidationContext): string {
     if (stuck.kind === 'in' || (stuck.kind === 'sees' && atoms.includes(END_PORTAL.frame))) {
         return context.seed
             ? 'The seed shows no stronghold near enough, and I know of no End portal. Send no task: tell the player.'
-            : 'I know of no End portal: it lies in a stronghold, deep underground, which I find from the seed of the world. Send no task: tell the player they can turn the seed tools on in the interface (seed_tools, and the seed in world_seed), or bring me to the portal room.';
+            : 'I know of no End portal: it lies in a stronghold, deep underground, which I find with eyes of ender thrown, or from the seed of the world. Send no task: tell the player they can turn the seed tools on in the interface (seed_tools, and the seed in world_seed), or bring me to the portal room.';
     }
     const eyes = `up to ${END_PORTAL.frames} ${END_PORTAL.eye} (one for each frame of the portal that has none, each made of blaze_powder and ender_pearl)`;
     const obstacle = obstacleTo(stuck, world, knowledgeOf(data));

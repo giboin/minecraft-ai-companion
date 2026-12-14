@@ -224,3 +224,23 @@ test('from the top of a pillar of earth it put down itself, the bot comes down a
     });
     assert.ok(result.ticks !== null, `stuck at ${result.bot.entity.position}, resets: ${result.resets.join(', ')}`);
 });
+
+test('a walk to a spot far under the feet never plans to dig the block the body stands on', async () => {
+    // At the bottom of a short staircase in rock, the spot seventy blocks straight down: the search went on from the step
+    // beside, and a step forward and down from there asked for the floor under the body, refusal after refusal.
+    const { refusals } = await import('./hands.ts');
+    const stone = data.blocksByName.stone!.id;
+    const air = data.blocksByName.air!.id;
+    const result = await walk(new pathfinder.goals.GoalNear(0, GROUND - 70, 1, 1), {
+        stride: true,
+        rules: true,
+        at: new Vec3(0.5, GROUND - 8, 0.5),
+        limit: 200,
+        setup: bot => {
+            for (let y = GROUND - 8; y < GROUND; y++) for (let x = -3; x <= 3; x++) for (let z = -3; z <= 4; z++) bot.placed.set(new Vec3(x, y, z).toString(), stone);
+            const open: [number, number, number][] = [[0, -8, 0], [0, -7, 0], [0, -8, 1], [0, -7, 1], [0, -7, 2]];
+            for (const [x, y, z] of open) bot.placed.set(new Vec3(x, GROUND + y, z).toString(), air);
+        },
+    });
+    assert.equal(refusals(result.bot as never).count, 0);
+});

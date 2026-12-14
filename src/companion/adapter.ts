@@ -16,6 +16,7 @@ import type { Facing } from './room.ts';
 import type {
     BlockLookup,
     BlockName,
+    EyeSight,
     FailureCode,
     Inventory,
     ItemName,
@@ -51,6 +52,8 @@ const MINUTES = { short: 3, long: 10, dig: 30, endless: -1 } as const;
 
 /** A leg of a walk that took the bot less far than this went nowhere: the way is then forced. */
 const LEG_PROGRESS = 8;
+/** A spot this far under the bot is gone down to by a staircase. */
+const DEEP_BELOW = 12;
 
 export function createSkills(agent: AgentHandle, containers?: gestures.ContainerHooks): Skills {
     const { bot } = agent;
@@ -193,6 +196,15 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         // The frames may lie at the far end of a stronghold, through its rock: a long walk.
         fillFrame: middle => act('fill', MINUTES.long, () => gestures.fillFrame(bot, middle)),
         topple: (block, onto) => act('topple', MINUTES.short, () => gestures.topple(bot, block, onto)),
+        sightEye: async () => {
+            let sight: EyeSight | undefined;
+            const outcome = await act('eye', MINUTES.short, async () => {
+                const seen = await gestures.sightEye(bot);
+                if (typeof seen === 'string') return seen;
+                sight = seen;
+            });
+            return sight ? { ...outcome, sight } : outcome;
+        },
         quell: (at, destroy) => act('quell', MINUTES.short, () => gestures.quell(bot, at, destroy)),
         shelter: () => act('shelter', MINUTES.short, () => gestures.shelter(bot)),
         unshelter: () => act('unshelter', MINUTES.short, () => gestures.unshelter(bot)),
@@ -243,6 +255,9 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
             act('goto', MINUTES.long, async () => {
                 // With a boat in the pack, a lake on the way is rowed across, not swum.
                 await gestures.ferry(bot, position, within);
+                // Far below: down a staircase, as a player digs to a cave or a portal room, then the rest of the way.
+                if (position.y < bot.entity.position.y - DEEP_BELOW && (await gestures.reachDeep(bot, position, Math.max(within, 1)))) return undefined;
+                if (bot.interrupt_code) return undefined;
                 return skills.goToPosition(bot, position.x, position.y, position.z, within);
             }),
         goToColumn: (x, z, within) =>

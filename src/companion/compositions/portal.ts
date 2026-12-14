@@ -122,25 +122,63 @@ const MAX_STRETCHES = 16;
 /** Close enough in height to a portal room for the walk to dig its way along: no lake left over it. */
 const LEVEL_SLACK = 6;
 
+/** Get within reach of a frame deep underground (see reachDeep). */
+const reach = (bot: CompanionBot, frame: Position): Promise<boolean> => reachDeep(bot, frame, 3, ['end_portal_frame']);
+
 /**
- * Get within reach of a frame deep underground. A walk first, digging as it goes; when it ends short and the frame lies
+ * Get within `within` of a cell deep underground. A walk first, digging as it goes; when it ends short and the cell lies
  * well below, a staircase heads down towards it, dug from dry ground (a portal room under a lake is no rare thing), and
- * the walk is tried again from its bottom.
+ * the walk is tried again from its bottom. Straight down, the walk dug the stairs of its own and then asked for the
+ * block under the feet, which the rule `footing` refuses: seventy blocks over an open portal, the bot stood still.
  */
-async function reach(bot: CompanionBot, frame: Position): Promise<boolean> {
+export async function reachDeep(bot: CompanionBot, frame: Position, within: number, sought: readonly string[] = []): Promise<boolean> {
     const level = () => bot.entity.position.y <= frame.y + LEVEL_SLACK;
-    if ((await walk(bot, { cell: frame, within: 3 })).ok) return true;
+    if ((await walk(bot, { cell: frame, within })).ok) return true;
     // Once the staircase is started, the walk waits for its bottom: tried from a landing high up, it takes the shortest way
     // it knows, back to the bottom of the lake, and the next stretch starts over from the shore.
     // A stretch that leaves the bot where it was has seen the frame from there (the walk's turn) or can go no further.
     for (let stretch = 0; stretch < MAX_STRETCHES && !bot.interrupt_code && !level(); stretch++) {
         const before = bot.entity.position.clone();
-        if ((await tunnel(bot, ['end_portal_frame'], frame.y, frame)) === 'unreachable') return false;
+        if ((await tunnel(bot, sought, frame.y, frame)) === 'unreachable') return false;
         if (bot.entity.position.distanceTo(before) < 1) break;
     }
     // From the bottom, the way to the frame may lead back under the steps: the `way back` rule keeps the walk beside them.
     if (bot.interrupt_code) return false;
-    return (await walk(bot, { cell: frame, within: 3 })).ok;
+    return (await walk(bot, { cell: frame, within })).ok;
+}
+
+/** What the lava under a portal is covered with: the rubble a way down leaves in the bags. */
+const FILLERS = ['cobblestone', 'cobbled_deepslate', 'dirt', 'stone', 'deepslate', 'netherrack'];
+/** How far under the frames the lava of a portal room is looked for. */
+const POOL_DEPTH = 3;
+
+/**
+ * The lava under the middle of the frame, covered before the eyes go in. The frames stand on its rim: a silverfish's
+ * blow sent a bot off them into it, two blocks down where there is no climbing out. The portal opens in the air at the
+ * level of the frames, whatever lies under it.
+ */
+async function coverPool(bot: CompanionBot, middle: Position): Promise<void> {
+    const lava = (at: Vec3) => bot.blockAt(at)?.name === 'lava';
+    let top: Vec3[] = [];
+    for (let down = 1; down <= POOL_DEPTH && top.length === 0; down++) {
+        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) top.push(new Vec3(middle.x + dx, middle.y - down, middle.z + dz));
+        top = top.filter(lava);
+    }
+    // The cells against the rim first: each covered is one more to place the next against.
+    const solidAround = (at: Vec3) => [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1), new Vec3(0, -1, 0)].filter(way => bot.blockAt(at.plus(way))?.boundingBox === 'block').length;
+    while (top.length > 0 && !bot.interrupt_code) {
+        top.sort((a, b) => solidAround(b) - solidAround(a));
+        const cell = top.shift()!;
+        if (!lava(cell)) continue;
+        const filler = FILLERS.find(item => held(bot, item) > 0);
+        if (!filler) {
+            skills.log(bot, 'Nothing to cover the lava under the portal with.');
+            return;
+        }
+        const at = { x: cell.x, y: cell.y, z: cell.z };
+        if (!(await walk(bot, { cell: at, within: 3 })).ok) continue;
+        await bricks.placeBlock(bot, filler, at);
+    }
 }
 
 /** The frames of the End portal round this middle that have no eye yet, nearest the bot first. */
@@ -159,6 +197,7 @@ function emptyFrames(bot: CompanionBot, middle: Position): Vec3[] {
  * that of any use of an item on a block. Done once every frame has one, or the eyes run out (the next plan says so).
  */
 export async function fillFrame(bot: CompanionBot, middle: Position): Promise<FailureCode | undefined> {
+    await coverPool(bot, middle);
     const tries = new Map<string, number>();
     for (;;) {
         if (bot.interrupt_code) return undefined;

@@ -87,8 +87,10 @@ export interface State {
      * lacks (none once it is open). Only looked up for a goal that asks for the End.
      */
     endPortal?: { readonly at: Pos; readonly missing: number } | null;
-    /** Where the seed puts the nearest stronghold, when no End portal is known: the way to one. */
+    /** Where the nearest stronghold is (the seed's, or the one eyes of ender pointed at), when no End portal is known: the way to one. */
     stronghold?: Pos | null;
+    /** No stronghold is known yet: `stronghold` is a placeholder, and eyes of ender are thrown to find the real one. */
+    unlocated?: boolean;
     /** Experience, in points: what the levels shown above the hotbar are made of (see `pointsAt`). */
     xp?: number;
     /** Of the items carried or worn, how many of each are enchanted. */
@@ -228,7 +230,7 @@ export type Action =
     /** A block brought down onto what is carried for it (knowledge `toppled`), and picked up. */
     | { readonly op: 'topple'; readonly block: string; readonly onto: string }
     /** Go to the stronghold the seed puts at this column, and down into it until its portal room is in sight. */
-    | { readonly op: 'delve'; readonly at: Pos }
+    | { readonly op: 'delve'; readonly at: Pos; /** The stronghold is first located with eyes of ender. */ readonly byEyes?: boolean }
     | { readonly op: 'fight'; readonly within: number }
     | { readonly op: 'flee'; readonly distance: number }
     /** Lead grown animals of a kind to a spot, their food in hand, until `total` of them stand there. */

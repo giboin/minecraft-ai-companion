@@ -101,6 +101,8 @@ export const ANVIL = 'anvil';
 export const GRINDSTONE = 'grindstone';
 export const STATIONS: ReadonlySet<string> = new Set(['crafting_table', 'furnace', ENCHANTING.table, ANVIL, GRINDSTONE, BREWING_STAND]);
 const PROVISIONS = 3;
+/** Eyes of ender carried beyond the frame's twelve when the stronghold is located by throwing them. */
+const EYES_TO_SPARE = 1;
 const SPARE_STICKS = 2;
 const LOGS_PER_TRIP = 4;
 /** What sowing a tree back is worth, in the cost of taking it: a walk of some twelve blocks. */
@@ -684,16 +686,21 @@ const fill: Operator<Of<'fill'>> = {
 const delve: Operator<Of<'delve'>> = {
     propose(need, s) {
         if (need.kind !== 'sees' || !need.what.includes(END_PORTAL.frame) || !s.stronghold) return [];
-        return [{ op: 'delve', at: s.stronghold }];
+        return [{ op: 'delve', at: s.stronghold, ...(s.unlocated ? { byEyes: true } : {}) }];
     },
-    needs(_action, s, know) {
+    needs(action, s, know) {
+        // Located with eyes: thrown before the frame is filled, and one in five breaks. One to spare beside the frame's twelve
+        // (AltoClef takes two): a throw that breaks the last spare is made good once the frame is in sight.
+        const eyes = action.byEyes ? [has([END_PORTAL.eye], END_PORTAL.frames + EYES_TO_SPARE)] : [];
         // One way down and no more: no makings of a spare pickaxe, as a gallery dug for ore takes along.
         const tools = sturdyTools(indexOf(know).tools.get('stone') ?? []);
-        if (tools.length === 0) return NOTHING;
-        return { requires: [...(held(s, tools) === 0 ? [has(tools, 1)] : []), has(Object.keys(know.foods), PROVISIONS)], consumes: {} };
+        if (tools.length === 0) return { requires: eyes, consumes: {} };
+        return { requires: [...eyes, ...(held(s, tools) === 0 ? [has(tools, 1)] : []), has(Object.keys(know.foods), PROVISIONS)], consumes: {} };
     },
-    cost: (action, s) => 5 + dist(s.at, action.at) / 512,
+    // The throws are walks of their own: two, and two more from close by.
+    cost: (action, s) => 5 + (action.byEyes ? 4 : 0) + dist(s.at, action.at) / 512,
     apply(action, s) {
+        s.unlocated = false;
         s.assumed.push(END_PORTAL.frame);
         s.at = action.at;
         s.endPortal = { at: action.at, missing: END_PORTAL.frames };

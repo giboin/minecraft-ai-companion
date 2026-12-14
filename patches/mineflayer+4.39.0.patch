@@ -1,8 +1,19 @@
 diff --git a/node_modules/mineflayer/lib/plugins/blocks.js b/node_modules/mineflayer/lib/plugins/blocks.js
-index d75b9c5..ffa451a 100644
+index d75b9c5..fc420c7 100644
 --- a/node_modules/mineflayer/lib/plugins/blocks.js
 +++ b/node_modules/mineflayer/lib/plugins/blocks.js
-@@ -161,7 +161,11 @@ function inject (bot, { version, storageBuilder, hideErrors }) {
+@@ -133,6 +133,10 @@ function inject (bot, { version, storageBuilder, hideErrors }) {
+       }
+       return false // skip
+     }
++    // A section of one block only (all stone, all air: most of them since 1.18) has no palette but its one value:
++    // taken for a global palette, each was searched block by block, seconds for a sweep of a hundred blocks round.
++    const single = section.data?.value
++    if (typeof single === 'number' && section.data.constructor?.name === 'SingleValueContainer') return matcher(Block.fromStateId(single, 0))
+     return true // global palette, the block might be in there
+   }
+ 
+@@ -161,7 +165,11 @@ function inject (bot, { version, storageBuilder, hideErrors }) {
      const useExtraInfo = options.useExtraInfo || false
      const fullMatcher = getFullMatchingFunction(matcher, useExtraInfo)
      const start = new Vec3(Math.floor(point.x / 16), Math.floor(point.y / 16), Math.floor(point.z / 16))
@@ -15,7 +26,7 @@ index d75b9c5..ffa451a 100644
      // the octahedron iterator can sometime go through the same section again
      // we use a set to keep track of visited sections
      const visitedSections = new Set()
-@@ -173,7 +177,7 @@ function inject (bot, { version, storageBuilder, hideErrors }) {
+@@ -173,7 +181,7 @@ function inject (bot, { version, storageBuilder, hideErrors }) {
        const column = bot.world.getColumn(next.x, next.z)
        const sectionY = next.y + Math.abs(bot.game.minY >> 4)
        const totalSections = bot.game.height >> 4
