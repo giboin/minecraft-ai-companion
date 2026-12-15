@@ -1,5 +1,5 @@
 diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflayer-pathfinder/index.js
-index b38bd30..c803284 100644
+index b38bd30..458a10d 100644
 --- a/node_modules/mineflayer-pathfinder/index.js
 +++ b/node_modules/mineflayer-pathfinder/index.js
 @@ -14,6 +14,7 @@ const interactableBlocks = require('./lib/interactable.json')
@@ -384,7 +384,7 @@ index b38bd30..c803284 100644
        }
        return
      }
-@@ -576,20 +798,55 @@ function inject (bot) {
+@@ -576,20 +798,57 @@ function inject (bot) {
      let dx = nextPoint.x - p.x
      const dy = nextPoint.y - p.y
      let dz = nextPoint.z - p.z
@@ -397,7 +397,9 @@ index b38bd30..c803284 100644
 +    let strode = false
 +    if (striding) {
 +      const at = path.indexOf(striding.target)
-+      if (at < 0 || bot.entity.isInWater || performance.now() > striding.until) {
++      // Crouched (at an edge with lava down beside it: the hands' reflex), the body does not run nor jump off: a stride
++      // over that edge pressed against it until its time ran out.
++      if (at < 0 || bot.entity.isInWater || performance.now() > striding.until || bot.getControlState('sneak')) {
 +        striding = null
 +        strideMissed = path[0]
 +      } else if (Math.floor(p.x) === Math.floor(striding.target.x) && Math.floor(p.z) === Math.floor(striding.target.z) && Math.floor(p.y) === Math.floor(striding.target.y)) {
@@ -442,9 +444,20 @@ index b38bd30..c803284 100644
          }
          fullStop()
          return
-@@ -609,8 +866,67 @@ function inject (bot) {
+@@ -608,9 +867,78 @@ function inject (bot) {
+     bot.setControlState('forward', true)
      bot.setControlState('jump', false)
  
++    if (bot.entity.isInWater && nextPoint.y - p.y > 0.4) {
++      // Climbing out onto a bank in one direction, with the body still half in the next column on the other: pressed
++      // against the corner of that column, it swam along it too slowly to beat the current and never got clear (seen on a
++      // lake shore). It is first lined up with the point, square to the bank, then climbs.
++      const sameX = Math.floor(nextPoint.x) === Math.floor(p.x)
++      const sameZ = Math.floor(nextPoint.z) === Math.floor(p.z)
++      if (sameX && !sameZ && Math.abs(dx) > 0.15) dz = 0
++      else if (sameZ && !sameX && Math.abs(dz) > 0.15) dx = 0
++      bot.look(Math.atan2(-dx, -dz), 0)
++    }
      if (bot.entity.isInWater) {
 +      // Afloat, the key is held and the body bobs at the surface. Towards a point under the
 +      // surface (water over its head) it is let go while the body is above it, and the body sinks.
@@ -500,7 +513,7 @@ index b38bd30..c803284 100644
 +    } else if (bot.entity.isInLava) {
        bot.setControlState('jump', true)
        bot.setControlState('sprint', false)
-+    } else if (bot.pathfinder.stride && (striding || (strideMissed !== path[0] && startStride(p)))) {
++    } else if (bot.pathfinder.stride && !bot.getControlState('sneak') && (striding || (strideMissed !== path[0] && startStride(p)))) {
 +      // The keys the simulation found quickest: one heading, the sprint, and the jump between its two distances.
 +      bot.look(striding.yaw, 0)
 +      bot.setControlState('sprint', striding.sprint)
@@ -510,7 +523,7 @@ index b38bd30..c803284 100644
      } else if (stateMovements.allowSprinting && physics.canStraightLine(path, true)) {
        bot.setControlState('jump', false)
        bot.setControlState('sprint', true)
-@@ -628,8 +944,8 @@ function inject (bot) {
+@@ -628,8 +956,8 @@ function inject (bot) {
        bot.setControlState('sprint', false)
      }
  
@@ -567,7 +580,7 @@ index 0b8b9de..7a71845 100644
      }
  
 diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/mineflayer-pathfinder/lib/movements.js
-index a7e3505..aa4df56 100644
+index a7e3505..c3780ad 100644
 --- a/node_modules/mineflayer-pathfinder/lib/movements.js
 +++ b/node_modules/mineflayer-pathfinder/lib/movements.js
 @@ -24,6 +24,7 @@ class Movements {
@@ -683,7 +696,22 @@ index a7e3505..aa4df56 100644
        toPlace.push({ x: node.x + dir.x, y: node.y, z: node.z + dir.z, dx: 0, dy: 0, dz: 0, useOne: true }) // Indicate that a block should be used on this block not placed
      } else {
        cost += this.safeOrBreak(blockC, toBreak)
-@@ -554,6 +588,77 @@ class Movements {
+@@ -441,7 +475,13 @@ class Movements {
+     cost += this.safeOrBreak(this.getBlock(node, dir.x, y + 1, dir.z), toBreak)
+     if (cost > 100) return
+ 
+-    if (this.getBlock(node, 0, 0, 0).liquid) cost += this.liquidCost
++    if (this.getBlock(node, 0, 0, 0).liquid) {
++      // A swimming body does not slide round a corner as a walking one does: along a diagonal past a block on one side
++      // (a bank, a block at head height) it stays pressed against it, the current holding it there, and never gets
++      // through (seen on a lake shore, climbing out and swimming along it). In water, the way turns square there.
++      if (cost1 > 0 || cost2 > 0) return
++      cost += this.liquidCost
++    }
+ 
+     const blockD = this.getBlock(node, dir.x, -1, dir.z)
+     if (y === 1) { // Case jump up by 1
+@@ -554,6 +594,77 @@ class Movements {
      neighbors.push(new Move(node.x, node.y + 1, node.z, node.remainingBlocks - toPlace.length, cost, toBreak, toPlace))
    }
  
@@ -761,7 +789,7 @@ index a7e3505..aa4df56 100644
    // Jump up, down or forward over a 1 block gap
    getMoveParkourForward (node, dir, neighbors) {
      const block0 = this.getBlock(node, 0, -1, 0)
-@@ -655,9 +760,38 @@ class Movements {
+@@ -655,9 +766,38 @@ class Movements {
  
      this.getMoveDown(node, neighbors)
      this.getMoveUp(node, neighbors)

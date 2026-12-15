@@ -912,6 +912,12 @@ export const portals: Rule = {
 };
 
 export { MAX_DROP };
+/**
+ * What a step beside lava costs on the way out of it (a few blocks of walking, so the shortest way out wins), and a step
+ * into it: dearer by far, or the way out followed the fall down the slope, from lava to lava (seen in play).
+ */
+const LAVA_WAY_OUT = 8;
+const INTO_LAVA = 40;
 const AVOIDED = ['magma_block', 'cactus', 'sweet_berry_bush', 'campfire', 'soul_campfire', 'powder_snow', 'wither_rose', 'fire', 'soul_fire'];
 
 /** Walk like someone who minds the fall: no long drop, no leap of faith into water, no jump over a gap, nothing that burns or stings underfoot. */
@@ -935,8 +941,13 @@ export const carefulWalk: Rule = {
         // catches fire there), and no scaffolding laid into it (a bridge over a lake of lava is
         // one dig, or one slip, from a death). A bucket is emptied from a shore or a niche instead.
         const lavaBy = byCell((at: Vec3) => [0, 1].some(dy => SIDES.some(side => nameAt(bot, at.offset(0, dy, 0).plus(side)) === 'lava')) || nameAt(bot, at.offset(0, -1, 0)) === 'lava');
+        const inLava = byCell((at: Vec3) => nameAt(bot, at) === 'lava' || nameAt(bot, at.offset(0, 1, 0)) === 'lava');
+        const hot = (at: Vec3) => inLava(at) || lavaBy(at);
+        // Already in it (a lava fall came down on the way), every way out goes by lava: those steps are dear, never
+        // refused, and the shortest way out wins. Refused, they left no way at all, and the bot stood in the fall.
+        let burning = false;
         const steps = stepCosts(movements);
-        if (Array.isArray(steps)) steps.push(block => (block?.position && lavaBy(block.position) ? NEVER : 0));
+        if (Array.isArray(steps)) steps.push(block => (block?.position && !burning && lavaBy(block.position) ? NEVER : 0));
         const places = movements.exclusionAreasPlace as unknown as StepCost[];
         if (Array.isArray(places)) places.push(block => (block?.position && nameAt(bot, block.position) === 'lava' ? NEVER : 0));
         const getNeighbors = movements.getNeighbors.bind(movements);
@@ -946,8 +957,17 @@ export const carefulWalk: Rule = {
             return true;
         };
         movements.getNeighbors = node => {
+            burning = (bot.entity as { isInLava?: boolean } | undefined)?.isInLava === true || (bot.entity?.position !== undefined && hot(feetOf(bot)));
             const moves = getNeighbors(node);
             return moves.filter(move => {
+                // Wherever a move ends (the end of a fall too, which no step cost sees), not in lava nor beside it. The
+                // path-finder lets lava be crossed while the body is in it, and a search started then and gone on after
+                // took a drop that landed at the foot of a lava fall (seen in play).
+                const end = new Vec3(move.x, move.y, move.z);
+                if (hot(end)) {
+                    if (!burning) return false;
+                    move.cost += inLava(end) ? INTO_LAVA : LAVA_WAY_OUT;
+                }
                 const placed = move.toPlace as unknown as readonly { x: number; y: number; z: number; dx: number; dy: number; dz: number; jump?: boolean; useOne?: boolean }[];
                 return !placed.some(at => !at.useOne && (at.jump === true || move.y !== node.y) && overDrop(at.x + at.dx, at.y + at.dy, at.z + at.dz));
             });

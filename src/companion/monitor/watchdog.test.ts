@@ -65,6 +65,19 @@ describe('watchdog', () => {
         assert.deepEqual(codes(dog.sample(sample(125_000))), []);
     });
 
+    it('leaves a bot dug in for a whole night alone, and watches it again once out', () => {
+        const dog = new Watchdog();
+        dog.observe({ type: 'task_started', task }, 0);
+        dog.sample(sample(0));
+        dog.observe({ type: 'sheltering', why: 'three zombies' }, 30_000);
+        let warned: string[] = [];
+        for (let t = 40_000; t <= 600_000; t += 10_000) warned = [...warned, ...codes(dog.sample(sample(t)))].filter(code => code === 'stuck');
+        assert.deepEqual(warned, []);
+        dog.observe({ type: 'resumed' }, 600_000);
+        for (let t = 610_000; t <= 720_000; t += 10_000) warned = [...warned, ...codes(dog.sample(sample(t)))].filter(code => code === 'stuck');
+        assert.deepEqual(warned, ['stuck']);
+    });
+
     it('warns when a busy bot moves around for minutes without getting any closer', () => {
         const dog = new Watchdog();
         dog.observe({ type: 'task_started', task }, 0);

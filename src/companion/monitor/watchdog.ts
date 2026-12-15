@@ -77,8 +77,8 @@ export const LIMITS = {
     refusalCount: 3,
     refusalWindowMs: 15_000,
     churnPlans: 8,
-    /** Dug in, waiting for monsters to go: standing still is the point. */
-    shelterGraceMs: 2 * 60_000,
+    /** Dug in, waiting for monsters to go: standing still is the point, until it comes out (a night, at most). */
+    shelterGraceMs: 15 * 60_000,
     hurtDrop: 6,
     hurtEveryMs: 30_000,
     lowHealth: 6,
@@ -188,6 +188,13 @@ export class Watchdog {
             case 'sheltering':
                 this.shelteredAt = now;
                 this.advanced(now);
+                break;
+            case 'resumed':
+                // Out of the shelter, or back from whatever came up: standing still is no longer the point. Two minutes of
+                // grace counted from the digging in ran out halfway through a night spent in it, and a bot waiting out
+                // the zombies as it should was called stuck (seen in play).
+                if (this.shelteredAt > -Infinity) this.advanced(now);
+                this.shelteredAt = -Infinity;
                 break;
             case 'plan':
                 if (++this.plansSinceGain >= this.limits.churnPlans && !this.churnWarned) {

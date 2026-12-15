@@ -495,6 +495,9 @@ export function overDrop(bot: BrickBot, scaffold: ReadonlySet<string>): boolean 
     // sinks and swims at a third of its pace (a lake 80 blocks wide took two minutes).
     if ((bot.entity as { isInWater?: boolean }).isInWater === true) return false;
     const feet = bot.entity.position.floored();
+    // In the lava itself, crouching is no guard against it: it only slows the way out, and a bot caught in a lava fall
+    // crept a tenth of its pace, swam up the fall and down again, and stood in it (seen in play).
+    if ((bot.entity as { isInLava?: boolean }).isInLava === true || [0, 1].some(dy => bot.blockAt(feet.offset(0, dy, 0))?.name === 'lava')) return false;
     // Water under the feet is what a fall ends in, not a drop: at the top of the bob of a body afloat
     // (out of the water for an instant, nothing under it but the lake) crouching would only sink it.
     const drop = (dx: number, dz: number, from: number) => {

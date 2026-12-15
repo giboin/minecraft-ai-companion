@@ -39,6 +39,8 @@ class StandIn extends EventEmitter {
     jumpQueued = false;
     fireworkRocketDuration = 0;
     readonly placed = new Map<string, number>();
+    /** The state of a block beside its kind, where it matters: the level of flowing water. */
+    readonly metadata = new Map<string, number>();
     readonly world = { getBlock: (pos: Vec3) => this.blockAt(pos), setBlockStateId: () => {} };
     readonly physics = Physics(data, this.world);
     declare pathfinder: BrickBot['pathfinder'] & { stride?: unknown };
@@ -46,7 +48,7 @@ class StandIn extends EventEmitter {
     blockAt(pos: Vec3): InstanceType<typeof Block> {
         const cell = pos.floored();
         const type = this.placed.get(cell.toString()) ?? (cell.y < GROUND ? STONE : AIR);
-        const block = new Block(type, 0, 0);
+        const block = new Block(type, 0, this.metadata.get(cell.toString()) ?? 0);
         block.position = cell;
         return block;
     }
@@ -274,4 +276,70 @@ test('a walk to a spot far under the feet never plans to dig the block the body 
         },
     });
     assert.equal(refusals(result.bot as never).count, 0);
+});
+
+test('out of shallow water onto a bank, past a wall at the corner, the bot climbs out square and walks on', async () => {
+    // A lake shore: the body in the shallow edge of the water, where it flows towards a wall of sand three blocks high,
+    // and the bank one block up past the wall's corner. Climbed out on the diagonal, the body stayed pressed against the
+    // corner, the current holding it there, and never got over (seen in play). So did a swim on the diagonal past a block
+    // at head height.
+    const water = data.blocksByName.water!.id;
+    const result = await walk(new Vec3(4, GROUND, -4), {
+        stride: false,
+        at: new Vec3(0.3, GROUND - 1, 0.3),
+        limit: 400,
+        setup: bot => {
+            for (let x = -3; x <= 1; x++) for (let z = -3; z <= 3; z++) bot.placed.set(new Vec3(x, GROUND - 1, z).toString(), water);
+            for (let x = -3; x <= 0; x++) for (let z = -3; z <= 3; z++) bot.metadata.set(new Vec3(x, GROUND - 1, z).toString(), 1);
+            for (let y = GROUND - 1; y <= GROUND + 1; y++) bot.placed.set(new Vec3(0, y, -1).toString(), STONE);
+            bot.placed.set(new Vec3(1, GROUND - 1, -1).toString(), STONE);
+        },
+    });
+    assert.notEqual(result.ticks, null, `stood at ${result.bot.entity.position}`);
+});
+
+test('caught in a lava fall, the bot walks out of it by the shortest way', async () => {
+    // Lava falling down a cliff, onto the bot: every step out of it is beside lava, and the rule that keeps a walk off lava
+    // left no way at all. The bot stood in the fall.
+    const lava = data.blocksByName.lava!.id;
+    const result = await walk(new pathfinder.goals.GoalNear(6, GROUND, 0, 1), {
+        stride: false,
+        rules: true,
+        limit: 400,
+        setup: bot => {
+            for (let y = GROUND; y <= GROUND + 3; y++) for (const z of [0, 1]) {
+                bot.placed.set(new Vec3(0, y, z).toString(), lava);
+                bot.metadata.set(new Vec3(0, y, z).toString(), 8);
+            }
+            for (let y = GROUND; y <= GROUND + 3; y++) for (let z = -1; z <= 2; z++) bot.placed.set(new Vec3(-1, y, z).toString(), STONE);
+        },
+    });
+    assert.notEqual(result.ticks, null, `stood at ${result.bot.entity.position}`);
+});
+
+test('a way down a cliff never lands at the foot of a lava fall', async () => {
+    // From the top of a cliff two blocks high, the short way down is a drop beside the foot of a fall of lava; any other
+    // drop along the cliff is clear. Where a drop lands is seen by no step cost: it took the bot into the lava (seen in play).
+    const lava = data.blocksByName.lava!.id;
+    const air = data.blocksByName.air!.id;
+    let burnt = false;
+    const result = await walk(new pathfinder.goals.GoalBlock(2, GROUND - 2, 0), {
+        stride: false,
+        rules: true,
+        at: new Vec3(-0.5, GROUND, 0.5),
+        limit: 600,
+        setup: bot => {
+            // The low ground east of x 0, two blocks down; the lava at the cliff's foot, at z 1.
+            for (let x = 0; x <= 6; x++) for (let z = -6; z <= 6; z++) for (let y = GROUND - 2; y < GROUND; y++) bot.placed.set(new Vec3(x, y, z).toString(), air);
+            bot.placed.set(new Vec3(0, GROUND - 2, 1).toString(), lava);
+            bot.metadata.set(new Vec3(0, GROUND - 2, 1).toString(), 8);
+        },
+        during: bot => {
+            const feet = bot.entity.position.floored();
+            const sides = [new Vec3(0, 0, 0), new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
+            if ([0, 1].some(dy => sides.some(side => bot.blockAt(feet.offset(side.x, dy, side.z)).name === 'lava'))) burnt = true;
+        },
+    });
+    assert.equal(burnt, false);
+    assert.notEqual(result.ticks, null, `stood at ${result.bot.entity.position}`);
 });
