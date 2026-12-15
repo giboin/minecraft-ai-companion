@@ -1,6 +1,19 @@
 import { writeFileSync, readFileSync, mkdirSync, existsSync } from 'fs';
 import settings from './settings.js';
 
+// What the model classes answer when the call failed, in place of an answer.
+const FAILED_ANSWER = 'My brain disconnected, try again.';
+
+/**
+ * Whether an answer to the summary prompt is a summary. A small model shown turns written as JSON
+ * answered with one more turn, and an answer of a failed call is a sentence about the failure: saved,
+ * either became the memory the next prompts start from, and the bot kept doing what it read there.
+ */
+export function isSummary(answer) {
+    const text = (answer ?? '').trim();
+    return text.length > 0 && !text.startsWith('{') && !text.startsWith('[') && text !== FAILED_ANSWER;
+}
+
 
 export class History {
     constructor(agent) {
@@ -37,7 +50,12 @@ export class History {
 
     async summarizeMemories(turns) {
         console.log("Storing memories...");
-        this.memory = await this.agent.prompter.promptMemSaving(turns);
+        const answer = await this.agent.prompter.promptMemSaving(turns);
+        if (!isSummary(answer)) {
+            console.log("The summary was not one, the memory stays as it was: ", answer);
+            return;
+        }
+        this.memory = answer.trim();
 
         if (this.memory.length > 500) {
             this.memory = this.memory.slice(0, 500);
