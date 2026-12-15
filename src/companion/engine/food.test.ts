@@ -153,3 +153,15 @@ test('what takes long to fish for is told to the player, and only sent once they
     // A few fish are quick: nothing to ask.
     assert.equal(ask('cod').ok, true);
 });
+
+test('a hungry bot with nothing to eat picks the ripe berries in sight, without looking elsewhere for them', async () => {
+    const { game, executor } = setup();
+    game.visible.add('oak_log');
+    game.visible.add('sweet_berry_bush:ripe');
+    game.hunger = 6;
+    await executor.submit('replace', [obtain('oak_log', 1)]);
+    await executor.settled();
+    assert.ok(!game.calls.some(call => call.startsWith('explore')), game.calls.join(', '));
+    assert.ok(game.calls.includes('mine sweet_berries'), game.calls.join(', '));
+    assert.ok(game.calls.includes('eat sweet_berries'), game.calls.join(', '));
+});

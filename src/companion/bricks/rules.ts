@@ -36,6 +36,25 @@ const nameAt = (bot: BrickBot, at: Vec3): string | null => {
     if (!world.getColumnAt(at)) return null;
     return bot.registry.blocksByStateId[world.getBlockStateId(at)]?.name ?? null;
 };
+/** How long what a rule worked out of a cell is taken as still true: a search thinks about the same cells many times over. */
+const CELL_MEMORY_MS = 1000;
+
+/**
+ * A question about a cell asked once a moment: the path-finder weighs every move round every node, and asks again about
+ * the cells the moves share. Asked fresh each time, the look for lava round each cell and for the water of a field made
+ * a search on a lake shore think one node a tick, and the bot stood in the water while it thought (seen in play).
+ */
+function byCell<T>(ask: (at: Vec3) => T): (at: Vec3) => T {
+    let memory = { at: 0, answers: new Map<string, T>() };
+    return at => {
+        if (Date.now() - memory.at > CELL_MEMORY_MS) memory = { at: Date.now(), answers: new Map() };
+        const key = `${at.x},${at.y},${at.z}`;
+        if (memory.answers.has(key)) return memory.answers.get(key)!;
+        const answer = ask(at);
+        memory.answers.set(key, answer);
+        return answer;
+    };
+}
 /** The cell the feet are in. */
 const feetOf = (bot: BrickBot): Vec3 => new Vec3(Math.floor(bot.entity.position.x), Math.floor(bot.entity.position.y + 0.01), Math.floor(bot.entity.position.z));
 /** The block that carries the bot: the one under the middle of it. Half a block (a slab) counts. */
@@ -846,9 +865,9 @@ export const trample: Rule = {
         // The water of a field is no place to stand: stepping into it is never worth it, stepping out is free.
         // The path-finder hands over the cell the feet end up in: the water is that cell (wading
         // in) or the one under it (a block put in it to walk across).
-        const overWater = (at: Vec3) => fieldWater(bot, at) || fieldWater(bot, at.offset(0, -1, 0));
-        const keepOff = (block: { position?: Vec3 } | null | undefined) =>
-            !block?.position ? 0 : overWater(block.position) ? NEVER : nameAt(bot, block.position.offset(0, -1, 0)) === 'farmland' ? FIELD_DETOUR : 0;
+        const overWater = byCell((at: Vec3) => fieldWater(bot, at) || fieldWater(bot, at.offset(0, -1, 0)));
+        const costOf = byCell((at: Vec3) => (overWater(at) ? NEVER : nameAt(bot, at.offset(0, -1, 0)) === 'farmland' ? FIELD_DETOUR : 0));
+        const keepOff = (block: { position?: Vec3 } | null | undefined) => (!block?.position ? 0 : costOf(block.position));
         keepingOff.add(keepOff);
         steps.push(keepOff);
         const places = movements.exclusionAreasPlace as unknown as StepCost[];
@@ -915,7 +934,7 @@ export const carefulWalk: Rule = {
         // Lava is not walked by: no step that puts the feet or the head right beside it (the body
         // catches fire there), and no scaffolding laid into it (a bridge over a lake of lava is
         // one dig, or one slip, from a death). A bucket is emptied from a shore or a niche instead.
-        const lavaBy = (at: Vec3) => [0, 1].some(dy => SIDES.some(side => nameAt(bot, at.offset(0, dy, 0).plus(side)) === 'lava')) || nameAt(bot, at.offset(0, -1, 0)) === 'lava';
+        const lavaBy = byCell((at: Vec3) => [0, 1].some(dy => SIDES.some(side => nameAt(bot, at.offset(0, dy, 0).plus(side)) === 'lava')) || nameAt(bot, at.offset(0, -1, 0)) === 'lava');
         const steps = stepCosts(movements);
         if (Array.isArray(steps)) steps.push(block => (block?.position && lavaBy(block.position) ? NEVER : 0));
         const places = movements.exclusionAreasPlace as unknown as StepCost[];

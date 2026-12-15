@@ -90,17 +90,20 @@ interface Walk {
     turns: number;
     /** Ticks to the goal, or null when not reached in time. */
     readonly ticks: number | null;
+    /** Ticks with the bot not pressing forward: standing still to think. */
+    idle: number;
 }
 
 /** Walks to a cell, a tick at a time; `during` is called at each tick, to change the world on the way. */
 async function walk(
     goal: Vec3 | InstanceType<typeof pathfinder.goals.Goal>,
-    options: { stride: boolean; rules?: boolean; at?: Vec3; during?: (bot: StandIn, tick: number) => void; setup?: (bot: StandIn) => void; limit?: number },
+    options: { stride: boolean; rules?: boolean; at?: Vec3; during?: (bot: StandIn, tick: number) => void; setup?: (bot: StandIn) => void; limit?: number; pathfinder?: Record<string, unknown> },
 ): Promise<Walk> {
     const bot = new StandIn();
     if (options.at) bot.entity.position = options.at.clone();
     options.setup?.(bot);
     pathfinder.pathfinder(bot as never);
+    Object.assign(bot.pathfinder, options.pathfinder ?? {});
     if (options.stride) installStride(bot as unknown as BrickBot);
     // The rules of caution, as in game: the hands they are told to, and the path-finder's movements through them.
     if (options.rules) {
@@ -115,7 +118,7 @@ async function walk(
         reached = true;
     });
     bot.pathfinder.setGoal(goal instanceof Vec3 ? new pathfinder.goals.GoalBlock(goal.x, goal.y, goal.z) : goal);
-    const result = { bot, resets, turns: 0, ticks: null as number | null };
+    const result = { bot, resets, turns: 0, ticks: null as number | null, idle: 0 };
     let yaw = bot.entity.yaw;
     for (let tick = 0; tick < (options.limit ?? 600); tick++) {
         options.during?.(bot, tick);
@@ -123,6 +126,7 @@ async function walk(
         bot.emit('physicsTick');
         // The dig and the equip are promises: let them settle as the event loop of the game would.
         await Promise.resolve();
+        if (!bot.controlState.forward) result.idle++;
         if (bot.controlState.forward && Math.abs(bot.entity.yaw - yaw) > 0.2) result.turns++;
         yaw = bot.entity.yaw;
         if (reached) {
@@ -141,6 +145,33 @@ test('a slanting walk goes in strides, quicker and without the zigzag', async ()
     assert.ok(nodeByNode.ticks !== null && strides.ticks !== null, `reached: ${nodeByNode.ticks}, ${strides.ticks}`);
     assert.ok(strides.ticks < nodeByNode.ticks * 0.9, `${strides.ticks} ticks in strides against ${nodeByNode.ticks}`);
     assert.ok(strides.turns < nodeByNode.turns / 2, `${strides.turns} turns against ${nodeByNode.turns}`);
+});
+
+test('a long way thought out in stretches is walked on without a stop at the end of each', async () => {
+    // Little time to think: each search gives a short stretch of the way (a timeout), as a walk of hundreds of blocks does in game.
+    const goal = new Vec3(0, GROUND, -80);
+    const options = { stride: false, limit: 1500, pathfinder: { thinkTimeout: 1, tickTimeout: 1 } };
+    const stopping = await walk(goal, { ...options, pathfinder: { ...options.pathfinder, planAhead: false } });
+    const ahead = await walk(goal, options);
+    assert.ok(stopping.ticks !== null && ahead.ticks !== null, `reached: ${stopping.ticks}, ${ahead.ticks}`);
+    assert.ok(ahead.idle < stopping.idle / 2, `${ahead.idle} ticks standing against ${stopping.idle}`);
+});
+
+test('against a wall at a position the server sent (z 32.3), a jump onto it does not go into it', async () => {
+    // 32.3 - 0.3 is 31.999999999999996: without the game's margin the wall counted as entered already, and the body went into it.
+    const wall = new Vec3(0, GROUND, 31);
+    let entered = 0;
+    const result = await walk(new Vec3(0, GROUND + 1, 31), {
+        stride: false,
+        at: new Vec3(0.5, GROUND, 32.3),
+        setup: bot => bot.set(wall, STONE),
+        during: bot => {
+            const { y, z } = bot.entity.position;
+            if (y < GROUND + 1 && z - 0.3 < wall.z + 1 - 1e-6) entered++;
+        },
+    });
+    assert.ok(result.ticks !== null, 'reached');
+    assert.equal(entered, 0, 'the body went into the wall');
 });
 
 test('a block put down beside the path leaves it as it was', async () => {

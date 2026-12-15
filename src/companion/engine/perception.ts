@@ -57,6 +57,9 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
         // What a fight is made with, and what goes with the bot into a lair (threats.ts): the gravel and the chickens of its arrows.
         else if (atom.kind === 'slain') start.push(...Object.keys(know.weapons), ...(atom.asIs ? [] : (menaceOf(atom.mob).provisions ?? []).flatMap(({ items }) => (items === 'food' ? [] : items))));
         else if (atom.kind === 'delivered') start.push(atom.item);
+        // Hunger: what is eaten, and what it is made of. Left out, the bushes and the animals right beside the bot went
+        // unseen, and the plan sent it exploring for them again and again (seen in play).
+        else if (atom.kind === 'fed') start.push(...Object.keys(know.foods));
         // What a tamed creature is fitted out with.
         else if (atom.kind === 'tamed') start.push(...(PETS[atom.mob]?.food ?? ['saddle']), ...(atom.chest ? ['chest'] : []));
         else if (atom.kind === 'block') {

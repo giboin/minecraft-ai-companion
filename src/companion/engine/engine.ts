@@ -546,7 +546,8 @@ export class Engine {
     private alarm(): string | null {
         if (this.dugIn) return 'dug in';
         if (Date.now() < this.calmUntil) return null;
-        const state = this.perceive(VITALS);
+        // Without a look round: the food in sight is the plan's business, not the alarm's.
+        const state = this.perceive(VITALS, false);
         // A fight in its creature's lair eats when it can (the dragon's stands back for it): hunger cut short its walk back to heal,
         // and the bot sat down to eat beside the perched dragon, and died there. Breath is still the engine's.
         const broken = VITALS.find(goal => !holds(goal, state, this.know) && (goal.kind === 'breath' || !this.inLair()));
@@ -594,7 +595,7 @@ export class Engine {
         }
         // Dug in: nothing else happens until it is time to come out.
         if (this.dugIn) return this.waitItOut(run);
-        const state = this.perceive(VITALS);
+        const state = this.perceive(VITALS, false);
         // Breath comes before any monster; hunger after them.
         if (!holds(BREATH, state, this.know)) return this.mend(BREATH, state, run, true);
         const response = respond(this.situation());
@@ -602,7 +603,9 @@ export class Engine {
             if (++this.struggles > MAX_STRUGGLES) return this.giveItARest();
             return this.defend(response, run);
         }
-        return this.mend(HUNGER, state, run, false);
+        // Hungry, the bot looks round for what it could eat (the bushes, the animals): only then, a look at every food there is
+        // costs a sweep of the area.
+        return this.mend(HUNGER, holds(HUNGER, state, this.know) ? state : this.perceive([HUNGER]), run, false);
     }
 
     /** Out of options, or going round in circles: carry on with the task for a while. */

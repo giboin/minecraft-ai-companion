@@ -435,7 +435,11 @@ export function installHands(bot: BrickBot): void {
                 trace(bot, { type: 'path', goal: described, ok: true, took: Date.now() - start });
                 return result;
             } catch (err) {
-                const error = stalled ? `stood still for ${STILL_MS / 1000} s` : err instanceof Error ? err.message : String(err);
+                // Where it stood still, and in what: what the journal needs to tell the ground that held it.
+                const here = bot.entity.position.floored();
+                const error = stalled
+                    ? `stood still for ${STILL_MS / 1000} s at ${here.x},${here.y},${here.z} in ${bot.blockAt(here)?.name ?? '?'}, on ${bot.blockAt(here.offset(0, -1, 0))?.name ?? '?'}`
+                    : err instanceof Error ? err.message : String(err);
                 trace(bot, { type: 'path', goal: described, ok: false, took: Date.now() - start, error });
                 throw stalled ? new Error(error) : err;
             } finally {

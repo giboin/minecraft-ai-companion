@@ -120,20 +120,40 @@ class Walk {
         return next.filter(cell => this.inBox(cell));
     }
 
-    /** Every cell a body standing at `from` walks to, within the box. */
-    reach(from: Cell): Set<string> {
-        const seen = new Set([keyOf(from)]);
-        const queue = [from];
-        for (let index = 0; index < queue.length && seen.size < MAX_VISITED; index++) {
-            for (const next of this.moves(queue[index]!)) {
+    /**
+     * Whether a body standing at `from` walks to `to`, within the box. The walk from each cell is gone on with only as
+     * far as the question needs, and kept for the next: the way to a cell next door is most often a step or two, and
+     * walking the whole box first, for every block the path-finder thinks of digging, held a long walk up for seconds
+     * at every tick (seen in a dark forest).
+     */
+    reaches(from: Cell, to: Cell): boolean {
+        let walk = this.walks.get(keyOf(from));
+        if (!walk) this.walks.set(keyOf(from), (walk = { seen: new Set([keyOf(from)]), queue: [from], index: 0 }));
+        const target = keyOf(to);
+        while (!walk.seen.has(target) && walk.index < walk.queue.length && walk.seen.size < MAX_VISITED) {
+            for (const next of this.moves(walk.queue[walk.index++]!)) {
                 const key = keyOf(next);
-                if (seen.has(key)) continue;
-                seen.add(key);
-                queue.push(next);
+                if (walk.seen.has(key)) continue;
+                walk.seen.add(key);
+                walk.queue.push(next);
             }
         }
-        return seen;
+        return walk.seen.has(target);
     }
+
+    private readonly walks = new Map<string, { seen: Set<string>; queue: Cell[]; index: number }>();
+}
+
+/** The cells of the world read once for one question: a walk asks for the same cell many times over. */
+function remembered(view: CellView): CellView {
+    const cells = new Map<string, ReturnType<CellView>>();
+    return (x, y, z) => {
+        const key = `${x},${y},${z}`;
+        if (cells.has(key)) return cells.get(key)!;
+        const cell = view(x, y, z);
+        cells.set(key, cell);
+        return cell;
+    };
 }
 
 /** The cells one steps into a cell from: beside it, a block lower or up to a short fall higher, and above or below what is climbed. */
@@ -155,7 +175,8 @@ const said = (c: Cell) => `${c.x},${c.y},${c.z}`;
  * - whoever stood on the block, and now stands lower, still reaches what was at their height.
  * A walk down is not kept: what it took away was a way down, and there is no climbing back in that.
  */
-export function cutsWayBack(view: CellView, block: Cell, alsoGone: Iterable<Cell> = []): string | null {
+export function cutsWayBack(world: CellView, block: Cell, alsoGone: Iterable<Cell> = []): string | null {
+    const view = remembered(world);
     const gone = new Set([...alsoGone].map(keyOf));
     const before = new Walk(view, gone, block);
     if (!before.solid(block) || TREE.test(view(block.x, block.y, block.z)?.name ?? '')) return null;
@@ -168,25 +189,20 @@ export function cutsWayBack(view: CellView, block: Cell, alsoGone: Iterable<Cell
     const onTree = (c: Cell) => TREE.test(view(c.x, c.y - 1, c.z)?.name ?? '');
     const intoIt = comingInto(before, over).filter(c => !onTree(c));
     const outOf = before.moves(over).filter(c => !onTree(c));
-    const reached = new Map<string, Set<string>>();
-    const reach = (from: Cell) => {
-        let cells = reached.get(keyOf(from));
-        if (!cells) reached.set(keyOf(from), (cells = after.reach(from)));
-        return cells;
-    };
+    const reaches = (from: Cell, to: Cell) => after.reaches(from, to);
     for (const from of intoIt) {
         for (const to of outOf) {
             if (keyOf(to) === keyOf(from) || to.y < from.y) continue;
-            if (!reach(from).has(keyOf(to))) return `it is the floor of the way from ${said(from)} up to ${said(to)}`;
+            if (!reaches(from, to)) return `it is the floor of the way from ${said(from)} up to ${said(to)}`;
         }
     }
     const bottom = after.landing(over);
     if (!bottom) return null;
     for (const from of intoIt) {
-        if (reach(from).has(keyOf(bottom)) && !reach(bottom).has(keyOf(from))) return `the hole it leaves at ${said(bottom)} could not be climbed out of, back to ${said(from)}`;
+        if (reaches(from, bottom) && !reaches(bottom, from)) return `the hole it leaves at ${said(bottom)} could not be climbed out of, back to ${said(from)}`;
     }
     for (const to of outOf) {
-        if (to.y >= over.y && !reach(bottom).has(keyOf(to))) return `standing on it, one could not get back up to ${said(to)}`;
+        if (to.y >= over.y && !reaches(bottom, to)) return `standing on it, one could not get back up to ${said(to)}`;
     }
     return null;
 }

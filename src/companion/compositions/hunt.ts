@@ -12,11 +12,28 @@ export const HUNT_RANGE = 48;
 const MAX_HUNT_FAILURES = 3;
 
 /** Nearest adult animal among `mobs`, or undefined. Babies drop nothing and are left alone. */
+/** How long a creature the bot could not get to stays out of its sight: the plan then goes elsewhere for its kind. */
+const OUT_OF_REACH_MS = 2 * 60_000;
+const outOfReach = new WeakMap<CompanionBot, Map<number, number>>();
+
+/**
+ * A creature the bot set out for and found no way to: for a while it is no longer one it sees, as a block is
+ * (`markUnreachable`). Still seen, a bot up in a tree went after the same three cows twice a second, never moving, while
+ * it starved: the hunt reported no failure, and the plan asked for it again.
+ */
+export function markOutOfReach(bot: CompanionBot, entity: Entity): void {
+    let marked = outOfReach.get(bot);
+    if (!marked) outOfReach.set(bot, (marked = new Map()));
+    marked.set(entity.id, Date.now() + OUT_OF_REACH_MS);
+}
+
+const isOutOfReach = (bot: CompanionBot, entity: Entity): boolean => (outOfReach.get(bot)?.get(entity.id) ?? 0) > Date.now();
+
 export function nearestMob(bot: CompanionBot, mobs: readonly MobName[], range: number, skip?: ReadonlySet<number>) {
     const here = bot.entity.position;
     let best: { entity: Entity; distance: number } | undefined;
     for (const entity of Object.values(bot.entities)) {
-        if (!bricks.kindsOf(bot, entity).some(kind => mobs.includes(kind)) || skip?.has(entity.id)) continue;
+        if (!bricks.kindsOf(bot, entity).some(kind => mobs.includes(kind)) || skip?.has(entity.id) || isOutOfReach(bot, entity)) continue;
         if (bricks.isYoung(bot, entity)) continue; // the young drop nothing
         // What a herd breeds from is not prey: the hunt goes after others, or elsewhere.
         if (bricks.spared(bot, entity) !== null) continue;
@@ -71,6 +88,8 @@ export async function hunt(bot: CompanionBot, mobs: readonly MobName[], item: It
                 // Kills the animal, then walks over its drops.
                 await skills.attackEntity(bot, prey, true);
                 killed = !isAlive(bot, prey);
+            } else if (!bot.interrupt_code && isAlive(bot, prey)) {
+                markOutOfReach(bot, prey);
             }
         } catch (err) {
             console.log(`[hunt] failed: ${err instanceof Error ? err.message : String(err)}`);
