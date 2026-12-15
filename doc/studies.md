@@ -43,9 +43,17 @@ the ground the first went over; 450 blocks walked at 4.3 a second):
    checked again on arrival, against the rules that go by where the body stands. `planAhead` turns it off.
    Not taken: the check of a move on unknown ground five moves ahead (the mending after a block change does it).
 
-Smaller: the cost of a fall from the game's gravity (`A/pathing/movement/ActionCosts.java`, ticks as the unit), a look
-smoothed over a few ticks with a little noise (`B/behavior/LookBehavior.java`), a dig that waits for a falling block to
-settle (`B/pathing/movement/Movement.java`).
+Smaller, taken on 2026-12-15 (half a turn of the head seen in game over four ticks, a dig under two gravel ending as
+the second landed):
+- The cost of a fall from the game's gravity (`A/pathing/movement/ActionCosts.java`), in the path-finder's patch: a drop
+  costs most of a step and the ticks the body hangs in the air, counted in blocks walked (four blocks down cost one step
+  before, as much as a step on the flat).
+- A look smoothed over a few ticks (`B/behavior/LookBehavior.java`), in mineflayer's patch: a look that must be there
+  (`force`) and turns wider than a tick's worth at `turnSpeed` (18 radians a second, half a turn in four ticks) is made
+  over those ticks and waited for. The reflexes that aim as their target moves (a fireball, a creeper, a fall) use
+  `lookNow` / `lookAtNow`, which still jump. Not the noise added to each look: it only serves to fool an anticheat.
+- A dig that waits for what falls to settle (`B/pathing/movement/Movement.java`): the rule `settle` (`rules.ts`) holds a
+  dig under sand or gravel until the falling block has landed, two seconds at most.
 Not worth taking: the elytra flight (native, seed-driven), parkour (off by default there, refused here), the 2-bit
 terrain cache to plan beyond the loaded chunks (the legs already reach 1000 blocks; worth it only if they stop doing so),
 the backfill of every hole dug (no player does it), the highway goals (`GoalAxis`, `GoalStrictDirection`: 2b2t), the

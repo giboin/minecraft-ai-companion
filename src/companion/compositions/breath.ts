@@ -130,7 +130,7 @@ export function watchBreath(bot: CompanionBot): void {
         if (yaw === undefined) return;
         bot.pathfinder.setGoal(null);
         // Eyes on the ground ahead: a glance level across the island meets an enderman's, and the dodge would anger it.
-        void bot.look(yaw, -0.6, true);
+        void bot.lookNow(yaw, -0.6);
         bot.setControlState('forward', true);
         bot.setControlState('sprint', true);
         bot.setControlState('jump', true);

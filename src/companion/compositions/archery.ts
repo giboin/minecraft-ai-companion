@@ -256,7 +256,7 @@ export async function shoot(bot: CompanionBot, target: Entity, { danger, range =
         drift = drift.scaled(0.7).plus(now.minus(last).scaled(0.3));
         last = now.clone();
         const at = aim(bot.entity.position, now.offset(0, (target.height ?? 1.8) * aimAt, 0), drift, airborne(bot, target), high);
-        if (at) void bot.look(at.yaw, at.pitch, true);
+        if (at) void bot.lookNow(at.yaw, at.pitch);
     };
     follow();
     bot.on('physicsTick', follow);

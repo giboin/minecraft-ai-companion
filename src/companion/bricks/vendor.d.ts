@@ -24,5 +24,13 @@ declare module 'mineflayer' {
     interface Bot {
         /** What the bot sits in (a boat, a horse), or null. */
         vehicle: import('prismarine-entity').Entity | null;
+        /**
+         * How fast a look that must be there turns, in radians a second (our patch of mineflayer: a wide turn is made over a
+         * few ticks and waited for); 0 jumps round at once.
+         */
+        turnSpeed: number;
+        /** A look there in the next tick whatever the turn, for a reflex that aims as its target moves. */
+        lookNow(yaw: number, pitch: number): Promise<void>;
+        lookAtNow(point: import('vec3').Vec3): Promise<void>;
     }
 }

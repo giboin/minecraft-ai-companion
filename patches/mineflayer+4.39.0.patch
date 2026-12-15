@@ -172,10 +172,24 @@ index bab0eef..c239431 100644
    bot._setSlot = (slotId, newItem, window = bot.inventory) => {
      // set slot
 diff --git a/node_modules/mineflayer/lib/plugins/physics.js b/node_modules/mineflayer/lib/plugins/physics.js
-index bd36f96..41cc63c 100644
+index bd36f96..10fb822 100644
 --- a/node_modules/mineflayer/lib/plugins/physics.js
 +++ b/node_modules/mineflayer/lib/plugins/physics.js
-@@ -254,9 +254,9 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -166,10 +166,11 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+     const dPitch = bot.entity.pitch - (lastSentPitch || 0)
+ 
+     // Vanilla doesn't clamp yaw, so we don't want to do it either
+-    const maxDeltaYaw = PHYSICS_TIMESTEP * physics.yawSpeed
+-    const maxDeltaPitch = PHYSICS_TIMESTEP * physics.pitchSpeed
++    const maxDeltaYaw = PHYSICS_TIMESTEP * (turning ? bot.turnSpeed : physics.yawSpeed)
++    const maxDeltaPitch = PHYSICS_TIMESTEP * (turning ? bot.turnSpeed : physics.pitchSpeed)
+     lastSentYaw += math.clamp(-maxDeltaYaw, dYaw, maxDeltaYaw)
+     lastSentPitch += math.clamp(-maxDeltaPitch, dPitch, maxDeltaPitch)
++    if (turning && Math.abs(dYaw) <= maxDeltaYaw && Math.abs(dPitch) <= maxDeltaPitch) turning = false
+ 
+     const yaw = Math.fround(conv.toNotchianYaw(lastSentYaw))
+     const pitch = Math.fround(conv.toNotchianPitch(lastSentPitch))
+@@ -254,9 +255,9 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
      } else if (control === 'sprint') {
        bot._client.write('entity_action', {
          entityId: bot.entity.id,
@@ -188,6 +202,62 @@ index bd36f96..41cc63c 100644
          jumpBoost: 0
        })
      } else if (control === 'sneak') {
+@@ -304,9 +305,15 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+   }
+ 
+   let lookingTask = createDoneTask()
++  // A look that must be there at once (`force`) jumped round in one tick, half a turn included, as no head does. A turn
++  // wider than a tick's worth at `turnSpeed` (radians a second) is made over a few ticks and waited for, as a hand on a
++  // mouse turns (Baritone's LookBehavior): half a turn in a fifth of a second. `lookNow` and `lookAtNow` still jump: a
++  // reflex that aims as the target moves. 0 turns it off.
++  bot.turnSpeed = 18
++  let turning = false
+ 
+   bot.on('move', () => {
+-    if (!lookingTask.done && Math.abs(deltaYaw(bot.entity.yaw, lastSentYaw)) < 0.001) {
++    if (!lookingTask.done && !turning && Math.abs(deltaYaw(bot.entity.yaw, lastSentYaw)) < 0.001) {
+       lookingTask.finish()
+     }
+   })
+@@ -333,6 +340,7 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+       lookingTask.finish() // finish the previous one
+     }
+     lookingTask = createTask()
++    turning = false
+ 
+     // this is done to bypass certain anticheat checks that detect the player's sensitivity
+     // by calculating the gcd of how much they move the mouse each tick
+@@ -348,6 +356,19 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+     bot.entity.pitch += pitchChange
+ 
+     if (force) {
++      const wide = Math.max(Math.abs(deltaYaw(bot.entity.yaw, lastSentYaw)), Math.abs(bot.entity.pitch - lastSentPitch))
++      if (force !== 'snap' && bot.turnSpeed > 0 && wide > bot.turnSpeed * PHYSICS_TIMESTEP && bot.isAlive !== false) {
++        turning = true
++        const task = lookingTask
++        // Never longer than the turn takes: a body that stops being sent (dead, a server moving it) does not hold the look.
++        const limit = setTimeout(() => {
++          if (lookingTask === task) turning = false
++          task.finish()
++        }, Math.ceil(wide / bot.turnSpeed * 1000) + 3 * PHYSICS_INTERVAL_MS)
++        await task.promise
++        clearTimeout(limit)
++        return
++      }
+       lastSentYaw = yaw
+       lastSentPitch = pitch
+       return
+@@ -364,6 +385,10 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+     await bot.look(yaw, pitch, force)
+   }
+ 
++  // There in the next tick whatever the turn: a reflex that aims as its target moves.
++  bot.lookNow = (yaw, pitch) => bot.look(yaw, pitch, 'snap')
++  bot.lookAtNow = (point) => bot.lookAt(point, 'snap')
++
+   // 1.21.3+
+   bot._client.on('player_rotation', (packet) => {
+     bot.entity.yaw = conv.fromNotchianYaw(packet.yaw)
 diff --git a/node_modules/mineflayer/lib/plugins/place_block.js b/node_modules/mineflayer/lib/plugins/place_block.js
 index dc86e1e..4582967 100644
 --- a/node_modules/mineflayer/lib/plugins/place_block.js

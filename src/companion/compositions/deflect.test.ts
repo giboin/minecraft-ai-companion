@@ -16,7 +16,7 @@ function stage(dimension = 'the_nether') {
         attack(ball: { id: number }) {
             bot.struck.push({ tick, id: ball.id });
         },
-        lookAt(at: Vec3) {
+        lookAtNow(at: Vec3) {
             bot.aimed.push(at);
             return Promise.resolve();
         },

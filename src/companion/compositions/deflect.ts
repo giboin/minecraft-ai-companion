@@ -138,7 +138,7 @@ export function watchFireballs(bot: CompanionBot): void {
                 // the line from the ball to where the shooter will be, and look that way from here. Seen from
                 // thirty blocks off, the three blocks between eye and ball are a miss.
                 const target = leadOf(shooter, now);
-                void bot.lookAt(eye.plus(target.minus(now)), true);
+                void bot.lookAtNow(eye.plus(target.minus(now)));
             }
             if (distance > STRIKE) continue;
             bot.attack(ball);

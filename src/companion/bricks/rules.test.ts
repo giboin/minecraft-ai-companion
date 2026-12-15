@@ -154,6 +154,39 @@ test('cave-in: nothing is dug overhead under sand or gravel', async () => {
     assert.equal(await world({ '0,66,0': 'stone', '0,67,0': 'stone' }).dig(0, 66, 0), null);
 });
 
+test('settle: a dig under gravel ends once the gravel has come down, any other at once', async () => {
+    const { bot, map, dig } = world({ '1,64,0': 'stone', '1,65,0': 'gravel', '1,66,0': 'gravel', '2,64,0': 'stone', '2,65,0': 'stone' });
+    // The game as it goes, a tick at a time: the gravel over the hole turns into a body that falls, then lands in the hole.
+    const entities: Record<number, { name: string; position: Vec3 }> = {};
+    let ticks = 0;
+    const game = [
+        () => {
+            map.set('1,65,0', 'air');
+            entities[1] = { name: 'falling_block', position: new Vec3(1.5, 65, 0.5) };
+        },
+        () => void (entities[1]!.position = new Vec3(1.5, 64.6, 0.5)),
+        () => {
+            delete entities[1];
+            map.set('1,64,0', 'gravel');
+            // The one above it comes down in turn, onto the first.
+            map.set('1,66,0', 'air');
+            map.set('1,65,0', 'gravel');
+        },
+    ];
+    Object.assign(bot, {
+        entities,
+        waitForTicks: async (n: number) => {
+            for (let i = 0; i < n; i++) game[ticks++]?.();
+        },
+    });
+    assert.equal(await dig(1, 64, 0), null);
+    assert.equal(map.get('1,64,0'), 'gravel');
+    assert.equal(ticks, 3);
+    // Stone over the hole: nothing to wait for.
+    assert.equal(await dig(2, 64, 0), null);
+    assert.equal(ticks, 3);
+});
+
 test("belongings: a chest, a bed, a door are left alone, except the bot's own", async () => {
     const { dig, place } = world({ '3,64,0': 'chest', '4,64,0': 'red_bed', '5,64,0': 'oak_door', '6,64,0': 'cobblestone', '2,63,2': 'stone' });
     assert.equal(await dig(3, 64, 0), 'belongings: that chest is not mine to break');

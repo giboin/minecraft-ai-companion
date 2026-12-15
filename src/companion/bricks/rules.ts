@@ -238,6 +238,29 @@ export const caveIn: Rule = {
     },
 };
 
+/** The longest a dig waits for what came down after it: a column of gravel a dozen blocks high is down within it. */
+const SETTLE_TICKS = 40;
+
+/**
+ * A dig under sand or gravel waits for what comes down to land (Baritone's movements do): the next act, a step into the
+ * cell dug, met the block in mid-fall, a body in the way the world did not show yet, and the walk took the cell for open.
+ */
+export const settle: Rule = {
+    name: 'settle',
+    async after(bot, act) {
+        const block = dig(act);
+        if (!block || typeof bot.waitForTicks !== 'function') return;
+        const cell = block.position;
+        const falling = () =>
+            Object.values(bot.entities).some(
+                entity => entity.name === 'falling_block' && Math.floor(entity.position.x) === cell.x && Math.floor(entity.position.z) === cell.z && entity.position.y >= cell.y - 1,
+            );
+        // Until the game says so, the block over the hole still stands on nothing: it is about to fall.
+        const hanging = () => FALLS.test(nameAt(bot, cell.plus(UP)) ?? '') && nameAt(bot, cell) === 'air';
+        for (let tick = 0; tick < SETTLE_TICKS && (falling() || hanging()); tick++) await bot.waitForTicks(1);
+    },
+};
+
 /** The world as the walk back up reads it: the blocks the bot sees now. */
 const cellsOf = (bot: BrickBot): CellView => (x, y, z) => bot.blockAt(new Vec3(x, y, z));
 
@@ -1092,7 +1115,7 @@ export const torch: Rule = {
 };
 
 /** The rules of caution, in the order they are asked. */
-export const CAUTION: readonly Rule[] = [reach, footing, chasm, flood, caveIn, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, sweep, breeders, hazard, elsewhere, wayBack, carefulWalk, portals, thrift, afloat, trample, wary, torch, replant, cursed, traps];
+export const CAUTION: readonly Rule[] = [reach, footing, chasm, flood, caveIn, settle, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, sweep, breeders, hazard, elsewhere, wayBack, carefulWalk, portals, thrift, afloat, trample, wary, torch, replant, cursed, traps];
 
 let enforced = false;
 

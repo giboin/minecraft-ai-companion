@@ -122,7 +122,7 @@ export function watchMissiles(bot: CompanionBot): void {
         }
         // A blast is met face on: the shield only covers the front, and the bot keeps turned to it until it is over.
         if (creeper) {
-            void bot.lookAt(creeper.position.offset(0, 0.9, 0), true);
+            void bot.lookAtNow(creeper.position.offset(0, 0.9, 0));
             if (!blast) {
                 blast = true;
                 if (raiseShield(bot, 'blast')) trace(bot, { type: 'shield', missile: 'creeper', distance: Math.round(creeper.position.distanceTo(bot.entity.position) * 10) / 10 });
@@ -139,7 +139,7 @@ export function watchMissiles(bot: CompanionBot): void {
                 const shooter = Object.values(bot.entities)
                     .filter(entity => entity.name && SHOOTERS.has(entity.name) && entity.position.distanceTo(incoming!.position) < 60)
                     .sort((a, b) => a.position.distanceTo(bot.entity.position) - b.position.distanceTo(bot.entity.position))[0];
-                if (shooter && !creeper) void bot.lookAt(shooter.position.offset(0, (shooter.height ?? 1.8) / 2, 0), true);
+                if (shooter && !creeper) void bot.lookAtNow(shooter.position.offset(0, (shooter.height ?? 1.8) / 2, 0));
                 // While a bow is drawn it stays down: the trace only tells of a shield really raised.
                 if (raiseShield(bot, 'missile')) trace(bot, { type: 'shield', missile: incoming.name ?? '', distance: Math.round(incoming.position.distanceTo(eye) * 10) / 10 });
             }

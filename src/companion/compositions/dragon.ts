@@ -232,7 +232,7 @@ export function staresAtEnderman(bot: CompanionBot): boolean {
 
 /** Eyes down to the ground, as a player without a pumpkin keeps them with endermen about. */
 function eyesDown(bot: CompanionBot): void {
-    if (staresAtEnderman(bot)) void bot.look(bot.entity.yaw, -Math.PI / 2 + 0.05, true);
+    if (staresAtEnderman(bot)) void bot.lookNow(bot.entity.yaw, -Math.PI / 2 + 0.05);
 }
 
 /**

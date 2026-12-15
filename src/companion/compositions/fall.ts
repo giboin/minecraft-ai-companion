@@ -59,7 +59,7 @@ async function takeBack(bot: CompanionBot, cell: Vec3): Promise<void> {
         const bucket = carried(bot, 'bucket');
         if (!bucket || bot.blockAt(cell)?.name !== 'water') return;
         await bot.equip(bucket, 'hand');
-        await bot.lookAt(cell.offset(0.5, 0.5, 0.5), true);
+        await bot.lookAtNow(cell.offset(0.5, 0.5, 0.5));
         bot.activateItem();
         console.log(`[fall] the water at ${cell} taken back`);
     } catch (err) {
@@ -87,7 +87,7 @@ export function watchFalls(bot: CompanionBot): void {
         if (state.ready && !state.poured && state.floor !== null && sent !== null && sent - state.floor <= POUR_WITHIN && bot.heldItem?.name === 'water_bucket') {
             const ground = body.position.floored();
             state.poured = new Vec3(ground.x, state.floor, ground.z);
-            void bot.look(body.yaw, -Math.PI / 2, true);
+            void bot.lookNow(body.yaw, -Math.PI / 2);
             bot.activateItem();
             console.log(`[fall] water poured at ${state.poured}, ${(sent - state.floor).toFixed(1)} blocks above it`);
         }
@@ -119,7 +119,7 @@ export function watchFalls(bot: CompanionBot): void {
             bot.pathfinder?.setGoal(null);
             bot.clearControlStates();
             void bot.equip(bucket, 'hand').catch(() => undefined);
-            void bot.look(body.yaw, -Math.PI / 2, true);
+            void bot.lookNow(body.yaw, -Math.PI / 2);
         }
     });
 }

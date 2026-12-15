@@ -343,3 +343,24 @@ test('a way down a cliff never lands at the foot of a lava fall', async () => {
     assert.equal(burnt, false);
     assert.notEqual(result.ticks, null, `stood at ${result.bot.entity.position}`);
 });
+
+test('a fall costs the time the body hangs in the air: a drop dearer than a step, three blocks dearer than one', () => {
+    // Off a ledge to the east, the ground one block down; to the west, three blocks down. A drop cost one step
+    // whatever its height, and four blocks down came as cheap as a step on the flat.
+    const bot = new StandIn();
+    const air = data.blocksByName.air!.id;
+    for (let z = -1; z <= 1; z++) {
+        bot.placed.set(new Vec3(1, GROUND - 1, z).toString(), air);
+        for (let y = GROUND - 3; y < GROUND; y++) bot.placed.set(new Vec3(-1, y, z).toString(), air);
+    }
+    pathfinder.pathfinder(bot as never);
+    const movements = new pathfinder.Movements(bot as never);
+    const moves = (movements as unknown as { getNeighbors(node: object): { x: number; y: number; z: number; cost: number }[] }).getNeighbors({ x: 0, y: GROUND, z: 0, remainingBlocks: 0 });
+    const cost = (x: number, y: number, z = 0) => moves.find(move => move.x === x && move.y === y && move.z === z)?.cost;
+    const step = cost(0, GROUND, 1);
+    const one = cost(1, GROUND - 1);
+    const three = cost(-1, GROUND - 3);
+    assert.ok(step !== undefined && one !== undefined && three !== undefined, JSON.stringify(moves));
+    assert.ok(one > step, `one block down ${one}, a step ${step}`);
+    assert.ok(three > one, `three blocks down ${three}, one ${one}`);
+});

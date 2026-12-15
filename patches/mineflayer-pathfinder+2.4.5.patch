@@ -580,10 +580,40 @@ index 0b8b9de..7a71845 100644
      }
  
 diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/mineflayer-pathfinder/lib/movements.js
-index a7e3505..c3780ad 100644
+index a7e3505..a439bc1 100644
 --- a/node_modules/mineflayer-pathfinder/lib/movements.js
 +++ b/node_modules/mineflayer-pathfinder/lib/movements.js
-@@ -24,6 +24,7 @@ class Movements {
+@@ -15,6 +15,29 @@ const diagonalDirections = [
+   { x: 1, z: 1 }
+ ]
+ 
++// How long a fall of n blocks takes, in ticks, as the game moves a body: 0.08 of gravity a tick and 2% of drag
++// (Baritone's ActionCosts). A drop cost one step whatever its height, so four blocks down came as cheap as one,
++// though the body hangs in the air three times as long.
++const FALL_TICKS = (() => {
++  const ticks = [0]
++  let fallen = 0
++  let speed = 0
++  let tick = 0
++  for (let n = 1; n <= 384; n++) {
++    while (fallen < n) {
++      speed = (speed + 0.08) * 0.98
++      fallen += speed
++      tick++
++    }
++    ticks.push(tick)
++  }
++  return ticks
++})()
++// The unit of every cost here is a block walked (a step costs 1): at 4.317 blocks a second, so many ticks.
++const WALK_TICKS = 20 / 4.317
++// A fall of n blocks in blocks walked.
++const fallTime = (n) => FALL_TICKS[Math.max(0, Math.min(Math.round(n), FALL_TICKS.length - 1))] / WALK_TICKS
++
+ class Movements {
+   constructor (bot) {
+     const registry = bot.registry
+@@ -24,6 +47,7 @@ class Movements {
      this.digCost = 1
      this.placeCost = 1
      this.liquidCost = 1
@@ -591,7 +621,7 @@ index a7e3505..c3780ad 100644
      this.entityCost = 1
  
      this.dontCreateFlow = true
-@@ -50,7 +51,12 @@ class Movements {
+@@ -50,7 +74,12 @@ class Movements {
      this.blocksToAvoid.add(registry.blocksByName.fire.id)
      if (registry.blocksByName.cobweb) this.blocksToAvoid.add(registry.blocksByName.cobweb.id)
      if (registry.blocksByName.web) this.blocksToAvoid.add(registry.blocksByName.web.id)
@@ -605,7 +635,7 @@ index a7e3505..c3780ad 100644
  
      this.liquids = new Set()
      this.liquids.add(registry.blocksByName.water.id)
-@@ -62,7 +68,13 @@ class Movements {
+@@ -62,7 +91,13 @@ class Movements {
  
      this.climbables = new Set()
      this.climbables.add(registry.blocksByName.ladder.id)
@@ -620,7 +650,7 @@ index a7e3505..c3780ad 100644
      this.emptyBlocks = new Set()
  
      this.replaceables = new Set()
-@@ -92,13 +104,15 @@ class Movements {
+@@ -92,13 +127,15 @@ class Movements {
        }
      })
      registry.blocksArray.forEach(block => {
@@ -638,7 +668,7 @@ index a7e3505..c3780ad 100644
  
      this.exclusionAreasStep = []
      this.exclusionAreasBreak = []
-@@ -230,8 +244,13 @@ class Movements {
+@@ -230,8 +267,13 @@ class Movements {
        }
      }
      b.climbable = this.climbables.has(b.type)
@@ -654,7 +684,7 @@ index a7e3505..c3780ad 100644
      b.replaceable = this.replaceables.has(b.type) && !b.physical
      b.liquid = this.liquids.has(b.type)
      b.height = pos.y + dy
-@@ -284,6 +303,18 @@ class Movements {
+@@ -284,6 +326,18 @@ class Movements {
      cost += this.exclusionStep(block) // Is excluded so can't move or break
      cost += this.getNumEntitiesAt(block.position, 0, 0, 0) * this.entityCost
      if (block.safe) return cost
@@ -673,7 +703,7 @@ index a7e3505..c3780ad 100644
      if (!this.safeToBreak(block)) return 100 // Can't break, so can't move
      toBreak.push(block.position)
  
-@@ -346,7 +377,10 @@ class Movements {
+@@ -346,7 +400,10 @@ class Movements {
      }
  
      const block0 = this.getBlock(node, 0, -1, 0)
@@ -685,7 +715,7 @@ index a7e3505..c3780ad 100644
  
      cost += this.safeOrBreak(blockA, toBreak)
      if (cost > 100) return
-@@ -387,8 +421,8 @@ class Movements {
+@@ -387,8 +444,8 @@ class Movements {
      cost += this.safeOrBreak(blockB, toBreak)
      if (cost > 100) return
  
@@ -696,7 +726,7 @@ index a7e3505..c3780ad 100644
        toPlace.push({ x: node.x + dir.x, y: node.y, z: node.z + dir.z, dx: 0, dy: 0, dz: 0, useOne: true }) // Indicate that a block should be used on this block not placed
      } else {
        cost += this.safeOrBreak(blockC, toBreak)
-@@ -441,7 +475,13 @@ class Movements {
+@@ -441,7 +498,13 @@ class Movements {
      cost += this.safeOrBreak(this.getBlock(node, dir.x, y + 1, dir.z), toBreak)
      if (cost > 100) return
  
@@ -711,7 +741,25 @@ index a7e3505..c3780ad 100644
  
      const blockD = this.getBlock(node, dir.x, -1, dir.z)
      if (y === 1) { // Case jump up by 1
-@@ -554,6 +594,77 @@ class Movements {
+@@ -485,6 +548,8 @@ class Movements {
+     const blockLand = this.getLandingBlock(node, dir)
+     if (!blockLand) return
+     if (!this.infiniteLiquidDropdownDistance && ((node.y - blockLand.position.y) > this.maxDropDown)) return // Don't drop down into water
++    // Off the edge in most of a step, then the fall; the rest of the step is made while falling.
++    cost = 0.8 + Math.max(0.2, fallTime(node.y - blockLand.position.y))
+ 
+     cost += this.safeOrBreak(blockB, toBreak)
+     if (cost > 100) return
+@@ -509,6 +574,8 @@ class Movements {
+ 
+     const blockLand = this.getLandingBlock(node, { x: 0, z: 0 })
+     if (!blockLand) return
++    // Straight down through the floor: the fall alone, no step.
++    cost = Math.max(0.2, fallTime(node.y - blockLand.position.y))
+ 
+     cost += this.safeOrBreak(block0, toBreak)
+     if (cost > 100) return
+@@ -554,6 +621,77 @@ class Movements {
      neighbors.push(new Move(node.x, node.y + 1, node.z, node.remainingBlocks - toPlace.length, cost, toBreak, toPlace))
    }
  
@@ -789,7 +837,7 @@ index a7e3505..c3780ad 100644
    // Jump up, down or forward over a 1 block gap
    getMoveParkourForward (node, dir, neighbors) {
      const block0 = this.getBlock(node, 0, -1, 0)
-@@ -655,9 +766,38 @@ class Movements {
+@@ -655,9 +793,38 @@ class Movements {
  
      this.getMoveDown(node, neighbors)
      this.getMoveUp(node, neighbors)

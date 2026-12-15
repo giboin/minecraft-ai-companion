@@ -198,13 +198,13 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   next search for the same; where each kind of block was last used. Delete the three, with the bot stopped, for a clean slate.
   `bots/<name>/agent.json` is the settings of an agent a client made: it comes back, stopped, at each start of the
   MindServer (`saved_agents.ts`). The clean slate keeps it; `destroy-agent` deletes it.
-- `node_modules/mineflayer` carries local fixes (window resync between crafts, the bot's own breath only, the sprint action the server understands, getting off a vehicle, the sneak key sent with a click on a creature, the slots of a horse's pack),
+- `node_modules/mineflayer` carries local fixes (window resync between crafts, the bot's own breath only, the sprint action the server understands, getting off a vehicle, the sneak key sent with a click on a creature, the slots of a horse's pack, a wide turn of the head made over a few ticks: `lookNow` for a reflex),
   kept in `patches/mineflayer+4.39.0.patch`; `prismarine-block` and `prismarine-biome` read the biomes the server sends
   (without it every block's biome has no name, and nothing that goes by biome works); `prismarine-item` reads the enchantments of 26.1 as a list (`enchants`: an enchanted tool threw in the path-finder and in a dig); `prismarine-windows` knows the smithing table of 1.20 and after (a template slot first: the bags start one slot later, or every move from that window lands in the wrong slot); `prismarine-physics` carries the fast swim (sprint in water, pitch-driven
   dive and climb) and the game's margin of 1e-7 in a collision (a body against a wall at a position the server sent
   counted the wall as entered, and the server put it back on every jump) in `patches/prismarine-physics+1.11.1.patch`;
-  `mineflayer-pathfinder` the next stretch of a long way searched on the way and the way found before favoured
-  (Baritone's ideas, `doc/studies.md`). After changing a file there, run `npx patch-package mineflayer`
+  `mineflayer-pathfinder` the next stretch of a long way searched on the way, the way found before favoured and a fall
+  as dear as the time it takes (Baritone's ideas, `doc/studies.md`). After changing a file there, run `npx patch-package mineflayer`
   at once, or the change is lost at the next `npm install`.
 - **Eyes** (`allow_vision`, `src/agent/vision/`): kept apart from everything above. A player's `!look [grounded]` is caught by `agent.ts`
   before the companion loop and handled by `vision/look.ts`, loaded only then: the companion, the engine and the prompt know nothing of
