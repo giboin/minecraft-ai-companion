@@ -80,8 +80,11 @@ export async function serverInfo(ip, port, timeout = 1000, verbose = false) {
  */
 export async function findServers(ip, earlyExit = false, timeout = 100) {
     const servers = [];
-    const startPort = 49000;
-    const endPort = 65535; // a world open to LAN takes any free port up to the last one
+    // A world open to LAN takes a free port that the system gives: from 32768 on Linux, from 49152 on
+    // Windows and macOS. A scan from 49000 missed every world of Linux. Refused ports answer at once:
+    // the whole range takes a fraction of a second on the machine itself.
+    const startPort = 32768;
+    const endPort = 65535;
 
     const checkPort = (port) => {
         return new Promise((resolve) => {
