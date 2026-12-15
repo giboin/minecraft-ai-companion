@@ -5,6 +5,7 @@
 import { landmarkKindOf, XP_FARM, xpFarms } from '../places.ts';
 import { coversOf, type Facing, fillColumns, openGroundProblem, roomCells, roomFrame, underGround } from '../room.ts';
 import { DARK } from '../bricks/light.ts';
+import { unlike } from '../bricks/orientation.ts';
 import { BUILD_LIMITS, darkFloors, type Frame, orderCells, type PlannedCell, shapeCells, spaceCells, torchCells, toWorld } from '../shapes.ts';
 import { PEN_REACH } from '../livestock.ts';
 import { CROPS, cropKind } from '../crops.ts';
@@ -198,6 +199,8 @@ interface Run {
 
 type CellWork = 'digging' | 'building' | 'lighting' | 'filling';
 
+/** Rounds of breaking and putting back what stands in the wrong state, before the build is said not to stand right. */
+const STRAIGHTEN_ROUNDS = 2;
 const cell = (at: Position, blocks: readonly string[]): Atom => ({ kind: 'block', at: { x: at.x, y: at.y, z: at.z }, blocks });
 
 /**
@@ -233,7 +236,7 @@ export class Engine {
     private sowBack = false;
     private puts = 0;
     /** Which way the blocks of the build at hand face, by cell ("x,y,z"), for those the game orients. */
-    private facings = new Map<string, Facing>();
+    private shapes = new Map<string, Pick<PlannedCell, 'facing' | 'state'>>();
     private struggles = 0;
     private calmUntil = 0;
     /** When the bot last ran from something while hurt, and the health it mends to before going back (STAND_BACK_MS). */
@@ -1729,8 +1732,9 @@ export class Engine {
             cells = laidOut as readonly PlannedCell[];
             this.settle<typeof task>('build', { cells });
         }
-        // The planner only knows which block goes where: which way it faces is handed to the hands from the layout.
-        this.facings = new Map(cells.flatMap(planned => (planned.facing ? [[key(planned), planned.facing] as const] : [])));
+        // The planner only knows which block goes where: which way it faces, and the state it stands in, are handed to the hands
+        // from the layout.
+        this.shapes = new Map(cells.flatMap(planned => (planned.facing || planned.state ? [[key(planned), { facing: planned.facing, state: planned.state }] as const] : [])));
         const work: CellWork = task.shape.kind !== 'space' ? 'building' : task.shape.mode === 'light' ? 'lighting' : 'filling';
         // Inside a frame the cells are empty, until a fire lit in an obsidian one fills them: both are fine.
         const inside = task.shape.kind === 'frame' ? [AIR, 'nether_portal'] : [AIR];
@@ -1744,6 +1748,7 @@ export class Engine {
         };
         // Ground that is fine as it is stays as it is: grass or sand under sugar cane.
         let verdict = await this.pursue(all(cells.map(planned => cell(planned, planned.accept ?? accepted(planned)))), run, { work, subject: 'build' });
+        if (verdict === 'done') verdict = await this.setStraight(cells, run);
         if (verdict === 'done' && work === 'lighting') verdict = await this.checkLit(run);
         if (verdict !== 'done') return verdict;
         const { places, world } = this.deps;
@@ -1760,6 +1765,30 @@ export class Engine {
         }
         this.noteLandmarks(cells);
         return verdict;
+    }
+
+    /**
+     * The planner sees names only: a block of the right name in another state (stairs upside down, a log across) counts as
+     * there for it. Once the names are right, the states are read, and what stands wrong is broken and put back, as the
+     * player asked of a build; a few rounds at most, then the build is said not to stand as it should.
+     */
+    private async setStraight(cells: readonly PlannedCell[], run: Run): Promise<Verdict> {
+        const { world, skills } = this.deps;
+        const wrong = () =>
+            cells.filter(planned => {
+                const want = { ...(planned.facing && !planned.state?.facing ? { facing: planned.facing } : {}), ...planned.state };
+                if (Object.keys(want).length === 0 || world.blockAt(planned) !== planned.block) return false;
+                const has = world.stateAt?.(planned);
+                return has != null && unlike(want, has).length > 0;
+            });
+        for (let round = 0; round < STRAIGHTEN_ROUNDS; round++) {
+            const crooked = wrong();
+            if (crooked.length === 0) return 'done';
+            if (run.cancelled) return 'cancelled';
+            await skills.build(crooked);
+        }
+        const left = wrong();
+        return left.length === 0 ? 'done' : blocked('refused', `${left.length} block(s) do not stand as they should, the first ${left[0]!.block} at ${left[0]!.x} ${left[0]!.y} ${left[0]!.z}`);
     }
 
     /**
@@ -2231,7 +2260,7 @@ export class Engine {
                     // Some blocks are put down with an item of another name: wheat, with seeds.
                     if (next.op === 'place') {
                         const item = this.know.placedWith[next.block];
-                        const facing = this.facings.get(key(next.at));
+                        const shape = this.shapes.get(key(next.at));
                         // What hangs on a side is put against its hold, not against the ground under it.
                         const hold = this.know.hangsOn[next.block];
                         const above = { ...next.at, y: next.at.y + 1 };
@@ -2240,7 +2269,7 @@ export class Engine {
                             : this.know.hangsUnder[next.block]?.includes(this.deps.world.blockAt(above) ?? '')
                               ? above
                               : undefined;
-                        cells.push({ ...next.at, block: next.block, ...(item ? { with: item } : {}), ...(facing ? { facing } : {}), ...(against ? { against } : {}) });
+                        cells.push({ ...next.at, block: next.block, ...(item ? { with: item } : {}), ...(shape?.facing ? { facing: shape.facing } : {}), ...(shape?.state ? { state: shape.state } : {}), ...(against ? { against } : {}) });
                     }
                     else if (next.op === 'dig') cells.push({ ...next.at, block: AIR });
                     else break;

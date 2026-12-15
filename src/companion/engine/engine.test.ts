@@ -376,6 +376,31 @@ test('a space lit by the sky needs no torch, and no space in sight is said as su
     assert.ok(last?.outcome === 'blocked' && last.reason === 'no_space');
 });
 
+test('a block of the right name standing in the wrong state is broken and put back as the build wants it', async () => {
+    const { game, executor, reports } = setup();
+    game.inv = { oak_stairs: 1, wooden_pickaxe: 1 };
+    const at = { x: 3, y: 64, z: 0 };
+    // Stairs there already, the right way round but on the floor, where the build wants them upside down.
+    game.placed.set('3,64,0', 'oak_stairs');
+    game.states.set('3,64,0', { facing: 'north', half: 'bottom', shape: 'straight' });
+    const want = { facing: 'north', half: 'top' };
+    await executor.submit('replace', [{ type: 'build', shape: { kind: 'single' }, block: 'oak_stairs', where: { kind: 'here' }, direction: null, cells: [{ ...at, block: 'oak_stairs', state: want }] } as Task]);
+    await executor.settled();
+    assert.deepEqual(reports().map(report => report.outcome), ['done']);
+    assert.deepEqual(game.stateAt(at), want);
+    assert.equal(game.inv.oak_stairs ?? 0, 0);
+
+    // Standing as it should: nothing is touched.
+    const straight = setup();
+    straight.game.inv = { oak_stairs: 1 };
+    straight.game.placed.set('3,64,0', 'oak_stairs');
+    straight.game.states.set('3,64,0', { facing: 'north', half: 'top', shape: 'straight' });
+    await straight.executor.submit('replace', [{ type: 'build', shape: { kind: 'single' }, block: 'oak_stairs', where: { kind: 'here' }, direction: null, cells: [{ ...at, block: 'oak_stairs', state: want }] } as Task]);
+    await straight.executor.settled();
+    assert.deepEqual(straight.reports().map(report => report.outcome), ['done']);
+    assert.equal(straight.game.inv.oak_stairs, 1);
+});
+
 test('building a wall fetches the missing blocks, then places them all', async () => {
     const { game, executor, reports, events } = setup();
     game.inv = { wooden_pickaxe: 1, stick: 2, crafting_table: 1, cobblestone: 4 };

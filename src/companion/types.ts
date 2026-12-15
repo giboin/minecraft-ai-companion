@@ -718,6 +718,8 @@ export interface WorldView {
     facing(): Facing;
     /** Name of the block at a position, null when the area is not loaded. */
     blockAt(position: Position): BlockName | null;
+    /** The state of the block at a position, as the game names its properties (`facing: north`); null when not loaded. */
+    stateAt?(position: Position): Readonly<Record<string, string>> | null;
     /**
      * What the bot perceives as the enclosed space around a position: the connected
      * walk-through blocks that have a roof. Empty in the open, null beyond `limit` blocks.

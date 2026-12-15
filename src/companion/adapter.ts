@@ -569,6 +569,10 @@ export function createWorldView(agent: AgentHandle): WorldView {
         containersAround: (near, radius) => gestures.containersNear(bot, near ? new Vec3(near.x, near.y, near.z) : null, radius),
         facing: () => facingOf(bot.entity.yaw),
         blockAt: position => bot.blockAt(new Vec3(position.x, position.y, position.z))?.name ?? null,
+        stateAt: position => {
+            const block = bot.blockAt(new Vec3(position.x, position.y, position.z));
+            return block ? Object.fromEntries(Object.entries(block.getProperties()).map(([name, value]) => [name, String(value)])) : null;
+        },
         openSpace: (from, limit) => gestures.openSpace(bot, from, limit),
         solidCount: cells => cells.filter(cell => gestures.isDiggable(bot, cell)).length,
         lightAt: position => lightAround(bot, position),

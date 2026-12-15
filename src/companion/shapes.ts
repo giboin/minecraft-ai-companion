@@ -17,6 +17,11 @@ export interface PlannedCell extends Position {
     readonly against?: Position;
     /** Which way it faces, for a block the game orients (a gate, stairs): the hands see to it when they put it down. */
     readonly facing?: Facing;
+    /**
+     * The state it must stand in, as the game names its properties (`half: top`, `axis: x`): put down so by the hands, and a
+     * block of the right name in another state is broken and put back.
+     */
+    readonly state?: Readonly<Record<string, string>>;
 }
 
 /** Where a shape is laid out: a starting block and the way "forward" points. */

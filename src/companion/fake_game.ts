@@ -397,6 +397,8 @@ export class FakeGame implements Skills, WorldView {
                     if ((this.inv[item] ?? 0) === 0) return;
                     this.add(item, -1);
                     this.placed.set(key, cell.block);
+                    // Put down as the plan says: the hands see to the state (bricks/blocks.ts).
+                    this.states.set(key, { ...(cell.facing ? { facing: cell.facing } : {}), ...cell.state });
                     if (cell.block === 'torch') this.brightness = 14;
                     if (['crafting_table', 'furnace', 'enchanting_table', 'anvil', 'grindstone', BREWING_STAND, 'smithing_table'].includes(cell.block)) this.visible.add(cell.block);
                     if (!data.isWalkThrough(cell.block)) this.dug.delete(key);
@@ -909,6 +911,11 @@ export class FakeGame implements Skills, WorldView {
     }
     nearestBlock(blocks: readonly BlockName[]) {
         return blocks.some(block => this.visible.has(block)) ? this.nearestBlockAt : null;
+    }
+    /** The state of the blocks put down, by cell: what a test sets to see a block standing wrong. */
+    states = new Map<string, Readonly<Record<string, string>>>();
+    stateAt(position: Position) {
+        return this.states.get(`${position.x},${position.y},${position.z}`) ?? {};
     }
     blockAt(position: Position) {
         const key = `${position.x},${position.y},${position.z}`;

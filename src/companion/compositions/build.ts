@@ -114,13 +114,20 @@ export async function build(bot: CompanionBot, cells: readonly PlannedCell[]): P
             }
             continue;
         }
-        if (present?.name === cell.block) continue;
+        // In its place already, and as it should stand: a block of that name in another state (stairs upside down) is broken
+        // and put back.
+        const wrong = present?.name === cell.block && cell.state ? bricks.unlike(cell.state, present.getProperties()) : [];
+        if (present?.name === cell.block && wrong.length === 0) continue;
+        if (wrong.length > 0) {
+            await bricks.goTo(bot, { cell, within: 3 });
+            if (!(await skills.breakBlockAt(bot, cell.x, cell.y, cell.z))) continue;
+        }
         if (held(bot, cell.with ?? cell.block) === 0) {
             skills.log(bot, `Out of ${cell.with ?? cell.block}.`);
             break;
         }
         // A torch with no hold named hangs on a wall beside it when there is one: a player lights a gallery from its walls.
-        const wall = cell.block === 'torch' && cell.against === undefined && cell.facing === undefined ? torchWall(bot, cell) : null;
+        const wall = cell.block === 'torch' && cell.against === undefined && cell.facing === undefined && cell.state === undefined ? torchWall(bot, cell) : null;
         if (wall) {
             await bricks.goTo(bot, { cell, within: 3 });
             if ((await bricks.placeBlock(bot, cell.block, cell, undefined, wall)).ok) {
@@ -129,12 +136,15 @@ export async function build(bot: CompanionBot, cells: readonly PlannedCell[]): P
             }
             // Refused by the game (the wall's face out of sight): on the floor as before.
         }
-        if (cell.with !== undefined || cell.facing !== undefined || cell.against !== undefined) {
-            // Put down with an item of another name (seeds for wheat), or facing a given way (a gate):
+        if (cell.with !== undefined || cell.facing !== undefined || cell.state !== undefined || cell.against !== undefined) {
+            // Put down with an item of another name (seeds for wheat), facing a given way (a gate) or in a state (stairs upside down):
             // the brick does it, once within reach.
             await bricks.goTo(bot, { cell, within: 3 });
             if (present && present.name !== 'air' && present.boundingBox === 'empty' && !isLiquid(present)) await bricks.breakBlock(bot, cell);
-            if ((await bricks.placeBlock(bot, cell.with ?? cell.block, cell, cell.facing, cell.against)).ok) placed++;
+            const shape = cell.state ? { block: cell.block, state: { ...(cell.facing ? { facing: cell.facing } : {}), ...cell.state } } : cell.facing;
+            const put = await bricks.placeBlock(bot, cell.with ?? cell.block, cell, shape, cell.against);
+            if (put.ok) placed++;
+            else skills.log(bot, `Could not put ${cell.block} at x:${cell.x} y:${cell.y} z:${cell.z}: ${put.why}${put.detail ? ` ${put.detail}` : ''}.`);
             continue;
         }
         try {
