@@ -700,6 +700,8 @@ export interface WorldView {
     fireResistance(): 'active' | 'carried' | 'none';
     /** The bot sits on a creature it steers (a horse): what is not beside it yet is outrun. */
     mounted?(): boolean;
+    /** The body is in water, under it or afloat at its top (seagrass and waterlogged blocks count): no hole is dug there. */
+    inWater?(): boolean;
     /** The packs of the bot's own creatures in sight (a donkey with a chest), and what each holds: taken from like a chest. */
     packs?(): readonly { readonly at: Position; readonly items: Readonly<Record<ItemName, number>> }[];
     /** Is there a cell near that is hidden from the shooters of fire in view? */

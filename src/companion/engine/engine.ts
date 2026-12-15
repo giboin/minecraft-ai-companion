@@ -163,6 +163,12 @@ const MAX_SHELTER_TICKS_BY_DAY = 120;
  * eaten in the hole. Out at three hearts and a half, a skeleton that was no longer heard shot it dead as it climbed out.
  */
 const HEALED = 14;
+/**
+ * Hurt, out of reach of what it ran from, the bot stands back and mends before it goes back to its task or its stance: at five
+ * health, one that followed its player back under the beams of a monument's guardians died at the third return. Not for ever:
+ * what it ran from may have gone, or come round.
+ */
+const STAND_BACK_MS = 120_000;
 const MENDS: Atom = { kind: 'fed', min: HEALING_FOOD };
 const ARMING_PAUSE_MS = 20_000;
 /** How many monsters an armed bot comes out of its hole to. */
@@ -230,6 +236,8 @@ export class Engine {
     private facings = new Map<string, Facing>();
     private struggles = 0;
     private calmUntil = 0;
+    /** When the bot last ran from something while hurt, and the health it mends to before going back (STAND_BACK_MS). */
+    private standingBack: { readonly since: number; readonly to: number } | null = null;
     private readonly idleWatch: ReturnType<typeof setInterval>;
     /** Told to stay up when the players go to bed. */
     private awake = false;
@@ -486,7 +494,10 @@ export class Engine {
         const owned = [...(lair ? [kill, ...(menaceOf(kill).escort ?? [])] : []), ...farmed];
         const hunting = kill !== null && !lair && !this.hunting.includes(kill) ? [...this.hunting, kill] : this.hunting;
         const mounted = world.mounted?.() === true;
-        return { health: world.vitals().health, armor, weapon, ...(mounted ? { mounted } : {}), ...(bow ? { bow } : {}), ...((worn.shield ?? 0) > 0 ? { shield: true } : {}), threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null, niche, ...(fireproof !== undefined ? { fireproof } : {}), ...(cover !== undefined ? { cover } : {}), ...(hunting.length > 0 ? { hunting } : {}), ...(owned.length > 0 ? { owned } : {}) };
+        // In the water, not only under it: swimming at its top with the head out, no hole is to be dug either (nor with the air
+        // kept full by a potion of water breathing).
+        const submerged = threats.length > 0 && (world.vitals().air < 20 || world.inWater?.() === true);
+        return { health: world.vitals().health, ...(submerged ? { submerged } : {}), armor, weapon, ...(mounted ? { mounted } : {}), ...(bow ? { bow } : {}), ...((worn.shield ?? 0) > 0 ? { shield: true } : {}), threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null, niche, ...(fireproof !== undefined ? { fireproof } : {}), ...(cover !== undefined ? { cover } : {}), ...(hunting.length > 0 ? { hunting } : {}), ...(owned.length > 0 ? { owned } : {}) };
     }
     /** The creatures the hunt under way goes after. */
     private hunting: readonly string[] = [];
@@ -553,7 +564,35 @@ export class Engine {
         const broken = VITALS.find(goal => !holds(goal, state, this.know) && (goal.kind === 'breath' || !this.inLair()));
         if (broken) return broken.kind === 'breath' ? `breath ${state.air}/20` : `${broken.kind} ${state.food}/20`;
         const response = respond(this.situation());
-        return response.do === 'nothing' ? null : `${response.do}${'why' in response ? `: ${response.why}` : ''}`;
+        if (response.do === 'nothing') return this.standsBack() ? `standing back to mend, health ${this.deps.world.vitals().health}` : null;
+        return `${response.do}${'why' in response ? `: ${response.why}` : ''}`;
+    }
+
+    /** Whether the bot is to stay back and mend now, forgetting it once healed or once long enough has gone by. */
+    private standsBack(): boolean {
+        if (this.standingBack === null) return false;
+        if (this.deps.world.vitals().health >= this.standingBack.to || Date.now() - this.standingBack.since > STAND_BACK_MS) {
+            console.log(`[defense] done standing back: health ${this.deps.world.vitals().health}`);
+            this.standingBack = null;
+            return false;
+        }
+        return true;
+    }
+
+    /** Stand back and mend: what is carried is eaten where the bot is; with nothing to eat, health will not come back, and the bot goes on. */
+    private async standBack(run: Run): Promise<'calm' | 'acted' | 'cancelled'> {
+        if (this.deps.world.vitals().food < HEALING_FOOD) {
+            const ate = await this.mend(MENDS, this.perceive([MENDS]), run, false, true);
+            if (ate === 'cancelled') return ate;
+            if (ate === 'calm') {
+                console.log('[defense] nothing to eat: no use standing back');
+                this.standingBack = null;
+                return 'calm';
+            }
+            return 'acted';
+        }
+        await this.sleep(SHELTER_TICK_MS);
+        return run.cancelled ? 'cancelled' : 'acted';
     }
 
     private endangered(): boolean {
@@ -603,6 +642,7 @@ export class Engine {
             if (++this.struggles > MAX_STRUGGLES) return this.giveItARest();
             return this.defend(response, run);
         }
+        if (this.standsBack()) return this.standBack(run);
         // Hungry, the bot looks round for what it could eat (the bushes, the animals): only then, a look at every food there is
         // costs a sweep of the area.
         return this.mend(HUNGER, holds(HUNGER, state, this.know) ? state : this.perceive([HUNGER]), run, false);
@@ -684,7 +724,10 @@ export class Engine {
                 clearInterval(watch);
             }
         }
-        else if (response.do === 'retreat') outcome = await this.gesture(run, () => skills.flee(response.distance), true);
+        else if (response.do === 'retreat') {
+            outcome = await this.gesture(run, () => skills.flee(response.distance), true);
+            if (response.mendTo !== undefined) this.standingBack = { since: Date.now(), to: response.mendTo };
+        }
         else if (response.do === 'withdraw') {
             const portal = this.nearestPortal();
             if (!portal) return this.giveItARest();
@@ -988,6 +1031,16 @@ export class Engine {
         const { world, skills } = this.deps;
         const dugIn = this.dugIn!;
         if (run.cancelled) return 'cancelled';
+        // What goes through walls (a warden, vexes) finds the bot in its hole: out at once, and the rules of defense answer it.
+        const pierced = world.threats(HORIZON).find(threat => menaceOf(threat.kind).throughWalls);
+        if (pierced) {
+            console.log(`[defense] a ${pierced.kind} is near, and a wall is no cover from it: coming out`);
+            const outcome = await this.gesture(run, () => (dugIn.tall ? skills.leaveNiche() : skills.unshelter()), true);
+            if (!outcome) return 'cancelled';
+            this.dugIn = null;
+            this.lastResponse = '';
+            return 'acted';
+        }
         dugIn.ticks++;
         const heard = world.hostiles(HEARING);
         const quiet = heard === 0;

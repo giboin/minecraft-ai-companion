@@ -17,6 +17,7 @@ import { BED_POWER, blastOn } from './blast.ts';
 import { torchWall, whenPut } from './blocks.ts';
 import { type Act, addRule, hasPermit, type Movements, type Rule } from './hands.ts';
 import { DARK, lightAround, skyAround } from './light.ts';
+import { deepDarkNear, heardAt } from './sculk.ts';
 import { enchantmentsOf } from './items.ts';
 import { isYoung, runningWater } from './senses.ts';
 import { type CellView, cutsWayBack, MAX_DROP, stepBeside, TREE } from './wayback.ts';
@@ -576,6 +577,33 @@ export const traps: Rule = {
     },
 };
 
+/**
+ * The deep dark is crossed in silence (sculk.ts): nothing is broken or put down where a sensor would hear it and a shrieker
+ * shriek, and the path-finder neither digs nor builds there, nor jumps a gap (a jump is taken running, and a body that runs
+ * is not crouched). Its sensors and shriekers are not stepped on.
+ */
+const keptQuiet = new WeakSet<object>();
+export const hush: Rule = {
+    name: 'hush',
+    before(bot, act) {
+        const at = act.kind === 'dig' ? act.block.position : act.kind === 'place' ? act.against.position.plus(act.face) : null;
+        return at && heardAt(bot, at) ? 'the deep dark would hear it, and a shrieker call the warden' : null;
+    },
+    movements(bot, movements) {
+        // A walk handed over far from it may still end in it: the costs are always there, and cost nothing where all is loud.
+        if (deepDarkNear(bot)) {
+            movements.allowParkour = false;
+            movements.allowSprinting = false;
+        }
+        if (keptQuiet.has(movements)) return;
+        keptQuiet.add(movements);
+        const quiet: StepCost = block => (block?.position && heardAt(bot, block.position) ? NEVER : 0);
+        for (const costs of [movements.exclusionAreasBreak, movements.exclusionAreasPlace] as unknown as StepCost[][]) if (Array.isArray(costs)) costs.push(quiet);
+        const steps = stepCosts(movements);
+        if (Array.isArray(steps)) steps.push(block => (block?.position && /^(sculk_sensor|calibrated_sculk_sensor|sculk_shrieker)$/.test(nameAt(bot, block.position.offset(0, -1, 0)) ?? '') ? NEVER : 0));
+    },
+};
+
 /** Health a bed's blast must leave the bot at least: the blast also sets fire about. */
 const BLAST_SPARE = 6;
 const STEP: Readonly<Record<string, readonly [number, number]>> = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
@@ -1115,7 +1143,7 @@ export const torch: Rule = {
 };
 
 /** The rules of caution, in the order they are asked. */
-export const CAUTION: readonly Rule[] = [reach, footing, chasm, flood, caveIn, settle, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, sweep, breeders, hazard, elsewhere, wayBack, carefulWalk, portals, thrift, afloat, trample, wary, torch, replant, cursed, traps];
+export const CAUTION: readonly Rule[] = [reach, footing, chasm, flood, caveIn, settle, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, sweep, breeders, hazard, elsewhere, wayBack, carefulWalk, portals, thrift, afloat, trample, wary, torch, replant, cursed, traps, hush];
 
 let enforced = false;
 

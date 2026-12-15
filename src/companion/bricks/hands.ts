@@ -16,6 +16,7 @@ import type { Item } from 'prismarine-item';
 import type { Vec3 } from 'vec3';
 import { whenPut } from './blocks.ts';
 import { forgetLight } from './light.ts';
+import { heardAt } from './sculk.ts';
 import { installStride } from './stride.ts';
 import { holdFor, toolFor } from './tools.ts';
 import { cellOf, trace } from './trace.ts';
@@ -545,7 +546,9 @@ function keepOffEdges(bot: BrickBot): void {
     let crouched = false;
     bot.on('physicsTick', () => {
         if (!bot.entity) return;
-        const near = overDrop(bot, scaffold);
+        // Crouched in the deep dark too, the one way of walking a sculk sensor does not hear (sculk.ts): one key for both,
+        // so that neither lets go of it while the other holds it.
+        const near = overDrop(bot, scaffold) || heardAt(bot, bot.entity.position.floored());
         if (near) bot.setControlState('sneak', true);
         else if (crouched) bot.setControlState('sneak', false);
         crouched = near;

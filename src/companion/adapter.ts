@@ -9,6 +9,7 @@ import { runBrick } from './bricks/console.ts';
 import * as bricks from './bricks/index.ts';
 import { airToSpare, CLEARING, enforceCaution, HAZARD, installHands, lightAround, permitted } from './bricks/index.ts';
 import { cropKind } from './crops.ts';
+import { menaceOf } from './threats.ts';
 import { pointsAt } from './engine/model.ts';
 import * as gestures from './compositions.ts';
 import type { CompanionBot } from './compositions.ts';
@@ -45,6 +46,8 @@ export interface AgentHandle {
     isIdle(): boolean;
 }
 
+/** How much further than the distance it keeps a flight looks round for what it flees: what is beyond is no business of it. */
+const FLEE_LOOK = 8;
 const isHostile = isHostileByData;
 
 const NO_PICKUP_AFTER_GIVE_MS = 60_000;
@@ -240,14 +243,13 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
             }),
         flee: distance =>
             act('flee', MINUTES.short, async () => {
-                // Away from the nearest monster, not just away from here.
+                // Away from every monster around, not just away from here, nor from the nearest alone: ringed by a monument's
+                // guardians, away from the nearest was into the beams of the others.
                 const here = bot.entity.position;
-                const nearest = Object.values(bot.entities)
-                    .filter(entity => entity !== bot.entity && (isHostile(entity) || bricks.guardsYoung(bot, entity)))
-                    .sort((a, b) => a.position.distanceTo(here) - b.position.distanceTo(here))[0];
+                const around = Object.values(bot.entities).filter(entity => entity !== bot.entity && (isHostile(entity) || bricks.guardsYoung(bot, entity)) && entity.position.distanceTo(here) <= distance + FLEE_LOOK);
                 // Through the brick, which reports a walk cut short (a reflex taking the feet: a dodge of the dragon's breath) instead of throwing.
                 const cell = here.floored();
-                await bricks.goTo(bot, nearest ? { awayFromEntity: nearest, distance } : { awayFrom: { x: cell.x, y: cell.y, z: cell.z }, distance });
+                await bricks.goTo(bot, around.length > 0 ? { awayFromEntities: around, distance } : { awayFrom: { x: cell.x, y: cell.y, z: cell.z }, distance });
             }),
         give: (player, item, count) =>
             act('give', MINUTES.short, async () => {
@@ -538,6 +540,7 @@ export function createWorldView(agent: AgentHandle): WorldView {
         },
         fireResistance: () => gestures.fireResistance(bot),
         mounted: () => bricks.mountOf(bot) !== null,
+        inWater: () => bricks.inWater(bot),
         packs: () => gestures.packsInSight(bot),
         coverNear: () => gestures.findCover(bot) !== null,
         threats(range) {
@@ -545,8 +548,9 @@ export function createWorldView(agent: AgentHandle): WorldView {
             return Object.values(bot.entities)
                 .filter(entity => entity !== bot.entity && (isHostile(entity) || bricks.guardsYoung(bot, entity)) && entity.position.distanceTo(here) <= range)
                 // A monster behind a wall of rock is no threat yet, and digging to it would make it one. A mother by its young is
-                // seen all the same: one swimming in a hole of a frozen sea was behind the ice, and climbed out to charge.
-                .filter(entity => gestures.inLineOfSight(bot, entity.position) || bricks.guardsYoung(bot, entity))
+                // seen all the same: one swimming in a hole of a frozen sea was behind the ice, and climbed out to charge. So is what
+                // a wall does not stop (a warden's boom, a vex): one summoned beyond a wall stood five blocks off, unseen.
+                .filter(entity => gestures.inLineOfSight(bot, entity.position, entity.height || 2) || bricks.guardsYoung(bot, entity) || menaceOf(entity.name ?? '').throughWalls === true)
                 .map(entity => {
                     const { x, y, z } = entity.position;
                     return { id: entity.id, kind: entity.name ?? "", angry: isAngry(entity) || undefined, guarding: bricks.guardsYoung(bot, entity) || undefined, position: { x: Math.floor(x), y: Math.floor(y + 0.5), z: Math.floor(z) } };

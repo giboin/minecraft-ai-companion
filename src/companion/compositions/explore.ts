@@ -286,9 +286,11 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
 }
 
 /** True when nothing solid stands between the bot's eyes and a point (a mob's feet, raised to its middle). */
-export function inLineOfSight(bot: CompanionBot, target: Vec3): boolean {
+export function inLineOfSight(bot: CompanionBot, target: Vec3, height = 2): boolean {
     const from = bot.entity.position.offset(0, 1.6, 0);
-    const to = target.offset(0, 1, 0);
+    // The middle of the body: a block above the feet of a guardian (less than one high) was in the ceiling of the monument it
+    // swam along, and the one shooting the bot was taken for one behind a wall.
+    const to = target.offset(0, height / 2, 0);
     const distance = from.distanceTo(to);
     const steps = Math.ceil(distance * 2);
     for (let i = 1; i < steps; i++) {

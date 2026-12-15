@@ -304,3 +304,37 @@ test('on horseback a monster is ridden past, unless it is already beside the bot
     assert.equal(decide({ weapon: 1, threats: [at('zombie', 3)], mounted: true }).do, 'shelter');
     assert.equal(decide({ weapon: 1, health: 5, threats: three, mounted: true }).do, 'shelter');
 });
+
+test('a wall is no cover from a warden: kept beyond the reach of its boom, never fought, never dug in from', () => {
+    assert.deepEqual(decide({ threats: [at('warden', 12)] }), { do: 'retreat', distance: 21, why: 'a warden is 12 blocks away' });
+    // Beyond its reach but on its way: walked away from all the same, rather than a hole it would hear.
+    assert.equal(decide({ threats: [at('warden', 17)] }).do, 'retreat');
+    assert.equal(decide({ health: 4, threats: [at('warden', 17)] }).do, 'retreat');
+    assert.equal(decide({ armor: 20, weapon: 8, shield: true, bow: true, threats: [at('warden', 17)] }).do, 'retreat');
+});
+
+test('vexes fly through walls: an armed bot strikes them rather than dig in, a bare-handed one walks off', () => {
+    const raid = [at('evoker', 10), at('vex', 5), at('vex', 6), at('vex', 7)];
+    assert.equal(decide({ threats: raid }).do, 'fight');
+    assert.equal(decide({ weapon: 1, threats: raid }).do, 'retreat');
+    // Zombies alone: the hole is cover, as ever.
+    assert.equal(decide({ weapon: 1, threats: [at('zombie', 10), at('zombie', 11)] }).do, 'shelter');
+});
+
+test('in the water no hole is a shelter: more guardians than can be handled are swum away from, beyond their beam', () => {
+    const monument = [at('guardian', 8), at('guardian', 10), at('guardian', 14)];
+    assert.equal(decide({ threats: monument }).do, 'shelter');
+    assert.deepEqual(decide({ submerged: true, threats: monument }), { do: 'retreat', distance: 20, why: 'guardian around: 6 to take on, 2 is what I can handle, in the water, where no hole is a shelter' });
+    // An elder's beam takes twelve: two of them are more than a full bar, so it is kept away from, and the bot mends to full first.
+    assert.deepEqual(decide({ submerged: true, threats: [at('elder_guardian', 12)] }), { do: 'retreat', distance: 19, why: 'health is 20, two blows of the elder_guardian 12 blocks away, in the water, where no hole is a shelter', mendTo: 20 });
+    assert.equal(decide({ submerged: true, weapon: 1, threats: monument }).do, 'retreat');
+    // Hurt, even one is swum away from; one alone and healthy is a fight.
+    assert.equal(decide({ submerged: true, health: 6, threats: [at('guardian', 8)] }).do, 'retreat');
+    assert.equal(decide({ submerged: true, threats: [at('guardian', 8)] }).do, 'fight');
+});
+
+test('hurt, what shoots counts as far as it shoots: a guardian thirteen blocks off is swum away from', () => {
+    assert.equal(decide({ health: 5, submerged: true, threats: [at('guardian', 13)] }).do, 'retreat');
+    // A zombie that far off is not yet a danger, hurt or not.
+    assert.deepEqual(decide({ health: 5, threats: [at('zombie', 13)] }), { do: 'nothing' });
+});

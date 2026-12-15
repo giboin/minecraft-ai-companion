@@ -28,6 +28,20 @@ export interface Menace {
     readonly shot?: true;
     /** An arrow does not touch it (it slips away, or turns it aside): a bow is no use against it. */
     readonly arrowproof?: true;
+    /**
+     * A wall is no cover from it (it flies through blocks, or its blast goes through them): a hole dug is a trap, it is
+     * fought or run from instead.
+     */
+    readonly throughWalls?: true;
+    /** How far one not to be stood next to is kept from, when that is further than a creeper's blast. */
+    readonly keepAt?: number;
+    /** How far what shoots reaches: a flight from it goes beyond, else it only gives it a back to shoot at. */
+    readonly reach?: number;
+    /**
+     * The most one blow of it takes (normal difficulty), when that is more than an ordinary monster's: two of them are what
+     * the bot does not stay to take. A guardian's beam took six health in one go through iron armor, its magic two more.
+     */
+    readonly hits?: number;
     /** The world it lives in and never leaves, where it is always to be found while it lives (the dragon, in the End). */
     readonly lair?: string;
     /** What heals it from afar while it stands: destroyed first, as a player does (the crystals on the dragon's pillars). */
@@ -80,13 +94,17 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     zoglin: { manner: 'melee', weight: 4 },
     piglin_brute: { manner: 'melee', weight: 3 },
     magma_cube: ORDINARY,
-    warden: { manner: 'keep_away', weight: 10 },
+    // Blind, it goes by what it hears and smells. Its sonic boom reaches fifteen blocks across through any wall, armor and
+    // shield aside, and a hole dug is heard: kept beyond that reach, never fought.
+    warden: { manner: 'keep_away', weight: 10, throughWalls: true, keepAt: 16 },
     // Water: a guardian's beam reaches from afar and a drowned has no such reach, so the fight is to be had close or not at all.
-    guardian: { manner: 'ranged', weight: 2 },
-    elder_guardian: { manner: 'ranged', weight: 5 },
+    // The beam reaches fifteen blocks (an elder's fourteen) and a guardian come up to swims off while it charges: several are
+    // swum away from, beyond that reach, not chased.
+    guardian: { manner: 'ranged', weight: 2, reach: 15, hits: 8 },
+    elder_guardian: { manner: 'ranged', weight: 5, reach: 14, hits: 12 },
     // Fangs from the ground and vexes through the walls: not a fight for a sword alone, and no use running.
     evoker: { manner: 'keep_away', weight: 3, shot: true },
-    vex: { manner: 'melee', weight: 1.5 },
+    vex: { manner: 'melee', weight: 1.5, throughWalls: true },
     illusioner: { manner: 'ranged', weight: 2.5 },
     breeze: { manner: 'ranged', weight: 2.5, arrowproof: true },
     endermite: { manner: 'melee', weight: 0.5 },

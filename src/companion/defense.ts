@@ -52,12 +52,22 @@ export interface Situation {
     readonly owned?: readonly string[];
     /** On a creature it steers (a horse): it runs twice as fast as any monster, which is outrun unless it is already beside the bot. */
     readonly mounted?: boolean;
+    /** In the water, under it or swimming at its top: a hole dug there fills with it, and is no shelter. */
+    readonly submerged?: boolean;
 }
+
+type Threat = Situation['threats'][number];
 
 export type Response =
     | { readonly do: 'nothing' }
     | { readonly do: 'fight'; readonly within: number; readonly why: string }
-    | { readonly do: 'retreat'; readonly distance: number; readonly why: string }
+    | {
+          readonly do: 'retreat';
+          readonly distance: number;
+          readonly why: string;
+          /** Run from hurt: the health to mend to, out of reach, before going back to what the bot was doing. */
+          readonly mendTo?: number;
+      }
     | { readonly do: 'shelter'; readonly why: string; /** Hiding from something too tall to follow into a gap two blocks high, not from a crowd. */ readonly tall?: true }
     | { readonly do: 'withdraw'; readonly why: string }
     | { readonly do: 'cover'; readonly why: string };
@@ -77,6 +87,9 @@ const BLAST = 7;
 const GUARDED = 16;
 /** Below this health, any monster in the neighbourhood is one too many. */
 export const HURT = 8;
+/** What is mended to at least, out of reach, after running from hurt. */
+const MENDED = 14;
+const FULL_HEALTH = 20;
 /** The least a weapon does: a wooden sword. Bare hands and tools do not count. */
 export const ARMED = 4;
 /** The damage of a stone sword: what an armed bot's two monsters are counted with. */
@@ -90,8 +103,19 @@ export const FIERY_STRIKE = 4;
  * in in the nether is a trap: netherrack keeps a fire going for ever, a ghast's fireball lights it,
  * and the bot burns in its hole.
  */
-function hide(situation: Situation, why: string, shooters: readonly { readonly kind: string; readonly distance: number }[] = []): Response {
-    if (situation.world !== 'the_nether') return { do: 'shelter', why };
+function hide(situation: Situation, why: string, shooters: readonly Threat[] = [], piercers: readonly Threat[] = []): Response {
+    if (situation.world !== 'the_nether') {
+        // In the water there is no hole to dig, and what shoots there (guardians) swims off from a blade: more than can be
+        // handled, or hurt, the bot swims away beyond their reach. Seen in play: an iron sword against a monument's guardians,
+        // struck at as they shot, died in ten seconds.
+        if (situation.submerged) return { do: 'retreat', distance: Math.max(BLAST + 9, ...shooters.map(threat => (menaceOfThreat(threat).reach ?? 0) + 5)), why: `${why}, in the water, where no hole is a shelter` };
+        if (piercers.length === 0) return { do: 'shelter', why };
+        // What goes through walls finds the bot in its hole. What can be struck (vexes) is, by one who is armed: they fly
+        // faster than it runs. What cannot (a warden) is walked away from, beyond its reach.
+        const beyond = piercers.filter(threat => menaceOfThreat(threat).manner === 'keep_away');
+        if (beyond.length === 0 && situation.weapon >= ARMED) return { do: 'fight', within: Math.max(FIGHT_REACH, ...piercers.map(threat => Math.ceil(threat.distance) + 1)), why: `${why}, and a wall is no cover from a ${piercers[0]!.kind}: strike` };
+        return { do: 'retreat', distance: Math.max(BLAST + 9, ...beyond.map(threat => (menaceOfThreat(threat).keepAt ?? 0) + 5)), why: `${why}, and a wall is no cover from a ${(beyond[0] ?? piercers[0])!.kind}` };
+    }
     if (situation.portal != null) return { do: 'withdraw', why };
     // No portal to leave by: running from what shoots only gives it a back to shoot at (two blazes killed a bot that
     // ran, seen in play), and there is no hole to dig. Armed, the bot goes for them, as a player would.
@@ -100,6 +124,7 @@ function hide(situation: Situation, why: string, shooters: readonly { readonly k
 }
 
 const shoots = (threat: { readonly kind: string }): boolean => menaceOf(threat.kind).manner === 'ranged';
+const pierces = (threat: { readonly kind: string }): boolean => menaceOf(threat.kind).throughWalls === true;
 
 /**
  * How many ordinary monsters the bot takes on at once. Armed, two; a whole set of diamond (twenty armor points) is worth two
@@ -129,15 +154,15 @@ export function respond(situation: Situation): Response {
     const outrun = (threat: { readonly distance: number }) => situation.mounted === true && situation.health >= HURT && threat.distance > CLOSE;
     const real = situation.threats.filter(threat => menaceOfThreat(threat).manner !== 'leave_alone' && !calm(threat.kind) && !hunted(threat.kind) && !owned(threat.kind) && !outrun(threat));
     const coming = real.filter(threat => threat.distance <= HORIZON);
-    const around = real.filter(threat => threat.distance <= ALERT);
     // A mother by its young charges whoever comes near: walked away from before it does, as a player gives it a wide berth.
     // Once it has struck it is an enemy like any other, and the rules below take it on.
     const mother = situation.threats.find(threat => threat.guarding && !threat.angry && threat.distance <= GUARDED && !outrun(threat));
     if (mother) return { do: 'retreat', distance: GUARDED + 6, why: `a ${mother.kind} is ${Math.round(mother.distance)} blocks away with its young` };
     if (coming.length === 0) return { do: 'nothing' };
 
-    const explosive = around.find(threat => menaceOfThreat(threat).manner === 'keep_away' && threat.distance <= BLAST);
-    if (explosive) return { do: 'retreat', distance: BLAST + 5, why: `a ${explosive.kind} is ${Math.round(explosive.distance)} blocks away` };
+    const keptAt = (threat: Threat) => menaceOfThreat(threat).keepAt ?? BLAST;
+    const explosive = coming.find(threat => menaceOfThreat(threat).manner === 'keep_away' && threat.distance <= keptAt(threat));
+    if (explosive) return { do: 'retreat', distance: keptAt(explosive) + 5, why: `a ${explosive.kind} is ${Math.round(explosive.distance)} blocks away` };
 
     // What burns the bot is not charged in the open: a player behind a block waits for the blaze to come round. Fire resistance
     // makes it an ordinary fight; no cover to be had, the rules below stand (strike, or run).
@@ -159,8 +184,17 @@ export function respond(situation: Situation): Response {
     }
 
     // Hurt, what shoots from afar counts from further off than what has to come up and hit.
-    const near = real.filter(threat => threat.distance <= (menaceOfThreat(threat).manner === 'deflect' ? HORIZON : ALERT));
-    if (situation.health < HURT && near.length > 0) return hide(situation, `health is down to ${situation.health} with a ${near[0]?.kind} around`, near.filter(shoots));
+    // What shoots further than that counts as far as it shoots: hurt, a bot went back to the player under the beams of guardians
+    // thirteen blocks off, and died there.
+    const near = real.filter(threat => threat.distance <= (menaceOfThreat(threat).manner === 'deflect' ? HORIZON : Math.max(ALERT, menaceOfThreat(threat).reach ?? 0)));
+    // Hurt is counted against what is about: two blows of the hardest hitter are not stayed for.
+    const hardest = [...near].sort((a, b) => (menaceOfThreat(b).hits ?? 0) - (menaceOfThreat(a).hits ?? 0))[0];
+    const hurtBelow = Math.max(HURT, 2 * (hardest ? (menaceOfThreat(hardest).hits ?? 0) : 0));
+    if (situation.health < hurtBelow && hardest) {
+        const why = situation.health < HURT ? `health is down to ${situation.health} with a ${near[0]?.kind} around` : `health is ${situation.health}, two blows of the ${hardest.kind} ${Math.round(hardest.distance)} blocks away`;
+        const hidden = hide(situation, why, near.filter(shoots), coming.filter(pierces));
+        return hidden.do === 'retreat' ? { ...hidden, mendTo: Math.min(FULL_HEALTH, Math.max(MENDED, hurtBelow + 4)) } : hidden;
+    }
 
     // What the reflex of the body deals with is no business of a fight, a shelter or a flight: only of the one that follows from being hurt.
     const fightable = coming.filter(threat => menaceOfThreat(threat).manner !== 'deflect');
@@ -174,7 +208,7 @@ export function respond(situation: Situation): Response {
     // More than can be handled is hidden from as soon as it is on its way: digging in takes a few
     // seconds, which are not there once they have arrived.
     if (load > capacity) {
-        return hide(situation, situation.weapon < ARMED ? `${names} around and no weapon` : `${names} around: ${load} to take on, ${capacity} is what I can handle`, fightable.filter(shoots));
+        return hide(situation, situation.weapon < ARMED ? `${names} around and no weapon` : `${names} around: ${load} to take on, ${capacity} is what I can handle`, fightable.filter(shoots), fightable.filter(pierces));
     }
     // What can be handled is left alone until it comes within reach; something that shoots is within reach from further off,
     // and so is everything for a bow: an arrow or two on the way in is that much less to strike.

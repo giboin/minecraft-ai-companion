@@ -1046,3 +1046,27 @@ test('an emerald is bought from a villager with the crop it pays for', async () 
     assert.equal(game.inv.wheat, 5);
     assert.deepEqual(reports().map(r => r.outcome), ['done']);
 });
+
+test('hurt, a bot that ran stands back and mends before it goes back to its task', async () => {
+    let game!: FakeGame;
+    // Each second waited, health comes back by one, as it does on a full stomach.
+    const setupped = setup(ms => {
+        if (ms === 1000) game.health = Math.min(20, game.health + 1);
+    });
+    game = setupped.game;
+    game.visible.add('oak_log');
+    // In the water, where no hole is dug: a guardian's two beams are more than ten health.
+    game.health = 10;
+    (game as unknown as { inWater: () => boolean }).inWater = () => true;
+    game.monsters = [{ ...zombie(10), kind: 'guardian' }];
+    let healthAtWork = 0;
+    const mine = game.mine.bind(game);
+    game.mine = (...args: Parameters<FakeGame['mine']>) => {
+        healthAtWork = game.health;
+        return mine(...args);
+    };
+    await setupped.executor.submit('replace', [obtain('oak_log', 1)]);
+    await setupped.executor.settled();
+    assert.deepEqual(game.calls, ['flee', 'mine oak_log']);
+    assert.ok(healthAtWork >= 20, `went back to work at ${healthAtWork} health`);
+});

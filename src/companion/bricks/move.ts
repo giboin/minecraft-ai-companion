@@ -14,7 +14,12 @@ export type Destination =
     | { readonly entity: Entity; readonly within: number }
     /** At least this far from a point. */
     | { readonly awayFrom: Cell; readonly distance: number }
-    | { readonly awayFromEntity: Entity; readonly distance: number };
+    | { readonly awayFromEntity: Entity; readonly distance: number }
+    /**
+     * At least this far from every one of them: away from the nearest alone, a bot ringed by a monument's guardians swam
+     * straight into the beams of the others.
+     */
+    | { readonly awayFromEntities: readonly Entity[]; readonly distance: number };
 
 /** What the bot allows itself on the way. */
 export interface Gait {
@@ -44,6 +49,7 @@ function goalFor(to: Destination): InstanceType<typeof goals.Goal> {
     if ('column' in to) return to.within ? new goals.GoalNearXZ(to.column.x, to.column.z, to.within) : new goals.GoalXZ(to.column.x, to.column.z);
     if ('entity' in to) return new goals.GoalFollow(to.entity, to.within);
     if ('awayFrom' in to) return new goals.GoalInvert(new goals.GoalNear(to.awayFrom.x, to.awayFrom.y, to.awayFrom.z, to.distance));
+    if ('awayFromEntities' in to) return new goals.GoalInvert(new goals.GoalCompositeAny(to.awayFromEntities.map(entity => new goals.GoalFollow(entity, to.distance))));
     return new goals.GoalInvert(new goals.GoalFollow(to.awayFromEntity, to.distance));
 }
 

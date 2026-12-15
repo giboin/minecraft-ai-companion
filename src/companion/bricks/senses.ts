@@ -131,3 +131,17 @@ export function guardsYoung(bot: BrickBot, entity: Entity): boolean {
     if (!entity.name || menaceOf(entity.name).guardsYoung !== true || isYoung(bot, entity)) return false;
     return Object.values(bot.entities).some(other => other !== entity && other.name === entity.name && isYoung(bot, other) && other.position.distanceTo(entity.position) <= YOUNG_REACH);
 }
+
+/** What is always under water: a plant of the sea, a column of bubbles. A waterlogged block says so in its state. */
+const SEA = /^(water|bubble_column|kelp|kelp_plant|seagrass|tall_seagrass)$/;
+const watery = (block: { name: string; getProperties?: () => Record<string, unknown> } | null): boolean => block !== null && (SEA.test(block.name) || block.getProperties?.().waterlogged === true);
+
+/**
+ * In the water: under it, or afloat at its top. A swimmer at the top leaps out of it with each stroke, and the game's own
+ * reading (`isInWater`) is false for that moment: the water at the feet, or right under them, says it all the same.
+ */
+export function inWater(bot: BrickBot): boolean {
+    if (bot.entity.isInWater) return true;
+    const feet = bot.entity.position.floored();
+    return watery(bot.blockAt(feet)) || watery(bot.blockAt(feet.offset(0, -1, 0)));
+}
