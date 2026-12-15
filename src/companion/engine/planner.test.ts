@@ -467,6 +467,15 @@ test('a trade no villager around made is not planned again: the thing is got som
     assert.ok(!without.includes('buy stone_axe from a toolsmith') && without.at(-1)?.startsWith('craft stone_axe'), without.join(' > '));
 });
 
+test('a pet is tamed with what it eats: the bones are gathered first, enough for bad luck', () => {
+    const recent = knowledgeOf(createGameData('26.1'));
+    assert.deepEqual(steps({ kind: 'tamed', key: 'tame', mob: 'wolf', count: 1 }, state({ visible: { wolf: 5 }, inventory: { bone: 6 } }), recent), ['tame wolf x1']);
+    assert.deepEqual(steps({ kind: 'tamed', key: 'tame', mob: 'cat', count: 1 }, state({ visible: { cat: 5 }, inventory: { cod: 4, salmon: 2 } }), recent), ['tame cat x1']);
+    const short = steps({ kind: 'tamed', key: 'tame', mob: 'wolf', count: 1 }, state({ visible: { wolf: 5, skeleton: 8 }, inventory: { bone: 2 } }), recent);
+    assert.equal(short.at(-1), 'tame wolf x1');
+    assert.ok(short.length > 1, short.join(', '));
+});
+
 test('an emerald is bought with what a villager pays for: the crop in the bags is traded, the villager in sight', () => {
     assert.deepEqual(steps(has(['emerald'], 2), state({ inventory: { wheat: 40 }, visible: { villager: 0 } })), ['trade wheat with a villager']);
 });

@@ -199,6 +199,19 @@ export const MOUNTS: Readonly<Record<string, { readonly tamed: boolean; readonly
 };
 
 /**
+ * The creatures a player tames by feeding them, to keep them: a wolf fights beside its owner, a cat keeps creepers and
+ * phantoms off. Each mouthful of what is in `food` tames it one time in three; tame, it sits where it is until its owner
+ * tells it to follow. Its owner is the one who fed it, which the game tells (`owneruuid`), so nothing needs remembering.
+ */
+export const PETS: Readonly<Record<string, { readonly food: readonly string[] }>> = {
+    wolf: { food: ['bone'] },
+    cat: { food: ['cod', 'salmon'] },
+    parrot: { food: ['wheat_seeds', 'melon_seeds', 'pumpkin_seeds', 'beetroot_seeds', 'torchflower_seeds', 'pitcher_pod'] },
+};
+/** What is brought for each pet: one mouthful in three tames, so six leave little to bad luck (nine times in ten). */
+export const MOUTHFULS_PER_PET = 6;
+
+/**
  * Blocks the world only holds where someone put them, to keep: no source of what drops of them. The bookshelves round an
  * enchanting table were broken for their books (three each) to make the fifteen shelves the table wanted, beside them.
  */

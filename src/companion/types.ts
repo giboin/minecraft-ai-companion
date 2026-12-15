@@ -187,7 +187,8 @@ type Work =
     | { readonly type: 'herd'; readonly mob: MobName; readonly count: number; readonly place: string }
     /**
      * Tame creatures of a kind to ride or to carry (knowledge.ts, MOUNTS), and put on them what they are ridden with: a saddle,
-     * and a chest when `chest` (a pack animal). They are the bot's own from then on, ridden whenever a way is long.
+     * and a chest when `chest` (a pack animal). They are the bot's own from then on, ridden whenever a way is long. Or a pet
+     * (PETS), fed until it is tame, left sitting where it was tamed.
      */
     | { readonly type: 'tame'; readonly mob: MobName; readonly count: number; readonly chest?: true }
     /**
@@ -498,7 +499,7 @@ export interface Skills {
     hunt(mobs: readonly MobName[], item: ItemName, count: number): Promise<SkillOutcome>;
     /** Kill up to `count` creatures of a kind in sight, for the kill itself; `killed` says how many died. */
     slay(mob: MobName, count: number, risky?: boolean): Promise<SkillOutcome>;
-    /** Tame up to `count` creatures of a kind in sight, saddle them, and put a chest on them when `chest`; `tamed` says how many. */
+    /** Tame up to `count` creatures of a kind in sight, saddle them, and put a chest on them when `chest` (a pet is fed instead); `tamed` says how many. */
     tame(mob: MobName, count: number, chest: boolean): Promise<SkillOutcome>;
     /** One exploration hop, stopping early when one of the blocks (or animals) comes in sight. */
     explore(searchFor: readonly string[], kind: 'blocks' | 'mobs'): Promise<SkillOutcome>;

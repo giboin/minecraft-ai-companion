@@ -7,7 +7,7 @@ import { scarceKind, whyBeyond } from '../scarce.ts';
 import { menaceOf } from '../threats.ts';
 import { BOTTLES_PER_BREW, BREWING_FUEL, BREWING_STAND } from '../potions.ts';
 import { own } from '../types.ts';
-import { ENCHANTING, MOUNTS, END_ARRIVAL, END_PORTAL, FISHING_ROD, indexOf, shelvesFor, soldBearing, sturdyTools, topOffer } from './knowledge.ts';
+import { ENCHANTING, MOUNTS, MOUTHFULS_PER_PET, PETS, END_ARRIVAL, END_PORTAL, FISHING_ROD, indexOf, shelvesFor, soldBearing, sturdyTools, topOffer } from './knowledge.ts';
 import {
     type Action,
     AIR,
@@ -361,14 +361,22 @@ export function provisionsOf(mob: string, know: Knowledge, s?: State): Condition
 
 /**
  * Creatures tamed (knowledge.ts, MOUNTS), counted in the ledger: climbed on where one is seen, then fitted out with what it is
- * ridden with. The saddle is made first, so that the creature is ridden as soon as it is tame; a chest only when asked.
+ * ridden with. The saddle is made first, so that the creature is ridden as soon as it is tame; a chest only when asked. A pet
+ * (PETS) is fed where it is seen: what it eats is gathered first. What is left of it is not counted on afterwards (how much
+ * goes is luck).
  */
 const tame: Operator<Of<'tame'>> = {
     propose(need, s) {
-        if (need.kind !== 'tamed' || !MOUNTS[need.mob]) return [];
+        if (need.kind !== 'tamed' || (!MOUNTS[need.mob] && !PETS[need.mob])) return [];
         return [{ op: 'tame' as const, key: need.key, mob: need.mob, count: need.count - (s.ledger[need.key] ?? 0), ...(need.chest ? { chest: true as const } : {}) }];
     },
     needs(action) {
+        const pet = PETS[action.mob];
+        // A pet is fed: what it eats, enough for the bad luck of one mouthful in three.
+        if (pet) {
+            const mouthfuls = action.count * MOUTHFULS_PER_PET;
+            return { requires: [has(pet.food, mouthfuls), { kind: 'sees', what: [action.mob] }], consumes: {} };
+        }
         const facts = MOUNTS[action.mob]!;
         const requires: Condition[] = [];
         if (facts.saddle) requires.push(has(['saddle'], action.count));

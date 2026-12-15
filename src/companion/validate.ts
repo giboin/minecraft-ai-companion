@@ -2,7 +2,7 @@ import { type Family, familyNamed, resolveItem } from './items.ts';
 import { dryRun } from './engine/dry_run.ts';
 import { cropNamed, cropOfBlock, CROPS, grownAs } from './crops.ts';
 import { LIVESTOCK, type Livestock, livestockNamed, PEN_REACH, several } from './livestock.ts';
-import { ENCHANTING, END_PORTAL, enchantmentsFor, knowledgeOf, MOUNTS } from './engine/knowledge.ts';
+import { ENCHANTING, END_PORTAL, enchantmentsFor, knowledgeOf, MOUNTS, PETS } from './engine/knowledge.ts';
 import { type Obstacle, obstacleTo, scarceBehind } from './engine/obstacle.ts';
 import { all, type Atom, type Condition, has } from './engine/model.ts';
 import { foundIn } from './engine/operators.ts';
@@ -805,23 +805,28 @@ function resolveKill(request: Extract<PlainRequest, { type: 'kill' }>, context: 
     return `I see no way to kill the ${name} from here (stuck on ${stuck.kind === 'has' ? stuck.items[0] : stuck.kind}). Send no task: tell the player.`;
 }
 
-/** Tame creatures to ride or to carry: a kind of MOUNTS, a chest only on one that carries, the saddle within reach of the plan. */
+/**
+ * Tame creatures: one to ride or to carry (MOUNTS), a chest only on one that carries, the saddle within reach of the plan; or a pet
+ * (PETS), fed until it is tame, what it eats within reach of the plan.
+ */
 function resolveTame(request: Extract<PlainRequest, { type: 'tame' }>, context: ValidationContext): Task | string {
     const { world, data } = context;
     const wanted = request.animal.trim().toLowerCase().replace(/^(the|a|an)\s+/, '').replace(/[\s-]+/g, '_');
-    const mob = [wanted, wanted.replace(/s$/, ''), wanted.replace(/es$/, '')].find(word => MOUNTS[word] !== undefined);
-    const kinds = Object.keys(MOUNTS).join(', ');
-    if (!mob) return `"${request.animal}" is not a creature I tame to ride or to carry. I tame: ${kinds}.`;
+    const tameable = (word: string) => MOUNTS[word] !== undefined || PETS[word] !== undefined;
+    const mob = [wanted, wanted.replace(/s$/, ''), wanted.replace(/es$/, '')].find(tameable);
+    const kinds = [...Object.keys(MOUNTS), ...Object.keys(PETS)].join(', ');
+    if (!mob) return `"${request.animal}" is not a creature I tame. I tame: ${kinds}.`;
     if (request.count !== null && request.count < 1) return 'count for "tame" must be at least 1.';
-    const facts = MOUNTS[mob]!;
     const carriers = Object.entries(MOUNTS).filter(([, kind]) => kind.chest).map(([name]) => name);
-    if (request.chest && !facts.chest) return `A ${mob} carries no chest: ${carriers.join(', ')} do. Send "chest": false, or tame one of those.`;
+    if (request.chest && !MOUNTS[mob]?.chest) return `A ${mob} carries no chest: ${carriers.join(', ')} do. Send "chest": false, or tame one of those.`;
     const count = request.count ?? 1;
-    const chest = request.chest && facts.chest;
+    const chest = request.chest && MOUNTS[mob]?.chest === true;
     const { result } = dryRun({ kind: 'tamed', key: 'tame', mob, count, ...(chest ? { chest: true as const } : {}) }, world, data, false, context.containers, context.places, context.seed);
     if (result.ok) return { type: 'tame', mob, count, ...(chest ? { chest: true as const } : {}) };
     const stuck = result.stuck;
-    if (stuck.kind === 'has') return `A ${mob} is ridden with ${stuck.items[0]?.replaceAll('_', ' ')}, and I have none nor a way to make one. ${unobtainable(stuck.items[0] ?? 'saddle', stuck.items[0] ?? 'saddle', context)}`;
+    const want = (stuck.kind === 'has' ? stuck.items[0] : undefined) ?? PETS[mob]?.food[0] ?? 'saddle';
+    const how = PETS[mob] ? `is tamed with ${PETS[mob].food.map(food => food.replaceAll('_', ' ')).join(' or ')}` : `is ridden with ${want.replaceAll('_', ' ')}`;
+    if (stuck.kind === 'has') return `A ${mob} ${how}, and I have none nor a way to get some. ${unobtainable(want, want, context)}`;
     if (stuck.kind === 'sees') return `I see no ${mob} around, and it is not something I find by walking about. Send no task: tell the player.`;
     return `I see no way to tame a ${mob} from here (stuck on ${stuck.kind}). Send no task: tell the player.`;
 }

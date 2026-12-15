@@ -2,8 +2,9 @@ import type { Entity } from 'prismarine-entity';
 import { Vec3 } from 'vec3';
 import * as skills from '../../agent/library/skills.js';
 import * as bricks from '../bricks/index.ts';
-import { MOUNTS } from '../engine/knowledge.ts';
+import { MOUNTS, PETS } from '../engine/knowledge.ts';
 import type { FailureCode, MobName } from '../types.ts';
+import { befriend } from './pet.ts';
 import { type CompanionBot, metadataOf, wait } from './shared.ts';
 
 // ---- ride ------------------------------------------------------------------------
@@ -331,9 +332,10 @@ const TAME_RANGE = 48;
  * Tame `count` creatures of a kind, the way the game wants it: climb on a wild one, again each time
  * it throws the bot off, until it takes to it (a camel needs no taming). Then what is carried for it
  * goes on: a saddle on one that is ridden, a chest on one that carries when `chest` is asked. The
- * creature is the bot's own from then on (`isOwn`). Resolves to how many were tamed.
+ * creature is the bot's own from then on (`isOwn`). A pet is fed instead (`pet.ts`). Resolves to how many were tamed.
  */
 export async function tame(bot: CompanionBot, kind: MobName, count: number, chest = false): Promise<{ tamed: number; code?: FailureCode }> {
+    if (PETS[kind]) return befriend(bot, kind, count);
     const facts = MOUNTS[kind];
     if (!facts) return { tamed: 0, code: 'refused' };
     let tamed = 0;
@@ -375,7 +377,8 @@ export async function tame(bot: CompanionBot, kind: MobName, count: number, ches
         tamed++;
     }
     if (tamed === 0 && !bot.interrupt_code) skills.log(bot, `No wild ${kind} within reach to tame.`);
-    return { tamed, ...(tamed < count ? { code: 'not_found' as const } : {}) };
+    // Cut short (a threat, the player) is no proof that none is left: the engine takes it back.
+    return { tamed, ...(tamed < count && !bot.interrupt_code ? { code: 'not_found' as const } : {}) };
 }
 
 // ---- the pack ----------------------------------------------------------------------------

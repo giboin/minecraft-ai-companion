@@ -30,7 +30,6 @@ What is left to do, from play sessions.
   platform endermen spawn on, a drop or a gap they are struck through), and mark it.
 - Dangerous places: the warden is only a threat in `threats.ts`. Ancient cities (walking quietly), ocean monuments
   (water breathing), trial chambers and a raid on a village are not played.
-- Pets: a wolf or a cat is never tamed (seen from a search of the code, not confirmed in game).
 
 ## Determinism and AI
 

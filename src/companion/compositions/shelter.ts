@@ -139,19 +139,25 @@ export async function shelter(bot: CompanionBot): Promise<FailureCode | undefine
     return undefined;
 }
 
-/** Come out of a hole: open it overhead, and climb back to the surface. */
+/**
+ * Come out of a hole: open it overhead, and climb back to the surface. The hole is the bot's own, dug to hide: three deep is
+ * more than one jumps out of, and the `way back` rule would keep its lid shut. It is opened under the same permit it was dug
+ * with, and the path-finder builds its way up with what was dug.
+ */
 export async function unshelter(bot: CompanionBot): Promise<void> {
     const { x, y, z } = bot.entity.position;
     const feet = { x: Math.floor(x), y: Math.floor(y + 0.01), z: Math.floor(z) };
     const overhead = { ...feet, y: feet.y + 2 };
-    if (isDiggable(bot, overhead)) await bricks.breakBlock(bot, overhead);
-    // Out and one step aside: the path-finder builds its way up with what was dug.
-    for (let up = 3; up <= BURROW_DEPTH + 3; up++) {
-        const top = bot.blockAt(new Vec3Class(feet.x, feet.y + up, feet.z));
-        if (top && top.boundingBox === 'block') continue;
-        await bricks.goTo(bot, { cell: { x: feet.x + 1, y: feet.y + up, z: feet.z }, within: 1 });
-        break;
-    }
+    await bricks.permitted(bot, bricks.BURROW, async () => {
+        if (isDiggable(bot, overhead)) await bricks.breakBlock(bot, overhead);
+        // Out and one step aside.
+        for (let up = 3; up <= BURROW_DEPTH + 3; up++) {
+            const top = bot.blockAt(new Vec3Class(feet.x, feet.y + up, feet.z));
+            if (top && top.boundingBox === 'block') continue;
+            await bricks.goTo(bot, { cell: { x: feet.x + 1, y: feet.y + up, z: feet.z }, within: 1 });
+            break;
+        }
+    });
     skills.log(bot, 'Out of the shelter.');
 }
 
