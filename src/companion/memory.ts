@@ -6,6 +6,8 @@ import type { AccessRule, ContainerRecord, ContainerSeen, Containers, ExecutorSt
 
 export const MAX_FACTS = 30;
 export const CONSOLIDATED_FACTS = 15;
+/** Creatures remembered as the bot's own: the oldest are forgotten first (they likely died or were left far behind). */
+const MAX_MOUNTS = 16;
 const MAX_JOURNAL = 30;
 /** Past this, the oldest of what the bot built is forgotten; what the player named never is. */
 const MAX_LANDMARKS = 300;
@@ -37,6 +39,12 @@ interface SearchOffer {
     readonly agreed: boolean;
 }
 
+/** A creature the bot tamed: the game's id of it, and what its pack holds, as the bot left it. */
+export interface MountRecord {
+    readonly id: string;
+    readonly pack?: Readonly<Record<string, number>>;
+}
+
 /** A task the player cut short with another request: kept as it stood, to be taken back. */
 export interface AsideEntry {
     readonly task: Task;
@@ -56,6 +64,8 @@ interface Stored {
     executor: ExecutorState;
     /** Blocks the bot put down itself ("x,y,z"): its own to break again after a restart. */
     own: string[];
+    /** The creatures the bot tamed, by the game's id of each (a uuid, which a restart does not change): its own to ride, and what each carries. */
+    mounts: MountRecord[];
     /** The containers it has opened, or put down, and what they held (see chests.ts). */
     containers: ContainerRecord[];
     /** What the bot's ender chest holds: the same in every ender chest. */
@@ -83,6 +93,7 @@ const empty = (): Stored => ({
     room: null,
     executor: { queue: [], stance: { kind: 'free' } },
     own: [],
+    mounts: [],
     containers: [],
     ender: {},
     rules: [],
@@ -325,6 +336,17 @@ export class Memory implements Places, Rooms, Containers {
 
     saveOwnBlocks(keys: readonly string[]): void {
         this.data.own = [...keys];
+        this.write();
+    }
+
+    // ---- the creatures the bot tamed ------------------------------------------------
+
+    mounts(): readonly MountRecord[] {
+        return this.data.mounts;
+    }
+
+    saveMounts(records: readonly MountRecord[]): void {
+        this.data.mounts = records.slice(-MAX_MOUNTS);
         this.write();
     }
 

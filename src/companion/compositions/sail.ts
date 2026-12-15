@@ -4,6 +4,8 @@ import pathfinder from 'mineflayer-pathfinder';
 import * as skills from '../../agent/library/skills.js';
 import * as bricks from '../bricks/index.ts';
 import type { Position } from '../types.ts';
+import { rideRails } from './rail.ts';
+import { gallop } from './ride.ts';
 import { type CompanionBot, goals, wait } from './shared.ts';
 
 // ---- sail ------------------------------------------------------------------------
@@ -391,11 +393,14 @@ export async function sail(bot: CompanionBot, goal: Position): Promise<boolean> 
 }
 
 /**
- * Before a long walk: where the way would swim a long stretch and a boat is in the pack, walk to
- * the shore, row across, and let the walk go on from the other side. Does nothing without a boat,
- * and nothing wrong when it cannot: the walk then swims.
+ * Before a long walk: in a cart along a line of rails that goes that way (rail.ts), or on the bot's own saddled horse when one is close by, over the ground as far as
+ * it goes (ride.ts); then, where the way would swim a long stretch and a boat is in the pack, walk to
+ * the shore, row across, and let the walk go on from the other side. Does nothing without a mount or
+ * a boat, and nothing wrong when it cannot: the walk then goes on foot, or swims.
  */
 export async function ferry(bot: CompanionBot, to: { readonly x: number; readonly y?: number; readonly z: number }, within: number): Promise<void> {
+    // A line of rails going that way, else the bot's own horse.
+    if (!(await rideRails(bot, to))) await gallop(bot, to, within);
     for (let crossing = 0; crossing < MAX_CROSSINGS; crossing++) {
         if (bot.interrupt_code || !(boatIn(bot) || canMakeBoat(bot))) return;
         if (Math.hypot(bot.entity.position.x - to.x, bot.entity.position.z - to.z) < JOURNEY) return;

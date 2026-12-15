@@ -275,6 +275,16 @@ export class FakeGame implements Skills, WorldView {
         return Promise.resolve({ ...ok, killed: count });
     }
 
+    /** What a taming finds: the creatures in sight take to the bot, and the saddle (and chest) carried goes on them. */
+    tame(mob: string, count: number, chest: boolean): Promise<SkillOutcome> {
+        this.calls.push(`tame ${mob}`);
+        if (!this.mobs.has(mob)) return Promise.resolve({ ...ok, tamed: 0 });
+        const tamed = Math.min(count, this.inv.saddle ?? count);
+        if (this.inv.saddle !== undefined) this.add('saddle', -tamed);
+        if (chest && this.inv.chest !== undefined) this.add('chest', -tamed);
+        return Promise.resolve({ ...ok, tamed });
+    }
+
     craft(item: ItemName, times: number) {
         return this.attempt(`craft ${item}`, () => {
             const recipe = data

@@ -470,3 +470,13 @@ test('a trade no villager around made is not planned again: the thing is got som
 test('an emerald is bought with what a villager pays for: the crop in the bags is traded, the villager in sight', () => {
     assert.deepEqual(steps(has(['emerald'], 2), state({ inventory: { wheat: 40 }, visible: { villager: 0 } })), ['trade wheat with a villager']);
 });
+
+test('a horse is tamed with a saddle made first, of leather and iron; a chest goes on a pack animal only when asked', () => {
+    const recent = knowledgeOf(createGameData('26.1'));
+    const from = state({ visible: { horse: 5, crafting_table: 1 }, stations: ['crafting_table'], inventory: { leather: 3, iron_ingot: 1 } });
+    assert.deepEqual(steps({ kind: 'tamed', key: 'tame', mob: 'horse', count: 1 }, from, recent), ['craft saddle x1', 'tame horse x1']);
+    // A chest for a pack animal only when asked, and only on one that carries.
+    const donkey = state({ visible: { donkey: 5 }, inventory: { saddle: 1, chest: 1 } });
+    assert.deepEqual(steps({ kind: 'tamed', key: 'tame', mob: 'donkey', count: 1, chest: true }, donkey, recent), ['tame donkey x1']);
+    assert.deepEqual(steps({ kind: 'tamed', key: 'tame', mob: 'llama', count: 1, chest: true }, state({ visible: { llama: 5 }, inventory: { chest: 1 } }), recent), ['tame llama x1']);
+});

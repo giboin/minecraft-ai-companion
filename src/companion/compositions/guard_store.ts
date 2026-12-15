@@ -1,3 +1,4 @@
+import { takeFromPack } from './ride.ts';
 import type { Entity } from 'prismarine-entity';
 import pathfinder from 'mineflayer-pathfinder';
 import * as skills from '../../agent/library/skills.js';
@@ -148,6 +149,11 @@ export async function store(bot: CompanionBot, item: ItemName, count: number, at
 export async function take(bot: CompanionBot, item: ItemName | null, count: number, at: Position, hooks?: ContainerHooks, told = false): Promise<FailureCode | undefined> {
     const dimension = dimensionOf(bot);
     const block = bot.blockAt(vec(at));
+    // No container there, but a pack: the bot's own donkey, which the plan counted on like a chest.
+    if ((!block || !CONTAINER_BLOCKS.includes(block.name)) && item !== null) {
+        const fromPack = await takeFromPack(bot, item, count, at);
+        if (fromPack !== null) return fromPack;
+    }
     if (!block || !CONTAINER_BLOCKS.includes(block.name)) {
         hooks?.gone(at, dimension);
         skills.log(bot, 'The chest I counted on is not there any more.');

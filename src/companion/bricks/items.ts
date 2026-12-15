@@ -1,5 +1,6 @@
 // Bricks 8 to 13: what a player does with what it carries.
 import { Vec3 } from 'vec3';
+import type { Entity } from 'prismarine-entity';
 import type { Item } from 'prismarine-item';
 import { kindOfStack } from '../potions.ts';
 import { goTo, LIGHT_FOOTED } from './move.ts';
@@ -91,8 +92,12 @@ export interface Move {
     readonly slot?: 'input' | 'fuel' | 'output';
 }
 
-/** Brick 11: move items between the bags and the container in a cell (chest, barrel, furnace). */
-export async function moveItems(bot: BrickBot, cell: Cell, moves: readonly Move[]): Promise<Done> {
+/**
+ * Brick 11: move items between the bags and the container in a cell (chest, barrel, furnace), or the pack on the back of a
+ * creature (a donkey with a chest).
+ */
+export async function moveItems(bot: BrickBot, cell: Cell | Entity, moves: readonly Move[]): Promise<Done> {
+    if ('id' in cell) return moveWithPack(bot, cell, moves);
     const block = bot.blockAt(new Vec3(cell.x, cell.y, cell.z));
     if (!block) return failed('no_target');
     if (bot.entity.position.distanceTo(block.position) > REACH + 1) return failed('out_of_reach');
@@ -141,6 +146,52 @@ export async function moveItems(bot: BrickBot, cell: Cell, moves: readonly Move[
         return failed('refused', err instanceof Error ? err.message : String(err));
     }
 }
+
+/**
+ * The pack of a creature is opened as a player does, with a click while sneaking (a click alone climbs on). Its window has the
+ * saddle's and the armor's slots first, which nothing else goes in: whole stacks are shift-clicked across, and the game puts
+ * them where they go.
+ */
+async function moveWithPack(bot: BrickBot, creature: Entity, moves: readonly Move[]): Promise<Done> {
+    if (!bot.entities[creature.id]) return failed('no_target');
+    if (bot.entity.position.distanceTo(creature.position) > REACH) return failed('out_of_reach');
+    bot.setControlState('sneak', true);
+    // mineflayer types the window of a creature as a villager's: a pack is a plain container.
+    type Pack = { items(): Item[]; containerItems(): Item[]; close(): void };
+    const open = bot.openEntity as unknown as (entity: Entity) => Promise<Pack>;
+    let pack: Pack | null = null;
+    try {
+        await sleep(150);
+        pack = await Promise.race([open(creature), sleep(PACK_OPENS_MS).then(() => null)]);
+    } catch (err) {
+        return failed('refused', err instanceof Error ? err.message : String(err));
+    } finally {
+        bot.setControlState('sneak', false);
+    }
+    if (!pack) return failed('refused', 'its pack did not open: it carries no chest, or is not tame');
+    try {
+        for (const move of moves) {
+            // The saddle and the armor are not cargo: out of the pack, only its own slots are looked at.
+            const side = move.way === 'in' ? pack.items() : pack.containerItems().filter(stack => stack.slot >= PACK_FIRST);
+            const stacks = side.filter(stack => kindOf(stack) === move.item);
+            if (stacks.length === 0) return failed('no_item', move.item);
+            let left = move.count;
+            for (const stack of stacks) {
+                if (left <= 0) break;
+                await bot.clickWindow(stack.slot, 0, 1);
+                left -= stack.count;
+            }
+        }
+        return done;
+    } catch (err) {
+        return failed('refused', err instanceof Error ? err.message : String(err));
+    } finally {
+        pack.close();
+    }
+}
+/** How long a pack takes to open, and its first slot past the saddle's and the armor's. */
+const PACK_OPENS_MS = 2000;
+const PACK_FIRST = 2;
 
 /** Brick 12: throw items on the ground in front of the bot. */
 export async function toss(bot: BrickBot, item: string, count: number): Promise<Done> {

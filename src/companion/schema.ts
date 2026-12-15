@@ -52,6 +52,8 @@ export const TASK_REQUESTS = [
     // "risky": the player, told of a risk the fight runs (a column to climb over a fall that kills), said to take it.
     Type.Object({ type: Type.Literal('kill'), mob: Type.String(), count: Count, as_is: Type.Boolean(), risky: Type.Boolean() }, strict),
     Type.Object({ type: Type.Literal('herd'), animal: Type.String(), count: Count, to: Type.String() }, strict),
+    // "chest": a chest put on its back as well, for one that carries (a donkey, a mule, a llama).
+    Type.Object({ type: Type.Literal('tame'), animal: Type.String(), count: Count, chest: Type.Boolean() }, strict),
     // "enchantments": those the player wants, the most wanted first ([] for none in particular). "level": the level of the offer
     // aimed at, gathered first. "spend": the most levels one enchanting may cost, 1 to 3. Null for the usual.
     Type.Object(

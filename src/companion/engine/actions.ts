@@ -19,6 +19,8 @@ export function actionKey(action: Action): string {
             return `smelt:${action.output}`;
         case 'slay':
             return `slay:${action.mob}`;
+        case 'tame':
+            return `tame:${action.mob}`;
         case 'give':
         case 'store':
         case 'take':
@@ -140,6 +142,8 @@ export function describeAction(action: Action, know: Knowledge): string {
             return `hunt ${action.item} x${action.count}`;
         case 'slay':
             return `kill ${action.mob.replaceAll('_', ' ')} x${action.count}`;
+        case 'tame':
+            return `tame ${action.mob.replaceAll('_', ' ')} x${action.count}`;
         case 'explore':
             return action.what.length > 0 ? `explore for ${action.what[0]}` : 'explore';
         case 'prospect':
@@ -221,6 +225,7 @@ export function subjectOf(action: Action, fallback: string | undefined, know: Kn
         case 'herd':
         case 'breed':
         case 'slay':
+        case 'tame':
             return action.mob;
         case 'fill':
             return 'end portal';
@@ -263,7 +268,7 @@ export function searchFor(
     know: Knowledge,
 ): { kinds: readonly string[]; what: 'blocks' | 'mobs'; level: number | null } {
     // What is to be killed is looked for as itself, and nothing else does instead.
-    if (action.op === 'slay') return { kinds: [action.mob], what: 'mobs', level: null };
+    if (action.op === 'slay' || action.op === 'tame') return { kinds: [action.mob], what: 'mobs', level: null };
     const usedOn = action.op === 'use' && action.at === null ? know.uses[action.use]?.on : undefined;
     const named =
         action.op === 'explore' || action.op === 'prospect'

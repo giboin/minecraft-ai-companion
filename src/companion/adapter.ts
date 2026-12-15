@@ -132,6 +132,15 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
             });
             return { ...outcome, killed };
         },
+        tame: async (mob, count, chest) => {
+            let tamed = 0;
+            const outcome = await act('tame', MINUTES.long, async () => {
+                const result = await gestures.tame(bot, mob, count, chest);
+                tamed = result.tamed;
+                return result.code;
+            });
+            return { ...outcome, tamed };
+        },
         tunnel: (searchFor, level) => act('tunnel', MINUTES.long, () => gestures.tunnel(bot, searchFor, level)),
         explore: (searchFor, kind) => act('explore', MINUTES.short, () => gestures.explore(bot, searchFor, kind)),
         build: cells => act('build', MINUTES.dig, () => gestures.build(bot, cells)),
@@ -196,6 +205,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
                 const tossed = await bricks.toss(bot, item, count);
                 if (!tossed.ok) skills.log(bot, `Could not drop ${item}: ${tossed.why} ${tossed.detail}`);
             }),
+        pack: keep => act('pack', MINUTES.short, () => gestures.loadPack(bot, keep)),
         cross: portal => act('cross', MINUTES.short, () => gestures.cross(bot, portal)),
         // The frames may lie at the far end of a stronghold, through its rock: a long walk.
         fillFrame: middle => act('fill', MINUTES.long, () => gestures.fillFrame(bot, middle)),
@@ -522,6 +532,8 @@ export function createWorldView(agent: AgentHandle): WorldView {
             return Object.values(bot.entities).filter(entity => entity !== bot.entity && isHostile(entity) && entity.position.distanceTo(here) <= range).length;
         },
         fireResistance: () => gestures.fireResistance(bot),
+        mounted: () => bricks.mountOf(bot) !== null,
+        packs: () => gestures.packsInSight(bot),
         coverNear: () => gestures.findCover(bot) !== null,
         threats(range) {
             const here = bot.entity.position;

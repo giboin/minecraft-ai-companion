@@ -156,6 +156,8 @@ export type Atom =
     | { readonly kind: 'explored'; readonly key: string; readonly hops: number }
     /** That many creatures of a kind killed, counted in the ledger under `key`: a kill leaves nothing in the bags to count. */
     | { readonly kind: 'slain'; readonly key: string; readonly mob: string; readonly count: number; readonly asIs?: boolean; readonly risky?: boolean }
+    /** That many creatures of a kind tamed and fitted out (a saddle, a chest when `chest`), counted in the ledger under `key`. */
+    | { readonly kind: 'tamed'; readonly key: string; readonly mob: string; readonly count: number; readonly chest?: true }
     /** At least `count` animals of a kind stand within `within` blocks of a spot: of any age, or only the grown or the young ones. */
     | { readonly kind: 'creatures'; readonly mob: string; readonly at: Pos; readonly within: number; readonly count: number; readonly of?: Age }
     /** Hold `count` enchanted items among `items` (an enchanted book for a book), enchanted as `wish` says when it is given. */
@@ -194,6 +196,8 @@ export type Action =
     | { readonly op: 'hunt'; readonly mob: string; readonly item: string; readonly count: number; readonly weapon: string | null }
     /** Kill `count` creatures of a kind, for the kill itself; `weapon` as for a hunt. Counted in the ledger under `key`. */
     | { readonly op: 'slay'; readonly key: string; readonly mob: string; readonly count: number; readonly weapon: string | null; readonly asIs?: boolean; readonly risky?: boolean }
+    /** Climb on wild creatures of a kind until they take to the bot, then saddle them (and put a chest on them when `chest`). */
+    | { readonly op: 'tame'; readonly key: string; readonly mob: string; readonly count: number; readonly chest?: true }
     /** `key` is set when the hop itself is what was asked for. */
     | { readonly op: 'explore'; readonly what: readonly string[]; readonly key: string | null }
     /** Dig for ore that is found around `level`. */
@@ -514,6 +518,7 @@ export function holds(c: Condition, s: State, know: Knowledge): boolean {
         case 'delivered':
         case 'explored':
         case 'slain':
+        case 'tamed':
             return (s.ledger[c.key] ?? 0) >= (c.kind === 'explored' ? c.hops : c.count);
         case 'creatures':
             return herdCount(s, c.mob, c.at, c.of) >= c.count;

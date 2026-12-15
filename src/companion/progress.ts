@@ -138,6 +138,8 @@ export function describeTask(task: Task): string {
             return `breed ${task.pairs} pair(s) of ${task.mob}`;
         case 'herd':
             return `lead ${task.count} ${task.mob} to ${task.place}`;
+        case 'tame':
+            return `tame ${task.count > 1 ? `${task.count} ` : 'a '}${task.mob}${task.chest ? ' and put a chest on it' : ''}`;
         case 'enchant':
             return `enchant ${task.count} ${task.item.replaceAll('_', ' ')}`;
         case 'combine':

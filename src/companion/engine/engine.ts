@@ -42,6 +42,8 @@ import { ENCHANTING, END_PORTAL, indexOf, knowledgeOf, shelvesFor } from './know
 import { type Action, AIR, all, type Atom, type Wish, atoms, type Condition, count, dist, enchantedHeld, has, held, holds, key, type Knowledge, neighbours, type Pos, type State, unmet } from './model.ts';
 import { ANVIL_ASKED, ENCHANT_ASKED, operatorOf, tradeAsked } from './operators.ts';
 import { FREE_SLOTS, spareJunk } from '../junk.ts';
+/** A pack that could not be loaded (none near, or full) is not tried again for this long. */
+const PACK_PAUSE_MS = 60_000;
 import { crossRays, STRONGHOLD_MARK, strongholdNear } from './stronghold.ts';
 import { actionKey, describeAction, keepCourse, STAYS_PUT, searchFor as lookingFor, stepInfo, subjectOf, waterFirst, withoutChurn } from './actions.ts';
 import { FRAME_RANGE, perceive } from './perception.ts';
@@ -69,7 +71,7 @@ export interface EngineDeps {
 /** Shortest pause between two gestures. The action manager kills the process on faster loops. */
 const STEP_PAUSE_MS = 500;
 /** What a plan does to get things: such a plan is worked out with what is in sight. */
-const FETCHES: ReadonlySet<string> = new Set(['explore', 'prospect', 'mine', 'hunt', 'slay', 'put', 'craft', 'smelt', 'collect']);
+const FETCHES: ReadonlySet<string> = new Set(['explore', 'prospect', 'mine', 'hunt', 'slay', 'tame', 'put', 'craft', 'smelt', 'collect']);
 const FAILURE_PAUSE_MS = 1500;
 /** Time left to a reflex of the body (drowning, fire) to take over after it interrupted a gesture. */
 const INTERRUPTION_PAUSE_MS = 1000;
@@ -477,7 +479,8 @@ export class Engine {
         const farmed = this.grinding ? threats.filter(threat => threat.distance <= GRIND_OWNS).map(threat => threat.kind) : [];
         const owned = [...(lair ? [kill, ...(menaceOf(kill).escort ?? [])] : []), ...farmed];
         const hunting = kill !== null && !lair && !this.hunting.includes(kill) ? [...this.hunting, kill] : this.hunting;
-        return { health: world.vitals().health, armor, weapon, ...(bow ? { bow } : {}), ...((worn.shield ?? 0) > 0 ? { shield: true } : {}), threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null, niche, ...(fireproof !== undefined ? { fireproof } : {}), ...(cover !== undefined ? { cover } : {}), ...(hunting.length > 0 ? { hunting } : {}), ...(owned.length > 0 ? { owned } : {}) };
+        const mounted = world.mounted?.() === true;
+        return { health: world.vitals().health, armor, weapon, ...(mounted ? { mounted } : {}), ...(bow ? { bow } : {}), ...((worn.shield ?? 0) > 0 ? { shield: true } : {}), threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null, niche, ...(fireproof !== undefined ? { fireproof } : {}), ...(cover !== undefined ? { cover } : {}), ...(hunting.length > 0 ? { hunting } : {}), ...(owned.length > 0 ? { owned } : {}) };
     }
     /** The creatures the hunt under way goes after. */
     private hunting: readonly string[] = [];
@@ -922,6 +925,7 @@ export class Engine {
         return 'acted';
     }
     private nextSpawnerLook = 0;
+    private nextPackTry = 0;
 
     /**
      * Bags nearly full: what is worth less than its room goes (junk.ts), past what is kept to build with. Full, a vein mined
@@ -936,7 +940,16 @@ export class Engine {
         const head = this.queue[0] as { readonly item?: unknown; readonly items?: unknown } | undefined;
         const asked = [head?.item, ...(Array.isArray(head?.items) ? head.items : [])].filter((item): item is string => typeof item === 'string');
         const extra = Object.entries(carried).find(([item, n]) => !this.wanted.has(item) && !asked.includes(item) && spareJunk(item, n) > 0);
-        if (!extra) return 'calm';
+        if (!extra) {
+            // No junk left to drop: what the work does not need goes into the pack of the bot's own donkey, when one is near.
+            if (!skills.pack || Date.now() < this.nextPackTry) return 'calm';
+            const pack = skills.pack.bind(skills);
+            const loaded = await this.gesture(run, () => pack([...this.wanted, ...asked]), true);
+            if (!loaded) return 'cancelled';
+            // None near, or nothing it would take: not asked again at every step.
+            if (loaded.code) this.nextPackTry = Date.now() + PACK_PAUSE_MS;
+            return loaded.code ? 'calm' : 'acted';
+        }
         const [item, n] = extra;
         console.log(`[bags] ${free} free slot(s): dropping ${spareJunk(item, n)} ${item}`);
         const discard = skills.discard.bind(skills);
@@ -1140,6 +1153,8 @@ export class Engine {
                 return this.pursue(has(task.items, task.count), run, { far: true });
             case 'kill':
                 return this.pursue({ kind: 'slain', key: this.entry(), mob: task.mob, count: task.count, ...(task.asIs ? { asIs: true } : {}), ...(task.risky ? { risky: true } : {}) }, run, { subject: task.mob.replaceAll('_', ' ') });
+            case 'tame':
+                return this.pursue({ kind: 'tamed', key: this.entry(), mob: task.mob, count: task.count, ...(task.chest ? { chest: true } : {}) }, run, { subject: task.mob });
             case 'breed':
                 return this.breed(task, run);
             case 'herd':
@@ -2088,6 +2103,11 @@ export class Engine {
                     this.hunting = [];
                 });
             }
+            case 'tame':
+                return skills.tame(action.mob, action.count, action.chest === true).then(outcome => {
+                    if ((outcome.tamed ?? 0) > 0) this.ledger[action.key] = (this.ledger[action.key] ?? 0) + (outcome.tamed ?? 0);
+                    return outcome;
+                });
             case 'slay': {
                 // What is gone after is no danger to run from while the bot is healthy: the fight is the task.
                 this.hunting = [action.mob];

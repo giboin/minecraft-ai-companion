@@ -50,6 +50,8 @@ export interface Situation {
      * stands back to heal (dragon.ts). A hole dug beside a perched dragon is a death.
      */
     readonly owned?: readonly string[];
+    /** On a creature it steers (a horse): it runs twice as fast as any monster, which is outrun unless it is already beside the bot. */
+    readonly mounted?: boolean;
 }
 
 export type Response =
@@ -123,12 +125,14 @@ export function respond(situation: Situation): Response {
     const outnumbered = prey.length > 1 && prey.reduce((sum, threat) => sum + menaceOfThreat(threat).weight, 0) > capacityOf(situation);
     const hunted = (kind: string) => situation.health >= HURT && !outnumbered && (situation.hunting ?? []).includes(kind);
     const owned = (kind: string) => (situation.owned ?? []).includes(kind);
-    const real = situation.threats.filter(threat => menaceOfThreat(threat).manner !== 'leave_alone' && !calm(threat.kind) && !hunted(threat.kind) && !owned(threat.kind));
+    // On horseback, in good health, a monster is ridden past: only one already beside the bot is its business.
+    const outrun = (threat: { readonly distance: number }) => situation.mounted === true && situation.health >= HURT && threat.distance > CLOSE;
+    const real = situation.threats.filter(threat => menaceOfThreat(threat).manner !== 'leave_alone' && !calm(threat.kind) && !hunted(threat.kind) && !owned(threat.kind) && !outrun(threat));
     const coming = real.filter(threat => threat.distance <= HORIZON);
     const around = real.filter(threat => threat.distance <= ALERT);
     // A mother by its young charges whoever comes near: walked away from before it does, as a player gives it a wide berth.
     // Once it has struck it is an enemy like any other, and the rules below take it on.
-    const mother = situation.threats.find(threat => threat.guarding && !threat.angry && threat.distance <= GUARDED);
+    const mother = situation.threats.find(threat => threat.guarding && !threat.angry && threat.distance <= GUARDED && !outrun(threat));
     if (mother) return { do: 'retreat', distance: GUARDED + 6, why: `a ${mother.kind} is ${Math.round(mother.distance)} blocks away with its young` };
     if (coming.length === 0) return { do: 'nothing' };
 

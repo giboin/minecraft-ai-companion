@@ -42,6 +42,11 @@ export async function useOnEntity(bot: BrickBot, item: string | null, entity: En
             const stack = bot.inventory.items().find(candidate => candidate.name === item);
             if (!stack) return failed('no_item', item);
             await bot.equip(stack, 'hand');
+        } else if (bot.heldItem) {
+            // Empty-handed is empty-handed: wheat in hand feeds a horse instead of climbing on it. An empty
+            // place of the hotbar is taken, when there is one; otherwise the click goes with what is held.
+            const empty = Array.from({ length: 9 }, (_, i) => i).find(i => !bot.inventory.slots[bot.inventory.hotbarStart + i]);
+            if (empty !== undefined) bot.setQuickBarSlot(empty);
         }
         await bot.lookAt(entity.position.offset(0, entity.height * 0.6, 0), true);
         if (item === null) await bot.activateEntity(entity);

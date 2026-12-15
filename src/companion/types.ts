@@ -186,6 +186,11 @@ type Work =
     /** Lead animals of a kind to a named place, food in hand, and leave them there. */
     | { readonly type: 'herd'; readonly mob: MobName; readonly count: number; readonly place: string }
     /**
+     * Tame creatures of a kind to ride or to carry (knowledge.ts, MOUNTS), and put on them what they are ridden with: a saddle,
+     * and a chest when `chest` (a pack animal). They are the bot's own from then on, ridden whenever a way is long.
+     */
+    | { readonly type: 'tame'; readonly mob: MobName; readonly count: number; readonly chest?: true }
+    /**
      * Enchant `count` items of a kind at an enchanting table. `goal`, set when the task starts and saved: how many enchanted
      * ones are to be held in the end (an enchanted book is held as such), so that a restart does not enchant one too many.
      */
@@ -440,6 +445,8 @@ export interface SkillOutcome {
     readonly code?: FailureCode;
     /** For a kill: how many died. */
     readonly killed?: number;
+    /** For a taming: how many took to the bot. */
+    readonly tamed?: number;
     /** For an enchanting or an anvil: the level asked for, when it was more than was held. For a trade: what one trade asked of what is paid. */
     readonly asked?: number;
     /** For an anvil: the work was done. */
@@ -491,6 +498,8 @@ export interface Skills {
     hunt(mobs: readonly MobName[], item: ItemName, count: number): Promise<SkillOutcome>;
     /** Kill up to `count` creatures of a kind in sight, for the kill itself; `killed` says how many died. */
     slay(mob: MobName, count: number, risky?: boolean): Promise<SkillOutcome>;
+    /** Tame up to `count` creatures of a kind in sight, saddle them, and put a chest on them when `chest`; `tamed` says how many. */
+    tame(mob: MobName, count: number, chest: boolean): Promise<SkillOutcome>;
     /** One exploration hop, stopping early when one of the blocks (or animals) comes in sight. */
     explore(searchFor: readonly string[], kind: 'blocks' | 'mobs'): Promise<SkillOutcome>;
     /** A stretch of staircase or gallery in search of ore found around `level`, stopping early when one of the blocks is close by. */
@@ -554,6 +563,11 @@ export interface Skills {
     wear(item: ItemName, slot: 'head' | 'torso' | 'legs' | 'feet' | 'off-hand'): Promise<SkillOutcome>;
     /** Drop `count` of an item on the ground and walk on without picking it back up: what is worth less than its room. */
     discard?(item: ItemName, count: number): Promise<SkillOutcome>;
+    /**
+     * Load what the bags hold and the work does not need (none of `keep`) into the pack of a creature of the bot's own close by
+     * (a donkey with a chest), as a player does when the bags fill far from home. `not_found` when there is none.
+     */
+    pack?(keep: readonly ItemName[]): Promise<SkillOutcome>;
     /** Walk into the portal at this position and wait for the other world to load. */
     cross(portal: Position): Promise<SkillOutcome>;
     /** Put an eye of ender in each frame of the End portal round this middle that has none, walking to each. */
@@ -674,6 +688,10 @@ export interface WorldView {
     /** Hostile mobs within this range. */
     /** Whether fire resistance is working, or a potion of it is carried. */
     fireResistance(): 'active' | 'carried' | 'none';
+    /** The bot sits on a creature it steers (a horse): what is not beside it yet is outrun. */
+    mounted?(): boolean;
+    /** The packs of the bot's own creatures in sight (a donkey with a chest), and what each holds: taken from like a chest. */
+    packs?(): readonly { readonly at: Position; readonly items: Readonly<Record<ItemName, number>> }[];
     /** Is there a cell near that is hidden from the shooters of fire in view? */
     coverNear(): boolean;
     threats(range: number): { readonly id: number; readonly kind: MobName; readonly position: Position; /** A neutral mob that has struck the bot lately. */ readonly angry?: boolean; /** A mother with its young by it, which charges whoever comes near (threats.ts, `guardsYoung`). */ readonly guarding?: boolean }[];

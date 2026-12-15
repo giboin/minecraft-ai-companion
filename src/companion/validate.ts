@@ -2,7 +2,7 @@ import { type Family, familyNamed, resolveItem } from './items.ts';
 import { dryRun } from './engine/dry_run.ts';
 import { cropNamed, cropOfBlock, CROPS, grownAs } from './crops.ts';
 import { LIVESTOCK, type Livestock, livestockNamed, PEN_REACH, several } from './livestock.ts';
-import { ENCHANTING, END_PORTAL, enchantmentsFor, knowledgeOf } from './engine/knowledge.ts';
+import { ENCHANTING, END_PORTAL, enchantmentsFor, knowledgeOf, MOUNTS } from './engine/knowledge.ts';
 import { type Obstacle, obstacleTo, scarceBehind } from './engine/obstacle.ts';
 import { all, type Atom, type Condition, has } from './engine/model.ts';
 import { foundIn } from './engine/operators.ts';
@@ -805,6 +805,27 @@ function resolveKill(request: Extract<PlainRequest, { type: 'kill' }>, context: 
     return `I see no way to kill the ${name} from here (stuck on ${stuck.kind === 'has' ? stuck.items[0] : stuck.kind}). Send no task: tell the player.`;
 }
 
+/** Tame creatures to ride or to carry: a kind of MOUNTS, a chest only on one that carries, the saddle within reach of the plan. */
+function resolveTame(request: Extract<PlainRequest, { type: 'tame' }>, context: ValidationContext): Task | string {
+    const { world, data } = context;
+    const wanted = request.animal.trim().toLowerCase().replace(/^(the|a|an)\s+/, '').replace(/[\s-]+/g, '_');
+    const mob = [wanted, wanted.replace(/s$/, ''), wanted.replace(/es$/, '')].find(word => MOUNTS[word] !== undefined);
+    const kinds = Object.keys(MOUNTS).join(', ');
+    if (!mob) return `"${request.animal}" is not a creature I tame to ride or to carry. I tame: ${kinds}.`;
+    if (request.count !== null && request.count < 1) return 'count for "tame" must be at least 1.';
+    const facts = MOUNTS[mob]!;
+    const carriers = Object.entries(MOUNTS).filter(([, kind]) => kind.chest).map(([name]) => name);
+    if (request.chest && !facts.chest) return `A ${mob} carries no chest: ${carriers.join(', ')} do. Send "chest": false, or tame one of those.`;
+    const count = request.count ?? 1;
+    const chest = request.chest && facts.chest;
+    const { result } = dryRun({ kind: 'tamed', key: 'tame', mob, count, ...(chest ? { chest: true as const } : {}) }, world, data, false, context.containers, context.places, context.seed);
+    if (result.ok) return { type: 'tame', mob, count, ...(chest ? { chest: true as const } : {}) };
+    const stuck = result.stuck;
+    if (stuck.kind === 'has') return `A ${mob} is ridden with ${stuck.items[0]?.replaceAll('_', ' ')}, and I have none nor a way to make one. ${unobtainable(stuck.items[0] ?? 'saddle', stuck.items[0] ?? 'saddle', context)}`;
+    if (stuck.kind === 'sees') return `I see no ${mob} around, and it is not something I find by walking about. Send no task: tell the player.`;
+    return `I see no way to tame a ${mob} from here (stuck on ${stuck.kind}). Send no task: tell the player.`;
+}
+
 export function resolveTask(request: PlainRequest, context: ValidationContext): Task | string {
     const { data, world, player } = context;
     switch (request.type) {
@@ -1026,6 +1047,8 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             return resolveEnchant(request, context);
         case 'combine':
             return resolveCombine(request, context);
+        case 'tame':
+            return resolveTame(request, context);
         case 'herd': {
             const animal = livestockNamed(request.animal);
             if (!animal) return `"${request.animal}" is not an animal I know how to lead. I lead: ${LIVESTOCK.map(kept => kept.mob).join(', ')}.`;

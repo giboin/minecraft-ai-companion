@@ -57,6 +57,8 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
         // What a fight is made with, and what goes with the bot into a lair (threats.ts): the gravel and the chickens of its arrows.
         else if (atom.kind === 'slain') start.push(...Object.keys(know.weapons), ...(atom.asIs ? [] : (menaceOf(atom.mob).provisions ?? []).flatMap(({ items }) => (items === 'food' ? [] : items))));
         else if (atom.kind === 'delivered') start.push(atom.item);
+        // What a tamed creature is fitted out with.
+        else if (atom.kind === 'tamed') start.push('saddle', ...(atom.chest ? ['chest'] : []));
         else if (atom.kind === 'block') {
             start.push(...atom.blocks.filter(block => block !== AIR));
             digs ||= atom.blocks.includes(AIR);
@@ -72,7 +74,7 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
         else if (atom.kind === 'combined') start.push(atom.item, atom.with, 'anvil', ...Object.values(know.experience).map(worth => worth.item));
     }
     // The animals themselves, to lead or to breed.
-    const herded = conditions.flatMap(atoms).flatMap(atom => (atom.kind === 'creatures' || atom.kind === 'slain' ? [atom.mob] : []));
+    const herded = conditions.flatMap(atoms).flatMap(atom => (atom.kind === 'creatures' || atom.kind === 'slain' || atom.kind === 'tamed' ? [atom.mob] : []));
     // What digging rock asks for.
     if (digs) start.push(...sturdyTools(index.tools.get('stone') ?? []));
 
@@ -319,6 +321,13 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         if (all.some(atom => atom.kind === 'delivered' && atom.to === 'chest')) {
             // The nearest known ones: an ender chest too, which holds the same wherever it stands.
             depots.push(...[...known].sort((a, b) => dist(a.at, at) - dist(b.at, at)).slice(0, DEPOTS).map(record => record.at));
+        }
+    }
+    // The packs of the bot's own donkeys in sight: what it loaded into them is taken back out like out of a chest of its own.
+    if (all.some(atom => atom.kind === 'has')) {
+        for (const pack of world.packs?.() ?? []) {
+            const items = Object.fromEntries(kinds.items.filter(item => (pack.items[item] ?? 0) > 0).map(item => [item, pack.items[item]!]));
+            if (Object.keys(items).length > 0) stocks.push({ at: pack.at, items });
         }
     }
 

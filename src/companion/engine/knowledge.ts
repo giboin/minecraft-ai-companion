@@ -186,6 +186,19 @@ const cache = new WeakMap<GameData, Knowledge>();
 const TOPPLED: Readonly<Record<string, string>> = { dragon_egg: 'torch' };
 
 /**
+ * The creatures a player tames to ride or to carry for them. `tamed`: it takes to a rider who climbs back on each time it
+ * throws them off (a camel lets anyone on). `saddle`: saddled, its rider steers it. `chest`: a chest put on its back carries
+ * what the rider's bags cannot (a llama is not steered, only led).
+ */
+export const MOUNTS: Readonly<Record<string, { readonly tamed: boolean; readonly saddle: boolean; readonly chest: boolean }>> = {
+    horse: { tamed: true, saddle: true, chest: false },
+    donkey: { tamed: true, saddle: true, chest: true },
+    mule: { tamed: true, saddle: true, chest: true },
+    llama: { tamed: true, saddle: false, chest: true },
+    camel: { tamed: false, saddle: true, chest: false },
+};
+
+/**
  * Blocks the world only holds where someone put them, to keep: no source of what drops of them. The bookshelves round an
  * enchanting table were broken for their books (three each) to make the fifteen shelves the table wanted, beside them.
  */

@@ -295,3 +295,12 @@ test('a polar bear by its cub is walked away from before it charges, and fought 
     assert.equal(decide({ threats: [{ ...mother, distance: 4, angry: true }] }).do, 'fight');
     assert.equal(decide({ weapon: 1, threats: [{ ...mother, distance: 4, angry: true }] }).do, 'shelter');
 });
+
+test('on horseback a monster is ridden past, unless it is already beside the bot or the bot is hurt', () => {
+    // Bare-handed, three monsters at ten blocks make a bot on foot dig in; on a horse it rides on.
+    const three = [at('zombie', 10), at('skeleton', 12), at('spider', 9)];
+    assert.equal(decide({ weapon: 1, threats: three }).do, 'shelter');
+    assert.deepEqual(decide({ weapon: 1, threats: three, mounted: true }), { do: 'nothing' });
+    assert.equal(decide({ weapon: 1, threats: [at('zombie', 3)], mounted: true }).do, 'shelter');
+    assert.equal(decide({ weapon: 1, health: 5, threats: three, mounted: true }).do, 'shelter');
+});

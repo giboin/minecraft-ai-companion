@@ -7,7 +7,7 @@ import { scarceKind, whyBeyond } from '../scarce.ts';
 import { menaceOf } from '../threats.ts';
 import { BOTTLES_PER_BREW, BREWING_FUEL, BREWING_STAND } from '../potions.ts';
 import { own } from '../types.ts';
-import { ENCHANTING, END_ARRIVAL, END_PORTAL, FISHING_ROD, indexOf, shelvesFor, soldBearing, sturdyTools, topOffer } from './knowledge.ts';
+import { ENCHANTING, MOUNTS, END_ARRIVAL, END_PORTAL, FISHING_ROD, indexOf, shelvesFor, soldBearing, sturdyTools, topOffer } from './knowledge.ts';
 import {
     type Action,
     AIR,
@@ -358,6 +358,29 @@ export function provisionsOf(mob: string, know: Knowledge, s?: State): Condition
         return s && held(s, kinds) * 2 >= n ? [] : [has(kinds, n)];
     });
 }
+
+/**
+ * Creatures tamed (knowledge.ts, MOUNTS), counted in the ledger: climbed on where one is seen, then fitted out with what it is
+ * ridden with. The saddle is made first, so that the creature is ridden as soon as it is tame; a chest only when asked.
+ */
+const tame: Operator<Of<'tame'>> = {
+    propose(need, s) {
+        if (need.kind !== 'tamed' || !MOUNTS[need.mob]) return [];
+        return [{ op: 'tame' as const, key: need.key, mob: need.mob, count: need.count - (s.ledger[need.key] ?? 0), ...(need.chest ? { chest: true as const } : {}) }];
+    },
+    needs(action) {
+        const facts = MOUNTS[action.mob]!;
+        const requires: Condition[] = [];
+        if (facts.saddle) requires.push(has(['saddle'], action.count));
+        if (action.chest && facts.chest) requires.push(has(['chest'], action.count));
+        requires.push({ kind: 'sees', what: [action.mob] });
+        return { requires, consumes: { ...(facts.saddle ? { saddle: action.count } : {}), ...(action.chest && facts.chest ? { chest: action.count } : {}) } };
+    },
+    cost: action => 2 + action.count * 2,
+    apply(action, s) {
+        bump(s, action.key, action.count);
+    },
+};
 
 /** From this weight on (threats.ts), a creature is a boss: it is fought with a blade that hits for this much at least (iron). */
 const BOSS_WEIGHT = 10;
@@ -1434,6 +1457,7 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     smelt,
     hunt,
     slay,
+    tame,
     explore,
     prospect,
     place,

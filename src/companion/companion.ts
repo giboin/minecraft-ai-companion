@@ -914,6 +914,10 @@ export class Companion {
                 // !combine <item> [with] [enchantment…]: with an enchanted book, its material, another of it, or the grindstone
                 tasks.push({ type: 'combine', item: first, with: args[1] ?? null, enchantments: args.slice(2) });
                 break;
+            case 'tame':
+                // !tame <animal> [count] [chest]
+                tasks.push({ type: 'tame', animal: first, count, chest: args.includes('chest') });
+                break;
             case 'herd':
                 // !herd <animal> <count> <place>
                 tasks.push({ type: 'herd', animal: first, count, to: args[2] ?? '' });

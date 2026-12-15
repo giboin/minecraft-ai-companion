@@ -64,7 +64,7 @@ index 5ae5552..af28eef 100644
      return block.digTime(
        type,
 diff --git a/node_modules/mineflayer/lib/plugins/entities.js b/node_modules/mineflayer/lib/plugins/entities.js
-index 9fcb6f9..db791b4 100644
+index 9fcb6f9..a6a9f2b 100644
 --- a/node_modules/mineflayer/lib/plugins/entities.js
 +++ b/node_modules/mineflayer/lib/plugins/entities.js
 @@ -494,8 +494,9 @@ function inject (bot) {
@@ -79,6 +79,22 @@ index 9fcb6f9..db791b4 100644
          bot.oxygenLevel = Math.round(metas.air_supply / 15)
          bot.emit('breath')
        }
+@@ -799,6 +800,15 @@ function inject (bot) {
+         bot.vehicle = bot.entities[entityId]
+         bot.emit('mount')
+       }
++    } else if (bot.vehicle && bot.vehicle === vehicle) {
++      // The vehicle the bot sat in no longer names it among its passengers: it got off (the game
++      // sends no other word of it), and its place in the vehicle's list goes with it.
++      const originalVehicle = bot.vehicle
++      const index = originalVehicle.passengers.indexOf(bot.entity)
++      if (index >= 0) originalVehicle.passengers.splice(index, 1)
++      bot.entity.vehicle = null
++      bot.vehicle = null
++      bot.emit('dismount', originalVehicle)
+     }
+   })
+ 
 diff --git a/node_modules/mineflayer/lib/plugins/game.js b/node_modules/mineflayer/lib/plugins/game.js
 index d3291b0..7ff36e6 100644
 --- a/node_modules/mineflayer/lib/plugins/game.js
@@ -97,10 +113,50 @@ index d3291b0..7ff36e6 100644
      if ((packet.reason === 3) || (packet.reason === 'change_game_mode')) {
        bot.game.gameMode = parseGameMode(packet.gameMode)
 diff --git a/node_modules/mineflayer/lib/plugins/inventory.js b/node_modules/mineflayer/lib/plugins/inventory.js
-index bab0eef..ea6ff2e 100644
+index bab0eef..c239431 100644
 --- a/node_modules/mineflayer/lib/plugins/inventory.js
 +++ b/node_modules/mineflayer/lib/plugins/inventory.js
-@@ -773,6 +773,14 @@ function inject (bot, { hideErrors }) {
+@@ -246,24 +246,23 @@ function inject (bot, { hideErrors }) {
+   }
+ 
+   async function activateEntity (entity) {
+-    // TODO: tell the server that we are not sneaking while doing this
+     await bot.lookAt(entity.position.offset(0, 1, 0), false)
+     bot._client.write('use_entity', {
+       target: entity.id,
+       mouse: 0, // interact with entity
+-      sneaking: false,
++      // The server takes the sneak key from this packet: sneaking, a click on a tamed horse opens its pack instead of mounting it.
++      sneaking: bot.getControlState('sneak'),
+       hand: 0, // interact with the main hand
+       location: new Vec3(0, 0, 0)
+     })
+   }
+ 
+   async function activateEntityAt (entity, position) {
+-    // TODO: tell the server that we are not sneaking while doing this
+     await bot.lookAt(position, false)
+     bot._client.write('use_entity', {
+       target: entity.id,
+       mouse: 2, // interact with entity at
+-      sneaking: false,
++      sneaking: bot.getControlState('sneak'),
+       hand: 0, // interact with the main hand
+       x: position.x - entity.position.x,
+       y: position.y - entity.position.y,
+@@ -744,8 +743,10 @@ function inject (bot, { hideErrors }) {
+   })
+   bot._client.on('open_horse_window', (packet) => {
+     // open window
++    // The game sends the columns of the pack (three slots each), not a count of slots: the saddle's and the
++    // body armor's come first, then the pack, then the player's bags.
+     bot.currentWindow = windows.createWindow(packet.windowId,
+-      'HorseWindow', 'Horse', packet.nbSlots)
++      'HorseWindow', 'Horse', 2 + 3 * packet.nbSlots)
+     prepareWindow(bot.currentWindow)
+   })
+   bot._client.on('close_window', (packet) => {
+@@ -773,6 +774,14 @@ function inject (bot, { hideErrors }) {
    bot._client.on('respawn', () => {
      windowItems = null
      lastClosedWindow = null
