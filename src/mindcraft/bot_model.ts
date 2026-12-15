@@ -24,7 +24,8 @@ type ServiceSource = { api: string; name: string; key: string; hint: string };
 export type ModelProfile = { api: string; model: string; url?: string; params?: Record<string, unknown> };
 
 /**
- * What a client may offer: the models MODELS.md compares (smarter and slower than andy-4.2, the machine they need),
+ * What a client may offer: the models MODELS.md compares (smarter and slower than andy-4.2, the machine they need,
+ * the address of the GGUF file a client downloads and its size),
  * the servers a player often runs, and the services the bot has a model class for. Keep the models in step with MODELS.md.
  */
 export const modelSources: { guide: string; models: object[]; servers: ServerSource[]; services: ServiceSource[] } = JSON.parse(

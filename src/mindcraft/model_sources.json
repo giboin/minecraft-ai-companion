@@ -4,18 +4,27 @@
         {
             "name": "andy-4.2",
             "recommended": true,
-            "memory_gb": 16
+            "memory_gb": 16,
+            "label": "Andy 4.2",
+            "url": "https://huggingface.co/Mindcraft-CE/Andy-4.2-GGUF/resolve/main/andy-4.2.q4_k_m.gguf",
+            "bytes": 5627044160
         },
         {
             "name": "gemma-4-12b-it-qat",
             "smarter": true,
             "slower": true,
-            "memory_gb": 16
+            "memory_gb": 16,
+            "label": "Gemma 4 12B",
+            "url": "https://huggingface.co/lmstudio-community/gemma-4-12B-it-QAT-GGUF/resolve/main/gemma-4-12B-it-QAT-Q4_0.gguf",
+            "bytes": 6975879008
         },
         {
             "name": "qwen3.6-35b-a3b",
             "smarter": true,
-            "memory_gb": 32
+            "memory_gb": 32,
+            "label": "Qwen 3.6 35B",
+            "url": "https://huggingface.co/lmstudio-community/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-Q4_K_M.gguf",
+            "bytes": 21166757728
         }
     ],
     "servers": [
