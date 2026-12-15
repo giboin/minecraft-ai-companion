@@ -6,7 +6,7 @@ import { Decider } from '../companion/decider.ts';
 import { Companion } from '../companion/companion.ts';
 import { createGameData } from '../companion/game_data.ts';
 import { DEFAULT_LIBRARY, loadLibrary } from '../companion/patterns/library.ts';
-import { type CompanionBot, keepMounts } from '../companion/compositions.ts';
+import { type CompanionBot, keepMounts, keepSightings } from '../companion/compositions.ts';
 import { Memory } from '../companion/memory.ts';
 import { createRanker, type Ranker } from '../companion/embeddings.ts';
 import { createWiki } from '../companion/wiki.ts';
@@ -204,6 +204,8 @@ export class Agent {
         keepOwnBlocks(this.bot as unknown as BrickBot, { load: () => memory.ownBlocks(), save: keys => memory.saveOwnBlocks(keys) });
         // So do the creatures it tamed: its own horse is the one it rides.
         keepMounts(this.bot as unknown as CompanionBot, { load: () => memory.mounts(), save: records => memory.saveMounts(records) });
+        // What it has seen of the world (the blocks worth coming back to, the ground a search went over) is not seen again after a restart.
+        keepSightings(this.bot as unknown as CompanionBot, `./bots/${this.name}/seen.json`);
         return new Companion({
             name: this.name,
             data,

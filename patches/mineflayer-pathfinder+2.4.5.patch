@@ -1,5 +1,5 @@
 diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflayer-pathfinder/index.js
-index b38bd30..d5f37a7 100644
+index b38bd30..c803284 100644
 --- a/node_modules/mineflayer-pathfinder/index.js
 +++ b/node_modules/mineflayer-pathfinder/index.js
 @@ -14,6 +14,7 @@ const interactableBlocks = require('./lib/interactable.json')
@@ -10,7 +10,7 @@ index b38bd30..d5f37a7 100644
    const ladderId = bot.registry.blocksByName.ladder.id
    const vineId = bot.registry.blocksByName.vine.id
    let stateMovements = new Movements(bot)
-@@ -26,8 +27,41 @@ function inject (bot) {
+@@ -26,8 +27,58 @@ function inject (bot) {
    let digging = false
    let placing = false
    let placingBlock = null
@@ -27,6 +27,23 @@ index b38bd30..d5f37a7 100644
 +  // which none was found: none is looked for again before the next one is reached.
 +  let striding = null
 +  let strideMissed = null
++  // Baritone's planning ahead (PathingBehavior): the status of the path walked ('timeout' is a stretch of a long way, the best
++  // found in the time given), and the search of the next stretch from its end, begun before the bot gets there. Thinking it out
++  // on arrival stopped the bot at the end of every stretch, and the new search, from wherever it stood, could turn it back.
++  let pathStatus = null
++  let ahead = null
++  const AHEAD_NODES = 30 // about seven seconds of walking left, Baritone's 150 ticks
++  const AHEAD_MS = 10 // what a tick gives the search ahead, beside the walk
++  // The cells of the ways found for this goal, favoured by the searches after (astar.js): Baritone's Favoring.
++  const favored = new Set()
++  const FAVORED_MAX = 4000
++  let favoredGoal = null
++  // A goal that moves (an entity followed) is no fixed place: nothing is kept for it.
++  const goalKey = (goal) => goal && typeof goal.x === 'number' ? `${goal.constructor.name}:${goal.x},${goal.y},${goal.z}` : null
++  const favor = (nodes) => {
++    if (favored.size > FAVORED_MAX) favored.clear()
++    for (const node of nodes) favored.add(node.hash)
++  }
 +  const MEND_SPAN = 20 // nodes searched again past the one a change of the world cut off (Azalea's patching)
 +  const MEND_MS = 50 // time given to that search before the whole way is thought out again
 +  const CHECK_MS = 10 // time the check of a path after a change of the world may take
@@ -52,18 +69,37 @@ index b38bd30..d5f37a7 100644
    let stopPathing = false
    const physics = new Physics(bot)
    const lockPlaceBlock = new Lock()
-@@ -61,6 +95,10 @@ function inject (bot) {
+@@ -38,6 +89,7 @@ function inject (bot) {
+ 
+   bot.pathfinder.thinkTimeout = 5000 // ms
+   bot.pathfinder.tickTimeout = 40 // ms, amount of thinking per tick (max 50 ms)
++  bot.pathfinder.planAhead = true // the next stretch of a long way searched while this one is walked
+   bot.pathfinder.searchRadius = -1 // in blocks, limits of the search area, -1: don't limit the search
+   bot.pathfinder.enablePathShortcut = false // disabled by default as it can cause bugs in specific configurations
+   bot.pathfinder.LOSWhenPlacingBlocks = true
+@@ -61,7 +113,11 @@ function inject (bot) {
    }
  
    bot.pathfinder.getPathTo = (movements, goal, timeout) => {
+-    const generator = bot.pathfinder.getPathFromTo(movements, bot.entity.position, goal, { timeout })
 +    // Update lava avoidance based on current bot state
 +    if (movements.updateLavaAvoidance) {
 +      movements.updateLavaAvoidance()
 +    }
-     const generator = bot.pathfinder.getPathFromTo(movements, bot.entity.position, goal, { timeout })
++    const generator = bot.pathfinder.getPathFromTo(movements, bot.entity.position, goal, { timeout, favored: favored.size > 0 && favoredGoal !== null && goalKey(goal) === favoredGoal ? favored : null })
      const { value: { result, astarContext: context } } = generator.next()
      astarContext = context
-@@ -121,8 +159,14 @@ function inject (bot) {
+     return result
+@@ -90,7 +146,7 @@ function inject (bot) {
+       }
+       movements.updateCollisionIndex()
+     }
+-    const astarContext = new AStar(start, movements, goal, timeout, tickTimeout, searchRadius)
++    const astarContext = new AStar(start, movements, goal, timeout, tickTimeout, searchRadius, options.favored ?? null)
+     let result = astarContext.compute()
+     if (optimizePath) result.path = postProcessPath(result.path)
+     yield { result, astarContext }
+@@ -121,8 +177,15 @@ function inject (bot) {
    }
  
    function resetPath (reason, clearStates = true) {
@@ -75,10 +111,23 @@ index b38bd30..d5f37a7 100644
 +    obstructionToCheck = false
 +    striding = null
 +    strideMissed = null
++    ahead = null
      if (digging) {
        bot.on('diggingAborted', detectDiggingStopped)
        bot.on('diggingCompleted', detectDiggingStopped)
-@@ -169,7 +213,21 @@ function inject (bot) {
+@@ -141,6 +204,11 @@ function inject (bot) {
+ 
+   bot.pathfinder.setGoal = (goal, dynamic = false) => {
+     stateGoal = goal
++    // A walk is often given again in legs to the same place: the way found for the last leg is still the one to keep to.
++    if (goalKey(goal) !== favoredGoal) {
++      favored.clear()
++      favoredGoal = goalKey(goal)
++    }
+     dynamicGoal = dynamic
+     bot.emit('goal_updated', goal, dynamic)
+     resetPath('goal_updated')
+@@ -169,7 +237,21 @@ function inject (bot) {
      for (let i = 0; i < path.length; i++) {
        const curPoint = path[i]
        if (curPoint.toBreak.length > 0 || curPoint.toPlace.length > 0) break
@@ -100,7 +149,7 @@ index b38bd30..d5f37a7 100644
        if (b && (b.type === waterType || ((b.type === ladderId || b.type === vineId) && i + 1 < path.length && path[i + 1].y < curPoint.y))) {
          curPoint.x = Math.floor(curPoint.x) + 0.5
          curPoint.y = Math.floor(curPoint.y)
-@@ -389,6 +447,7 @@ function inject (bot) {
+@@ -389,6 +471,7 @@ function inject (bot) {
  
    function stop () {
      stopPathing = false
@@ -108,7 +157,7 @@ index b38bd30..d5f37a7 100644
      stateGoal = null
      path = []
      bot.emit('path_stop')
-@@ -397,8 +456,13 @@ function inject (bot) {
+@@ -397,8 +480,13 @@ function inject (bot) {
  
    bot.on('blockUpdate', (oldBlock, newBlock) => {
      if (!oldBlock || !newBlock) return
@@ -123,7 +172,7 @@ index b38bd30..d5f37a7 100644
      }
    })
  
-@@ -416,6 +480,83 @@ function inject (bot) {
+@@ -416,6 +504,90 @@ function inject (bot) {
      }
    })
  
@@ -141,6 +190,13 @@ index b38bd30..d5f37a7 100644
 +  function asMove (node) {
 +    const [x, y, z] = node.hash.split(',').map(Number)
 +    return new Move(x, y, z, node.remainingBlocks ?? 0, 0)
++  }
++
++  // A first step searched from the end of a stretch before the bot stood there, checked now that it does: the rules that go
++  // by where the body is (the block under the feet is not dug) did not hold for it then.
++  function stillTaken (first) {
++    const { hash, cost } = first
++    return stateMovements.getNeighbors(asMove(lastNode)).some(move => move.hash === hash && move.cost <= cost + 1e-6)
 +  }
 +
 +  // The first node of the path that can no longer be reached from the one before it as cheaply as
@@ -207,7 +263,7 @@ index b38bd30..d5f37a7 100644
    function monitorMovement () {
      // Test freemotion
      if (stateMovements && stateMovements.allowFreeMotion && stateGoal && stateGoal.entity) {
-@@ -439,18 +580,37 @@ function inject (bot) {
+@@ -439,18 +611,48 @@ function inject (bot) {
        }
      }
  
@@ -222,10 +278,21 @@ index b38bd30..d5f37a7 100644
        pathFromPlayer(results.path)
        bot.emit('path_update', results)
        path = results.path
++      pathStatus = results.status
++      favor(path)
 +      lastNode = standingMove()
        astartTimedout = results.status === 'partial'
      }
  
++    // The next stretch of a long way, thought out from the end of this one while the bot walks it.
++    if (bot.pathfinder.planAhead && stateGoal && stateMovements && pathStatus === 'timeout' && !astartTimedout && path.length > 0 && path.length <= AHEAD_NODES) {
++      const end = path[path.length - 1]
++      if (!ahead || ahead.from !== end.hash) {
++        ahead = { from: end.hash, context: new AStar(asMove(end), stateMovements, stateGoal, bot.pathfinder.thinkTimeout, AHEAD_MS, bot.pathfinder.searchRadius, favoredGoal !== null ? favored : null), result: null }
++      }
++      if (!ahead.result || ahead.result.status === 'partial') ahead.result = ahead.context.compute()
++    }
++
      if (bot.pathfinder.LOSWhenPlacingBlocks && returningPos) {
 -      if (!moveToBlock(returningPos)) return
 -      returningPos = null
@@ -247,7 +314,7 @@ index b38bd30..d5f37a7 100644
      }
  
      if (path.length === 0) {
-@@ -463,6 +623,7 @@ function inject (bot) {
+@@ -463,9 +665,12 @@ function inject (bot) {
              fullStop()
            }
          } else if (!pathUpdated) {
@@ -255,7 +322,12 @@ index b38bd30..d5f37a7 100644
            const results = bot.pathfinder.getPathTo(stateMovements, stateGoal)
            bot.emit('path_update', results)
            path = results.path
-@@ -524,6 +685,9 @@ function inject (bot) {
++          pathStatus = results.status
++          favor(path)
+           astartTimedout = results.status === 'partial'
+           pathUpdated = true
+         }
+@@ -524,6 +729,9 @@ function inject (bot) {
          bot.activateBlock(bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))).then(() => {
            lockUseBlock.release()
            placingBlock = nextPoint.toPlace.shift()
@@ -265,7 +337,7 @@ index b38bd30..d5f37a7 100644
          }, err => {
            console.error(err)
            lockUseBlock.release()
-@@ -545,11 +709,15 @@ function inject (bot) {
+@@ -545,11 +753,15 @@ function inject (bot) {
        }
        if (canPlace) {
          if (!lockEquipItem.tryAcquire()) return
@@ -281,7 +353,7 @@ index b38bd30..d5f37a7 100644
              if (interactableBlocks.includes(refBlock.name)) {
                bot.setControlState('sneak', true)
              }
-@@ -557,18 +725,28 @@ function inject (bot) {
+@@ -557,18 +769,28 @@ function inject (bot) {
                .then(function () {
                  // Dont release Sneak if the block placement was not successful
                  bot.setControlState('sneak', false)
@@ -312,7 +384,7 @@ index b38bd30..d5f37a7 100644
        }
        return
      }
-@@ -576,20 +754,41 @@ function inject (bot) {
+@@ -576,20 +798,55 @@ function inject (bot) {
      let dx = nextPoint.x - p.x
      const dy = nextPoint.y - p.y
      let dz = nextPoint.z - p.z
@@ -350,13 +422,27 @@ index b38bd30..d5f37a7 100644
          if (!dynamicGoal && stateGoal && (stateGoal.isEnd(p.floored()) || stateGoal.isEnd(p.floored().offset(0, 1, 0)))) {
            bot.emit('goal_reached', stateGoal)
            stateGoal = null
++        } else if (ahead && ahead.result && ahead.from === lastNode.hash && ahead.result.path.length > 0 && stillTaken(ahead.result.path[0])) {
++          // The next stretch was thought out on the way: it is walked on without a stop. Still being searched, the best of it
++          // so far is walked, and the search goes on as for any long way.
++          const results = ahead.result
++          ahead = null
++          results.path = postProcessPath(results.path)
++          bot.emit('path_update', results)
++          path = results.path
++          pathStatus = results.status
++          favor(path)
++          astarContext = results.context
++          astartTimedout = results.status === 'partial'
++          pathUpdated = true
++          return
 +        } else {
 +          // The end of a stretch thought out in part (a long way): the rest is thought out from here.
 +          pathUpdated = false
          }
          fullStop()
          return
-@@ -609,8 +808,67 @@ function inject (bot) {
+@@ -609,8 +866,67 @@ function inject (bot) {
      bot.setControlState('jump', false)
  
      if (bot.entity.isInWater) {
@@ -424,7 +510,7 @@ index b38bd30..d5f37a7 100644
      } else if (stateMovements.allowSprinting && physics.canStraightLine(path, true)) {
        bot.setControlState('jump', false)
        bot.setControlState('sprint', true)
-@@ -628,8 +886,8 @@ function inject (bot) {
+@@ -628,8 +944,8 @@ function inject (bot) {
        bot.setControlState('sprint', false)
      }
  
@@ -435,6 +521,36 @@ index b38bd30..d5f37a7 100644
        // should never take this long to go to the next node
        resetPath('stuck')
      }
+diff --git a/node_modules/mineflayer-pathfinder/lib/astar.js b/node_modules/mineflayer-pathfinder/lib/astar.js
+index e7a82cb..07dac1b 100644
+--- a/node_modules/mineflayer-pathfinder/lib/astar.js
++++ b/node_modules/mineflayer-pathfinder/lib/astar.js
+@@ -30,9 +30,15 @@ function reconstructPath (node) {
+   return path.reverse()
+ }
+ 
++/** What a step on a favoured cell costs, against any other: Baritone's backtrackCostFavoringCoefficient. */
++const FAVOR = 0.5
++
+ class AStar {
+-  constructor (start, movements, goal, timeout, tickTimeout = 40, searchRadius = -1) {
++  constructor (start, movements, goal, timeout, tickTimeout = 40, searchRadius = -1, favored = null) {
+     this.startTime = performance.now()
++    // The cells of the way being walked, made cheaper (Baritone's Favoring): a search thought out again
++    // keeps to it unless another way is clearly better, and two plans do not undo each other.
++    this.favored = favored
+ 
+     this.movements = movements
+     this.goal = goal
+@@ -87,7 +93,7 @@ class AStar {
+         if (this.closedDataSet.has(neighborData.hash)) {
+           continue // skip closed neighbors
+         }
+-        const gFromThisNode = node.g + neighborData.cost
++        const gFromThisNode = node.g + (this.favored !== null && this.favored.has(neighborData.hash) ? neighborData.cost * FAVOR : neighborData.cost)
+         let neighborNode = this.openDataMap.get(neighborData.hash)
+         let update = false
+ 
 diff --git a/node_modules/mineflayer-pathfinder/lib/goto.js b/node_modules/mineflayer-pathfinder/lib/goto.js
 index 0b8b9de..7a71845 100644
 --- a/node_modules/mineflayer-pathfinder/lib/goto.js

@@ -35,16 +35,16 @@ which prints the world's name and version. No `java` line: the world is not open
 ## Every try starts from a clean slate
 
 Before **each** try, not only the first one: the bot stopped, delete `bots/<name>/memory.json`
-and `bots/<name>/companion.json` (`andy` by default). Otherwise the LLM summary, the facts, the
+`bots/<name>/companion.json` and `bots/<name>/seen.json` (`andy` by default). Otherwise the LLM summary, the facts, the
 journal of past tasks and a persisted queue from the previous try leak into this one, and the bot
-resumes old work or answers from stale memory.
+resumes old work or answers from stale memory; and an exploration skips the ground the last try went over.
 
 In a lane, this is `node scripts/lane.ts clean <n>` then `start <n>`. Without one, and only when no other
 session is testing:
 
 ```sh
 kill $(lsof -tiTCP:8080 -sTCP:LISTEN); sleep 2        # your MindServer, by its port; the agent dies with it
-rm -f bots/andy/memory.json bots/andy/companion.json  # never events.jsonl: it is the record
+rm -f bots/andy/memory.json bots/andy/companion.json bots/andy/seen.json  # never events.jsonl: it is the record
 MINECRAFT_PORT=<port> node main.js                    # the port found above; run in the background, keep its output
 ```
 
@@ -78,7 +78,7 @@ node scripts/lane.ts start 2 [--port <game port>] [--model <id>]   # port found 
 node scripts/lane.ts zone 2                    # the bot to its own ground, before the first try
 node scripts/ask.ts --lane 2 "<message>"       # name and MindServer of the lane
 node scripts/scout.ts --lane 2 bot             # its bot, its scout, the game port the lane started on
-node scripts/lane.ts clean 2                   # the clean slate: stops the lane, deletes its memory.json and companion.json
+node scripts/lane.ts clean 2                   # the clean slate: stops the lane, deletes its memory.json, companion.json and seen.json
 node scripts/lane.ts start 2                   # and again for the next try
 node scripts/lane.ts stop 2                    # at the end; status lists the lanes
 ```

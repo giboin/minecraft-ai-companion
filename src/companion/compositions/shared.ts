@@ -230,26 +230,6 @@ export function nearestOfEach(bot: CompanionBot, kinds: readonly BlockName[], ra
     return found;
 }
 
-/** Where each kind of block was last used, and in which world: as a player remembers the river they filled their bucket at. */
-const seenLast = new WeakMap<CompanionBot, Map<BlockName, { at: Position; dimension: string }>>();
-
-export function remember(bot: CompanionBot, kind: BlockName, at: Position): void {
-    let spots = seenLast.get(bot);
-    if (!spots) seenLast.set(bot, (spots = new Map()));
-    spots.set(kind, { at: { x: at.x, y: at.y, z: at.z }, dimension: dimensionOf(bot) });
-}
-
-/** Where a kind was last used in this world, or undefined. */
-export function lastSeen(bot: CompanionBot, kind: BlockName): Position | undefined {
-    const spot = seenLast.get(bot)?.get(kind);
-    return spot && spot.dimension === dimensionOf(bot) ? spot.at : undefined;
-}
-
-/** Nothing of it is left where it was seen: no going back there. */
-export function forgetSeen(bot: CompanionBot, kind: BlockName): void {
-    seenLast.get(bot)?.delete(kind);
-}
-
 /** How many levels above or below the bot an exposed block still counts as seen: not the bottom of a cave sixty blocks down. */
 const SIGHT_HEIGHT = 10;
 

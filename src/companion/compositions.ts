@@ -47,3 +47,4 @@ export { grind } from './compositions/grind.ts';
 export { canShoot } from './compositions/archery.ts';
 export { drinkFireResistance, fireResistance, watchDives } from './compositions/potion.ts';
 export { dimensionOf } from './compositions/shared.ts';
+export { keepSightings } from './compositions/sightings.ts';

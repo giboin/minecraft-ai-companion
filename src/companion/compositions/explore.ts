@@ -3,7 +3,8 @@ import * as bricks from '../bricks/index.ts';
 import * as skills from '../../agent/library/skills.js';
 import { BIOME_HEIGHTS, inBiome } from '../scarce.ts';
 import type { Position } from '../types.ts';
-import { type CompanionBot, dimensionOf, NEIGHBOURS, SCAN_RANGE, blockInRange, entrances, forgetSeen, goals, isLiquid, isUnderground, lastSeen, workable } from './shared.ts';
+import { type CompanionBot, dimensionOf, NEIGHBOURS, SCAN_RANGE, blockInRange, entrances, goals, isLiquid, isUnderground, workable } from './shared.ts';
+import { forgetNotable, forgetSeen, lastSeen, lookedOver, noteLookedOver, rememberedNear } from './sightings.ts';
 
 /** How far off the top of the staircase dug down may be and still be the way back up. */
 const ENTRANCE_REACH = 256;
@@ -51,6 +52,8 @@ function spiralCell(index: number): { x: number; z: number } {
 
 
 const MAX_WATER_SKIPS = 8;
+/** Hops skipped at most for ground a search for the same already went over: past it the spiral goes on as it is. */
+const MAX_LOOKED_SKIPS = 200;
 
 /** How far above the bot's feet the ground of the nether is looked for: its roof is rock a short way up, and only what is under it matters. */
 const NETHER_LOOK_UP = 3;
@@ -151,6 +154,8 @@ export function restartSpiral(bot: CompanionBot): void {
 
 /** How far a spot used before is still worth walking back to rather than looking around afresh. */
 const REMEMBERED_RANGE = 160;
+/** How far a notable block seen before (an anvil in a village passed through) is walked back to: rarer than water, it is worth the trip. */
+const NOTABLE_RANGE = 512;
 
 /**
  * Walk back to the nearest spot where one of the blocks was used, not too far. True when one of them is in sight once there;
@@ -164,14 +169,19 @@ async function backToWhereSeen(bot: CompanionBot, searchFor: readonly string[], 
         // Explored for, it is out of sight from here, close or not (water down in a hollow): unless the bot stands on the spot.
         .filter(spot => spot.far > 4 && spot.far <= REMEMBERED_RANGE)
         .sort((a, b) => a.far - b.far);
-    const spot = spots[0];
-    if (!spot) return false;
-    skills.log(bot, `Going back to where I found ${spot.kind.split(':')[0]}.`);
+    // Else one of them seen on the way, even if never used: a block of note, kept as its chunk loaded (sightings.ts).
+    const notable = spots[0] ? null : rememberedNear(bot, searchFor, NOTABLE_RANGE);
+    const spot = spots[0] ?? (notable && { ...notable, far: here.distanceTo(new Vec3Class(notable.at.x, notable.at.y, notable.at.z)) });
+    if (!spot || spot.far <= 4) return false;
+    skills.log(bot, notable ? `Going back to the ${spot.kind} I saw.` : `Going back to where I found ${spot.kind.split(':')[0]}.`);
     // A way it knows to be there: dug or built if need be, as any walk with a purpose.
     await bricks.goTo(bot, { cell: spot.at, within: 4 });
     if (bot.interrupt_code) return false;
     const sighted = found();
-    if (!sighted) forgetSeen(bot, spot.kind);
+    // Gone, or there but no use to this search (out of sight in the rock): not walked back to again. Still there, it is
+    // noted again the next time its chunk loads.
+    if (!sighted && notable) forgetNotable(bot, notable.kind, notable.at);
+    else if (!sighted) forgetSeen(bot, spot.kind);
     return sighted !== undefined;
 }
 
@@ -212,14 +222,22 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
         spiral = { origin: { x: here.x, z: here.z }, dimension: dimensionOf(bot), hop: 0, lastHopAt: 0 };
         spirals.set(bot, spiral);
     }
-    // Nothing to find out at sea: skip the hops that would end in water.
+    // Nothing to find out at sea: skip the hops that would end in water. Nor on ground a search for the same went over
+    // before, this one or one before a restart (Baritone's ExploreProcess): what is wanted is where the bot has not looked.
     let target = { x: here.x, z: here.z };
-    for (let tries = 0; tries < MAX_WATER_SKIPS; tries++) {
+    let looked = 0;
+    for (let water = 0; water < MAX_WATER_SKIPS; ) {
         const cell = spiralCell(spiral.hop++);
         target = { x: spiral.origin.x + cell.x * HOP, z: spiral.origin.z + cell.z * HOP };
+        if (looked < MAX_LOOKED_SKIPS && lookedOver(bot, searchFor, target, kind === 'mobs')) {
+            looked++;
+            continue;
+        }
         if (!isWater(bot, target)) break;
+        water++;
         console.log(`[explore] x:${Math.round(target.x)} z:${Math.round(target.z)} is water, skipped`);
     }
+    if (looked > 0) console.log(`[explore] ${looked} hop(s) over ground already looked over, skipped`);
     spiral.lastHopAt = Date.now();
 
     // A lake in the way is rowed across when there is a boat: the hop goes on from the other shore.
@@ -228,8 +246,13 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
 
     let sighted: string | undefined;
     const started = Date.now();
+    // What the eyes went over on the way, with nothing of it in sight, is not looked over again. Not down a cave: the ground above was not seen.
+    const lookingOver = () => {
+        if (!sighted && (inNether || !isUnderground(bot))) noteLookedOver(bot, searchFor);
+    };
     const watcher = setInterval(() => {
         sighted = found();
+        lookingOver();
         if (sighted || Date.now() - started > HOP_TIMEOUT_MS) bot.pathfinder.stop();
     }, 1000);
     const from = bot.entity.position.clone();
@@ -258,6 +281,7 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
     }
     clearInterval(watcher);
     sighted ??= found();
+    lookingOver();
     skills.log(bot, sighted ? `Explored and found ${sighted}.` : `Explored to x:${Math.round(bot.entity.position.x)} z:${Math.round(bot.entity.position.z)}, nothing found yet.`);
 }
 

@@ -6,7 +6,7 @@
 //
 //   node scripts/lane.ts start <n> [--port <game port>] [--model <id>] [--with <player>...]
 //   node scripts/lane.ts zone <n>        the bot to ground of its own, 2000·n blocks east of 0 0
-//   node scripts/lane.ts clean <n>       stops the lane and deletes its memory.json and companion.json
+//   node scripts/lane.ts clean <n>       stops the lane and deletes its memory.json, companion.json and seen.json
 //   node scripts/lane.ts stop <n>        stops this lane's processes, and no others
 //   node scripts/lane.ts status          the lanes started, alive or not
 //
@@ -142,8 +142,8 @@ async function clean(n: number): Promise<void> {
     stop(n);
     // The agent goes with its MindServer, and must be gone before its files are: it saves them on its way out.
     await new Promise(resolve => setTimeout(resolve, 2000));
-    for (const file of ['memory.json', 'companion.json']) rmSync(path.join(ROOT, 'bots', it.bot, file), { force: true });
-    console.log(`Lane ${n}: memory.json and companion.json of ${it.bot} deleted (events.jsonl kept)`);
+    for (const file of ['memory.json', 'companion.json', 'seen.json']) rmSync(path.join(ROOT, 'bots', it.bot, file), { force: true });
+    console.log(`Lane ${n}: memory.json, companion.json and seen.json of ${it.bot} deleted (events.jsonl kept)`);
 }
 
 function zone(n: number): void {

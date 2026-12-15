@@ -26,24 +26,22 @@ of the companion (mineflayer-pathfinder, patched: partial paths, mending after a
 what matters of its search; the rules of `rules.ts` are stricter than its settings. LGPL: no line of it is copied.
 `B/` is `src/main/java/baritone/`, `A/` is `src/api/java/baritone/api/`.
 
-Worth taking, in order:
-
-1. A memory of what was seen (`B/cache/CachedChunk.java`, `ChunkPacker.java`, `CachedWorld.java`). Each chunk packed on
-   load and before unload, on a background thread: the positions of the blocks worth coming back to (chests, furnaces,
-   spawners, portals and frames, beds, anvils, enchanting tables, brewing stands, heads and skulls, the dragon egg...),
-   saved per region of 32x32 chunks, never expired; a position in a loaded chunk is checked against the world before
-   use (`MineProcess.prune`). Ours keeps landmarks the player, a pattern or the bot made, and `seenLast` (`shared.ts`),
-   in memory only, one spot per kind and only once used. Ores are not kept by Baritone either.
-2. Exploring what was not seen (`B/process/ExploreProcess.java`): rings of chunks round a start, the ten nearest not yet
-   in the cache as one composite goal, the rings already done not scanned again. Ours spirals blindly in hops of 40
-   blocks, over ground it may have walked: the set of chunks seen (item 1) is the filter.
-3. The next leg planned before the end of the current one (`B/behavior/PathingBehavior.java`): with less than 150 ticks
-   left, the next segment is searched from its end in the background and spliced on; the previous path is favoured
-   (cost x0.5 on its cells, `B/utils/pathing/Favoring.java`) so two plans do not undo each other; a move planned on
-   unknown ground is checked 5 moves ahead and the path dropped if it costs 10 more than planned. Ours stops at each
-   leg of `walkToColumn`, plans again, and may turn back.
-4. A fall with a water bucket as a move of the path (`B/pathing/movement/movements/MovementDescend.java`): up to 20
-   blocks, the water poured on landing. Ours has the reflex (`fall.ts`) but the path-finder never drops more than 3.
+Taken, tried in game on 2026-12-15 (a bell seen in a village walked back to and taken; a second search for cactus skipping
+the ground the first went over; 450 blocks walked at 4.3 a second):
+1. A memory of what was seen (`B/cache/`): `compositions/sightings.ts`, kept in `bots/<name>/seen.json`. The blocks worth
+   coming back to (spawners, portals and frames, beds, anvils, enchanting tables, brewing stands...) noted as each chunk
+   loads, forgotten when it loads without them, the furthest dropped when a kind is full (64), and walked back to by an
+   exploration for them (512 blocks at most);
+   where each kind was last used (`seenLast`, in memory only before) kept there too.
+2. Exploring what was not seen (`B/process/ExploreProcess.java`): the chunks a search went over with nothing in sight
+   are noted for that search (its kinds), and the spiral skips the hops that end in them, after a restart too. For
+   animals, which walk back in, a chunk is looked at again after twenty minutes.
+3. The next leg planned before the end of the current one (`B/behavior/PathingBehavior.java`, `Favoring.java`), in the
+   path-finder's patch: thirty nodes before the end of a stretch (a search that ran out of time), the next is searched
+   from its end, ten milliseconds a tick, and walked on without a stop; every search for the same goal (the legs of
+   `walkToColumn` included) makes the cells of the ways found before cheaper by half; the first step of the stretch is
+   checked again on arrival, against the rules that go by where the body stands. `planAhead` turns it off.
+   Not taken: the check of a move on unknown ground five moves ahead (the mending after a block change does it).
 
 Smaller: the cost of a fall from the game's gravity (`A/pathing/movement/ActionCosts.java`, ticks as the unit), a look
 smoothed over a few ticks with a little noise (`B/behavior/LookBehavior.java`), a dig that waits for a falling block to
