@@ -140,6 +140,8 @@ export function describeTask(task: Task): string {
             return `lead ${task.count} ${task.mob} to ${task.place}`;
         case 'tame':
             return `tame ${task.count > 1 ? `${task.count} ` : 'a '}${task.mob}${task.chest ? ' and put a chest on it' : ''}`;
+        case 'pet':
+            return `tell my ${task.mob ?? 'pet'}s to ${task.sit ? 'sit' : 'follow me'}`;
         case 'enchant':
             return `enchant ${task.count} ${task.item.replaceAll('_', ' ')}`;
         case 'combine':

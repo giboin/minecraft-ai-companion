@@ -192,6 +192,11 @@ type Work =
      */
     | { readonly type: 'tame'; readonly mob: MobName; readonly count: number; readonly chest?: true }
     /**
+     * Tell the bot's own pets (knowledge.ts, PETS) of a kind, or all of them when `mob` is null, to sit or to stand up and follow
+     * it. The one the player looks at, when they look at one of them; else all of them in sight.
+     */
+    | { readonly type: 'pet'; readonly mob: MobName | null; readonly sit: boolean; readonly player: string | null }
+    /**
      * Enchant `count` items of a kind at an enchanting table. `goal`, set when the task starts and saved: how many enchanted
      * ones are to be held in the end (an enchanted book is held as such), so that a restart does not enchant one too many.
      */
@@ -501,6 +506,8 @@ export interface Skills {
     slay(mob: MobName, count: number, risky?: boolean): Promise<SkillOutcome>;
     /** Tame up to `count` creatures of a kind in sight, saddle them, and put a chest on them when `chest` (a pet is fed instead); `tamed` says how many. */
     tame(mob: MobName, count: number, chest: boolean): Promise<SkillOutcome>;
+    /** Tell the bot's own pets to sit or to follow it (see the `pet` task); `tamed` says how many now do. */
+    orderPets(mob: MobName | null, sit: boolean, player: string | null): Promise<SkillOutcome>;
     /** One exploration hop, stopping early when one of the blocks (or animals) comes in sight. */
     explore(searchFor: readonly string[], kind: 'blocks' | 'mobs'): Promise<SkillOutcome>;
     /** A stretch of staircase or gallery in search of ore found around `level`, stopping early when one of the blocks is close by. */
@@ -680,6 +687,8 @@ export interface WorldView {
     spawners(range: number): readonly { readonly at: Position; readonly mob: MobName | null; readonly dark: number }[];
     /** How many creatures of a kind stand within `within` blocks of a position (of the bot when null), grown and young. */
     creatures(mob: MobName, near: Position | null, within: number): { readonly adults: number; readonly young: number };
+    /** The bot's own pets in sight, and whether each sits. */
+    pets?(): readonly { readonly mob: MobName; readonly sitting: boolean }[];
     /** The players in sight lying in a bed, the bot left out. */
     sleepers?(): readonly string[];
     /** Whether the bot lies in a bed. */

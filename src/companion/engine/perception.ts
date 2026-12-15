@@ -2,7 +2,7 @@
 // up: the cells they name, and the kinds of blocks and animals their items can come from.
 import { cropSeenAs, kindOf } from '../crops.ts';
 import { own, type Containers, type WorldView } from '../types.ts';
-import { ENCHANTING, END_PORTAL, FISHING_ROD, indexOf, soldBearing, sturdyTools } from './knowledge.ts';
+import { ENCHANTING, END_PORTAL, FISHING_ROD, indexOf, PETS, soldBearing, sturdyTools } from './knowledge.ts';
 import { menaceOf } from '../threats.ts';
 import { endPortalOf } from './spots.ts';
 import { AIR, type Atom, atoms, type Condition, dist, herdKey, key, type Knowledge, neighbours, type Pos, type State, type Stock } from './model.ts';
@@ -58,7 +58,7 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
         else if (atom.kind === 'slain') start.push(...Object.keys(know.weapons), ...(atom.asIs ? [] : (menaceOf(atom.mob).provisions ?? []).flatMap(({ items }) => (items === 'food' ? [] : items))));
         else if (atom.kind === 'delivered') start.push(atom.item);
         // What a tamed creature is fitted out with.
-        else if (atom.kind === 'tamed') start.push('saddle', ...(atom.chest ? ['chest'] : []));
+        else if (atom.kind === 'tamed') start.push(...(PETS[atom.mob]?.food ?? ['saddle']), ...(atom.chest ? ['chest'] : []));
         else if (atom.kind === 'block') {
             start.push(...atom.blocks.filter(block => block !== AIR));
             digs ||= atom.blocks.includes(AIR);

@@ -39,7 +39,7 @@ import type {
     WorldView,
 } from '../types.ts';
 import { ENCHANTING, END_PORTAL, indexOf, knowledgeOf, shelvesFor } from './knowledge.ts';
-import { type Action, AIR, all, type Atom, type Wish, atoms, type Condition, count, dist, enchantedHeld, has, held, holds, key, type Knowledge, neighbours, type Pos, type State, unmet } from './model.ts';
+import { type Action, AIR, all, type Atom, type Wish, atoms, type Condition, count, HEALING_FOOD, dist, enchantedHeld, has, held, holds, key, type Knowledge, neighbours, type Pos, type State, unmet } from './model.ts';
 import { ANVIL_ASKED, ENCHANT_ASKED, operatorOf, tradeAsked } from './operators.ts';
 import { FREE_SLOTS, spareJunk } from '../junk.ts';
 /** A pack that could not be loaded (none near, or full) is not tried again for this long. */
@@ -158,6 +158,12 @@ const MIN_SHELTER_TICKS = 3;
 /** Health under which the bot stops striking from its wall and waits to mend: an enderman hits for seven. */
 const STRIKE_FROM_COVER_DOWN_TO = 12;
 const MAX_SHELTER_TICKS_BY_DAY = 120;
+/**
+ * Dug in hurt, the bot comes out mended: health comes back by itself only with the food bar at 18 or more, so what it carries is
+ * eaten in the hole. Out at three hearts and a half, a skeleton that was no longer heard shot it dead as it climbed out.
+ */
+const HEALED = 14;
+const MENDS: Atom = { kind: 'fed', min: HEALING_FOOD };
 const ARMING_PAUSE_MS = 20_000;
 /** How many monsters an armed bot comes out of its hole to. */
 const TAKEN_ON = 2;
@@ -607,7 +613,7 @@ export class Engine {
     }
 
     /** One step of the plan that makes a vital goal true again. */
-    private async mend(goal: Atom, state: State, run: Run, danger: boolean): Promise<'calm' | 'acted' | 'cancelled'> {
+    private async mend(goal: Atom, state: State, run: Run, danger: boolean, inPlace = false): Promise<'calm' | 'acted' | 'cancelled'> {
         // What would not be eaten a moment ago is left in the bags for now: a cake with no room to put it down was tried
         // again and again while the cod carried went uneaten, until the bot starved.
         for (const [item, until] of this.uneaten) {
@@ -616,13 +622,22 @@ export class Engine {
         }
         const planned = plan(goal, state, this.know);
         const action = planned.ok ? planned.actions[0] : undefined;
+        // In place (dug in): only what is carried is eaten, nothing is gone out for.
+        if (inPlace && action?.op !== 'consume') return 'calm';
         // Only a danger that will not go away is given up on: finding food takes as many steps as it takes.
         if (!action || (danger && ++this.struggles > MAX_STRUGGLES)) return this.giveItARest();
         const before = action.op === 'consume' ? (this.deps.world.inventory()[action.item] ?? 0) : 0;
+        const fedBefore = this.deps.world.vitals().food;
         const outcome = await this.gesture(run, () => this.perform(action, [action], state), true);
         if (!outcome) return 'cancelled';
-        if (action.op === 'consume' && !outcome.interrupted && (this.deps.world.inventory()[action.item] ?? 0) >= before) this.uneaten.set(action.item, Date.now() + UNEATEN_MS);
         await this.sleep(STEP_PAUSE_MS);
+        // Judged after the pause: the game tells the bags a moment after the last bite. Judged at once, bread just eaten was
+        // taken for bread that would not be eaten, and a bot at one heart went hunting rabbits with three loaves in its bags.
+        const eaten = (this.deps.world.inventory()[action.op === 'consume' ? action.item : ''] ?? 0) < before || this.deps.world.vitals().food > fedBefore;
+        if (action.op === 'consume' && !outcome.interrupted && !eaten) {
+            console.log(`[mend] ${action.item} was not eaten: left alone for ${UNEATEN_MS / 1000} s`);
+            this.uneaten.set(action.item, Date.now() + UNEATEN_MS);
+        }
         return 'acted';
     }
 
@@ -964,7 +979,7 @@ export class Engine {
 
     /**
      * Dug in, wait: until no monster is heard, for one who is armed or by day; until morning
-     * otherwise. Then open the hole and climb out.
+     * otherwise; hurt, until health is back, eating what is carried. Then open the hole and climb out.
      */
     private async waitItOut(run: Run): Promise<'acted' | 'cancelled'> {
         const { world, skills } = this.deps;
@@ -999,7 +1014,15 @@ export class Engine {
             if (!outcome) return 'cancelled';
             return 'acted';
         }
-        if (!leave) {
+        // Hurt: eat what is carried, and stay in while health comes back. With nothing to eat and the bar too low for it to come
+        // back, waiting mends nothing: then the rules above alone say when to leave.
+        const hurt = world.vitals().health < HEALED;
+        if (hurt && world.vitals().food < HEALING_FOOD) {
+            const ate = await this.mend(MENDS, this.perceive([MENDS]), run, false, true);
+            if (ate !== 'calm') return ate;
+        }
+        const mending = hurt && world.vitals().food >= HEALING_FOOD;
+        if (!leave || mending) {
             if (dugIn.ticks % 5 === 1) console.log(`[defense] dug in: health ${world.vitals().health}, ${heard} monster(s) heard, ${day ? 'day' : 'night'}`);
             await this.sleep(SHELTER_TICK_MS);
             return 'acted';
@@ -1155,6 +1178,8 @@ export class Engine {
                 return this.pursue({ kind: 'slain', key: this.entry(), mob: task.mob, count: task.count, ...(task.asIs ? { asIs: true } : {}), ...(task.risky ? { risky: true } : {}) }, run, { subject: task.mob.replaceAll('_', ' ') });
             case 'tame':
                 return this.pursue({ kind: 'tamed', key: this.entry(), mob: task.mob, count: task.count, ...(task.chest ? { chest: true } : {}) }, run, { subject: task.mob });
+            case 'pet':
+                return this.orderPets(task, run);
             case 'breed':
                 return this.breed(task, run);
             case 'herd':
@@ -1388,6 +1413,19 @@ export class Engine {
     }
 
     /** Go to bed now, or say whether to go with the players from now on. */
+    /** One gesture: the pets are near, or they are not. Cut short by a danger, it is done again once the danger is dealt with. */
+    private async orderPets(task: Extract<Task, { type: 'pet' }>, run: Run): Promise<Verdict> {
+        for (let tries = 0; tries < MAX_STRUGGLES; tries++) {
+            const outcome = await this.gesture(run, () => this.deps.skills.orderPets(task.mob, task.sit, task.player));
+            if (!outcome) return 'cancelled';
+            if (!outcome.interrupted) return outcome.code ? blocked(outcome.code, task.mob ?? 'pet') : 'done';
+            let urgent = await this.survive(run);
+            while (urgent === 'acted') urgent = await this.survive(run);
+            if (urgent === 'cancelled') return 'cancelled';
+        }
+        return blocked('step_failed', task.mob ?? 'pet');
+    }
+
     private async goToBed(task: Extract<Task, { type: 'sleep' }>, run: Run): Promise<Verdict> {
         if (task.when !== 'now') {
             this.setAwake(task.when === 'never');

@@ -285,6 +285,19 @@ export class FakeGame implements Skills, WorldView {
         return Promise.resolve({ ...ok, tamed });
     }
 
+    /** The bot's own pets, by kind, and whether each sits. */
+    ownPets: { mob: string; sitting: boolean }[] = [];
+    pets() {
+        return this.ownPets;
+    }
+    orderPets(mob: string | null, sit: boolean, _player: string | null): Promise<SkillOutcome> {
+        this.calls.push(`${sit ? 'sit' : 'stand'} ${mob ?? 'pets'}`);
+        const mine = this.ownPets.filter(pet => mob === null || pet.mob === mob);
+        if (mine.length === 0) return Promise.resolve({ ...ok, code: 'not_found' });
+        for (const pet of mine) pet.sitting = sit;
+        return Promise.resolve(ok);
+    }
+
     craft(item: ItemName, times: number) {
         return this.attempt(`craft ${item}`, () => {
             const recipe = data
@@ -820,6 +833,8 @@ export class FakeGame implements Skills, WorldView {
     hostiles(_range: number): number {
         // They lose interest in someone they cannot see.
         if (this.sheltered && ++this.heard > this.monstersLeaveAfter) this.monsters = [];
+        // A check dug in is a second or so: on a full enough stomach, health comes back meanwhile, as in the game.
+        if (this.sheltered && this.hunger >= 18) this.health = Math.min(20, this.health + 1);
         return this.monsters.length;
     }
     night = false;

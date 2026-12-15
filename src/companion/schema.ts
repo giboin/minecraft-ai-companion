@@ -54,6 +54,8 @@ export const TASK_REQUESTS = [
     Type.Object({ type: Type.Literal('herd'), animal: Type.String(), count: Count, to: Type.String() }, strict),
     // "chest": a chest put on its back as well, for one that carries (a donkey, a mule, a llama).
     Type.Object({ type: Type.Literal('tame'), animal: Type.String(), count: Count, chest: Type.Boolean() }, strict),
+    // A pet of the bot's own told to sit, or to stand up and follow: "animal" null for all of them.
+    Type.Object({ type: Type.Literal('pet'), animal: Type.Union([Type.String(), Type.Null()]), sit: Type.Boolean() }, strict),
     // "enchantments": those the player wants, the most wanted first ([] for none in particular). "level": the level of the offer
     // aimed at, gathered first. "spend": the most levels one enchanting may cost, 1 to 3. Null for the usual.
     Type.Object(

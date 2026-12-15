@@ -23,6 +23,7 @@ export * from './compositions/guard_store.ts';
 export * from './compositions/farm.ts';
 export * from './compositions/sail.ts';
 export { gallop, getOff, isOwn, keepMounts, loadPack, ownMounts, packsInSight, tame, type MountStore } from './compositions/ride.ts';
+export { isSitting, orderPets, ownPets, shoulderParrots } from './compositions/pet.ts';
 export { watchFireballs } from './compositions/deflect.ts';
 export { watchBreath } from './compositions/breath.ts';
 export { watchFalls } from './compositions/fall.ts';

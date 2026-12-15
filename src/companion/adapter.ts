@@ -141,6 +141,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
             });
             return { ...outcome, tamed };
         },
+        orderPets: (mob, sit, player) => act('pet', MINUTES.short, () => gestures.orderPets(bot, mob, sit, player)),
         tunnel: (searchFor, level) => act('tunnel', MINUTES.long, () => gestures.tunnel(bot, searchFor, level)),
         explore: (searchFor, kind) => act('explore', MINUTES.short, () => gestures.explore(bot, searchFor, kind)),
         build: cells => act('build', MINUTES.dig, () => gestures.build(bot, cells)),
@@ -525,6 +526,10 @@ export function createWorldView(agent: AgentHandle): WorldView {
             const found = gestures.creaturesNear(bot, mob, near, within);
             return { adults: found.adults.length, young: found.young.length };
         },
+        pets: () => [
+            ...gestures.ownPets(bot).map(pet => ({ mob: pet.name ?? '', sitting: gestures.isSitting(bot, pet) })),
+            ...Array.from({ length: gestures.shoulderParrots(bot) }, () => ({ mob: 'parrot', sitting: false })),
+        ],
         sleepers: () => gestures.sleepers(bot),
         asleep: () => bot.isSleeping,
         hostiles(range) {

@@ -716,6 +716,46 @@ test('bare-handed at night, the bot stays dug in till morning even when all is q
     assert.deepEqual(game.calls, ['shelter', 'unshelter', 'mine oak_log']);
 });
 
+test('dug in hurt, the bot eats what it carries and comes out mended, not as soon as all is quiet', async () => {
+    const { game, executor } = setup();
+    game.visible.add('oak_log');
+    game.monsters = [zombie(3)];
+    game.health = 3;
+    game.hunger = 10;
+    game.inv.bread = 2;
+    await executor.submit('replace', [obtain('oak_log', 1)]);
+    await executor.settled();
+    assert.deepEqual(game.calls, ['shelter', 'eat bread', 'unshelter', 'mine oak_log']);
+    // The zombie was gone after two checks; the bot stayed until its health was back.
+    assert.ok(game.heard > 10 && game.health >= 14, `${game.heard} checks, health ${game.health}`);
+});
+
+test('dug in hurt with nothing to eat, waiting mends nothing: the bot comes out once all is quiet, to find food', async () => {
+    const { game, executor } = setup();
+    game.visible.add('oak_log');
+    game.monsters = [zombie(3)];
+    game.health = 3;
+    game.hunger = 15;
+    await executor.submit('replace', [obtain('oak_log', 1)]);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.deepEqual(game.calls.slice(0, 2), ['shelter', 'unshelter']);
+    // Out, it goes looking for food: there is none in this world, so it is fed and mended here to let the task end.
+    game.hunger = 20;
+    game.health = 20;
+    await executor.settled();
+});
+
+test('the bot tells its own pets to sit or follow; with none of that kind in sight, the task is blocked', async () => {
+    const { game, executor, reports } = setup();
+    game.ownPets = [{ mob: 'wolf', sitting: false }, { mob: 'cat', sitting: false }];
+    await executor.submit('replace', [{ type: 'pet', mob: 'wolf', sit: true, player: null }]);
+    await executor.settled();
+    assert.deepEqual(game.ownPets.map(pet => pet.sitting), [true, false]);
+    await executor.submit('replace', [{ type: 'pet', mob: 'parrot', sit: true, player: null }]);
+    await executor.settled();
+    assert.deepEqual(reports().map(report => report.outcome), ['done', 'blocked']);
+});
+
 test('dug in, the monsters are listened for once per check', async () => {
     const naps: number[] = [];
     const { game, executor } = setup(ms => void naps.push(ms));

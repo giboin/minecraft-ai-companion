@@ -918,6 +918,10 @@ export class Companion {
                 // !tame <animal> [count] [chest]
                 tasks.push({ type: 'tame', animal: first, count, chest: args.includes('chest') });
                 break;
+            case 'pet':
+                // !pet <animal|all> sit|follow
+                tasks.push({ type: 'pet', animal: first === 'all' ? null : first, sit: args.includes('sit') });
+                break;
             case 'herd':
                 // !herd <animal> <count> <place>
                 tasks.push({ type: 'herd', animal: first, count, to: args[2] ?? '' });

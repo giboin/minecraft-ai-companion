@@ -1017,6 +1017,16 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
         }
         case 'explore':
             return { type: 'explore' };
+        case 'pet': {
+            const wanted = (request.animal ?? '').trim().toLowerCase().replace(/^(the|a|an|my|your)\s+/, '').replace(/[\s-]+/g, '_');
+            const mob = wanted.length === 0 || /^(pets?|all|animals?)$/.test(wanted) ? null : [wanted, wanted.replace(/s$/, '')].find(word => PETS[word] !== undefined);
+            if (mob === undefined) return `"${request.animal}" is not a pet: ${Object.keys(PETS).join(', ')} are, or null for all of mine.`;
+            const mine = world.pets?.();
+            if (mine && !mine.some(pet => mob === null || pet.mob === mob)) {
+                return `I have no ${mob ?? 'pet'} of my own in sight${mine.length > 0 ? ` (mine here: ${[...new Set(mine.map(pet => pet.mob))].join(', ')})` : ''}. Send no task: tell the player.`;
+            }
+            return { type: 'pet', mob, sit: request.sit, player: player ?? null };
+        }
         case 'sleep':
             // Only the overworld has nights to sleep through: elsewhere a bed blows up.
             if (request.when === 'now' && world.whereabouts().dimension !== 'overworld') return 'There is no sleeping outside the overworld: a bed blows up here. Tell the player so, with no task.';

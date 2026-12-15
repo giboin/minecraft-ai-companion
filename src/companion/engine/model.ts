@@ -532,7 +532,7 @@ export function holds(c: Condition, s: State, know: Knowledge): boolean {
 }
 
 /** Health only comes back on a nearly full stomach. */
-const HEALING_FOOD = 18;
+export const HEALING_FOOD = 18;
 const HURT_BELOW = 16;
 
 /** How full the hunger bar should be: `min` when all is well, enough to heal when hurt. */
