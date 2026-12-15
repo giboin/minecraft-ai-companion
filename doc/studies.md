@@ -69,9 +69,10 @@ stand and the nearest set aside when no path reaches it (`MineProcess`: `mine.ts
   prismarine-schematic (MIT, 1.3.0) fails on Sponge v3 and `.litematic`, drops block entities and does not rename old
   blocks; the other readers are broken, archived or GPL / AGPL / MPL. A reader of our own over prismarine-nbt (MIT, about
   130 lines) read Sponge v1 to v3 and `.litematic` (several regions, negative sizes) without a wrong cell, a house of
-  3201 blocks in 2.3 ms. Reading is not the hard part: the hands only set `facing` (no top half, axis, wall side, rotation),
-  a cell is done when its name matches whatever its state, and `support` takes any solid neighbour. The order: a block put
-  down with its whole state and read back (layers 1 and 2), then the state compared in the engine, then the importer
+  3201 blocks in 2.3 ms. Reading is not the hard part: putting each block down in its state is. Done on 2026-12-15: the place
+  brick takes a state (`Shape`) and `orientation.ts` says which face to click, where and with what look (33 states of 25
+  kinds of block put down right in game, the first time each). Left: a cell is done when its name matches whatever its
+  state, and `support` takes any solid neighbour. The order from here: the state compared in the engine, then the importer
   (boxes with a `state`, structures of at most 600 cells bottom up, a rename table for old files), then the hand-over
   through the MindServer. Decided with the player: a pattern is shared by every bot or kept for one, and the desktop app
   shows which; signs and chest contents are left out; a block standing with the wrong state is broken and put back; each material of

@@ -2,7 +2,7 @@
 import type { Block } from 'prismarine-block';
 import { Vec3 } from 'vec3';
 import type { Facing } from '../room.ts';
-import { yawToFace } from './orientation.ts';
+import { AHEAD, type BlockState, orientationOf, placements, settable, STEPS, unlike } from './orientation.ts';
 import { enchantmentsOf, isEnchanted, kindOf, wearOf } from './items.ts';
 import { pouredOwn } from './rules.ts';
 import { type BrickBot, type Cell, type Done, done, failed, REACH, sleep } from './types.ts';
@@ -180,58 +180,103 @@ export async function breakBlock(bot: BrickBot, cell: Cell): Promise<Done> {
     }
 }
 
+/** A block wanted in a given state: its name when the item is called otherwise (a torch on a wall is a `wall_torch`). */
+export interface Shape {
+    readonly block?: string;
+    readonly state: BlockState;
+}
+
 /**
  * Brick 3: put the named item down as a block in a cell, against whatever solid block touches it.
- * With `facing`, a block the game turns by the look of whoever puts it down (a gate, stairs, a
- * furnace) is put down looking the way that makes it face there, and checked: one that came out
- * facing elsewhere is taken back up, and the brick says so.
+ * With a state (`facing`, or a `Shape`: the half of stairs, a slab on top, the axis of a log, the
+ * sixteenth a sign turns to...), the face clicked, where on it and the look are those that give it
+ * (orientation.ts), and what came is checked: a block in another state is taken back up, and the
+ * brick says how it came out.
  */
-export async function placeBlock(bot: BrickBot, item: string, cell: Cell, facing?: Facing, hold?: Cell): Promise<Done> {
+export async function placeBlock(bot: BrickBot, item: string, cell: Cell, shape?: Facing | Shape, hold?: Cell): Promise<Done> {
     const stack = carried(bot, item);
     if (!stack) return failed('no_item', item);
     if (!withinReach(bot, cell)) return failed('out_of_reach');
     const at = vec(cell);
-    // Against the neighbour named, when one is (what hangs on a side takes on that one only); else the first solid one.
-    const face = hold ? vec(hold).minus(at) : FACES.find(direction => bot.blockAt(at.plus(direction))?.boundingBox === 'block');
-    if (!face) return failed('refused', 'nothing to place it against');
-    const against = bot.blockAt(at.plus(face));
-    if (!against) return failed('no_target');
+    const block = typeof shape === 'object' ? (shape.block ?? item) : item;
+    // A way to face given for a block the game does not turn is no state: put down as any block.
+    const want: BlockState = shape === undefined ? {} : typeof shape === 'string' ? (orientationOf(item) ? { facing: shape } : {}) : settable(shape.state);
     const before = bot.blockAt(at)?.name;
-    const yaw = facing ? yawToFace(item, facing) : null;
+    const solid = (side: Vec3) => bot.blockAt(at.minus(side))?.boundingBox === 'block';
+    const held = (side: Vec3) => !hold || at.minus(side).equals(vec(hold));
     try {
         await bot.equip(stack, 'hand');
-        if (yaw === null) {
+        if (Object.keys(want).length === 0) {
+            // Against the neighbour named, when one is (what hangs on a side takes on that one only); else the first solid one.
+            const face = hold ? vec(hold).minus(at) : FACES.find(direction => bot.blockAt(at.plus(direction))?.boundingBox === 'block');
+            if (!face) return failed('refused', 'nothing to place it against');
+            const against = bot.blockAt(at.plus(face));
+            if (!against) return failed('no_target');
             await bot.lookAt(against.position.offset(0.5, 0.5, 0.5));
             // The face of the neighbour that looks towards the cell.
             await bot.placeBlock(against, face.scaled(-1));
         } else {
-            // The game reads the way the player looks, not where they click: look that way, and
-            // keep that look for the click instead of turning to the block as placing usually does.
-            await bot.look(yaw, -0.6, true);
-            await bot.waitForTicks?.(2);
-            await (bot as unknown as PlaceWithOptions)._placeBlockWithOptions(against, face.scaled(-1), { forceLook: 'ignore' });
+            const ways = placements(block, want);
+            if (ways.length === 0) return failed('refused', `I do not know how to put ${block} down ${describe(want)}`);
+            const way = ways.find(option => solid(step(option.side)) && held(step(option.side)));
+            if (!way) return failed('refused', `nothing to put ${block} against ${describe(want)}`);
+            const side = step(way.side);
+            const against = bot.blockAt(at.minus(side))!;
+            // Clicked where the state wants it: high or low on a side, the middle of a floor or a ceiling.
+            const delta = new Vec3(0.5 + side.x * 0.5, side.y === 0 ? way.height : 0.5 + side.y * 0.5, 0.5 + side.z * 0.5);
+            const place = bot as unknown as PlaceWithOptions;
+            if (way.yaw !== null || way.pitch !== AHEAD) {
+                // The game reads the way the player looks, not where they click: look that way, and keep that look for the
+                // click instead of turning to the block as placing usually does. The look reaches the server with the next tick.
+                await bot.look(way.yaw ?? bot.entity.yaw, way.pitch, true);
+                await bot.waitForTicks?.(2);
+                await place._placeBlockWithOptions(against, side, { forceLook: 'ignore', delta });
+            } else await place._placeBlockWithOptions(against, side, { forceLook: true, delta });
+            if (way.twice) {
+                // A slab made double: the second one onto the first, on its top face.
+                await sleep(150);
+                const first = bot.blockAt(at);
+                if (first && first.name === block) await place._placeBlockWithOptions(first, new Vec3(0, 1, 0), { forceLook: true, delta: new Vec3(0.5, 0.5, 0.5) });
+            }
         }
     } catch {
         // The game often confirms late: what the cell holds now decides.
     }
     await sleep(150);
-    const placed = bot.blockAt(at);
+    let placed = bot.blockAt(at);
     if (placed?.name === before) return failed('refused', 'the block did not appear');
-    if (yaw === null || !facing) return done;
-    const faces: unknown = placed?.getProperties?.().facing;
-    if (faces === undefined || faces === facing) return done;
-    // Wrong way round: a gate across the path is no gate. Taken back, so that it can be put down again.
-    try {
-        if (placed) await bot.dig(placed, true);
-    } catch {
-        // Left as it is: the failure says how it faces.
+    if (!placed || Object.keys(want).length === 0) return done;
+    // Open or shut is not set by putting down: a door, a gate or a trapdoor is then used, as a player does.
+    if (want.open !== undefined && String(placed.getProperties?.().open) !== want.open) {
+        try {
+            await bot.activateBlock(placed);
+            await sleep(150);
+            placed = bot.blockAt(at) ?? placed;
+        } catch {
+            // Left as it came: the check below says so.
+        }
     }
-    return failed('refused', `it faces ${String(faces)}, not ${facing}`);
+    const wrong = unlike(want, placed.getProperties?.() ?? {});
+    if (wrong.length === 0) return done;
+    // In another state: stairs upside down are no stairs. Taken back, so that it can be put down again.
+    try {
+        await bot.dig(placed, true);
+    } catch {
+        // Left as it is: the failure says how it came.
+    }
+    return failed('refused', `it came with ${wrong.join(', ')}`);
 }
+
+const step = (direction: keyof typeof STEPS): Vec3 => {
+    const { x, y, z } = STEPS[direction];
+    return new Vec3(x, y, z);
+};
+
+const describe = (want: BlockState): string => `with ${Object.entries(want).map(([key, value]) => `${key} ${value}`).join(', ')}`;
 
 /** In mineflayer, missing from its type declarations: placing with options, among them not turning to the block. */
 interface PlaceWithOptions {
-    _placeBlockWithOptions(block: Block, face: Vec3, options: { forceLook?: boolean | 'ignore' }): Promise<void>;
+    _placeBlockWithOptions(block: Block, face: Vec3, options: { forceLook?: boolean | 'ignore'; delta?: Vec3 }): Promise<void>;
 }
 
 /** Brick 4: use an item on a block: a hoe on earth, flint and steel on obsidian, a bucket on water. */
