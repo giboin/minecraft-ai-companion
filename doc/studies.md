@@ -65,7 +65,17 @@ stand and the nearest set aside when no path reaches it (`MineProcess`: `mine.ts
 
 ## Left to look at
 
-- **Schematics**: `.schem` / `.litematic` read into the `structure` of a user pattern (prismarine-schematic, MIT).
+- **Schematics**: `.schem` / `.litematic` read into the `structure` of a user pattern, looked at on 2026-12-15.
+  prismarine-schematic (MIT, 1.3.0) fails on Sponge v3 and `.litematic`, drops block entities and does not rename old
+  blocks; the other readers are broken, archived or GPL / AGPL / MPL. A reader of our own over prismarine-nbt (MIT, about
+  130 lines) read Sponge v1 to v3 and `.litematic` (several regions, negative sizes) without a wrong cell, a house of
+  3201 blocks in 2.3 ms. Reading is not the hard part: the hands only set `facing` (no top half, axis, wall side, rotation),
+  a cell is done when its name matches whatever its state, and `support` takes any solid neighbour. The order: a block put
+  down with its whole state and read back (layers 1 and 2), then the state compared in the engine, then the importer
+  (boxes with a `state`, structures of at most 600 cells bottom up, a rename table for old files), then the hand-over
+  through the MindServer. Decided with the player: a pattern is shared by every bot or kept for one, and the desktop app
+  shows which; signs and chest contents are left out; a block standing with the wrong state is broken and put back; each material of
+  the file becomes a parameter with `choices`, the file's block by default ("in oak" is the player's word).
 - **nether-pathfinder** (babbaj, no licence file: ask its author): elytra flight, once elytra are played.
 - Not worth it: the 2b2t and Hypixel exploits (dupes, anticheat bypass, PvP cheats: against playing like a person),
   ZenithProxy (AGPL, an AFK proxy), Meteor, Wurst, Botcraft (GPL).
