@@ -63,6 +63,14 @@ test('ripe wheat in sight: it is harvested, and bread is made of it', async () =
     assert.equal(game.hops, 0);
 });
 
+test('a hay bale in sight is wheat: nine of it, and bread is made of it', async () => {
+    const { game, run } = setup({ crafting_table: 1 }, ['hay_block']);
+    assert.deepEqual(await run(obtain('bread', 3)), ['done']);
+    assert.equal(game.inv.bread, 3);
+    assert.ok(game.calls.includes('mine hay_block'), game.calls.join(', '));
+    assert.equal(game.hops, 0);
+});
+
 test('what lies on the ground is picked up first: the wheat fallen there, though the rest of the field is still growing', async () => {
     const { game, run } = setup({}, ['wheat:growing']);
     game.lyingItems = { wheat: 3 };

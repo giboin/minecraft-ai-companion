@@ -256,6 +256,29 @@ test('without the seed, a search heads for a biome the loaded land shows, and on
     assert.ok(loaded.game.calls.includes('goToColumn'));
 });
 
+test('in the Nether, a search for ender pearls heads for a warped forest; in this world, for no biome', async () => {
+    const nether = setup(null);
+    nether.game.dimension = 'the_nether';
+    nether.game.biome = 'nether_wastes';
+    nether.game.inv = { iron_sword: 1 };
+    nether.game.hiddenMobs.set('enderman', 3);
+    nether.game.biomes = [{ name: 'warped_forest', at: { x: 300, y: 70, z: 0 } }];
+    await nether.executor.submit('replace', [searchFor(['ender_pearl']) as never]);
+    await nether.executor.settled();
+    const heading = nether.events.find(event => event.type === 'heading');
+    assert.ok(heading && heading.type === 'heading', JSON.stringify(nether.events.map(event => event.type)));
+    assert.equal(heading.what, 'warped_forest');
+
+    // Out here they are anywhere: a warped forest of the loaded land (none can be, but say one were) is not headed for.
+    const here = setup(null);
+    here.game.inv = { iron_sword: 1 };
+    here.game.hiddenMobs.set('enderman', 3);
+    here.game.biomes = [{ name: 'warped_forest', at: { x: 300, y: 70, z: 0 } }];
+    await here.executor.submit('replace', [searchFor(['ender_pearl']) as never]);
+    await here.executor.settled();
+    assert.ok(!here.events.some(event => event.type === 'heading'));
+});
+
 test('a biome that is already around the bot is no heading: the search starts where it stands', async () => {
     const { game, events, executor } = setup(null);
     game.hidden.set('melon', 3);
@@ -286,6 +309,10 @@ test('every biome word of a habitat is part of the name of some biome of the gam
     const nether = new Set<string>();
     for (let x = -3000; x <= 3000; x += 100) for (let z = -3000; z <= 3000; z += 100) nether.add(tools.biomeAt(x, 64, z, 'the_nether') ?? '');
     for (const rare of SCARCE) {
+        for (const word of rare.also?.habitat?.biomes ?? []) {
+            const names = rare.also?.world === 'the_nether' ? nether : new Set<string>();
+            assert.ok([...names].some(name => name.includes(word)), `${rare.kind}: no biome of ${rare.also?.world} called like "${word}"`);
+        }
         for (const word of rare.habitat?.biomes ?? []) {
             if (rare.world === 'the_nether') {
                 assert.ok([...nether].some(name => name.includes(word)), `${rare.kind}: no biome of the Nether called like "${word}" (saw ${[...nether].join(', ')})`);

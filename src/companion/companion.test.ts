@@ -349,6 +349,43 @@ test('a death with empty bags, or far from where the bot respawns, is not worth 
     assert.ok(history.turns.some(t => t.content.includes('not worth the trip back')));
 });
 
+test('died in the End and back to life by its portal, the bot goes back through it for its things', async () => {
+    const { game, model, history, memory, events, companion } = setup();
+    model.script = [turn({ reply: 'Going back in.' }), turn({ reply: 'Got them.' }), turn({ reply: 'Got them.' })];
+    game.inv = { oak_log: 3 };
+    await companion.onPlayerMessage('louis', '!mark camp');
+    await until(() => history.turns.some(t => t.content.startsWith('TASK DONE')), 'the first task');
+    game.inv = {};
+    // The spawn was set by the portal: the bot comes back to life a few blocks from it.
+    memory.set('stronghold', { x: 500, y: 30, z: 500 }, { dimension: 'overworld', biome: null }, 'built', 'end_portal');
+    game.dimension = 'the_end';
+    const grave = { x: 40, y: 60, z: 3 };
+    // Told of the death while still lying there.
+    game.here = { ...grave };
+    const dying = companion.onDeath(grave, 'You died.');
+    game.dimension = 'overworld';
+    game.here = { x: 503, y: 30, z: 498 };
+    await dying;
+    assert.ok(history.turns.some(t => t.content.includes('on your way back to pick your things up')), history.turns.map(t => t.content).join('\n'));
+    await until(() => events.some(event => event.type === 'task_started' && event.task.type === 'recover'), 'the way back');
+    const recover = events.flatMap(event => (event.type === 'task_started' && event.task.type === 'recover' ? [event.task] : []))[0];
+    assert.deepEqual(recover, { type: 'recover', at: grave, dimension: 'the_end' });
+
+    // No End portal near where it came back to life (the spawn of the world): the things stay in the End.
+    const far = setup();
+    far.model.script = [turn({ reply: 'Ouch.' })];
+    far.game.inv = { oak_log: 3 };
+    await far.companion.onPlayerMessage('louis', '!mark camp');
+    await until(() => far.history.turns.some(t => t.content.startsWith('TASK DONE')), 'the first task');
+    far.game.dimension = 'the_end';
+    far.game.here = { ...grave };
+    const lost = far.companion.onDeath(grave, 'You died.');
+    far.game.dimension = 'overworld';
+    far.game.here = { x: 0, y: 64, z: 0 };
+    await lost;
+    assert.ok(far.history.turns.some(t => t.content.includes('not worth the trip back')));
+});
+
 test('a process that stopped before answering answers when it starts again, as many tries in as it was', async () => {
     const asked: ChatTurn[] = [{ role: 'user', content: 'louis: come here' }];
     const fresh = setup(10_000, asked);

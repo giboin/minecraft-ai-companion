@@ -76,8 +76,8 @@ const AVOIDED = new Set(['creeper']);
 const FIGHT_RANGE = 8;
 const TORCHES_FOR_A_GALLERY = 4;
 const FILLERS = ['dirt', 'cobblestone'];
-/** Blocks that only exist where someone left them, or in another dimension. */
-export const LEFT_BY_SOMEONE: ReadonlySet<string> = new Set(['cobblestone', 'cobbled_deepslate', 'blackstone', 'obsidian', 'carved_pumpkin']);
+/** Blocks that only exist where someone left them, or in another dimension. A hay bale is the village's: taken when in sight. */
+export const LEFT_BY_SOMEONE: ReadonlySet<string> = new Set(['cobblestone', 'cobbled_deepslate', 'blackstone', 'obsidian', 'carved_pumpkin', 'hay_block']);
 /** Of those, what lies about naturally in another world: blackstone is the ground of the basalt deltas, and of the bastions. */
 const NATIVE_TO: Readonly<Record<string, string>> = { blackstone: 'the_nether', dragon_head: 'the_end' };
 /**

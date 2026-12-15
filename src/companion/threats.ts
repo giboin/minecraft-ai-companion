@@ -48,6 +48,9 @@ export interface Menace {
 
 const ORDINARY: Menace = { manner: 'melee', weight: 1 };
 
+/** The colours a bed comes in: any of them will do. */
+const BED_COLORS = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'] as const;
+
 export const MENACES: Readonly<Record<string, Menace>> = {
     zombie: ORDINARY,
     husk: ORDINARY,
@@ -109,6 +112,9 @@ export const MENACES: Readonly<Record<string, Menace>> = {
             { items: ['water_bucket'], count: 1 },
             // Worn in the End (armor.ts): the island swarms with endermen, and one met eye to eye on a column is a death.
             { items: ['carved_pumpkin'], count: 1 },
+            // Put down by the End portal and clicked before the way in (compositions/bed.ts, `spawnBy`): a death in the fight
+            // comes back beside the portal, not at the far spawn of the world (AltoClef's way).
+            { items: BED_COLORS.map(color => `${color}_bed`), count: 1 },
             ...(['helmet', 'chestplate', 'leggings', 'boots'] as const).map(piece => ({ items: ['iron', 'diamond', 'netherite'].map(tier => `${tier}_${piece}`), count: 1 })),
         ],
         escort: ['enderman'],

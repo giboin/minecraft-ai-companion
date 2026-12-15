@@ -2,6 +2,7 @@ import * as skills from '../../agent/library/skills.js';
 import * as bricks from '../bricks/index.ts';
 import type { FailureCode, Position } from '../types.ts';
 import { Vec3 } from 'vec3';
+import { spawnBy } from './bed.ts';
 import { useOnBlock } from './hand.ts';
 import { walk } from './sail.ts';
 import { tunnel } from './tunnel.ts';
@@ -84,6 +85,8 @@ export async function cross(bot: CompanionBot, portal: Position): Promise<Failur
         if (inPortal(bot)) await stepOff(bot);
         let arrived = await bricks.permitted(bot, bricks.PORTAL, () => bricks.goTo(bot, { cell: portal, within: 0 }, bricks.LIGHT_FOOTED));
         const end = bot.blockAt(new Vec3(portal.x, portal.y, portal.z))?.name === 'end_portal';
+        // Into the End, the spawn is set by its portal first, once: a death there comes back beside it.
+        if (end && from === 'overworld' && attempt === 0 && !bot.interrupt_code) await spawnBy(bot, new Vec3(portal.x, portal.y, portal.z));
         // A portal room the way in is gone from (its floor dug away, a cave under it): up to its edge as a player gets there,
         // a block put down or dug out on the way, and the step in from there.
         // Aimed a block over it: within reach of the portal itself, the walk stood under it in the cave, where no jump gets in.

@@ -181,9 +181,9 @@ export function relocated(queue: readonly Task[], here: Position): Task[] {
 }
 
 /** What is left to do after a death: first the trip back, unless that trip is what killed the bot. */
-export function queueAfterDeath(queue: readonly Task[], at: Position): Task[] {
+export function queueAfterDeath(queue: readonly Task[], at: Position, dimension?: string): Task[] {
     const rest = queue.filter(task => task.type !== 'recover');
-    return queue[0]?.type === 'recover' ? rest : [{ type: 'recover', at }, ...rest];
+    return queue[0]?.type === 'recover' ? rest : [{ type: 'recover', at, ...(dimension ? { dimension } : {}) }, ...rest];
 }
 
 /**
@@ -361,8 +361,15 @@ export class Companion {
             await this.sleep(RESPAWN_POLL_MS);
         }
         const here = this.options.world.position();
+        const cameTo = this.options.world.whereabouts().dimension;
+        // Died in the End and back to life by its portal (the bed put down there before the way in, compositions/bed.ts): the
+        // things are a step through it away, and the fight goes on after (AltoClef's way).
+        const throughPortal =
+            diedIn === 'the_end' &&
+            cameTo === 'overworld' &&
+            this.options.memory.landmarks().some(mark => mark.kind === 'end_portal' && mark.dimension === cameTo && Math.hypot(mark.at.x - here.x, mark.at.z - here.z) <= MAX_RECOVERY_DISTANCE);
         // What lies in another world is a portal away, in a world that just killed the bot: it stays there.
-        const far = this.options.world.whereabouts().dimension !== diedIn || Math.hypot(here.x - at.x, here.z - at.z) > MAX_RECOVERY_DISTANCE;
+        const far = throughPortal ? false : cameTo !== diedIn || Math.hypot(here.x - at.x, here.z - at.z) > MAX_RECOVERY_DISTANCE;
         const worthIt = this.carriedBeforeDeath > 0 && !far;
         this.carriedBeforeDeath = 0;
         if (!worthIt && !again) {
@@ -370,7 +377,7 @@ export class Companion {
             await this.onGameEvent(`${description} What you dropped is not worth the trip back: you carry on without it.`);
             return;
         }
-        await this.executor.submit('replace', queueAfterDeath(queue, at));
+        await this.executor.submit('replace', queueAfterDeath(queue, at, throughPortal ? diedIn : undefined));
         await this.onGameEvent(
             `${description} ${again ? 'You died again on the way back to your things: you leave them there.' : 'You are already on your way back to pick your things up, and what you were doing goes on afterwards by itself: send no task.'}`,
         );

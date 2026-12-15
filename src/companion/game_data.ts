@@ -37,6 +37,9 @@ const MIN_DROP_CHANCE = 0.5;
 // they are placed by players or are not found lying around.
 const EXCLUDED_SOURCE_BLOCKS = new Set(['campfire', 'soul_campfire', 'ender_chest', 'redstone_wire', 'tripwire', 'farmland', 'dirt_path']);
 const EXCLUDED_SOURCE_PREFIXES = ['potted_', 'wall_', 'infested_'];
+// A craftable block that the world lays down too, where it is found: the hay bales of a village, nine wheat each (AltoClef
+// fed itself on them). Without it, bread with no field ripe was "sow one first", a stack of hay in sight.
+const GENERATED_TOO = new Set(['hay_block']);
 
 type RecipeItem = minecraftData.RecipeItem;
 type BlockDrop = minecraftData.Block['drops'][number];
@@ -112,7 +115,7 @@ export function createGameData(version: string): GameData {
             if (!drop) continue;
             // A craftable block that drops itself (planks, crafting table, chest, coal block)
             // was put there by someone: breaking it is not a way to "find" one.
-            if (drop === block.name && recipesByItem.has(drop)) continue;
+            if (drop === block.name && recipesByItem.has(drop) && !GENERATED_TOO.has(drop)) continue;
             const loot = data.blockLoot?.[block.name]?.drops.find(
                 d => d.item === drop && !d.silkTouch,
             );

@@ -103,7 +103,8 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
 - **The nether is not the overworld.** Digging in is no cover there (netherrack burns, a ghast's fireball lights it): `defense.ts`
   answers `withdraw` (leave by a known portal) or runs instead of `shelter`. The rule `elsewhere` (`rules.ts`) refuses a bed
   (it blows up) and water (it boils away). Night is the overworld's alone. A mob the game data files under animals but that
-  attacks (hoglin) is in `HOSTILE_ANYWAY` (`threats.ts`). A death in another world is not recovered.
+  attacks (hoglin) is in `HOSTILE_ANYWAY` (`threats.ts`). A death in another world is not recovered,
+  but in the End: the spawn is set by its portal before the way in, and what was dropped is gone back for through it.
   A fireball is struck back at its shooter by a reflex of the body (`compositions/deflect.ts`, on every physics tick, whatever the
   engine is doing): the server only sends a ball's position every ten ticks, so it is extrapolated from its velocity. A ghast is `deflect` in `threats.ts`: neither fought nor fled while the bot is healthy; hurt, it leaves by a portal. Armor that is
   carried is put on (`armor.ts`, knowledge as a table); in the nether a golden piece goes first and stays on, and then piglins

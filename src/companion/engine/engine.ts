@@ -1193,8 +1193,11 @@ export class Engine {
                 if (task.done) return Promise.resolve('done');
                 return this.pursue({ kind: 'combined', key: this.entry(), item: task.item, with: task.with, ...(task.enchantments ? { enchantments: task.enchantments } : {}) }, run, { subject: task.item });
             case 'recover':
+                // In another world (the End, its portal by the bed the bot came back to life in): through the portal first.
                 // One try: a place that killed the bot once is not worth insisting on.
-                return this.pursue({ kind: 'near', to: { pos: task.at }, within: 2 }, run, { subject: 'your things', patience: 1 }).then(async verdict => {
+                return (task.dimension && world.whereabouts().dimension !== task.dimension ? this.pursue({ kind: 'in', dimension: task.dimension }, run, { subject: 'your things', patience: 1 }) : Promise.resolve<Verdict>('done'))
+                    .then(through => (through === 'done' ? this.pursue({ kind: 'near', to: { pos: task.at }, within: 2 }, run, { subject: 'your things', patience: 1 }) : through))
+                    .then(async verdict => {
                     // Standing there is enough: what lies on the ground is picked up by itself.
                     if (verdict === 'done') await this.sleep(PICKUP_MS);
                     return verdict;
@@ -1300,7 +1303,7 @@ export class Engine {
      * again at the next hop. 'nowhere' when the seed itself found nothing: asking it costs seconds, and the answer does not change.
      */
     private async headForHabitat(kinds: readonly string[], subject: string, run: Run): Promise<Verdict | 'none' | 'nowhere' | 'went'> {
-        const habitat = habitatOf(kinds);
+        const habitat = habitatOf(kinds, this.deps.world.whereabouts().dimension);
         if (!habitat) return 'none';
         const { seed, world } = this.deps;
         const here = world.position();

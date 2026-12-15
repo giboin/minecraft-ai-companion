@@ -182,6 +182,34 @@ export async function goToBed(bot: CompanionBot, beside: string | null): Promise
     return 'refused';
 }
 
+/** How near the End portal its bed is: AltoClef's eight blocks, the room of a stronghold's portal. */
+const SPAWN_BY = 8;
+
+/**
+ * Set the spawn by `anchor` (the End portal, before the way in): a free bed within eight blocks of it, else the one carried put
+ * down beside it, clicked, and got out of at once if it was night. Whether the spawn is set there; nothing is gone without.
+ */
+export async function spawnBy(bot: CompanionBot, anchor: Vec3): Promise<boolean> {
+    if (dimensionOf(bot) !== 'overworld') return false;
+    const near = freeBeds(bot, NEAR_BED).filter(at => at.distanceTo(anchor) <= SPAWN_BY);
+    const head = near.sort((a, b) => a.distanceTo(anchor) - b.distanceTo(anchor))[0] ?? (await putBedDown(bot, anchor));
+    if (!head || head.distanceTo(anchor) > SPAWN_BY + 1) return false;
+    const refused = await lieIn(bot, head);
+    if (bot.isSleeping) {
+        try {
+            await bot.wake();
+        } catch {
+            // Woken by the game first.
+        }
+    }
+    if (refused !== null) {
+        skills.log(bot, `Could not set my spawn by the portal: ${refused}.`);
+        return false;
+    }
+    skills.log(bot, `My spawn is set at the bed at ${head.toString()}, by the portal.`);
+    return true;
+}
+
 /** In bed until the morning, a stop, or (gone to bed with `beside`) until nobody in sight is asleep any more. */
 async function waitInBed(bot: CompanionBot, beside: string | null): Promise<FailureCode | undefined> {
     skills.log(bot, 'In bed.');

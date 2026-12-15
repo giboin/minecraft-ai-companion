@@ -11,9 +11,10 @@ pets; its smithing predates the template. Its dragon fight, survival reflexes an
 
 Taken on 2026-12-14: its spawners, meals, fight odds, junk, traps and curses (`b654d49`), the stronghold found without
 the seed (`e740e76`), the barter with piglins (`568278d`); a bed slept in or put down, the spawn set there (`6d91e45`).
-Left to take: the spawn set by a bed within 8 blocks of the End portal before the fight
-(`src/main/java/adris/altoclef/tasks/misc/PlaceBedAndSetSpawnTask.java`), endermen in warped forests (a habitat of
-`scarce.ts`), hay bales as food, items dropped in the End gone back for.
+Taken on 2026-12-15, the rest: the spawn set by a bed within 8 blocks of the End portal before the way in (`spawnBy` in
+`compositions/bed.ts`, a bed in the dragon's `provisions`); endermen searched for in the warped forests once in the Nether
+(`also` of a line of `scarce.ts`); a hay bale in sight as nine wheat (`GENERATED_TOO` in `game_data.ts`); what was
+dropped in the End gone back for through its portal, when the bot came back to life by it (`onDeath`, `recover`).
 
 Not worth taking: the Baritone plumbing, its fall and fire chains, its dragon tasks, the bucket portal (a speedrun trick),
 its recipe catalogue, the speedrun settings (an opinion about play), the loot of structure chests (left out of the

@@ -26,6 +26,8 @@ export interface Scarce {
     readonly health?: number;
     /** Where to head for when nothing of it is in sight: the engine's own reading of `where`, which is only words. */
     readonly habitat?: Habitat;
+    /** Another world where it is found too, often more easily, and where to head for there. */
+    readonly also?: { readonly world: string; readonly habitat?: Habitat };
 }
 
 /**
@@ -146,7 +148,15 @@ export const SCARCE: readonly Scarce[] = [
     // Flies about a fortress of the Nether and shoots fire: what brewing and eyes of ender start from.
     { kind: 'blaze', item: 'blaze_rod', mob: true, health: 20, where: 'a fortress in the Nether', world: 'the_nether', habitat: FORTRESS },
     // Out in the dark anywhere, never many at once; struck, it turns and teleports about. What eyes of ender are made of.
-    { kind: 'enderman', item: 'ender_pearl', mob: true, health: 40, where: 'the dark at night, anywhere, a few at a time' },
+    // The warped forests of the Nether are full of them, day and night: only striders and they spawn there (AltoClef's way).
+    {
+        kind: 'enderman',
+        item: 'ender_pearl',
+        mob: true,
+        health: 40,
+        where: 'the dark at night, anywhere, a few at a time; in the Nether, many in its warped forests',
+        also: { world: 'the_nether', habitat: { biomes: ['warped_forest'] } },
+    },
 ];
 
 /**
@@ -157,8 +167,12 @@ export const BIOME_HEIGHTS = [64, 140] as const;
 /** The nether's biomes do not change with the height the way the overworld's do: one reading is enough. */
 export const NETHER_HEIGHTS = [64] as const;
 
-/** The habitat of what a search looks for: the first of the kinds that has one. */
-export const habitatOf = (kinds: readonly string[]): Habitat | undefined => kinds.map(kind => scarceKind(kind)?.habitat).find(habitat => habitat !== undefined);
+/** The habitat of what a search looks for in the world the bot is in: the first of the kinds that has one there. */
+export const habitatOf = (kinds: readonly string[], dimension: string): Habitat | undefined =>
+    kinds
+        .map(kind => scarceKind(kind))
+        .map(rare => (rare?.also?.world === dimension ? rare.also.habitat : (rare?.world ?? 'overworld') === dimension ? rare?.habitat : undefined))
+        .find(habitat => habitat !== undefined);
 
 /** Does a biome name hold one of the words of a habitat ("minecraft:" and capitals ignored)? */
 export const inBiome = (biome: string | null, words: readonly string[]): boolean => biome !== null && words.some(word => biome.toLowerCase().includes(word));
@@ -178,7 +192,7 @@ const WORLD_NAMES: Readonly<Record<string, string>> = { overworld: 'the overworl
 export function whyBeyond(rare: Scarce, dimension: string): string | undefined {
     if (rare.beyond) return rare.beyond;
     const lies = rare.world ?? 'overworld';
-    if (lies === dimension) return undefined;
+    if (lies === dimension || rare.also?.world === dimension) return undefined;
     const name = (world: string) => WORLD_NAMES[world] ?? world;
     return `I am in ${name(dimension)}, not ${name(lies)}, and I only cross a portal when the player asks me to`;
 }

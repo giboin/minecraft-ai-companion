@@ -302,7 +302,7 @@ test('an enderman the bot is hunting is no danger to hide from while the bot is 
 });
 
 /** What goes into the End with the bot for the fight (threats.ts, provisions): a bow and its arrows, meals, blocks, water, iron armor. */
-const FIGHT_KIT = { bow: 1, arrow: 64, cooked_beef: 16, cobblestone: 64, water_bucket: 1, carved_pumpkin: 1, iron_helmet: 1, iron_chestplate: 1, iron_leggings: 1, iron_boots: 1 };
+const FIGHT_KIT = { bow: 1, arrow: 64, cooked_beef: 16, cobblestone: 64, water_bucket: 1, carved_pumpkin: 1, white_bed: 1, iron_helmet: 1, iron_chestplate: 1, iron_leggings: 1, iron_boots: 1 };
 
 const killDragon: Turn = { queue: 'replace', tasks: [{ type: 'kill', mob: 'the ender dragon', count: null, as_is: false, risky: false }], stance: 'keep', remember: [], reply: '' };
 
@@ -365,6 +365,13 @@ test('the arrows, the meals and the blocks go into the End with the bot: twenty 
     const steps = dressed.actions.map(action => describeAction(action, knowledgeOf(data)));
     const made = steps.findIndex(step => /iron_chestplate/.test(step));
     assert.ok(made >= 0 && made < dressed.actions.findIndex(action => action.op === 'cross'), steps.join(' | '));
+    // No bed to set the spawn by the portal with: one is made at home, before the way in.
+    const bedless = new FakeGame();
+    bedless.inv = { ...KIT, ...FIGHT_KIT, white_bed: 0, white_wool: 3, oak_planks: 3, iron_sword: 1 };
+    const rested = dryRun({ kind: 'slain', key: 'k', mob: 'ender_dragon', count: 1 }, bedless, data, false, undefined, undefined, seed).result;
+    assert.ok(rested.ok, JSON.stringify(rested));
+    const bed = rested.actions.findIndex(action => action.op === 'craft' && /_bed\b/.test(describeAction(action, knowledgeOf(data))));
+    assert.ok(bed >= 0 && bed < rested.actions.findIndex(action => action.op === 'cross'), rested.actions.map(action => describeAction(action, knowledgeOf(data))).join(' | '));
     // Once in the End, the fight is fought with what is carried.
     const there = new FakeGame();
     there.inv = { iron_sword: 1, bow: 1, arrow: 20 };

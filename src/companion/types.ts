@@ -224,7 +224,7 @@ type Work =
     /** Go far looking for something that is not found around here. Only ever sent once the player agreed to it. */
     | { readonly type: 'search'; readonly items: readonly ItemName[]; readonly count: number }
     /** Go back to where the bot died, to pick up what it dropped there. */
-    | { readonly type: 'recover'; readonly at: Position }
+    | { readonly type: 'recover'; readonly at: Position; /** The world they lie in, when not the one the bot came back to life in (the End). */ readonly dimension?: string }
     /**
      * Build a shape. `block` is null only for filling a space with whatever is carried.
      * `cells` is null until the task starts: the shape is then laid out from where the bot
