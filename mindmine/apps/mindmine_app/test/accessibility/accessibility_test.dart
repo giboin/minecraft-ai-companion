@@ -8,7 +8,7 @@ import 'package:mindmine/modules/agents/view/settings_dialog/create_agent_dialog
 import 'package:mindmine/modules/bot_server/infra/bot_server_providers.dart';
 import 'package:mindmine/modules/bot_server/infra/bot_server_service.dart';
 import 'package:mindmine/modules/local_model/infra/local_model_providers.dart';
-import 'package:mindmine/modules/local_model/infra/model_files_service.dart';
+import 'package:mindmine/modules/local_model/infra/model_downloader.dart';
 import 'package:mindmine/modules/local_model/infra/model_server_service.dart';
 import 'package:mindmine/modules/local_model/view/model_dialog/model_dialog.dart';
 import 'package:mindmine/modules/local_model/view/model_dialog/model_dialog_tab.dart';
@@ -206,6 +206,20 @@ final _screenStates = <String, Future<void> Function(WidgetTester tester)>{
   },
   'model dialog on this computer': (tester) async {
     await _pumpModelDialog(tester, .local);
+  },
+  'model download confirmation': (tester) async {
+    await tester.pumpApp(
+      const ModelDialog(initialTab: .local),
+      overrides: [
+        mindServerServiceProvider.overrideWithValue(
+          buildModelDialogMindServer(),
+        ),
+        modelFilesServiceProvider.overrideWithValue(FakeModelFilesService()),
+      ],
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Gemma 4 12B'));
+    await tester.pumpAndSettle();
   },
   'model dialog with a local server': (tester) async {
     await _pumpModelDialog(tester, .server);

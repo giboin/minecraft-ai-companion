@@ -16,6 +16,7 @@ import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart'
 import 'package:path/path.dart' as path;
 
 import 'mocks.dart';
+import 'model_sources_fixtures.dart';
 
 const testLocalModel = LocalModel(
   name: 'andy-4.2.q4_k_m',
@@ -121,11 +122,13 @@ Map<String, Object?> appModelAnswer(String modelName) => {
 
 FakeMindServerService buildModelMindServer({String modelName = 'andy-4.2'}) =>
     FakeMindServerService(
+      texts: const IMapConst({'/model_sources.json': modelSourcesText}),
       responses: {'get-model': appModelAnswer(modelName)}.lock,
     );
 
 ProviderContainer buildLocalModelContainer({
   IList<LocalModel> models = const IListConst([testLocalModel]),
+  Exception? downloadFailure,
   FakeModelServerService? modelServerService,
   FakeMindServerService? mindServerService,
   LocalStorageService? localStorageService,
@@ -134,7 +137,7 @@ ProviderContainer buildLocalModelContainer({
   final container = ProviderContainer(
     overrides: [
       modelFilesServiceProvider.overrideWithValue(
-        FakeModelFilesService(models: models),
+        FakeModelFilesService(models: models, downloadFailure: downloadFailure),
       ),
       modelServerServiceProvider.overrideWithValue(
         modelServerService ?? FakeModelServerService(),

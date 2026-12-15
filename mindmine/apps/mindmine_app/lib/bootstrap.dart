@@ -82,7 +82,7 @@ Future<ProviderContainer> _initializeApp() async {
           readOnlyDirectories: [
             ?lmStudioModelsDirectory(Platform.environment.lock),
           ].lock,
-          client: client,
+          createClient: http.Client.new,
         ),
       ),
       modelServerServiceProvider.overrideWithValue(modelServerService),

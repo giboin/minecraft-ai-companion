@@ -472,5 +472,53 @@
                 "type": "String"
             }
         }
+    },
+    "modelDownloadTitle": "Download {name}?",
+    "@modelDownloadTitle": {
+        "description": "Title of the dialog that confirms the download of a model",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "modelDownloadMessage": "The file is {gigabytes} GB. MindMine downloads it only once. Then it stays on this computer.",
+    "@modelDownloadMessage": {
+        "description": "Text of the dialog that confirms the download of a model",
+        "placeholders": {
+            "gigabytes": {
+                "type": "double",
+                "format": "decimalPatternDigits",
+                "optionalParameters": {
+                    "decimalDigits": 1
+                }
+            }
+        }
+    },
+    "modelDownloadConfirm": "Download",
+    "@modelDownloadConfirm": {
+        "description": "Button that starts the download of a model"
+    },
+    "modelToDownload": "{gigabytes} GB to download",
+    "@modelToDownload": {
+        "description": "Size of a model that is not on this computer",
+        "placeholders": {
+            "gigabytes": {
+                "type": "double",
+                "format": "decimalPatternDigits",
+                "optionalParameters": {
+                    "decimalDigits": 1
+                }
+            }
+        }
+    },
+    "modelDownloaded": "{name} is on this computer.",
+    "@modelDownloaded": {
+        "description": "Announcement when the download of a model ends",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
     }
 }

@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mindmine/modules/agents/view/agents_screen.dart';
 import 'package:mindmine/modules/local_model/infra/local_model_providers.dart';
-import 'package:mindmine/modules/local_model/infra/model_files_service.dart';
+import 'package:mindmine/modules/local_model/infra/model_downloader.dart';
 import 'package:mindmine/modules/local_model/view/model_setup_screen.dart';
 
 import '../../../helpers/local_model_fakes.dart';

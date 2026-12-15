@@ -386,13 +386,54 @@ final class SelectedModelProvider
   }
 }
 
-String _$selectedModelHash() => r'dd72301cc92c892a46031ecb392da48b69d2800b';
+String _$selectedModelHash() => r'34bb366bf7aeffe84c3edf9075bb6a17b373b2dc';
+
+@ProviderFor(recommendedModel)
+final recommendedModelProvider = RecommendedModelProvider._();
+
+final class RecommendedModelProvider
+    extends $FunctionalProvider<KnownModel?, KnownModel?, KnownModel?>
+    with $Provider<KnownModel?> {
+  RecommendedModelProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'recommendedModelProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$recommendedModelHash();
+
+  @$internal
+  @override
+  $ProviderElement<KnownModel?> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  KnownModel? create(Ref ref) {
+    return recommendedModel(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(KnownModel? value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<KnownModel?>(value),
+    );
+  }
+}
+
+String _$recommendedModelHash() => r'91776cac6f4670225574ea80b5a71d02704c409e';
 
 @ProviderFor(ModelDownloadProgress)
 final modelDownloadProgressProvider = ModelDownloadProgressProvider._();
 
 final class ModelDownloadProgressProvider
-    extends $NotifierProvider<ModelDownloadProgress, ModelDownload?> {
+    extends $NotifierProvider<ModelDownloadProgress, ModelDownloadInProgress?> {
   ModelDownloadProgressProvider._()
     : super(
         from: null,
@@ -412,28 +453,30 @@ final class ModelDownloadProgressProvider
   ModelDownloadProgress create() => ModelDownloadProgress();
 
   /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(ModelDownload? value) {
+  Override overrideWithValue(ModelDownloadInProgress? value) {
     return $ProviderOverride(
       origin: this,
-      providerOverride: $SyncValueProvider<ModelDownload?>(value),
+      providerOverride: $SyncValueProvider<ModelDownloadInProgress?>(value),
     );
   }
 }
 
 String _$modelDownloadProgressHash() =>
-    r'0ea9cbbfae1e090cc225ffbe1734aa006f34b521';
+    r'8ee8257236f3d7536070ddbd7873df2d7aae96aa';
 
-abstract class _$ModelDownloadProgress extends $Notifier<ModelDownload?> {
-  ModelDownload? build();
+abstract class _$ModelDownloadProgress
+    extends $Notifier<ModelDownloadInProgress?> {
+  ModelDownloadInProgress? build();
   @$mustCallSuper
   @override
   WhenComplete runBuild() {
-    final ref = this.ref as $Ref<ModelDownload?, ModelDownload?>;
+    final ref =
+        this.ref as $Ref<ModelDownloadInProgress?, ModelDownloadInProgress?>;
     final element =
         ref.element
             as $ClassProviderElement<
-              AnyNotifier<ModelDownload?, ModelDownload?>,
-              ModelDownload?,
+              AnyNotifier<ModelDownloadInProgress?, ModelDownloadInProgress?>,
+              ModelDownloadInProgress?,
               Object?,
               Object?
             >;

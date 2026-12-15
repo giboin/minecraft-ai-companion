@@ -14,12 +14,21 @@ void main() {
       expect(
         sources.knownModels.lastOrNull,
         equals(
-          const KnownModel(
+          KnownModel(
             name: 'gemma-4-12b-it-qat',
+            label: 'Gemma 4 12B',
             isRecommended: false,
             isSmarter: true,
             isSlower: true,
             memoryGigabytes: 16,
+            file: KnownModelFile(
+              uri: Uri.parse(
+                'https://huggingface.co/gemma/resolve/main/gemma-4-12B-it-QAT-Q4_0.gguf',
+              ),
+              fileName: 'gemma-4-12B-it-QAT-Q4_0.gguf',
+              modelName: 'gemma-4-12B-it-QAT-Q4_0',
+              bytes: 6975879008,
+            ),
           ),
         ),
       );
@@ -39,6 +48,16 @@ void main() {
         sources.services.map((service) => service.api),
         orderedEquals(['openai', 'anthropic']),
       );
+    });
+
+    test('gives no file to a model with no address or no size', () {
+      final sources = adaptModelSources(
+        '{"models": [{"name": "a", "url": "https://x/a.gguf"}, '
+        '{"name": "b", "bytes": 5}]}',
+      );
+
+      expect(sources.knownModels.map((known) => known.file), [null, null]);
+      expect(sources.knownModels.firstOrNull?.label, equals('a'));
     });
 
     test('skips the entries that have no name or no address', () {

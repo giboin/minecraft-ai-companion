@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mindmine/modules/local_model/domain/models/local_model.dart';
@@ -12,18 +14,44 @@ const _gemma = LocalModel(name: 'gemma', path: '/models/gemma.gguf');
 const _serviceChoice = ServiceModelChoice(api: 'openai', modelName: 'gpt-5');
 
 void main() {
-  group('runDownloadRecommendedModel', () {
+  group('runDownloadModel', () {
     test('adds the recommended model and selects it', () async {
       final container = buildLocalModelContainer(models: const [_gemma].lock);
       container.listen(selectedModelProvider, (_, _) {});
+      final file = (await container.read(modelSourcesProvider.future))
+          .knownModels
+          .firstOrNull
+          ?.file;
 
-      await runDownloadRecommendedModel(container);
+      final isDownloaded = await runDownloadModel(container, file!);
 
+      expect(isDownloaded, isTrue);
+      expect(container.read(modelDownloadProgressProvider), isNull);
       expect(
         await container.read(selectedModelProvider.future),
         equals(testLocalModel),
       );
       expect(container.read(modelDownloadProgressProvider), isNull);
+    });
+  });
+
+  group('runDownloadModel failure', () {
+    test('tells that the download failed and adds no model', () async {
+      final container = buildLocalModelContainer(
+        models: const IList.empty(),
+        downloadFailure: const HttpException('reset'),
+      );
+      container.listen(localModelsProvider, (_, _) {});
+      final file = (await container.read(modelSourcesProvider.future))
+          .knownModels
+          .firstOrNull
+          ?.file;
+
+      final isDownloaded = await runDownloadModel(container, file!);
+
+      expect(isDownloaded, isFalse);
+      expect(container.read(modelDownloadProgressProvider), isNull);
+      expect(await container.read(localModelsProvider.future), isEmpty);
     });
   });
 

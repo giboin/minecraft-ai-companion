@@ -2,14 +2,17 @@ import 'dart:async';
 
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/experimental/mutation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/local_model/domain/models/local_model.dart';
 import 'package:mindmine/modules/local_model/domain/models/model_sources.dart';
 import 'package:mindmine/modules/local_model/domain/usecases/gigabytes_of.dart';
+import 'package:mindmine/modules/local_model/domain/usecases/installed_model_of.dart';
 import 'package:mindmine/modules/local_model/domain/usecases/known_model_of.dart';
 import 'package:mindmine/modules/local_model/infra/local_model_providers.dart';
 import 'package:mindmine/modules/local_model/infra/mutations/model_mutations.dart';
+import 'package:mindmine/modules/local_model/view/model_dialog/download_model_tile.dart';
 import 'package:mindmine/modules/local_model/view/model_dialog/import_model_button.dart';
 import 'package:mindmine/modules/local_model/view/recommended_chip.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
@@ -34,6 +37,10 @@ class LocalModelsTab extends ConsumerWidget {
     final sources = ref.watch(modelSourcesProvider).value;
     final knownModels = sources?.knownModels ?? const IList.empty();
     final guideUri = sources?.guideUri;
+    final otherModels = models.where(
+      (model) => knownModelOf(knownModels, model.name) == null,
+    );
+    final hasDownloadFailed = ref.watch(downloadModelMutation) is MutationError;
 
     return Column(
       crossAxisAlignment: .stretch,
@@ -60,10 +67,25 @@ class LocalModelsTab extends ConsumerWidget {
                 children: ListTile.divideTiles(
                   context: context,
                   tiles: [
-                    for (final model in models)
+                    for (final known in knownModels)
+                      ?switch ((installedModelOf(models, known), known.file)) {
+                        (final model?, _) => _LocalModelTile(
+                          model: model,
+                          known: known,
+                          isSelected: model.name == selectedName,
+                        ),
+                        (null, final file?) => DownloadModelTile(
+                          known: known,
+                          file: file,
+                          description: _descriptionOf(l10n, known),
+                          onDownloaded: onSelected,
+                        ),
+                        (null, null) => null,
+                      },
+                    for (final model in otherModels)
                       _LocalModelTile(
                         model: model,
-                        known: knownModelOf(knownModels, model.name),
+                        known: null,
                         isSelected: model.name == selectedName,
                       ),
                   ],
@@ -72,6 +94,14 @@ class LocalModelsTab extends ConsumerWidget {
             ),
           ),
         ),
+        if (hasDownloadFailed)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              l10n.modelDownloadFailed,
+              style: theme.textStyles.hint(color: theme.colors.destructive),
+            ),
+          ),
         Wrap(
           alignment: .spaceBetween,
           crossAxisAlignment: .center,
@@ -123,7 +153,7 @@ class _LocalModelTile extends StatelessWidget {
         crossAxisAlignment: .center,
         children: [
           Text(
-            model.name,
+            known?.label ?? model.name,
             style: theme.textStyles.data(color: theme.colors.foreground),
           ),
           if (known?.isRecommended ?? false) const RecommendedChip(),

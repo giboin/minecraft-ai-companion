@@ -23,10 +23,7 @@ class ModelSetupScreen extends ConsumerWidget {
     final l10n = context.l10n;
     final download = ref.watch(downloadModelMutation);
     final import = ref.watch(importModelMutation);
-    final isBusy = switch ((download, import)) {
-      (MutationPending(), _) || (_, MutationPending()) => true,
-      _ => false,
-    };
+    final isBusy = isModelFileBusy(download, import);
 
     return Scaffold(
       body: AppBackdrop(
@@ -104,7 +101,10 @@ class _ModelSetupProgress extends ConsumerWidget {
     final l10n = context.l10n;
     final download = ref.watch(downloadModelMutation);
     final import = ref.watch(importModelMutation);
-    final fraction = ref.watch(modelDownloadProgressProvider)?.fraction;
+    final fraction = ref
+        .watch(modelDownloadProgressProvider)
+        ?.download
+        .fraction;
 
     final (message, isFailure, progressLabel) = switch ((download, import)) {
       (MutationPending(), _) => (

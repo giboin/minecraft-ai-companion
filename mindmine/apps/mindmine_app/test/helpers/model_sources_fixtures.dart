@@ -7,8 +7,10 @@ const modelSourcesText = '''
 {
   "guide": "https://github.com/giboin/minecraft-ai-companion/blob/main/MODELS.md",
   "models": [
-    {"name": "andy-4.2", "recommended": true, "memory_gb": 16},
-    {"name": "gemma-4-12b-it-qat", "smarter": true, "slower": true, "memory_gb": 16}
+    {"name": "andy-4.2", "label": "Andy 4.2", "recommended": true, "memory_gb": 16,
+     "url": "https://huggingface.co/andy/resolve/main/andy-4.2.q4_k_m.gguf", "bytes": 5627044160},
+    {"name": "gemma-4-12b-it-qat", "label": "Gemma 4 12B", "smarter": true, "slower": true, "memory_gb": 16,
+     "url": "https://huggingface.co/gemma/resolve/main/gemma-4-12B-it-QAT-Q4_0.gguf", "bytes": 6975879008}
   ],
   "servers": [
     {"id": "ollama", "name": "Ollama", "url": "http://localhost:11434/v1"}

@@ -94,7 +94,7 @@ void main() {
 
       await tester.tap(find.text(tester.l10n.modelChange));
       await tester.pumpAndSettle();
-      await tester.tap(find.text(testOtherLocalModel.name));
+      await tester.tap(find.text('Gemma 4 12B'));
       mindServer.respond('get-model', appModelAnswer(testOtherLocalModel.name));
       await tester.tap(find.text(tester.l10n.modelApply));
       await tester.pumpAndSettle();

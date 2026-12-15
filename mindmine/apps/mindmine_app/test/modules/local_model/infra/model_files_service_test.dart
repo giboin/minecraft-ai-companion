@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mindmine/modules/local_model/domain/models/model_download.dart';
+import 'package:mindmine/modules/local_model/infra/model_downloader.dart';
 import 'package:mindmine/modules/local_model/infra/model_files_service.dart';
 import 'package:path/path.dart' as path;
 
@@ -30,7 +31,7 @@ ModelFilesService _buildService(
 }) => ModelFilesService(
   directory: directory,
   readOnlyDirectories: [?readOnlyDirectory].lock,
-  client: client ?? MockClient((_) async => http.Response('', 404)),
+  createClient: () => client ?? MockClient((_) async => http.Response('', 404)),
 );
 
 void main() {
@@ -150,19 +151,17 @@ void main() {
     test('continues a partial download', () async {
       final directory = _createTemporaryDirectory();
       _writeFile(directory, 'andy.gguf.part', 'mo');
-      final requestedRanges = <String?>[];
-      final client = MockClient((request) async {
-        requestedRanges.add(request.headers['range']);
-
-        return http.Response('del', 206);
-      });
+      final client = MockClient(
+        (request) async => request.headers['range'] == 'bytes=2-'
+            ? http.Response('del', 206)
+            : http.Response('other', 200),
+      );
 
       final downloads = await _buildService(
         directory,
         client: client,
       ).download(_uri, fileName: 'andy.gguf').toList();
 
-      expect(requestedRanges, equals(['bytes=2-']));
       expect(downloads.lastOrNull?.receivedBytes, equals(5));
       expect(downloads.lastOrNull?.totalBytes, equals(5));
       expect(_readFile(directory, 'andy.gguf'), equals('model'));

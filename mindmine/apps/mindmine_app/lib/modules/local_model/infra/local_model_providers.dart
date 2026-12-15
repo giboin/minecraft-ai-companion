@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:collection/collection.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mindmine/app/config/local_model_config.dart';
 import 'package:mindmine/modules/local_model/domain/models/bots_model.dart';
 import 'package:mindmine/modules/local_model/domain/models/local_model.dart';
 import 'package:mindmine/modules/local_model/domain/models/model_choice.dart';
@@ -83,25 +82,39 @@ Future<IList<String>> serverModels(Ref ref, String address) async =>
 
 @riverpod
 Future<LocalModel?> selectedModel(Ref ref) async {
-  final models = await ref.watch(localModelsProvider.future);
+  final modelsFuture = ref.watch(localModelsProvider.future);
+  final sourcesFuture = ref.watch(modelSourcesProvider.future);
+  final models = await modelsFuture;
   final choice = (await ref.watch(savedBotsModelProvider.future)).choice;
   if (choice is! AppModelChoice) return null;
+  final recommendedFile = await sourcesFuture.then(
+    (sources) => sources.recommendedModel?.file,
+    // ignore: mindmine_lints/avoid_comments, a workaround
+    // Without the list of the bot, the first model starts all the same.
+    onError: (Object _) => null,
+  );
 
-  LocalModel? modelNamed(String name) =>
-      models.firstWhereOrNull((model) => model.name == name);
-
-  return modelNamed(choice.modelName) ??
-      modelNamed(modelNameOfFile(recommendedModelFileName)) ??
+  return models.firstWhereOrNull((model) => model.name == choice.modelName) ??
+      models.firstWhereOrNull(
+        (model) => recommendedFile?.isFileOf(model.name) ?? false,
+      ) ??
       models.firstOrNull;
 }
 
 @riverpod
+KnownModel? recommendedModel(Ref ref) =>
+    ref.watch(modelSourcesProvider).value?.recommendedModel;
+
+@riverpod
+typedef ModelDownloadInProgress = ({String modelName, ModelDownload download});
+
+@riverpod
 class ModelDownloadProgress extends _$ModelDownloadProgress {
   @override
-  ModelDownload? build() => null;
+  ModelDownloadInProgress? build() => null;
 
   // ignore: use_setters_to_change_properties, a mutation gives it to forEach
-  void show(ModelDownload? download) => state = download;
+  void show(ModelDownloadInProgress? progress) => state = progress;
 }
 
 @riverpod

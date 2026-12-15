@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:mindmine/modules/local_model/domain/models/model_sources.dart';
+import 'package:mindmine/modules/local_model/infra/model_files_service.dart';
 
 const _noModelHint = '';
 
@@ -29,17 +30,36 @@ IList<T> _entries<T extends Object>(
 
 KnownModel? _adaptKnownModel(Map<String, dynamic> json) {
   final name = json['name'];
+  final label = json['label'];
   final memory = json['memory_gb'];
 
   return name is String
       ? KnownModel(
           name: name,
+          label: label is String ? label : name,
           isRecommended: json['recommended'] == true,
           isSmarter: json['smarter'] == true,
           isSlower: json['slower'] == true,
           memoryGigabytes: memory is int ? memory : null,
+          file: _adaptKnownModelFile(json),
         )
       : null;
+}
+
+KnownModelFile? _adaptKnownModelFile(Map<String, dynamic> json) {
+  final url = json['url'];
+  final bytes = json['bytes'];
+  final uri = url is String ? Uri.tryParse(url) : null;
+  final fileName = uri?.pathSegments.lastOrNull;
+
+  return uri == null || fileName == null || fileName.isEmpty || bytes is! int
+      ? null
+      : KnownModelFile(
+          uri: uri,
+          fileName: fileName,
+          modelName: modelNameOfFile(fileName),
+          bytes: bytes,
+        );
 }
 
 ModelServerKind? _adaptServerKind(Map<String, dynamic> json) {

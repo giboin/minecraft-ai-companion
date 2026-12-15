@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter_riverpod/experimental/mutation.dart';
-import 'package:mindmine/app/config/local_model_config.dart';
 import 'package:mindmine/modules/local_model/domain/models/model_choice.dart';
+import 'package:mindmine/modules/local_model/domain/models/model_sources.dart';
 import 'package:mindmine/modules/local_model/domain/models/model_test.dart';
 import 'package:mindmine/modules/local_model/infra/adapters/bots_model_adapter.dart';
 import 'package:mindmine/modules/local_model/infra/adapters/model_test_adapter.dart';
@@ -54,7 +54,15 @@ Future<ModelTest> _setModel(
   return test;
 }
 
-Future<void> runDownloadRecommendedModel(MutationTarget target) async {
+bool isModelFileBusy(
+  MutationState<void> download,
+  MutationState<void> import,
+) => download is MutationPending || import is MutationPending;
+
+Future<bool> runDownloadModel(
+  MutationTarget target,
+  KnownModelFile file,
+) async {
   importModelMutation.reset(target);
   try {
     await downloadModelMutation.run(target, (tsx) async {
@@ -62,16 +70,24 @@ Future<void> runDownloadRecommendedModel(MutationTarget target) async {
       try {
         await tsx
             .get(modelFilesServiceProvider)
-            .download(recommendedModelUri, fileName: recommendedModelFileName)
-            .forEach(progress.show);
+            .download(file.uri, fileName: file.fileName)
+            .forEach(
+              (download) => progress.show((
+                modelName: file.modelName,
+                download: download,
+              )),
+            );
       } finally {
         progress.show(null);
       }
       await tsx.get(localModelsProvider.notifier).reload();
     });
+
+    return true;
   } on Exception {
     // ignore: mindmine_lints/avoid_comments, a workaround
     // The state of the mutation shows the failure to the view.
+    return false;
   }
 }
 

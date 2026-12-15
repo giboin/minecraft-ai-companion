@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mindmine/app/config/local_model_config.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/local_model/domain/usecases/gigabytes_of.dart';
+import 'package:mindmine/modules/local_model/infra/local_model_providers.dart';
 import 'package:mindmine/modules/local_model/infra/mutations/model_mutations.dart';
 import 'package:mindmine/modules/local_model/view/recommended_chip.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
@@ -18,6 +18,9 @@ class RecommendedModelCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final l10n = context.l10n;
+    final recommended = ref.watch(recommendedModelProvider);
+    final file = recommended?.file;
+    if (recommended == null || file == null) return const SizedBox.shrink();
 
     return GlassPanel(
       isTinted: true,
@@ -30,7 +33,7 @@ class RecommendedModelCard extends ConsumerWidget {
             spacing: theme.spacing.s2,
             crossAxisAlignment: .center,
             children: [
-              Text(recommendedModelLabel, style: theme.textStyles.title()),
+              Text(recommended.label, style: theme.textStyles.title()),
               const RecommendedChip(),
             ],
           ),
@@ -43,11 +46,11 @@ class RecommendedModelCard extends ConsumerWidget {
               FilledButton(
                 onPressed: isBusy
                     ? null
-                    : () => unawaited(runDownloadRecommendedModel(ref)),
+                    : () => unawaited(runDownloadModel(ref, file)),
                 child: Text(
                   l10n.modelDownloadRecommended(
-                    recommendedModelLabel,
-                    gigabytesOf(recommendedModelBytes),
+                    recommended.label,
+                    gigabytesOf(file.bytes),
                   ),
                 ),
               ),

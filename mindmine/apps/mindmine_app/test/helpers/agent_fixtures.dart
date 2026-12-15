@@ -2,6 +2,7 @@ import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'mocks.dart';
+import 'model_sources_fixtures.dart';
 
 const defaultPersona = 'Friendly and to the point.';
 
@@ -69,7 +70,10 @@ const agentStatesJson = <String, dynamic>{
 FakeMindServerService buildFakeMindServerService({bool isConnected = true}) =>
     FakeMindServerService(
       isConnected: isConnected,
-      texts: const IMapConst({'/settings_spec.json': settingSpecsText}),
+      texts: const IMapConst({
+        '/settings_spec.json': settingSpecsText,
+        '/model_sources.json': modelSourcesText,
+      }),
       responses: const IMapConst({
         'get-settings': {'settings': andySettingsJson},
         'create-agent': {
