@@ -35,6 +35,9 @@ Look in particular for:
 - `lazy-list`: a list with many items that does not build them lazily;
 - `image-size`: an image decoded much larger than its size on screen;
 - `startup`: slow work before the first frame;
+- `main-isolate-io`: a loop that reads many small events (a download, a big
+  file, a busy socket) on the main isolate, or an isolate that sends a
+  message for each chunk: see the isolates rule;
 - `analyzer-cost`: in the lints package, work per node that grows with the
   size of the file (a full walk per node, a walk before a cheap check).
 

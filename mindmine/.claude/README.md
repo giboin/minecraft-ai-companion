@@ -23,7 +23,7 @@ of `mindmine/`, and it does not see the agents. Start the session in
 | Scope | Files |
 |---|---|
 | each start | `CLAUDE.md`, `general/workflow.md`, `general/wording.md`, `general/design.md`, `general/tools.md`, `flutter/checks.md` |
-| any Dart file | `flutter/dart-style.md`, `flutter/architecture.md`, `project/architecture.md` |
+| any Dart file | `flutter/dart-style.md`, `flutter/architecture.md`, `flutter/isolates.md`, `project/architecture.md` |
 | Dart file of an app (`apps/`) | `flutter/riverpod.md` |
 | view, `widgets/`, theme package | `flutter/widgets.md`, `flutter/accessibility.md` |
 | `test/` | `flutter/tests.md`, `project/tests.md` |
