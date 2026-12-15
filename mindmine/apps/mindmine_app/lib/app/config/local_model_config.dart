@@ -3,7 +3,7 @@ const modelServerPort = int.fromEnvironment(
   defaultValue: 1234,
 );
 
-const modelContextSize = 8192;
+const modelContextSize = 16384;
 
 const recommendedModelLabel = 'Andy 4.2';
 

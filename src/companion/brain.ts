@@ -51,6 +51,16 @@ export interface ThinkInput {
 
 export class AbortedError extends Error {}
 
+/**
+ * Whether a call failed because the prompt and its answer do not fit the model's context. LM Studio
+ * cuts the oldest tokens by itself; llama.cpp's server refuses, before the answer ("exceeds the available
+ * context size") or during it ("Context size has been exceeded"), and the turn was lost.
+ */
+export function overflowed(err: unknown): boolean {
+    const { message, code } = (err ?? {}) as { message?: unknown; code?: unknown };
+    return code === 'context_length_exceeded' || /context (size|length)|exceeds the available context/i.test(String(message ?? ''));
+}
+
 const list = (values: readonly string[], none: string) => (values.length > 0 ? values.join('; ') : none);
 
 /** The only component that talks to the LLM: one structured answer per call. */
@@ -97,6 +107,13 @@ export class Brain {
                       );
             } catch (err) {
                 if (signal?.aborted) throw new AbortedError();
+                // The oldest exchange goes, never the last turn (the state, or the player's words):
+                // a shorter memory of the conversation is better than no answer at all.
+                if (overflowed(err) && conversation.length > 1) {
+                    conversation = conversation.slice(Math.min(2, conversation.length - 1));
+                    attempt--;
+                    continue;
+                }
                 throw err;
             }
             if (signal?.aborted) throw new AbortedError();
