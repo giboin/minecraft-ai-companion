@@ -431,6 +431,45 @@ test('a torch on a wall, as a schematic names it, is put down with a torch', asy
     assert.equal(game.inv.torch ?? 0, 0);
 });
 
+test('standing in the last cells of a build with nowhere beside to step, the bot steps back off it, then finishes', async () => {
+    const { game, executor, reports } = setup();
+    game.inv = { oak_slab: 1, lantern: 1, dirt: 4, wooden_pickaxe: 1 };
+    game.groundLevel = 64;
+    // On a pillar of dirt the walk left: its feet where the lantern goes, its head where the slab goes, air all round.
+    for (const y of [64, 65, 66]) game.placed.set(`3,${y},0`, 'dirt');
+    // The rest of the roof, beside the slab to put down.
+    game.placed.set('2,68,0', 'oak_planks');
+    game.here = { x: 3, y: 67, z: 0 };
+    await executor.submit('replace', [{ type: 'build', shape: { kind: 'single' }, block: 'lantern', where: { kind: 'here' }, direction: null, cells: [{ x: 3, y: 68, z: 0, block: 'oak_slab', state: { type: 'bottom' } }, { x: 3, y: 67, z: 0, block: 'lantern', state: { hanging: 'true' } }] } as Task]);
+    await executor.settled();
+    assert.deepEqual(reports().map(report => report.outcome), ['done'], JSON.stringify(reports()));
+    assert.equal(game.blockAt({ x: 3, y: 68, z: 0 }), 'oak_slab');
+    assert.equal(game.blockAt({ x: 3, y: 67, z: 0 }), 'lantern');
+});
+
+test('what the walks of a build put down to climb on is taken down once the build stands', async () => {
+    const { game, executor, reports } = setup();
+    game.inv = { cobblestone: 1, wooden_pickaxe: 1 };
+    game.groundLevel = 64;
+    const at = { x: 3, y: 64, z: 0 };
+    const pillar = { x: 5, y: 64, z: 0 };
+    // The walk to the cell stands a block of dirt on the way, as the path-finder does to climb.
+    const build = game.build.bind(game);
+    game.build = async cells => {
+        const outcome = await build(cells);
+        if (cells.some(cell => cell.block !== 'air') && !game.placed.has('5,64,0')) {
+            game.placed.set('5,64,0', 'dirt');
+            return { ...outcome, props: [pillar] };
+        }
+        return outcome;
+    };
+    await executor.submit('replace', [{ type: 'build', shape: { kind: 'single' }, block: 'cobblestone', where: { kind: 'here' }, direction: null, cells: [{ ...at, block: 'cobblestone' }] } as Task]);
+    await executor.settled();
+    assert.deepEqual(reports().map(report => report.outcome), ['done'], JSON.stringify(reports()));
+    assert.equal(game.blockAt(at), 'cobblestone');
+    assert.equal(game.blockAt(pillar), 'air');
+});
+
 test('building a wall fetches the missing blocks, then places them all', async () => {
     const { game, executor, reports, events } = setup();
     game.inv = { wooden_pickaxe: 1, stick: 2, crafting_table: 1, cobblestone: 4 };

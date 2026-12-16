@@ -79,8 +79,11 @@ stand and the nearest set aside when no path reaches it (`MineProcess`: `mine.ts
   it would drop without it. The importer, done on 2026-12-16: `patterns/schematic.ts` reads the files, `patterns/import.ts`
   makes boxes with a `state`, parts of at most 600 cells bottom up, old names renamed, woods and colours as parameters
   (`"{wood}_stairs"`); `scripts/import-schematic.ts` and the MindServer's `import-schematic` / `list-patterns` /
-  `delete-pattern` hand it over (a house of 3188 blocks: six parts, six parameters, under 2 s with the check). Not yet seen
-  in game. Decided with the player: a pattern is shared by every bot or kept for one, and the desktop app
+  `delete-pattern` hand it over (a house of 3188 blocks: six parts, six parameters, under 2 s with the check). Seen in game
+  on 2026-12-16 (a hut of 99 blocks, every state right in three headings) once three faults were fixed: the walks of a
+  build dug through what it stood and climbed on dirt left in the room (the rule `work`, and what they put down is taken
+  down with the props), and a bot standing in the last cells with no spot beside called the build done (it steps back
+  off it, and a build is said done only when the world holds it). Decided with the player: a pattern is shared by every bot or kept for one, and the desktop app
   shows which; signs and chest contents are left out; a block standing with the wrong state is broken and put back; each material of
   the file becomes a parameter with `choices`, the file's block by default ("in oak" is the player's word).
 - **nether-pathfinder** (babbaj, no licence file: ask its author): elytra flight, once elytra are played.

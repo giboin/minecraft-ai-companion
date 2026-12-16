@@ -1201,7 +1201,41 @@ export const torch: Rule = {
 };
 
 /** The rules of caution, in the order they are asked. */
-export const CAUTION: readonly Rule[] = [reach, footing, chasm, flood, caveIn, settle, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, sweep, breeders, hazard, elsewhere, wayBack, carefulWalk, portals, thrift, afloat, trample, wary, torch, replant, cursed, traps, hush];
+/** The cells of a build under way, by "x,y,z", with the block each one is to hold. */
+const underWay = new WeakMap<BrickBot, ReadonlyMap<string, string>>();
+/** The rules of movement already told about the build under way. */
+const keptWhole = new WeakSet<object>();
+
+/**
+ * Tells the rules which build is under way, or (`null`) that none is: what it already stands is not dug through by a walk
+ * between two of its cells, and no block of the walk's own goes into a cell still to fill (a player does not knock a hole
+ * in the wall they just raised to reach the roof, nor stand a pillar of dirt where the lantern goes).
+ */
+export function building(bot: BrickBot, cells: readonly { readonly x: number; readonly y: number; readonly z: number; readonly block: string }[] | null): void {
+    if (cells === null) underWay.delete(bot);
+    else underWay.set(bot, new Map(cells.map(cell => [`${cell.x},${cell.y},${cell.z}`, cell.block])));
+}
+
+export const work: Rule = {
+    name: 'work',
+    movements(bot, movements) {
+        const breaks = movements.exclusionAreasBreak as unknown as StepCost[];
+        const places = movements.exclusionAreasPlace as unknown as StepCost[];
+        if (!Array.isArray(breaks) || !Array.isArray(places) || keptWhole.has(movements)) return;
+        keptWhole.add(movements);
+        const wanted = (block: { position?: Vec3 } | null | undefined) => (block?.position ? underWay.get(bot)?.get(keyOf(block.position)) : undefined);
+        breaks.push(block => {
+            const want = wanted(block);
+            return want !== undefined && want !== 'air' && (block as { name?: string }).name === want ? NEVER : 0;
+        });
+        places.push(block => {
+            const want = wanted(block);
+            return want !== undefined && want !== 'air' ? NEVER : 0;
+        });
+    },
+};
+
+export const CAUTION: readonly Rule[] = [reach, footing, chasm, flood, caveIn, settle, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, sweep, breeders, hazard, elsewhere, wayBack, carefulWalk, portals, thrift, afloat, trample, wary, torch, replant, cursed, traps, hush, work];
 
 let enforced = false;
 

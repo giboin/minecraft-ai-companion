@@ -68,8 +68,29 @@ function fallsInto(bot: CompanionBot, position: Vec3Class): boolean {
     return above !== null && FALLS.test(above.name);
 }
 
-/** Carry out planned cells in the given order: dig those marked air, place the others. */
-export async function build(bot: CompanionBot, cells: readonly PlannedCell[]): Promise<FailureCode | undefined> {
+/**
+ * Carry out planned cells in the given order: dig those marked air, place the others. While it runs, the walks between
+ * cells leave what stands whole (the rule `work`). What a walk put down to climb on, outside the cells, is pushed into
+ * `props`: the engine takes it down once the build stands, with its own props.
+ */
+export async function build(bot: CompanionBot, cells: readonly PlannedCell[], props?: Position[]): Promise<FailureCode | undefined> {
+    const before = new Set(bricks.ownBlocksOf(bot));
+    const inCells = new Set(cells.map(cell => `${cell.x},${cell.y},${cell.z}`));
+    bricks.building(bot, cells);
+    try {
+        return await lay(bot, cells);
+    } finally {
+        bricks.building(bot, null);
+        for (const key of bricks.ownBlocksOf(bot)) {
+            if (before.has(key) || inCells.has(key)) continue;
+            const [x = 0, y = 0, z = 0] = key.split(',').map(Number);
+            const block = bot.blockAt(new Vec3Class(x, y, z));
+            if (block && block.name !== 'air' && block.boundingBox === 'block') props?.push({ x, y, z });
+        }
+    }
+}
+
+async function lay(bot: CompanionBot, cells: readonly PlannedCell[]): Promise<FailureCode | undefined> {
     let dug = 0;
     let placed = 0;
     const toDig = new Set(cells.filter(cell => cell.block === 'air').map(cell => `${cell.x},${cell.y},${cell.z}`));

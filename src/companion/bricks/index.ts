@@ -13,7 +13,7 @@ import * as senses from './senses.ts';
 import { traced } from './trace.ts';
 
 export { addRule, hasPermit, installHands, permitted, Refused, refusals, rulesInForce, type Act, type Rule } from './hands.ts';
-export { BURROW, DESCENT, PORTAL, enforceCaution, CAUTION, CLEARING, HAZARD, MAX_DROP, fieldWater, keepOwnBlocks, ownBlocksOf, penned, spared, type OwnStore } from './rules.ts';
+export { BURROW, DESCENT, PORTAL, enforceCaution, CAUTION, CLEARING, HAZARD, MAX_DROP, fieldWater, building, keepOwnBlocks, ownBlocksOf, penned, spared, type OwnStore } from './rules.ts';
 export { traceTo, type Trace } from './trace.ts';
 export { halt, movementsFor, DETERMINED, DROWNING, LIGHT_FOOTED, type Destination, type Gait } from './move.ts';
 export { TOP } from './blocks.ts';

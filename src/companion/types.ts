@@ -463,6 +463,8 @@ export interface SkillOutcome {
     readonly asked?: number;
     /** For an anvil: the work was done. */
     readonly worked?: boolean;
+    /** For a build: what the walks between its cells put down to climb on, to take down once it stands. */
+    readonly props?: readonly Position[];
 }
 
 /** What one eye of ender thrown showed: where it was let go, which way it flew along the ground (of length one), where it ended. */

@@ -211,6 +211,8 @@ interface Run {
 
 type CellWork = 'digging' | 'building' | 'lighting' | 'filling';
 
+/** How many times a build steps back out of the cells left before saying it cannot put them down. */
+const MAX_STEPS_ASIDE = 2;
 /** Rounds of breaking and putting back what stands in the wrong state, before the build is said not to stand right. */
 const STRAIGHTEN_ROUNDS = 2;
 const cell = (at: Position, blocks: readonly string[], state?: Readonly<Record<string, string>>): Atom => ({ kind: 'block', at: { x: at.x, y: at.y, z: at.z }, blocks, ...(state ? { state } : {}) });
@@ -1206,6 +1208,8 @@ export class Engine {
         return this.strongholdAt ?? strongholdNear(near, null, places.known?.bind(places));
     }
     private strongholdAt: Pos | null | undefined;
+    /** During a build, the spot it began from: stepped back to when it stands in the cells left (see work). */
+    private aside: Pos | null = null;
 
     /**
      * Perceive and plan, looking around only when the plan needs to: first from the bags and the
@@ -1837,7 +1841,22 @@ export class Engine {
             return block === AIR ? inside : block.endsWith('_bed') ? beds : [block];
         };
         // Ground that is fine as it is stays as it is: grass or sand under sugar cane.
-        let verdict = await this.pursue(all(cells.map(planned => cell(planned, planned.accept ?? accepted(planned), planned.state && { ...(planned.facing ? { facing: planned.facing } : {}), ...planned.state }))), run, { work, subject: 'build' });
+        const goal = all(cells.map(planned => cell(planned, planned.accept ?? accepted(planned), planned.state && { ...(planned.facing ? { facing: planned.facing } : {}), ...planned.state })));
+        // Where to step back to when it stands in the last cells, as a player steps back off the roof: where it began, or (begun
+        // on the build itself, after a restart) beside it at the foot of its lowest layer.
+        const start = this.deps.world.position();
+        const span = (pick: (planned: PlannedCell) => number) => [Math.min(...cells.map(pick)), Math.max(...cells.map(pick))] as const;
+        const [[x0, x1], [y0], [z0, z1]] = [span(planned => planned.x), span(planned => planned.y), span(planned => planned.z)];
+        const on = start.x >= x0 && start.x < x1 + 1 && start.z >= z0 && start.z < z1 + 1;
+        this.aside = on ? { x: x0 - 2, y: y0, z: Math.floor(start.z) } : { x: Math.floor(start.x), y: Math.floor(start.y), z: Math.floor(start.z) };
+        let verdict: Verdict;
+        try {
+            verdict = await this.pursue(goal, run, { work, subject: 'build' });
+        } finally {
+            this.aside = null;
+        }
+        // A space filled leaves open the two cells the bot stands in; anything else is built whole.
+        if (verdict === 'done' && work === 'building') verdict = this.checkStanding(cells, accepted, goal);
         if (verdict === 'done') verdict = await this.setStraight(cells, run);
         if (verdict === 'done') verdict = await this.takeDown(cells, run);
         if (verdict === 'done' && work === 'lighting') verdict = await this.checkLit(run);
@@ -1856,6 +1875,26 @@ export class Engine {
         }
         this.noteLandmarks(cells);
         return verdict;
+    }
+
+    /**
+     * A build is said done when the world says so, not only the plan: a cell that holds none of its blocks makes it blocked,
+     * with which, rather than a promise to the player that the build stands. What the plan saw there is logged beside it.
+     */
+    private checkStanding(cells: readonly PlannedCell[], accepted: (planned: PlannedCell) => readonly string[], goal: Condition): Verdict {
+        const { world } = this.deps;
+        const missing = cells.filter(planned => {
+            const seen = world.blockAt(planned);
+            const wanted = planned.accept ?? accepted(planned);
+            // Open is open, as the plan reads it: grass or cave air in a cell dug out.
+            if (seen === null || wanted.includes(seen) || (wanted.includes(AIR) && world.solidCount([planned]) === 0)) return false;
+            return true;
+        });
+        if (missing.length === 0) return 'done';
+        const saw = this.perceive([goal], false);
+        console.log(`[build] done for the plan, ${missing.length} cell(s) short: ${missing.slice(0, 5).map(planned => `${planned.block} at ${planned.x} ${planned.y} ${planned.z}, ${world.blockAt(planned)} there, ${saw.cells[key(planned)] ?? 'unperceived'} for the plan`).join('; ')}`);
+        const first = missing[0]!;
+        return blocked('refused', `${missing.length} block(s) could not be put down, the first ${first.block} at ${first.x} ${first.y} ${first.z}`);
     }
 
     /**
@@ -2108,6 +2147,7 @@ export class Engine {
         const { world, emit } = this.deps;
         const failures = new Map<string, number>();
         let hops = 0;
+        let steppedAside = 0;
         let stuckStretches = 0;
         let headings = 0;
         let litAt = '';
@@ -2142,6 +2182,14 @@ export class Engine {
             // Walled in by its own work: do everything else, the cells it stands in stay open.
             const partial = !planned.ok && planned.stuck.kind === 'off' && planned.actions.length > 0;
             if (!planned.ok && !partial && notSold) return blocked('not_sold', notSold.item, notSold.log);
+            // Standing in the last cells of a build with no spot beside to step to (on a pillar in the middle of a room): back to
+            // where it began, and the cells are seen from there.
+            if (!planned.ok && !partial && planned.stuck.kind === 'off' && options.work === 'building' && this.aside && steppedAside < MAX_STEPS_ASIDE) {
+                steppedAside++;
+                const aside = this.aside;
+                if (!(await this.gesture(run, () => this.deps.skills.goTo(aside, 1)))) return 'cancelled';
+                continue;
+            }
             if (!planned.ok && !partial) return whyStuck(planned.stuck, state, options.subject, this.deps.world, this.know);
             // The order of a field (water before tilling, the seed right after) comes from the knowledge
             // table; sugar cane still waits here for the water running down its channel.
@@ -2392,11 +2440,13 @@ export class Engine {
                     else if (next.op === 'dig') cells.push({ ...next.at, block: AIR });
                     else break;
                 }
-                if (shored.length === 0) return skills.build(cells);
                 return skills.build(cells).then(outcome => {
+                    // Its own props, and what the walks put down to climb on: both taken down once the build stands.
                     const head = this.queue[0];
-                    const standing = shored.filter(prop => this.deps.world.blockAt(prop.at) === prop.block).map(prop => prop.at);
-                    if (head?.type === 'build' && standing.length > 0) this.settle<typeof head>('build', { scaffold: [...(head.scaffold ?? []), ...standing] });
+                    const standing = [...shored.filter(prop => this.deps.world.blockAt(prop.at) === prop.block).map(prop => prop.at), ...(outcome.props ?? [])];
+                    const known = new Set((head?.type === 'build' ? (head.scaffold ?? []) : []).map(key));
+                    const added = standing.filter(at => !known.has(key(at)));
+                    if (head?.type === 'build' && added.length > 0) this.settle<typeof head>('build', { scaffold: [...(head.scaffold ?? []), ...added] });
                     return outcome;
                 });
             }
