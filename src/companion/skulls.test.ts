@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { respond } from './defense.ts';
 import { slowPart } from './engine/actions.ts';
 import { Engine } from './engine/engine.ts';
 import { dropChance, knowledgeOf } from './engine/knowledge.ts';
@@ -14,7 +15,7 @@ const SKULL = 'wither_skeleton_skull';
 function answered() {
     const told = new Set<string>();
     const agreed = new Set<string>();
-    return { agreed: (item: string) => agreed.has(item), offered: (item: string) => void told.add(item), speak: () => told.forEach(item => agreed.add(item)) };
+    return { agreed: (item: string) => agreed.has(item), offered: (item: string) => void told.add(item), told: (item: string) => told.has(item), speak: () => told.forEach(item => agreed.add(item)) };
 }
 
 test('a wither skeleton drops its skull one kill in forty, one more in a hundred for each level of looting', () => {
@@ -49,7 +50,7 @@ test('in sight of wither skeletons, the farm is long: the player says yes first,
     const context = { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches };
     const asked = validateTurn(turn({ type: 'obtain', item: SKULL, count: 3 }), context);
     assert.ok(!asked.ok);
-    assert.match(asked.ok ? '' : asked.errors.join(' '), /minutes of hunting wither skeletons.*no looting/);
+    assert.match(asked.ok ? '' : asked.errors.join(' '), /minutes in all of hunting wither skeletons.*no looting/);
     searches.speak();
     assert.ok(validateTurn(turn({ type: 'obtain', item: SKULL, count: 3 }), context).ok);
 });
@@ -101,4 +102,50 @@ test('in the Nether, a search for skulls goes far until wither skeletons are in 
     assert.deepEqual(reports.map(report => report.outcome), ['done'], JSON.stringify(reports));
     assert.equal(game.inv[SKULL], 2);
     assert.equal(game.hops, 12);
+});
+
+test('asked whether to try for looting, the bot waits for the answer: the enchanting sent in the same turn is refused', () => {
+    const game = new FakeGame();
+    game.inv = { diamond_sword: 1 };
+    const searches = answered();
+    const context = { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches };
+    const enchant = { type: 'enchant' as const, item: 'diamond_sword', count: 1, enchantments: ['looting'], level: 30, spend: 3 };
+    const both = validateTurn(turn({ type: 'obtain', item: SKULL, count: 3 }, enchant), context);
+    assert.ok(!both.ok);
+    assert.match(both.ok ? '' : both.errors.join(' '), /not answered yet whether to try for looting/);
+    // Answered: the enchanting goes, as far as the rest of its checks let it.
+    searches.speak();
+    const after = validateTurn(turn(enchant), context);
+    assert.doesNotMatch(after.ok ? '' : after.errors.join(' '), /not answered yet/);
+});
+
+test('a hunted wither skeleton is left while two blows and its wither could still be taken, not at the last health', () => {
+    const situation = { armor: 15, weapon: 7, shield: true, world: 'the_nether', fireproof: true, portal: null, hunting: ['wither_skeleton'], threats: [{ kind: 'wither_skeleton', distance: 2 }] };
+    assert.equal(respond({ ...situation, health: 20 }).do, 'nothing');
+    const hurt = respond({ ...situation, health: 12 });
+    assert.equal(hurt.do, 'retreat', JSON.stringify(hurt));
+});
+
+test('in the fortress itself, wither skeletons out of sight are looked for around: no long search to agree to', async () => {
+    const game = new FakeGame();
+    game.dimension = 'the_nether';
+    game.inv = { iron_sword: 1 };
+    game.visible.add('nether_bricks');
+    game.hiddenMobs.set('wither_skeleton', 3);
+    const reports: TaskReport[] = [];
+    const engine = new Engine({
+        data,
+        world: game,
+        skills: game,
+        places: new Map(),
+        rooms: { last: () => undefined, save: () => {} },
+        containers: new FakeContainers(),
+        emit: (event: ExecutorEvent) => void (event.type === 'task_finished' && reports.push(event.report)),
+        persist: () => {},
+        sleep: () => new Promise(resolve => setImmediate(resolve)),
+    });
+    await engine.submit('replace', [{ type: 'obtain', items: [SKULL], count: 1 }]);
+    await engine.settled();
+    assert.deepEqual(reports.map(report => report.outcome), ['done'], JSON.stringify(reports));
+    assert.equal(game.inv[SKULL], 1);
 });

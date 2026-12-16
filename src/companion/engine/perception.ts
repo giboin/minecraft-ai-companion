@@ -115,6 +115,8 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
         }
         for (const mob of index.hunted.get(item) ?? []) {
             mobs.add(mob);
+            // What it lives in, seen, says the bot is there (inHabitat).
+            for (const block of scarceKind(mob)?.habitat?.builtOf ?? []) blocks.add(block);
             queue.push(...Object.keys(know.weapons));
         }
         // What an item used on a block makes (farmland from earth, water from a bucket, obsidian

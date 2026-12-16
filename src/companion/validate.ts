@@ -6,7 +6,7 @@ import { dropChance, ENCHANTING, END_PORTAL, enchantmentsFor, knowledgeOf, MOUNT
 import { type Obstacle, obstacleTo, scarceBehind } from './engine/obstacle.ts';
 import { all, type Atom, type Condition, has } from './engine/model.ts';
 import { foundIn } from './engine/operators.ts';
-import { type Scarce, whyBeyond } from './scarce.ts';
+import { type Scarce, SCARCE, whyBeyond } from './scarce.ts';
 import { MENACES, menaceOf } from './threats.ts';
 import { expand, type LeftOut, missingParams, type PlainRequest } from './patterns/expand.ts';
 import { isChoice, isScript, type Pattern, rangeOf } from './patterns/schema.ts';
@@ -49,7 +49,7 @@ export interface ValidationContext {
     readonly containers?: Containers;
     /** The seed tools, when the player turned them on and gave the seed; left out, "locate" is refused. */
     readonly seed?: Seed | null;
-    readonly searches?: { agreed(item: ItemName): boolean; offered(item: ItemName): void };
+    readonly searches?: { agreed(item: ItemName): boolean; offered(item: ItemName): void; /** Told of it already, answered or not. */ told?(item: ItemName): boolean };
     /** Risks a kill runs that the player was told of (a TASK BLOCKED), by creature. Left out, any risk is taken (a command typed by hand). */
     readonly risks?: { told(mob: string): boolean };
     /** The tasks [STATE] numbers, in progress and put aside: what "resume" may take back. Left out, none. */
@@ -498,6 +498,8 @@ function resolveEnchant(request: Extract<TaskRequest, { type: 'enchant' }>, cont
     const tooHigh = beyondMaxLevel(request.enchantments, data);
     if (tooHigh) return tooHigh;
     const want = request.enchantments.map(enchantmentName).filter(name => name.length > 0);
+    const unanswered = pendingLooting(want, context);
+    if (unanswered) return unanswered;
     const fits = enchantmentsFor(item, know);
     for (const name of want) {
         if (fits.includes(name)) continue;
@@ -554,6 +556,8 @@ function resolveCombine(request: Extract<TaskRequest, { type: 'combine' }>, cont
     const tooHigh = beyondMaxLevel(request.enchantments, data);
     if (tooHigh) return tooHigh;
     const want = request.enchantments.map(enchantmentName).filter(name => name.length > 0);
+    const unanswered = pendingLooting(want, context);
+    if (unanswered) return unanswered;
     if (other === BOOK) {
         const kinds = data.enchantCategories?.(item) ?? [];
         const everyone = data.enchantments?.() ?? [];
@@ -614,6 +618,18 @@ function resolveGrindstone(item: ItemName, context: ValidationContext): Task | s
 }
 
 const LOOTING = 'looting';
+/** The question put to the player, whether to try for looting before a farm by luck, as kept among the searches offered. */
+const LOOTING_ASKED = 'ask:looting';
+
+/**
+ * An enchanting for looting the player was asked about and has not answered yet: the model, told to ask, also sent the
+ * enchanting in the same turn, and the bot went off for logs while its question was still on the player's screen.
+ */
+function pendingLooting(want: readonly string[], context: ValidationContext): string | null {
+    const { searches } = context;
+    if (!want.includes(LOOTING) || !searches?.told?.(LOOTING_ASKED) || searches.agreed(LOOTING_ASKED)) return null;
+    return `The player has not answered yet whether to try for ${LOOTING} first. Send no task: ask them, and send it once they have said yes.`;
+}
 
 /** The most looting on a blade the bot carries. */
 const lootingCarried = (context: ValidationContext): number =>
@@ -663,6 +679,8 @@ function lootingNote(item: ItemName, count: number, context: ValidationContext):
     const toKill = (level: number) => `about ${kills(level)} ${kind.replaceAll('_', ' ')}s to kill (${minutes(level)} minutes)`;
     if (has >= max) return ` For ${count}, ${mine}, the most there is: ${toKill(has)}.`;
     const blade = blades.map(gear => gear.item).find(name => name.endsWith('_sword')) ?? 'iron_sword';
+    // What the player answers decides it: the enchanting proposed here waits for their word (pendingLooting).
+    context.searches?.offered(LOOTING_ASKED);
     return ` For ${count}, as it is (${mine}): ${toKill(has)}; with ${LOOTING} ${ROMAN[max] ?? max} on my blade, ${toKill(max)}. Ask the player whether to try to get ${LOOTING} first: at an enchanting table it comes by luck, from I to ${ROMAN[max] ?? max} ({"type":"enchant","item":"${blade}","count":1,"enchantments":["${LOOTING}"],"level":30,"spend":3}), or from an enchanted book of it at an anvil, carried or bought from a librarian ({"type":"combine","item":"${blade}","with":"enchanted_book","enchantments":["${LOOTING}"]}); or to go with what I have.`;
 }
 
@@ -848,6 +866,15 @@ function resolveKill(request: Extract<PlainRequest, { type: 'kill' }>, context: 
     if (risky && context.risks && !context.risks.told(mob)) {
         return `"risky" is true only once a TASK BLOCKED told of a risk this fight runs and the player then said to take it; none was told yet. Send the "kill" again with "risky" false (a player who says to go with what you carry means "as_is").`;
     }
+    // A creature farmed for what it drops by luck (a wither skeleton's skull): asked to kill some, the model most often meant the
+    // drop (seen: "farm wither skeleton skulls, I need 3" sent as a kill of three). A kill does not wait for the drop, an
+    // "obtain" does: said once, and the kill taken once the player has spoken since.
+    const luck = Object.keys(knowledgeOf(data).mobs[mob]?.looting ?? {})[0];
+    if (luck !== undefined && context.searches && !context.searches.agreed(`kill:${mob}`)) {
+        context.searches.offered(`kill:${mob}`);
+        // The count of the kill is not the count of the drop: a kill of 120 (the kills it takes, told to the player) became 120 skulls.
+        return `Send {"type":"obtain","item":"${luck}","count":<the number of ${luck} the player asked for, not of ${name}s>} instead of this "kill": it hunts ${name}s until that many ${luck} have dropped, where a "kill" stops at so many dead ${name}s, most often with no ${luck} (one kill in ${Math.round(1 / (knowledgeOf(data).mobs[mob]?.drops[luck] ?? 1))} drops one). Send the "kill" only if the player said they want the ${name}s dead and nothing else.`;
+    }
     const { result } = dryRun({ kind: 'slain', key: 'kill', mob, count, ...(asIs ? { asIs } : {}) }, world, data, false, context.containers, context.places, context.seed);
     if (result.ok) return { type: 'kill', mob, count, ...(asIs ? { asIs } : {}), ...(risky ? { risky } : {}) };
     const stuck = result.stuck;
@@ -924,7 +951,7 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             const slow = slowPart(result.actions, knowledgeOf(data), lootingCarried(context));
             if (slow && context.searches && !context.searches.agreed(`long:${first}`)) {
                 context.searches.offered(`long:${first}`);
-                return `The player has not agreed yet: ${count} ${first} takes a long time, about ${slow.minutes} minutes of ${slow.how} (${slow.item}), and luck may make it longer.${lootingNote(slow.item, count, context)} Send no task. Tell the player how long it takes and ask whether to go ahead; send the "obtain" again only once they have answered yes.`;
+                return `The player has not agreed yet: ${count} ${first} takes a long time, about ${slow.minutes} minutes in all of ${slow.how} (${slow.item}), and luck may make it longer.${lootingNote(slow.item, count, context)} Send no task. Tell the player how long it takes and ask whether to go ahead; send the "obtain" again only once they have answered yes.`;
             }
             return { type: 'obtain', items: resolved.items, count, ...(typeof request.trees === 'number' ? { trees: request.trees } : {}) };
         }
@@ -1022,6 +1049,10 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             if (world.whereabouts().dimension === END_PORTAL.to) {
                 return `I am in the End already: the seed finds nothing here, and the ${END_PORTAL.structure} is the way in, not a place of this world. What is done here is a "kill" of its dragon while it lives, an "obtain" of what lies here (its egg once it is dead), or a "goto" of the overworld to go home.`;
             }
+            // A creature or what it gives is no structure: it is had with "obtain", which heads for where it lives by itself.
+            const named = request.what.trim().toLowerCase().replace(/[\s-]+/g, '_');
+            const rare = SCARCE.find(entry => named.includes(entry.kind) || named.includes(entry.item));
+            if (rare && !(seed?.kinds() ?? []).includes(named)) return `"locate" finds structures from the seed, not ${rare.mob ? 'creatures' : 'blocks'}. For ${rare.item}, send {"type":"obtain","item":"${rare.item}","count":...} instead: it goes looking for ${rare.where} by itself.`;
             if (!seed) return 'The seed tools are off, so nothing can be found from the seed. Send no task; tell the player they can turn them on in the interface (seed_tools, and the seed of the world in world_seed).';
             const kinds = seed.kinds();
             const wanted = request.what.trim().toLowerCase().replace(/[\s-]+/g, '_');

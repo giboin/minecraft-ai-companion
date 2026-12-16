@@ -708,7 +708,7 @@ export class Companion {
             containers: memory,
             placeAt: place => memory.get(place),
             numbered: [...this.executor.state().queue, ...memory.aside().map(entry => entry.task)],
-            ...(typed ? {} : { searches: { agreed: item => memory.searchAgreed(item), offered: item => memory.offerSearch(item) }, risks: { told: mob => memory.riskAgreed(mob) } }),
+            ...(typed ? {} : { searches: { agreed: item => memory.searchAgreed(item), offered: item => memory.offerSearch(item), told: item => memory.searchTold(item) }, risks: { told: mob => memory.riskAgreed(mob) } }),
             ...(patterns ? { patterns } : {}),
         });
     }

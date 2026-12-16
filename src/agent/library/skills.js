@@ -488,23 +488,34 @@ export async function pickupNearbyItems(bot) {
      * await skills.pickupNearbyItems(bot);
      **/
     const distance = 8;
-    const getNearestItem = bot => bot.nearestEntity(entity => entity.name === 'item' && bot.entity.position.distanceTo(entity.position) < distance);
+    // An item that could not be got to (on the leaves of a tree, out of reach without digging) is not gone after again: the
+    // walk to it is a follow, which never ends by itself, and a bot stood under a canopy for minutes, the task held up.
+    const tried = new Set();
+    const getNearestItem = bot => bot.nearestEntity(entity => entity.name === 'item' && !tried.has(entity.id) && bot.entity.position.distanceTo(entity.position) < distance);
     let nearestItem = getNearestItem(bot);
     let pickedUp = 0;
     while (nearestItem) {
         // an enemy is no time for picking things up: the defense takes the body back
         if (bot.interrupt_code || mc.isHostile(bot.nearestEntity(entity => mc.isHostile(entity)))) break;
+        tried.add(nearestItem.id);
         let movements = new pf.Movements(bot);
         movements.canDig = false;
         bot.pathfinder.setMovements(movements);
-        await goToGoal(bot, new pf.goals.GoalFollow(nearestItem, 1));
-        await new Promise(resolve => setTimeout(resolve, 200));
-        let prev = nearestItem;
-        nearestItem = getNearestItem(bot);
-        if (prev === nearestItem) {
-            break;
+        const item = nearestItem;
+        const started = Date.now();
+        const giveUp = setInterval(() => {
+            if (Date.now() - started > 8000 || !bot.entities[item.id]) bot.pathfinder.stop();
+        }, 500);
+        try {
+            await goToGoal(bot, new pf.goals.GoalFollow(item, 1));
+        } catch {
+            // Stopped, or no way to it: the next item.
+        } finally {
+            clearInterval(giveUp);
         }
-        pickedUp++;
+        await new Promise(resolve => setTimeout(resolve, 200));
+        if (!bot.entities[item.id]) pickedUp++;
+        nearestItem = getNearestItem(bot);
     }
     log(bot, `Picked up ${pickedUp} items.`);
     return true;

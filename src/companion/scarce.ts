@@ -43,6 +43,12 @@ export interface Habitat {
     readonly below?: number;
     /** Out on the outer islands of the End, a void away from its main island: gone to through a gateway (`END_VOID`, knowledge.ts). */
     readonly beyondVoid?: true;
+    /**
+     * What the structure is built of: with some of it in sight the bot is there, and what lives in it is looked for around, as a
+     * player walks the halls of a fortress for its wither skeletons, with no long search to agree to. Without it, a bot in the
+     * fortress that had killed the one in sight gave the farm up.
+     */
+    readonly builtOf?: readonly string[];
 }
 
 /**
@@ -128,7 +134,7 @@ const elsewhere = (blocks: typeof NETHER_BLOCKS, where: string, world: string, b
 
 const VILLAGE: Habitat = { structure: 'village' };
 const JUNGLE: Habitat = { biomes: ['jungle'] };
-const FORTRESS: Habitat = { structure: 'nether_fortress' };
+const FORTRESS: Habitat = { structure: 'nether_fortress', builtOf: FORTRESS_BLOCKS.map(block => (typeof block === 'string' ? block : block[0])) };
 
 export const SCARCE: readonly Scarce[] = [
     { kind: 'carrots:ripe', item: 'carrot', where: 'the fields of a village', habitat: VILLAGE },
@@ -196,6 +202,9 @@ export const habitatOf = (kinds: readonly string[], dimension: string): Habitat 
 export const inBiome = (biome: string | null, words: readonly string[]): boolean => biome !== null && words.some(word => biome.toLowerCase().includes(word));
 
 export const scarceKind = (kind: string): Scarce | undefined => SCARCE.find(entry => entry.kind === kind);
+
+/** Is the bot where this rarity lives: some of what its structure is built of in sight (`visible`, by kind)? */
+export const inHabitat = (rare: Scarce, visible: Readonly<Record<string, unknown>>): boolean => (rare.habitat?.builtOf ?? []).some(block => visible[block] !== undefined);
 
 /** How many exploration hops a search that was agreed to may take, against a dozen for an ordinary look around. */
 export const FAR_HOPS = 60;

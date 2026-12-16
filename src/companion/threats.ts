@@ -46,6 +46,11 @@ export interface Menace {
      * them, as the armor worn leaves them, are what the bot does not stay to take.
      */
     readonly hits?: number;
+    /**
+     * What its blow goes on taking once struck, whatever is worn (normal difficulty): a wither skeleton withers what it hits,
+     * one health every two seconds for ten. Counted once, not per blow: a blow struck again only draws it out.
+     */
+    readonly lingers?: number;
     /** Its blow goes through armor (a guardian's beam is magic, in the main): `hits` is what it takes whatever is worn. */
     readonly throughArmor?: true;
     /** The world it lives in and never leaves, where it is always to be found while it lives (the dragon, in the End). */
@@ -83,7 +88,9 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     // Its axe takes thirteen, eight and a half through iron armor, once a second: iron armor and an iron sword died to it in
     // three seconds. A raid's vindicators are gone for only by one who can take three of those blows.
     vindicator: { manner: 'melee', weight: 2.5, hits: 13, raider: true },
-    wither_skeleton: { manner: 'melee', weight: 2.5 },
+    // Its stone sword takes eight (four and a half through iron), and the wither that follows five more, which kills: a bot in
+    // iron hunting them stayed in the fight down to seven, and the wither finished it as it ran.
+    wither_skeleton: { manner: 'melee', weight: 2.5, hits: 8, lingers: 5 },
     skeleton: { manner: 'ranged', weight: 1.5 },
     stray: { manner: 'ranged', weight: 1.5 },
     bogged: { manner: 'ranged', weight: 1.5 },

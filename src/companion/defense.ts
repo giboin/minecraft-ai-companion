@@ -136,6 +136,12 @@ const shoots = (threat: { readonly kind: string }): boolean => menaceOf(threat.k
  * What one blow of a kind takes from a bot wearing `armor` points, by the game's own reckoning (toughness left out: what is
  * worn counts for a little less than it does). Zero for what hits no harder than an ordinary monster.
  */
+/**
+ * The health under which the bot does not stay beside one of a kind: two of its blows as the armor leaves them, and what
+ * they go on taking after (the wither of a wither skeleton), never less than `HURT`.
+ */
+export const leavesAt = (kind: string, armor: number): number => Math.max(HURT, 2 * blowOf(kind, armor) + (menaceOf(kind).lingers ?? 0));
+
 export function blowOf(kind: string, armor: number): number {
     const { hits, throughArmor } = menaceOf(kind);
     if (hits === undefined) return 0;
@@ -166,7 +172,8 @@ export function respond(situation: Situation): Response {
     const prey = situation.threats.filter(threat => threat.distance <= HORIZON && (situation.hunting ?? []).includes(threat.kind));
     // One is what a hunt is: it is taken on, however strong.
     const outnumbered = prey.length > 1 && prey.reduce((sum, threat) => sum + menaceOfThreat(threat).weight, 0) > capacityOf(situation);
-    const hunted = (kind: string) => situation.health >= HURT && !outnumbered && (situation.hunting ?? []).includes(kind);
+    // Hunted, a creature is still left once it could take the bot down: two blows of it and what lingers after.
+    const hunted = (kind: string) => situation.health >= leavesAt(kind, situation.armor) && !outnumbered && (situation.hunting ?? []).includes(kind);
     const owned = (kind: string) => (situation.owned ?? []).includes(kind);
     // On horseback, in good health, a monster is ridden past: only one already beside the bot is its business.
     const outrun = (threat: { readonly distance: number }) => situation.mounted === true && situation.health >= HURT && threat.distance > CLOSE;
@@ -216,7 +223,7 @@ export function respond(situation: Situation): Response {
     // Hurt is counted against what is about: two blows of the hardest hitter are not stayed for.
     const blow = (threat: Threat) => blowOf(threat.kind, situation.armor);
     const hardest = [...near].sort((a, b) => blow(b) - blow(a))[0];
-    const hurtBelow = Math.max(HURT, 2 * (hardest ? blow(hardest) : 0));
+    const hurtBelow = hardest ? leavesAt(hardest.kind, situation.armor) : HURT;
     if (situation.health < hurtBelow && hardest) {
         const why = situation.health < HURT ? `health is down to ${situation.health} with a ${near[0]?.kind} around` : `health is ${situation.health}, two blows of the ${hardest.kind} ${Math.round(hardest.distance)} blocks away`;
         const hidden = orStrike(hide(situation, why, near.filter(shoots), coming.filter(pierces)));

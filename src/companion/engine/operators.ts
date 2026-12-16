@@ -3,7 +3,7 @@
 // what it costs, and what it is expected to change. The planner knows nothing else.
 // Giving the bot a new capability means adding an operator here.
 import { cropSeenAs, kindOf } from '../crops.ts';
-import { habitatOf, scarceKind, whyBeyond } from '../scarce.ts';
+import { habitatOf, inHabitat, scarceKind, whyBeyond } from '../scarce.ts';
 import { menaceOf } from '../threats.ts';
 import { BOTTLES_PER_BREW, BREWING_FUEL, BREWING_STAND } from '../potions.ts';
 import { own } from '../types.ts';
@@ -67,7 +67,7 @@ function soughtOnFoot(kind: string, s: State, know: Knowledge): boolean {
     // The blocks of a world made of few: a creature (an enderman, an elytra in its frame) is no block of its ground.
     if (know.mobs[kind] === undefined && !foundIn(s.dimension, kind)) return false;
     const rare = scarceKind(kind);
-    if (rare) return s.far === true && whyBeyond(rare, s.dimension) === undefined;
+    if (rare) return (s.far === true || inHabitat(rare, s.visible)) && whyBeyond(rare, s.dimension) === undefined;
     const crop = cropSeenAs(kind);
     return crop === undefined || (crop.wild && s.visible[kindOf(crop, 'growing')] === undefined);
 }

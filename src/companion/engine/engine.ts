@@ -11,7 +11,7 @@ import { BUILD_LIMITS, darkFloors, type Frame, orderCells, type PlannedCell, sha
 import { PEN_REACH } from '../livestock.ts';
 import { CROPS, cropKind } from '../crops.ts';
 import { BROKEN_SPAWNERS, menaceOf, RAIDERS } from '../threats.ts';
-import { ALERT, ARMED, blowOf, HORIZON, respond, type Response, type Situation } from '../defense.ts';
+import { ALERT, ARMED, blowOf, CLOSE, HORIZON, respond, type Response, type Situation } from '../defense.ts';
 import { FAR_HOPS, habitatOf, inBiome } from '../scarce.ts';
 import { chooseSite, CLEAR_LIMIT, terrainCells } from '../site.ts';
 import { INSIDE, OUTSIDE } from '../types.ts';
@@ -150,6 +150,8 @@ const BREATH: Atom = { kind: 'breath', min: 6 };
 const HUNGER: Atom = { kind: 'fed', min: 14 };
 /** What is watched besides monsters, which have a decision of their own (defense.ts). */
 const VITALS: readonly Atom[] = [BREATH, HUNGER];
+/** Under this much food the body no longer heals, nor runs: eaten then whatever is about. */
+const FAMISHED = 6;
 /** Making a weapon on the spot: the steps that do not take the bot anywhere. */
 const AT_HAND: ReadonlySet<Action['op']> = new Set(['craft', 'put', 'collect']);
 /** How far monsters are heard from, seen or not. */
@@ -585,7 +587,10 @@ export class Engine {
         const state = this.perceive(VITALS, false);
         // A fight in its creature's lair eats when it can (the dragon's stands back for it): hunger cut short its walk back to heal,
         // and the bot sat down to eat beside the perched dragon, and died there. Breath is still the engine's.
-        const broken = VITALS.find(goal => !holds(goal, state, this.know) && (goal.kind === 'breath' || !this.inLair()));
+        // Nor is a meal taken with a monster at arm's length, short of starving: a bot hunting wither skeletons stopped to eat
+        // with one beside it, and went from eleven health to two while it chewed.
+        const pressed = () => state.food > FAMISHED && this.deps.world.threats(CLOSE).length > 0;
+        const broken = VITALS.find(goal => !holds(goal, state, this.know) && (goal.kind === 'breath' || (!this.inLair() && !pressed())));
         if (broken) return broken.kind === 'breath' ? `breath ${state.air}/20` : `${broken.kind} ${state.food}/20`;
         const response = respond(this.situation());
         if (response.do === 'nothing') {
@@ -721,6 +726,8 @@ export class Engine {
                 return this.defendVillage(run, raider);
             }
         }
+        // A monster at arm's length first (the fight, the hunt): the meal once it is dealt with, short of starving.
+        if (!holds(HUNGER, state, this.know) && state.food > FAMISHED && this.deps.world.threats(CLOSE).length > 0) return 'calm';
         // Hungry, the bot looks round for what it could eat (the bushes, the animals): only then, a look at every food there is
         // costs a sweep of the area.
         return this.mend(HUNGER, holds(HUNGER, state, this.know) ? state : this.perceive([HUNGER]), run, false);

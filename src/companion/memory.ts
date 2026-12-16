@@ -363,6 +363,11 @@ export class Memory implements Places, Rooms, Containers {
         this.write();
     }
 
+    /** True when the player was told of this search, whether they answered or not. */
+    searchTold(item: string): boolean {
+        return this.data.searches.some(offer => offer.item === item);
+    }
+
     /** True when the player was told of this search and has spoken since. */
     searchAgreed(item: string): boolean {
         return this.data.searches.some(offer => offer.item === item && offer.agreed);
