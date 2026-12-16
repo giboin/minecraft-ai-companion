@@ -26,6 +26,8 @@ export type Trace =
     | { readonly type: 'wounded'; readonly mob: string; readonly health: number }
     /** The shield was raised against a ball or an arrow flying at the bot. */
     | { readonly type: 'shield'; readonly missile: string; readonly distance: number }
+    /** An End gateway crossed with a pearl thrown in, or why not. */
+    | { readonly type: 'gateway'; readonly ok: boolean; readonly at?: string; readonly to?: string; readonly reason?: string }
     /** A walk handed to the path-finder, by a brick or by anything else. */
     | { readonly type: 'path'; readonly goal: string; readonly ok: boolean; readonly took: number; readonly error?: string };
 

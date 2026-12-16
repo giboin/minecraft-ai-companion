@@ -635,3 +635,14 @@ test('careful walk: a roof whose every edge drops further than three blocks is a
     plain.bot.pathfinder.setMovements(flat as never);
     assert.equal(flat.maxDropDown, 3);
 });
+
+test('displays: an item frame is struck in the End only, where the ships of its cities hang the elytra', () => {
+    const { bot, calls } = world();
+    const frame = { name: 'item_frame', type: 'object', position: new Vec3(1, 64, 0) };
+    bot.attack(frame as never);
+    assert.deepEqual(calls, []);
+    assert.match(refusals(bot).last?.message ?? '', /^displays:/);
+    (bot as unknown as { game: { dimension: string } }).game = { dimension: 'the_end' };
+    bot.attack(frame as never);
+    assert.deepEqual(calls, ['attack item_frame']);
+});

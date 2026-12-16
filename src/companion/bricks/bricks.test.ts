@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import { Vec3 } from 'vec3';
 import { activateBlock, breakBlock, placeBlock, useOnBlock } from './blocks.ts';
 import { hold, toss, transform, useItem } from './items.ts';
-import { look, say, wait } from './senses.ts';
+import { kindsOf, look, say, wait } from './senses.ts';
+import minecraftData from 'minecraft-data';
 import type { BrickBot } from './types.ts';
 
 interface Stub {
@@ -140,4 +141,12 @@ test('senses: a glance at oneself, a word in the chat, a wait that can be cut sh
     bot.interrupt_code = true;
     const cut = await wait(bot, () => false, 2000);
     assert.ok(!cut.ok && cut.why === 'interrupted');
+});
+
+test('a frame is known by what it holds: the elytra of an End ship is a framed_elytra', () => {
+    const data = minecraftData('1.21.11');
+    const frame = { name: 'item_frame', metadata: [] as unknown[] };
+    frame.metadata[data.entitiesByName.item_frame!.metadataKeys!.indexOf('item')] = { itemId: data.itemsByName.elytra!.id, itemCount: 1 };
+    assert.deepEqual(kindsOf({ registry: data as never }, frame), ['item_frame', 'framed_elytra']);
+    assert.deepEqual(kindsOf({ registry: data as never }, { name: 'item_frame', metadata: [] }), ['item_frame']);
 });

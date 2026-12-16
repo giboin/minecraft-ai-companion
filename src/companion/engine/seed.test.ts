@@ -309,9 +309,9 @@ test('every biome word of a habitat is part of the name of some biome of the gam
     const nether = new Set<string>();
     for (let x = -3000; x <= 3000; x += 100) for (let z = -3000; z <= 3000; z += 100) nether.add(tools.biomeAt(x, 64, z, 'the_nether') ?? '');
     for (const rare of SCARCE) {
-        for (const word of rare.also?.habitat?.biomes ?? []) {
-            const names = rare.also?.world === 'the_nether' ? nether : new Set<string>();
-            assert.ok([...names].some(name => name.includes(word)), `${rare.kind}: no biome of ${rare.also?.world} called like "${word}"`);
+        for (const other of rare.also ?? []) for (const word of other.habitat?.biomes ?? []) {
+            const names = other.world === 'the_nether' ? nether : new Set<string>();
+            assert.ok([...names].some(name => name.includes(word)), `${rare.kind}: no biome of ${other.world} called like "${word}"`);
         }
         for (const word of rare.habitat?.biomes ?? []) {
             if (rare.world === 'the_nether') {

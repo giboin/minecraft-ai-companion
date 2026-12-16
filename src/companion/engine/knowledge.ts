@@ -139,6 +139,17 @@ const FISHED: Readonly<Record<string, Catch>> = {
 export const END_PORTAL = { frame: 'end_portal_frame', portal: 'end_portal', eye: 'ender_eye', frames: 12, from: 'overworld', to: 'the_end', structure: 'stronghold' } as const;
 /** Where the End lets a player in: the platform of obsidian by its main island. */
 export const END_ARRIVAL = { x: 100, y: 49, z: 0 } as const;
+/**
+ * The End is its main island and, a void of a thousand blocks beyond it, the outer islands (its cities, their ships). The dragon's
+ * death opens a gateway on the island's rim, and each leads to one out there, which leads back: a block high, floating, it is not
+ * walked into but crossed by an ender pearl thrown in, which takes its thrower along. Nearer the middle than `island`, the bot is
+ * on the main island; further, out on the others. Out there the islands are a few blocks of void apart, bridged with `bridge`: the
+ * blocks the path-finder builds with, end stone dug out of the islands themselves among them.
+ */
+export const END_VOID = { island: 600, gateway: 'end_gateway', pearl: 'ender_pearl', bridge: { blocks: ['end_stone', 'cobblestone', 'dirt'], count: 128 } } as const;
+/** In the End, are two spots a void apart (one on the main island, the other on the outer islands)? */
+export const acrossVoid = (a: { readonly x: number; readonly z: number }, b: { readonly x: number; readonly z: number }): boolean =>
+    Math.hypot(a.x, a.z) < END_VOID.island !== Math.hypot(b.x, b.z) < END_VOID.island;
 
 /**
  * What bone meal brings up on grass, by biome: the first feature of the biome that the game lets bone meal spawn

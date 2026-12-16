@@ -40,7 +40,7 @@ import type {
     TaskReport,
     WorldView,
 } from '../types.ts';
-import { ENCHANTING, END_PORTAL, indexOf, knowledgeOf, shelvesFor } from './knowledge.ts';
+import { ENCHANTING, END_PORTAL, END_VOID, indexOf, knowledgeOf, shelvesFor } from './knowledge.ts';
 import { type Action, AIR, all, type Atom, type Wish, atoms, type Condition, count, HEALING_FOOD, dist, enchantedHeld, has, held, holds, key, type Knowledge, neighbours, type Pos, type State, unmet } from './model.ts';
 import { ANVIL_ASKED, ENCHANT_ASKED, operatorOf, tradeAsked } from './operators.ts';
 import { FREE_SLOTS, spareJunk } from '../junk.ts';
@@ -1471,6 +1471,15 @@ export class Engine {
                 const at = world.biomeNear(habitat.biomes);
                 if (at) found = { what: habitat.biomes.join(' or '), x: at.x, z: at.z, source: 'chunks' };
             }
+        }
+        // What lives beyond the End's void, with nothing to head for out there: through a gateway first, the search spirals on from
+        // the other side. With the seed, the walk to the city goes through one by itself (the long walk's gateway).
+        if (!found && habitat.beyondVoid && dimension === END_PORTAL.to && Math.hypot(here.x, here.z) < END_VOID.island) {
+            this.deps.emit({ type: 'heading', what: 'the outer islands of the End', x: 0, z: 0, away: END_VOID.island * 2, way: compass(here.x, here.z), source: 'chunks' });
+            const outcome = await this.gesture(run, () => this.deps.skills.crossVoid());
+            if (!outcome) return 'cancelled';
+            if (outcome.code) return blocked(outcome.code, subject, outcome.log);
+            return 'went';
         }
         if (!found) return seed ? 'nowhere' : 'none';
         const away = Math.round(Math.hypot(found.x - here.x, found.z - here.z));

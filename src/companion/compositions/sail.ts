@@ -1,3 +1,4 @@
+import { onGateway, stockBridge, throughGateway } from './gateway.ts';
 import type { Entity } from 'prismarine-entity';
 import { Vec3 } from 'vec3';
 import pathfinder from 'mineflayer-pathfinder';
@@ -6,6 +7,7 @@ import * as bricks from '../bricks/index.ts';
 import type { Position } from '../types.ts';
 import { rideRails } from './rail.ts';
 import { gallop } from './ride.ts';
+import { stairDown } from './skyway.ts';
 import { type CompanionBot, goals, wait } from './shared.ts';
 
 // ---- sail ------------------------------------------------------------------------
@@ -399,6 +401,13 @@ export async function sail(bot: CompanionBot, goal: Position): Promise<boolean> 
  * a boat, and nothing wrong when it cannot: the walk then goes on foot, or swims.
  */
 export async function ferry(bot: CompanionBot, to: { readonly x: number; readonly y?: number; readonly z: number }, within: number): Promise<void> {
+    // In the End, from the main island to the outer ones or back: through a gateway, a pearl thrown in.
+    await throughGateway(bot, to);
+    // The gateway leaves whoever comes through it on its top, high over the ground: down a stair of blocks first. The path-finder
+    // drops a few blocks at most, and bridged on at that height to stand over the goal, twelve blocks up.
+    if (onGateway(bot)) await stairDown(bot, new Vec3(to.x, bot.entity.position.y, to.z));
+    // Out there, the gaps between islands are bridged: blocks first, dug out of the island underfoot.
+    await stockBridge(bot, to);
     // A line of rails going that way, else the bot's own horse.
     if (!(await rideRails(bot, to))) await gallop(bot, to, within);
     for (let crossing = 0; crossing < MAX_CROSSINGS; crossing++) {

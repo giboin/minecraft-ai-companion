@@ -73,6 +73,7 @@ export const breaksFalls = (bot: CompanionBot): boolean => dimensionOf(bot) !== 
 /** Once per bot. */
 export function watchFalls(bot: CompanionBot): void {
     if (falls.has(bot)) return;
+    guardVoidEdges(bot);
     const state: Falling = { top: null, ready: false, poured: null, landed: 0, sent: null, floor: null };
     falls.set(bot, state);
     bot.on('physicsTick', () => {
@@ -120,6 +121,50 @@ export function watchFalls(bot: CompanionBot): void {
             bot.clearControlStates();
             void bot.equip(bucket, 'hand').catch(() => undefined);
             void bot.lookNow(body.yaw, -Math.PI / 2);
+        }
+    });
+}
+
+/** Ticks of the body's own speed it is looked ahead by, for an edge: a sprint covers a block in three. */
+const EDGE_AHEAD = 3;
+/** Under a column with nothing solid this far down, it is the void. */
+const VOID_BELOW = 64;
+const HALF_WIDTH = 0.3;
+const crouched = new WeakSet<CompanionBot>();
+
+/** Nothing solid under this column, down to the void: no ledge to land on. */
+function overVoid(bot: CompanionBot, x: number, y: number, z: number): boolean {
+    for (let depth = 1; depth <= VOID_BELOW; depth++) {
+        const block = bot.blockAt(new Vec3(x, y - depth, z));
+        if (block === null) return false;
+        if (block.boundingBox === 'block') return false;
+    }
+    return true;
+}
+
+/**
+ * At the edge of the void, crouched, as players walk a bridge in the End: a crouched body does not walk off an edge. A walk that turns
+ * on a bridge a block wide, sprinting, carried the bot past its corner and down; three times in one afternoon. Only in the End, where
+ * every edge may be the void's, and only while the body is about to be over it: a crouched walk is slow.
+ */
+export function guardVoidEdges(bot: CompanionBot): void {
+    bot.on('physicsTick', () => {
+        const body = bot.entity;
+        if (!body) return;
+        const danger =
+            dimensionOf(bot) === 'the_end' &&
+            body.onGround &&
+            (() => {
+                const ahead = body.position.plus(new Vec3(body.velocity.x, 0, body.velocity.z).scaled(EDGE_AHEAD));
+                const feet = Math.floor(ahead.y + 0.01);
+                return [-HALF_WIDTH, HALF_WIDTH].some(dx => [-HALF_WIDTH, HALF_WIDTH].some(dz => overVoid(bot, Math.floor(ahead.x + dx), feet, Math.floor(ahead.z + dz))));
+            })();
+        if (danger && !crouched.has(bot)) {
+            crouched.add(bot);
+            bot.setControlState('sneak', true);
+        } else if (!danger && crouched.has(bot)) {
+            crouched.delete(bot);
+            bot.setControlState('sneak', false);
         }
     });
 }

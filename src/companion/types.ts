@@ -640,6 +640,8 @@ export interface Skills {
      * may end short of it, where the world stops being loaded, and is asked again from there.
      */
     goToColumn(x: number, z: number, within: number): Promise<SkillOutcome>;
+    /** In the End, through the gateway that leads from the main island out to the outer islands, or back: a pearl thrown in. */
+    crossVoid(): Promise<SkillOutcome>;
     /** The three stances run until interrupted. */
     follow(player: string): Promise<SkillOutcome>;
     guard(player: string): Promise<SkillOutcome>;

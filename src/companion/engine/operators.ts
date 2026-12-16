@@ -3,12 +3,12 @@
 // what it costs, and what it is expected to change. The planner knows nothing else.
 // Giving the bot a new capability means adding an operator here.
 import { cropSeenAs, kindOf } from '../crops.ts';
-import { scarceKind, whyBeyond } from '../scarce.ts';
+import { habitatOf, scarceKind, whyBeyond } from '../scarce.ts';
 import { menaceOf } from '../threats.ts';
 import { BOTTLES_PER_BREW, BREWING_FUEL, BREWING_STAND } from '../potions.ts';
 import { own } from '../types.ts';
 import { placements, STEPS } from '../bricks/orientation.ts';
-import { ENCHANTING, MOUNTS, MOUTHFULS_PER_PET, PETS, END_ARRIVAL, END_PORTAL, FISHING_ROD, indexOf, shelvesFor, soldBearing, sturdyTools, topOffer } from './knowledge.ts';
+import { ENCHANTING, MOUNTS, MOUTHFULS_PER_PET, PETS, END_ARRIVAL, END_PORTAL, END_VOID, acrossVoid, FISHING_ROD, indexOf, shelvesFor, soldBearing, sturdyTools, topOffer } from './knowledge.ts';
 import {
     type Action,
     AIR,
@@ -61,10 +61,11 @@ type Of<K extends Action['op']> = Extract<Action, { op: K }>;
  * either: it is harvested where it was sown, when it is ripe; only what also grows wild is, and
  * not while some of it is growing right here: then there is nothing to do but let it grow.
  */
-function soughtOnFoot(kind: string, s: State): boolean {
+function soughtOnFoot(kind: string, s: State, know: Knowledge): boolean {
     // A portal room lies deep under a stronghold: the seed says where (delve), no walk about comes upon it.
     if (kind === END_PORTAL.frame) return false;
-    if (!foundIn(s.dimension, kind)) return false;
+    // The blocks of a world made of few: a creature (an enderman, an elytra in its frame) is no block of its ground.
+    if (know.mobs[kind] === undefined && !foundIn(s.dimension, kind)) return false;
     const rare = scarceKind(kind);
     if (rare) return s.far === true && whyBeyond(rare, s.dimension) === undefined;
     const crop = cropSeenAs(kind);
@@ -104,6 +105,8 @@ export const GRINDSTONE = 'grindstone';
 export const SMITHING_TABLE = 'smithing_table';
 export const STATIONS: ReadonlySet<string> = new Set(['crafting_table', 'furnace', ENCHANTING.table, ANVIL, GRINDSTONE, BREWING_STAND, SMITHING_TABLE]);
 const PROVISIONS = 3;
+/** Pearls carried out beyond the End's void: one to go through a gateway, one to come back. */
+const PEARLS_THERE_AND_BACK = 2;
 /** Eyes of ender carried beyond the frame's twelve when the stronghold is located by throwing them. */
 const EYES_TO_SPARE = 1;
 const SPARE_STICKS = 2;
@@ -123,7 +126,8 @@ const isLog = (block: string): boolean => /^(?!stripped_).*_(log|stem)$/.test(bl
 function toolKit(s: State, tools: readonly string[], know: Knowledge): Condition[] {
     if (tools.length === 0) return [];
     const kit: Condition[] = held(s, tools) === 0 ? [has(tools, 1)] : [];
-    if (tools.some(tool => remadeFromRock(tool, know))) kit.push(has(['stick'], SPARE_STICKS), has(['crafting_table'], 1));
+    // Where there is no rock nor wood (the End), there is no remaking one either: nothing to carry for it.
+    if (ROCK.some(rock => foundIn(s.dimension, rock)) && tools.some(tool => remadeFromRock(tool, know))) kit.push(has(['stick'], SPARE_STICKS), has(['crafting_table'], 1));
     return kit;
 }
 
@@ -436,13 +440,18 @@ const explore: Operator<Of<'explore'>> = {
         // Ore is not found by walking around: that is the prospector's job.
         // Nor are blocks that only exist where someone left them: nobody goes looking for loose cobblestone.
         if (need.kind === 'sees') {
-            const walkable = need.what.some(kind => know.underground[kind] === undefined && !leftBySomeone(kind, s) && soughtOnFoot(kind, s));
+            const walkable = need.what.some(kind => know.underground[kind] === undefined && !leftBySomeone(kind, s) && soughtOnFoot(kind, s, know));
             return walkable ? [{ op: 'explore', what: need.what, key: null }] : [];
         }
         if (need.kind === 'explored') return [{ op: 'explore', what: [], key: need.key }];
         return [];
     },
-    needs: () => NOTHING,
+    // What lives beyond the End's void is gone to through a gateway, a pearl thrown in, and come back from the same way; out there,
+    // from island to island over gaps of void, bridged.
+    needs: (action, s) =>
+        s.dimension === END_PORTAL.to && habitatOf(action.what, s.dimension)?.beyondVoid && Math.hypot(s.at.x, s.at.z) < END_VOID.island
+            ? { requires: [has([END_VOID.pearl], PEARLS_THERE_AND_BACK), has(END_VOID.bridge.blocks, END_VOID.bridge.count)], consumes: {} }
+            : NOTHING,
     cost: () => 6,
     apply(action, s) {
         s.assumed.push(...action.what);
@@ -614,7 +623,9 @@ const move: Operator<Of<'move'>> = {
         }
         return [];
     },
-    needs: () => NOTHING,
+    // In the End, a walk from the main island to the outer ones, or back, crosses the void through a gateway: a pearl is thrown in.
+    needs: (action, s) =>
+        s.dimension === END_PORTAL.to && action.to !== 'self' && 'pos' in action.to && acrossVoid(s.at, action.to.pos) ? { requires: [], consumes: { [END_VOID.pearl]: 1 } } : NOTHING,
     cost: () => 0.5,
     apply(action, s) {
         if (action.to === 'self') return;
@@ -626,6 +637,7 @@ const move: Operator<Of<'move'>> = {
         const goal = action.to.pos;
         const d = dist(s.at, goal);
         if (d <= action.within) return;
+        if (s.dimension === END_PORTAL.to && acrossVoid(s.at, goal)) add(s, END_VOID.pearl, -1);
         // Stop one block short of the limit, so that rounding to a cell stays within it.
         const stop = Math.max(0, action.within - 1);
         s.at = round({

@@ -18,8 +18,13 @@ import { type CompanionBot, dimensionOf } from './shared.ts';
 const STRIKE = 6;
 /** From here the bot faces the one that shot, so that the blow sends the ball back at it. */
 const AIM_FROM = 16;
-/** Who shoots which ball, among those that can be struck. */
-const SHOOTERS: Readonly<Record<string, string>> = { fireball: 'ghast' };
+/**
+ * Who shoots which ball, among those that can be struck. A shulker's bullet follows its target round corners and lifts whoever
+ * it hits into the air for seconds, a fall that kills in the End: struck once, it bursts, as players do with a blade.
+ */
+const SHOOTERS: Readonly<Record<string, string>> = { fireball: 'ghast', shulker_bullet: 'shulker' };
+/** The worlds those shooters live in: the reflex costs nothing elsewhere. */
+const WORLDS: ReadonlySet<string> = new Set(['the_nether', 'the_end']);
 /** The furthest a shooter is looked for. */
 const SHOOTER_RANGE = 100;
 /**
@@ -77,7 +82,7 @@ interface Sample {
     drift: Vec3;
 }
 
-/** Strike the fireballs that fly at the bot, back at whoever shot them. Once per bot; only in the nether, where they are. */
+/** Strike the fireballs that fly at the bot, back at whoever shot them, and the bullets of shulkers. Once per bot; only in the worlds where they are. */
 export function watchFireballs(bot: CompanionBot): void {
     if (installed.has(bot)) return;
     installed.add(bot);
@@ -103,10 +108,10 @@ export function watchFireballs(bot: CompanionBot): void {
     };
     bot.on('physicsTick', () => {
         tick++;
-        if (dimensionOf(bot) !== 'the_nether') return;
+        if (!WORLDS.has(dimensionOf(bot))) return;
         // Read how each shooter drifts, from where it was a little while ago.
         for (const entity of Object.values(bot.entities)) {
-            if (entity.name !== 'ghast') continue;
+            if (entity.name !== 'ghast' && entity.name !== 'shulker') continue;
             const track = drifts.get(entity.id) ?? [];
             const last = track[track.length - 1];
             if (last?.at.equals(entity.position)) continue;

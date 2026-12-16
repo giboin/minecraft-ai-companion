@@ -9,7 +9,7 @@ import type { CompanionBot } from './shared.ts';
 // broken block by block from the top, never a jump off it.
 
 /** What a column is built of: what the path-finder towers up with (bricks/move.ts leaves it its defaults). */
-export const SCAFFOLD: readonly string[] = ['dirt', 'cobblestone'];
+export const SCAFFOLD: readonly string[] = ['dirt', 'cobblestone', 'end_stone'];
 
 /** Scaffolding carried. */
 export const scaffoldCarried = (bot: CompanionBot): number =>

@@ -56,6 +56,9 @@ function goalFor(to: Destination): InstanceType<typeof goals.Goal> {
 /** The price of a move that ends with the head under water, for a gait that keeps out of it: a long walk on land is cheaper. */
 const SUBMERGED_COST = 20;
 
+/** Blocks put down to bridge or climb beside the dirt and cobblestone the path-finder knows. */
+const EXTRA_SCAFFOLD = ['end_stone'];
+
 /** How the path-finder may get about with this gait. */
 export function movementsFor(bot: BrickBot, gait: Gait): InstanceType<typeof Movements> {
     const movements = new Movements(bot);
@@ -63,6 +66,12 @@ export function movementsFor(bot: BrickBot, gait: Gait): InstanceType<typeof Mov
     if (!gait.build) {
         movements.allow1by1towers = false;
         movements.scafoldingBlocks = [];
+    } else {
+        // The End's ground is what bridges the void between its islands: what a walk out there dug through, it builds with.
+        for (const name of EXTRA_SCAFFOLD) {
+            const id = bot.registry.itemsByName[name]?.id;
+            if (id !== undefined && !movements.scafoldingBlocks.includes(id)) movements.scafoldingBlocks.push(id);
+        }
     }
     // Dearer than land, no more: sprinting through water is not far off the pace of a walk, and a price
     // of twenty left the path-finder giving its way over open water in short stretches.

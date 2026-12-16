@@ -83,10 +83,27 @@ export function professionOf(bot: { registry?: { entitiesByName?: Record<string,
     return typeof data?.villagerProfession === 'number' ? PROFESSIONS[data.villagerProfession] : undefined;
 }
 
-/** The kinds a creature answers to when looked for: its name, and for a villager its trade (a cleric is looked for as such). */
-export function kindsOf(bot: Parameters<typeof professionOf>[0], entity: { name?: string; metadata?: unknown[] }): readonly string[] {
+/** The frames that hang an item on a wall: an entity of the game, the item a part of its metadata. */
+export const FRAMES: readonly string[] = ['item_frame', 'glow_item_frame'];
+type Registry = { registry?: { entitiesByName?: Record<string, { metadataKeys?: readonly string[] }>; items?: Record<number, { name: string }> } };
+
+/** What an item frame holds, by name: undefined for an empty one, or anything that is no frame. */
+export function framedIn(bot: Registry, entity: { name?: string; metadata?: unknown[] }): string | undefined {
+    if (!FRAMES.includes(entity.name ?? '')) return undefined;
+    const index = bot.registry?.entitiesByName?.[entity.name ?? '']?.metadataKeys?.indexOf('item') ?? -1;
+    const slot = index >= 0 ? (entity.metadata?.[index] as { itemId?: unknown } | null | undefined) : undefined;
+    return typeof slot?.itemId === 'number' ? bot.registry?.items?.[slot.itemId]?.name : undefined;
+}
+
+/**
+ * The kinds a creature answers to when looked for: its name, for a villager its trade (a cleric is looked for as such), and for
+ * an item frame what it holds (`framed_elytra`: the elytra hung on an End ship, struck down from its frame).
+ */
+export function kindsOf(bot: Registry, entity: { name?: string; metadata?: unknown[] }): readonly string[] {
+    if (entity.name === undefined) return [];
     const profession = professionOf(bot, entity);
-    return entity.name === undefined ? [] : profession === undefined ? [entity.name] : [entity.name, profession];
+    const framed = framedIn(bot, entity);
+    return [entity.name, ...(profession !== undefined ? [profession] : []), ...(framed !== undefined ? [`framed_${framed}`] : [])];
 }
 
 export function say(bot: BrickBot, text: string): Done {

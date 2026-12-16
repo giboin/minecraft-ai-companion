@@ -4,11 +4,15 @@ import * as bricks from '../bricks/index.ts';
 import type { ItemName, MobName } from '../types.ts';
 import { MENACES } from '../threats.ts';
 import { fight } from './fight.ts';
+import { takeFramed } from './frame.ts';
 import { type CompanionBot, goals, held, wait } from './shared.ts';
 
 // ---- hunt ------------------------------------------------------------------------
 
 export const HUNT_RANGE = 48;
+/** How far an item frame is seen, and gone up to: an End ship floats high over the void, beside its city. */
+const FRAME_SIGHT = 160;
+
 const MAX_HUNT_FAILURES = 3;
 
 /** Nearest adult animal among `mobs`, or undefined. Babies drop nothing and are left alone. */
@@ -37,8 +41,12 @@ export function nearestMob(bot: CompanionBot, mobs: readonly MobName[], range: n
         if (bricks.isYoung(bot, entity)) continue; // the young drop nothing
         // What a herd breeds from is not prey: the hunt goes after others, or elsewhere.
         if (bricks.spared(bot, entity) !== null) continue;
+        // Nor is a frame someone hung up for show.
+        if (bricks.displayed(bot, entity) !== null) continue;
         const distance = entity.position.distanceTo(here);
-        if (distance <= range && (!best || distance < best.distance)) best = { entity, distance };
+        // A frame hangs still and shows from afar: the one on an End ship is a hundred blocks over the ground.
+        const reach = bricks.FRAMES.includes(entity.name ?? '') ? Math.max(range, FRAME_SIGHT) : range;
+        if (distance <= reach && (!best || distance < best.distance)) best = { entity, distance };
     }
     return best?.entity;
 }
@@ -84,6 +92,10 @@ export async function hunt(bot: CompanionBot, mobs: readonly MobName[], item: It
             if (Object.hasOwn(MENACES, prey.name ?? '')) {
                 await fight(bot, HUNT_RANGE, entity => entity.id === prey.id);
                 killed = !isAlive(bot, prey);
+            } else if (bricks.FRAMES.includes(prey.name ?? '')) {
+                // A frame is climbed to, struck and emptied (frame.ts): what it held is taken, the frame left.
+                killed = await takeFramed(bot, prey);
+                if (!killed && !bot.interrupt_code) markOutOfReach(bot, prey);
             } else if (await approach(bot, prey)) {
                 // Kills the animal, then walks over its drops.
                 await skills.attackEntity(bot, prey, true);

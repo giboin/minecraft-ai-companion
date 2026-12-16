@@ -26,8 +26,8 @@ export interface Scarce {
     readonly health?: number;
     /** Where to head for when nothing of it is in sight: the engine's own reading of `where`, which is only words. */
     readonly habitat?: Habitat;
-    /** Another world where it is found too, often more easily, and where to head for there. */
-    readonly also?: { readonly world: string; readonly habitat?: Habitat };
+    /** Other worlds where it is found too, often more easily, and where to head for there. */
+    readonly also?: readonly { readonly world: string; readonly habitat?: Habitat }[];
 }
 
 /**
@@ -41,6 +41,8 @@ export interface Habitat {
     readonly structure?: string;
     /** A height to go down to once at the structure's column, for what only lives underground (a slime chunk's slimes, below 40). */
     readonly below?: number;
+    /** Out on the outer islands of the End, a void away from its main island: gone to through a gateway (`END_VOID`, knowledge.ts). */
+    readonly beyondVoid?: true;
 }
 
 /**
@@ -155,7 +157,20 @@ export const SCARCE: readonly Scarce[] = [
         mob: true,
         health: 40,
         where: 'the dark at night, anywhere, a few at a time; in the Nether, many in its warped forests',
-        also: { world: 'the_nether', habitat: { biomes: ['warped_forest'] } },
+        // The End swarms with them, on every island.
+        also: [{ world: 'the_nether', habitat: { biomes: ['warped_forest'] } }, { world: 'the_end' }],
+    },
+    // Hung in an item frame at the stern of an End ship, beside an End city of the outer islands: the frame is struck, and the
+    // elytra it holds drops (bricks.kindsOf names a frame by what it holds). One ship in a few cities, so the search goes on
+    // from one city to the next. A frame elsewhere is somebody's display, never struck (the rule `displays`).
+    {
+        kind: 'framed_elytra',
+        item: 'elytra',
+        mob: true,
+        health: 1,
+        where: 'the ship beside an End city, on the outer islands of the End (through a gateway, which opens once the dragon is dead, by throwing an ender pearl into it)',
+        world: 'the_end',
+        habitat: { structure: 'end_city', beyondVoid: true },
     },
 ];
 
@@ -171,7 +186,7 @@ export const NETHER_HEIGHTS = [64] as const;
 export const habitatOf = (kinds: readonly string[], dimension: string): Habitat | undefined =>
     kinds
         .map(kind => scarceKind(kind))
-        .map(rare => (rare?.also?.world === dimension ? rare.also.habitat : (rare?.world ?? 'overworld') === dimension ? rare?.habitat : undefined))
+        .map(rare => rare?.also?.find(other => other.world === dimension)?.habitat ?? ((rare?.world ?? 'overworld') === dimension ? rare?.habitat : undefined))
         .find(habitat => habitat !== undefined);
 
 /** Does a biome name hold one of the words of a habitat ("minecraft:" and capitals ignored)? */
@@ -192,7 +207,7 @@ const WORLD_NAMES: Readonly<Record<string, string>> = { overworld: 'the overworl
 export function whyBeyond(rare: Scarce, dimension: string): string | undefined {
     if (rare.beyond) return rare.beyond;
     const lies = rare.world ?? 'overworld';
-    if (lies === dimension || rare.also?.world === dimension) return undefined;
+    if (lies === dimension || rare.also?.some(other => other.world === dimension)) return undefined;
     const name = (world: string) => WORLD_NAMES[world] ?? world;
     return `I am in ${name(dimension)}, not ${name(lies)}, and I only cross a portal when the player asks me to`;
 }

@@ -528,3 +528,43 @@ test('in the End no walk about finds wood: a torch for the egg is not looked for
     const refused = checkKill(game, asked);
     assert.match(refused.ok ? '' : refused.errors.join(' '), /needs a torch.*I carry none.*from the overworld/);
 });
+
+test('an elytra is looked for beyond the void with two pearls in the bags, made of the endermen about', () => {
+    const game = new FakeGame();
+    game.dimension = 'the_end';
+    game.here = { x: 20, y: 64, z: 0 };
+    game.inv = { iron_sword: 1, iron_pickaxe: 1, cooked_beef: 8 };
+    game.mobs = new Set(['enderman']);
+    game.visible = new Set(['end_stone']);
+    const plan = dryRun({ kind: 'has', items: ['elytra'], count: 1 }, game, data, true).result;
+    assert.ok(plan.ok, JSON.stringify(plan));
+    const ops = plan.actions.map(action => action.op);
+    assert.ok(ops.indexOf('hunt') < ops.indexOf('explore'), `the pearls first: ${ops.join(', ')}`);
+    assert.ok(ops.indexOf('mine') < ops.indexOf('explore'), `and end stone to bridge with: ${ops.join(', ')}`);
+    const pearls = plan.actions.find(action => action.op === 'hunt');
+    assert.equal(pearls?.op === 'hunt' && pearls.item, 'ender_pearl');
+    assert.equal(ops.at(-1), 'hunt', 'the frame is struck down, as a creature is');
+    // Out there already, nothing is asked for the way.
+    game.here = { x: 1200, y: 64, z: 0 };
+    const out = dryRun({ kind: 'has', items: ['elytra'], count: 1 }, game, data, true).result;
+    assert.ok(out.ok, JSON.stringify(out));
+    assert.deepEqual(out.actions.map(action => action.op).slice(-2), ['explore', 'hunt']);
+});
+
+test('the walk back from the outer islands to the exit portal throws a pearl into a gateway', () => {
+    const game = new FakeGame();
+    game.dimension = 'the_end';
+    game.here = { x: 1200, y: 64, z: 0 };
+    game.inv = { ender_pearl: 1 };
+    const plan = dryRun({ kind: 'near', to: { pos: { x: 0, y: 64, z: 0 } }, within: 2 }, game, data, false).result;
+    assert.ok(plan.ok, JSON.stringify(plan));
+    game.inv = {};
+    game.mobs = new Set();
+    assert.ok(!dryRun({ kind: 'near', to: { pos: { x: 0, y: 64, z: 0 } }, within: 2 }, game, data, false).result.ok, 'no pearl, no way across');
+});
+
+test('an elytra out of reach from the overworld says where it lies', () => {
+    const game = new FakeGame();
+    const plan = dryRun({ kind: 'has', items: ['elytra'], count: 1 }, game, data, true).result;
+    assert.ok(!plan.ok);
+});

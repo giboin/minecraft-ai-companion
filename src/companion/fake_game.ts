@@ -476,6 +476,16 @@ export class FakeGame implements Skills, WorldView {
         });
     }
 
+    /** A gateway of the End, a pearl thrown in: from the main island out a thousand blocks, or back to the middle. */
+    crossVoid() {
+        return this.attempt('crossVoid', () => {
+            if ((this.inv.ender_pearl ?? 0) < 1) return;
+            this.add('ender_pearl', -1);
+            const out = Math.hypot(this.here.x, this.here.z) < 600;
+            this.here = out ? { x: 1100, y: 60, z: 0 } : { x: 100, y: 64, z: 0 };
+        });
+    }
+
     goToPlayer() {
         return this.attempt('goToPlayer', () => {
             if (this.player) this.player.distance = 2;

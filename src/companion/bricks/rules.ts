@@ -19,7 +19,7 @@ import { type Act, addRule, hasPermit, type Movements, type Rule } from './hands
 import { DARK, lightAround, skyAround } from './light.ts';
 import { deepDarkNear, heardAt } from './sculk.ts';
 import { enchantmentsOf } from './items.ts';
-import { isYoung, runningWater } from './senses.ts';
+import { FRAMES, isYoung, runningWater } from './senses.ts';
 import { type CellView, cutsWayBack, MAX_DROP, stepBeside, TREE } from './wayback.ts';
 import type { BrickBot } from './types.ts';
 
@@ -582,6 +582,23 @@ export function spared(bot: BrickBot, entity: { name?: string; position: Vec3; m
 export const breeders: Rule = {
     name: 'breeders',
     before: (bot, act) => (act.kind === 'attack' ? spared(bot, act.entity) : null),
+};
+
+/**
+ * Is this an item frame that is someone's display? Every frame is, but on the ships of the End's cities, which the world hung there
+ * for whoever comes (the elytra): there one is struck for what it holds. Elsewhere a frame was put up by a player, the bot's own
+ * included, and what it shows is theirs.
+ */
+export function displayed(bot: BrickBot, entity: { name?: string }): string | null {
+    if (!FRAMES.includes(entity.name ?? '')) return null;
+    const dimension = String(bot.game?.dimension ?? 'overworld').replace(/^minecraft:/, '');
+    return dimension === 'the_end' ? null : 'an item frame is a player\'s display: only those of the End\'s ships are the world\'s';
+}
+
+/** A frame outside the End is not struck: what it shows belongs to whoever hung it. */
+export const displays: Rule = {
+    name: 'displays',
+    before: (bot, act) => (act.kind === 'attack' ? displayed(bot, act.entity) : null),
 };
 
 /** What sets things on fire or blows them up is only used when it was asked for, never by a script on its own. */
@@ -1235,7 +1252,7 @@ export const work: Rule = {
     },
 };
 
-export const CAUTION: readonly Rule[] = [reach, footing, chasm, flood, caveIn, settle, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, sweep, breeders, hazard, elsewhere, wayBack, carefulWalk, portals, thrift, afloat, trample, wary, torch, replant, cursed, traps, hush, work];
+export const CAUTION: readonly Rule[] = [reach, footing, chasm, flood, caveIn, settle, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, sweep, breeders, displays, hazard, elsewhere, wayBack, carefulWalk, portals, thrift, afloat, trample, wary, torch, replant, cursed, traps, hush, work];
 
 let enforced = false;
 

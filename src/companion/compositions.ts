@@ -15,6 +15,7 @@ export * from './compositions/mine.ts';
 export * from './compositions/dig.ts';
 export * from './compositions/build.ts';
 export * from './compositions/hunt.ts';
+export { throughGateway } from './compositions/gateway.ts';
 export { biomeNear, explore, inLineOfSight, restartSpiral } from './compositions/explore.ts';
 export * from './compositions/hand.ts';
 export * from './compositions/shelter.ts';

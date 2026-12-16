@@ -11,6 +11,7 @@ import { airToSpare, CLEARING, enforceCaution, HAZARD, installHands, lightAround
 import { cropKind } from './crops.ts';
 import { menaceOf } from './threats.ts';
 import { pointsAt } from './engine/model.ts';
+import { acrossVoid, END_VOID } from './engine/knowledge.ts';
 import * as gestures from './compositions.ts';
 import type { CompanionBot } from './compositions.ts';
 import type { Facing } from './room.ts';
@@ -278,6 +279,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
             act('goto', MINUTES.long, async () => {
                 // With a boat in the pack, a lake on the way is rowed across, not swum.
                 await gestures.ferry(bot, position, within);
+                if (gestures.dimensionOf(bot) === 'the_end' && acrossVoid(bot.entity.position, position)) return 'unreachable';
                 // Far below: down a staircase, as a player digs to a cave or a portal room, then the rest of the way.
                 if (position.y < bot.entity.position.y - DEEP_BELOW && (await gestures.reachDeep(bot, position, Math.max(within, 1)))) return undefined;
                 if (bot.interrupt_code) return undefined;
@@ -287,10 +289,21 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
             act('goto', MINUTES.long, async () => {
                 // As for any long walk: a lake on the way is rowed across when there is a boat. The ground is walked on lightly first, and broken through only when that goes nowhere.
                 await gestures.ferry(bot, { x, z }, within);
+                // Still a void away from it in the End: no gateway was crossed, and no walk gets there (the trace says why).
+                if (gestures.dimensionOf(bot) === 'the_end' && acrossVoid(bot.entity.position, { x, z })) return 'unreachable';
                 const from = bot.entity.position.clone();
                 await gestures.walk(bot, { column: { x, z }, within }, bricks.LIGHT_FOOTED);
                 if (!bot.interrupt_code && bot.entity.position.distanceTo(from) < LEG_PROGRESS) await gestures.walk(bot, { column: { x, z }, within }, bricks.DETERMINED);
                 gestures.restartSpiral(bot);
+            }),
+        crossVoid: () =>
+            act('goto', MINUTES.short, async () => {
+                // Out from the middle of the End when on its main island, back towards it when out there.
+                const { x, z } = bot.entity.position;
+                const far = Math.hypot(x, z);
+                const out = far < END_VOID.island;
+                const to = out ? (far < 1 ? { x: END_VOID.island * 2, z: 0 } : { x: (x / far) * END_VOID.island * 2, z: (z / far) * END_VOID.island * 2 }) : { x: 0, z: 0 };
+                return (await gestures.throughGateway(bot, to)) ? undefined : 'unreachable';
             }),
         follow: player =>
             act('follow', MINUTES.endless, async () => {

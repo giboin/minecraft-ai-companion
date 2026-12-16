@@ -2,8 +2,9 @@
 // up: the cells they name, and the kinds of blocks and animals their items can come from.
 import { cropSeenAs, kindOf } from '../crops.ts';
 import { own, type Containers, type WorldView } from '../types.ts';
-import { ENCHANTING, END_PORTAL, FISHING_ROD, indexOf, PETS, soldBearing, sturdyTools } from './knowledge.ts';
+import { ENCHANTING, END_PORTAL, END_VOID, FISHING_ROD, indexOf, PETS, soldBearing, sturdyTools } from './knowledge.ts';
 import { menaceOf } from '../threats.ts';
+import { scarceKind } from '../scarce.ts';
 import { endPortalOf } from './spots.ts';
 import { AIR, type Atom, atoms, type Condition, dist, herdKey, key, type Knowledge, neighbours, type Pos, type State, type Stock } from './model.ts';
 import { BREWING_FUEL, BREWING_STAND } from '../potions.ts';
@@ -53,7 +54,12 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
     const start: string[] = [];
     let digs = false;
     for (const atom of implied(conditions)) {
-        if (atom.kind === 'has') start.push(...atom.items);
+        if (atom.kind === 'has') {
+            start.push(...atom.items);
+            // What lies beyond the End's void is gone to through a gateway: the pearl thrown in, and the endermen it comes from; and
+            // the blocks to bridge the gaps out there.
+            if (atom.items.some(item => (index.hunted.get(item) ?? []).some(mob => scarceKind(mob)?.habitat?.beyondVoid))) start.push(END_VOID.pearl, ...END_VOID.bridge.blocks);
+        }
         // What a fight is made with, and what goes with the bot into a lair (threats.ts): the gravel and the chickens of its arrows.
         else if (atom.kind === 'slain') start.push(...Object.keys(know.weapons), ...(atom.asIs ? [] : (menaceOf(atom.mob).provisions ?? []).flatMap(({ items }) => (items === 'food' ? [] : items))));
         else if (atom.kind === 'delivered') start.push(atom.item);
@@ -68,6 +74,8 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
         } else if (atom.kind === 'creatures') start.push(...(know.livestock[atom.mob] ?? []));
         // The End is opened with eyes: what they are made of is looked for too.
         else if (atom.kind === 'in' && atom.dimension === END_PORTAL.to) start.push(END_PORTAL.eye);
+        // And left by its exit portal, which may lie across the void from the bot: the pearl for a gateway.
+        else if (atom.kind === 'in' && atom.dimension === END_PORTAL.from) start.push(END_VOID.pearl);
         // An enchanting: the item, what pays for it, the table, and the ores the levels come from.
         else if (atom.kind === 'enchanted') start.push(...atom.items, ...enchanting(know));
         else if (atom.kind === 'level') start.push(...Object.values(know.experience).map(worth => worth.item));
