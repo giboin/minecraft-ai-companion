@@ -72,9 +72,11 @@ stand and the nearest set aside when no path reaches it (`MineProcess`: `mine.ts
   3201 blocks in 2.3 ms. Reading is not the hard part: putting each block down in its state is. Done on 2026-12-15: the place
   brick takes a state (`Shape`) and `orientation.ts` says which face to click, where and with what look (33 states of 25
   kinds of block put down right in game, the first time each); a `PlannedCell` carries its `state`, and once the names of
-  a build are right the engine reads the states and breaks and puts back what stands wrong (`setStraight`). Left:
-  `support` takes any solid neighbour, where upside-down stairs or a log lying along x want one on a given side. The
-  order from here: the side a block rests on (a table the place operator reads), then the importer
+  a build are right the engine reads the states and breaks and puts back what stands wrong (`setStraight`). A `block`
+  atom carries the state too, and `support` then only counts the neighbours behind the faces `placements` allows: stairs
+  upside down wait for a block beside or over them, and with none coming are shored up there, on a cell that rests
+  already. Not yet seen in game through the engine (no task carries a state before the importer). The order from here:
+  the importer
   (boxes with a `state`, structures of at most 600 cells bottom up, a rename table for old files), then the hand-over
   through the MindServer. Decided with the player: a pattern is shared by every bot or kept for one, and the desktop app
   shows which; signs and chest contents are left out; a block standing with the wrong state is broken and put back; each material of

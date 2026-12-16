@@ -303,7 +303,9 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
     }
 
     const wanted: Record<string, readonly string[]> = {};
+    const shapes: Record<string, Readonly<Record<string, string>>> = {};
     for (const atom of all) if (atom.kind === 'block') wanted[key(atom.at)] = atom.blocks;
+    for (const atom of all) if (atom.kind === 'block' && atom.state) shapes[key(atom.at)] = atom.state;
 
     // The containers known by heart: what may be taken from them for the goals, and where to store into.
     const stocks: Stock[] = [];
@@ -387,6 +389,7 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         ...(unlocated ? { unlocated } : {}),
         at,
         wanted,
+        ...(Object.keys(shapes).length > 0 ? { shapes } : {}),
         health: world.vitals().health,
         food: world.vitals().food,
         air: world.vitals().air,

@@ -193,6 +193,26 @@ test('over a drop, a set of blocks with nothing to rest on is shored up from the
     );
 });
 
+test('a block whose state asks for a side rests on that side: stairs upside down are shored up beside, not from the ground', () => {
+    // Floor all round at 64: the right way up, the stair rests on it; upside down, it wants a block beside it at its height.
+    const cells = Object.fromEntries([-1, 0, 1].flatMap(x => [-1, 0, 1].map(z => [cellKey(at(x, z, 64)), 'stone'])));
+    const stair = at(0, 0, 65);
+    const from = (shape: Record<string, string>) => state({ inventory: { oak_stairs: 1, dirt: 3 }, cells, shapes: { [cellKey(stair)]: shape } });
+    const placed = (shape: Record<string, string>) => {
+        const result = plan(all([block(stair, 'oak_stairs')]), from(shape), know);
+        return result.ok ? result.actions.filter(action => action.op === 'place').map(action => (action.op === 'place' ? `${action.block} ${action.at.x},${action.at.y},${action.at.z}` : '')) : result.stuck;
+    };
+    assert.deepEqual(placed({ facing: 'north', half: 'bottom' }), ['oak_stairs 0,65,0']);
+    const upsideDown = placed({ facing: 'north', half: 'top' });
+    assert.ok(Array.isArray(upsideDown) && upsideDown.length === 2 && upsideDown[1] === 'oak_stairs 0,65,0', JSON.stringify(upsideDown));
+    assert.match(upsideDown[0]!, /^dirt (-1|1),65,0$|^dirt 0,65,(-1|1)$/);
+    // A log lying along x rests on a block to its east or west, never on the floor under it.
+    const log = state({ inventory: { oak_log: 1, dirt: 3 }, cells, shapes: { [cellKey(stair)]: { axis: 'x' } } });
+    const result = plan(all([block(stair, 'oak_log')]), log, know);
+    assert.ok(result.ok);
+    assert.match(result.actions.flatMap(action => (action.op === 'place' ? [`${action.block} ${action.at.x},${action.at.y},${action.at.z}`] : [])).join(' '), /^dirt (-1|1),65,0 oak_log 0,65,0$/);
+});
+
 test('filling the cell the bot stands in: it steps out first, unless it is a torch', () => {
     const here = at(0, 0);
     const cells = ground(here, at(1, 0), at(-1, 0), at(0, 1), at(0, -1));

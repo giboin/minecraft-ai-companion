@@ -42,6 +42,8 @@ export interface State {
     cells: Record<string, string>;
     /** What the goals ask of those cells, by "x,y,z": the blocks any of which will do. */
     wanted: Record<string, readonly string[]>;
+    /** How the blocks wanted there must stand, by "x,y,z", for those whose state matters (stairs upside down, a log lying along x). */
+    shapes?: Record<string, Readonly<Record<string, string>>>;
     /** The cells too bright for what is wanted there, by "x,y,z". */
     bright?: Record<string, true>;
     /** Kinds of blocks and mobs in sight, with how far the nearest is (0 when unknown). Where exactly is the gesture's business. */
@@ -116,11 +118,12 @@ export type Atom =
     /** `bearing`: only items bearing these enchantments count (a book of mending for an anvil), and only a trade that offers one makes one. */
     | { readonly kind: 'has'; readonly items: readonly string[]; readonly count: number; readonly bearing?: readonly string[] }
     /** The cell holds one of these blocks; "air" means it is empty. */
-    | { readonly kind: 'block'; readonly at: Pos; readonly blocks: readonly string[] }
+    /** `state`: how it must stand, as the game names its properties (`half: top`): it rests only on the neighbours that give that state. */
+    | { readonly kind: 'block'; readonly at: Pos; readonly blocks: readonly string[]; readonly state?: Readonly<Record<string, string>> }
     /** A crafting table or a furnace stands close enough to be used. */
     | { readonly kind: 'station'; readonly block: string }
-    /** A block can be put in this cell: one of its six neighbours is solid. */
-    | { readonly kind: 'support'; readonly cell: Pos }
+    /** A block can be put in this cell: one of its six neighbours is solid, or one of `against` when its state asks for a side. */
+    | { readonly kind: 'support'; readonly cell: Pos; readonly against?: readonly Pos[] }
     /** The bot stands neither in this cell nor with its head in it. */
     | { readonly kind: 'off'; readonly cell: Pos }
     /** One of these kinds of blocks or mobs is in sight. */
@@ -483,7 +486,7 @@ export function holds(c: Condition, s: State, know: Knowledge): boolean {
         case 'station':
             return s.stations.includes(c.block);
         case 'support':
-            return neighbours(c.cell).some(p => {
+            return (c.against ?? neighbours(c.cell)).some(p => {
                 const block = cellAt(s, p);
                 return block !== AIR && !know.passable.has(block);
             });

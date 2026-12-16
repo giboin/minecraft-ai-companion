@@ -7,6 +7,7 @@ import { scarceKind, whyBeyond } from '../scarce.ts';
 import { menaceOf } from '../threats.ts';
 import { BOTTLES_PER_BREW, BREWING_FUEL, BREWING_STAND } from '../potions.ts';
 import { own } from '../types.ts';
+import { placements, STEPS } from '../bricks/orientation.ts';
 import { ENCHANTING, MOUNTS, MOUTHFULS_PER_PET, PETS, END_ARRIVAL, END_PORTAL, FISHING_ROD, indexOf, shelvesFor, soldBearing, sturdyTools, topOffer } from './knowledge.ts';
 import {
     type Action,
@@ -485,9 +486,15 @@ const prospect: Operator<Of<'prospect'>> = {
 const place: Operator<Of<'place'>> = {
     propose(need, s, know) {
         // Nothing to rest a block on, and no neighbour to come: shore it up from below, down to the ground.
+        // A block whose state asks for a side (stairs upside down, a log lying along x) is shored up on that side,
+        // in a cell the build leaves alone when there is one.
         if (need.kind === 'support' && s.lastResort) {
-            const below = { ...need.cell, y: need.cell.y - 1 };
-            return cellAt(s, below) === AIR ? FILLERS.map(block => ({ op: 'place' as const, block, at: below })) : [];
+            const spots = (need.against ?? [{ ...need.cell, y: need.cell.y - 1 }]).filter(p => cellAt(s, p) === AIR);
+            // Best a cell that rests on something already: a block over the cell would want shoring up itself.
+            const rests = (p: Pos) => neighbours(p).some(n => cellAt(s, n) !== AIR && !know.passable.has(cellAt(s, n)));
+            const free = (p: Pos) => s.wanted[key(p)] === undefined;
+            const spot = spots.find(p => free(p) && rests(p)) ?? spots.find(rests) ?? spots.find(free) ?? spots[0];
+            return spot ? FILLERS.map(block => ({ op: 'place' as const, block, at: spot })) : [];
         }
         // Lighting a spot is putting a torch down where one stands.
         if (need.kind === 'lit') return [{ op: 'place', block: 'torch', at: s.at }];
@@ -504,7 +511,11 @@ const place: Operator<Of<'place'>> = {
         if (now !== room && !(room === AIR && LIQUIDS.has(now))) requires.push({ kind: 'block', at: action.at, blocks: [room] });
         // A block needs something to rest against. Nothing provides it: a cell in mid-air waits
         // for its neighbours to be built, and is reported when it never gets one.
-        requires.push({ kind: 'support', cell: action.at });
+        // A state set by the face clicked narrows it to the neighbours behind those faces.
+        const shape = s.shapes?.[key(action.at)];
+        const ways = shape ? placements(action.block, shape) : [];
+        const against = ways.map(way => ({ x: action.at.x - STEPS[way.side].x, y: action.at.y - STEPS[way.side].y, z: action.at.z - STEPS[way.side].z }));
+        requires.push({ kind: 'support', cell: action.at, ...(ways.length > 0 && ways.length < 6 ? { against } : {}) });
         // Never wall oneself in: step out of a cell before filling it. A torch can go at one's feet,
         // but not a seed: sowing under one's own feet takes a jump, and landing on tilled earth tramples it.
         if (!know.passable.has(action.block) || know.growsOn[action.block] !== undefined) requires.push({ kind: 'off', cell: action.at });

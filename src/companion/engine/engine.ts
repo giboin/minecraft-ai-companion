@@ -201,7 +201,7 @@ type CellWork = 'digging' | 'building' | 'lighting' | 'filling';
 
 /** Rounds of breaking and putting back what stands in the wrong state, before the build is said not to stand right. */
 const STRAIGHTEN_ROUNDS = 2;
-const cell = (at: Position, blocks: readonly string[]): Atom => ({ kind: 'block', at: { x: at.x, y: at.y, z: at.z }, blocks });
+const cell = (at: Position, blocks: readonly string[], state?: Readonly<Record<string, string>>): Atom => ({ kind: 'block', at: { x: at.x, y: at.y, z: at.z }, blocks, ...(state ? { state } : {}) });
 
 /**
  * Runs a queue of tasks with no LLM in the loop. Every turn it plans again from what it
@@ -1747,7 +1747,7 @@ export class Engine {
             return block === AIR ? inside : block.endsWith('_bed') ? beds : [block];
         };
         // Ground that is fine as it is stays as it is: grass or sand under sugar cane.
-        let verdict = await this.pursue(all(cells.map(planned => cell(planned, planned.accept ?? accepted(planned)))), run, { work, subject: 'build' });
+        let verdict = await this.pursue(all(cells.map(planned => cell(planned, planned.accept ?? accepted(planned), planned.state && { ...(planned.facing ? { facing: planned.facing } : {}), ...planned.state }))), run, { work, subject: 'build' });
         if (verdict === 'done') verdict = await this.setStraight(cells, run);
         if (verdict === 'done' && work === 'lighting') verdict = await this.checkLit(run);
         if (verdict !== 'done') return verdict;
