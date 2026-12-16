@@ -7,6 +7,7 @@ class DocumentTextField extends StatefulWidget {
     this.label,
     this.helper,
     this.error,
+    this.isWrong = false,
     this.maxLines = 1,
     super.key,
   });
@@ -16,6 +17,7 @@ class DocumentTextField extends StatefulWidget {
   final String? label;
   final String? helper;
   final String? error;
+  final bool isWrong;
   final int maxLines;
 
   @override
@@ -49,6 +51,9 @@ class _DocumentTextFieldState extends State<DocumentTextField> {
         helperText: widget.helper,
         helperMaxLines: 2,
         errorText: widget.error,
+        error: widget.isWrong && widget.error == null
+            ? const SizedBox.shrink()
+            : null,
         errorMaxLines: 3,
       ),
     );

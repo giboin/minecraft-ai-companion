@@ -283,10 +283,22 @@ test('the checker says where and what', () => {
         '/steps/0/do/0: "gate" is known only once a structure is built: put a "structure" step before',
     ]);
 
-    // Sizes: cells to dig out count as work too, 40 by 40 is 1600 cells.
+    // Sizes, said where they are made: cells to dig out count as work too, 40 by 40 is 1600 cells, which only both bounds
+    // together make; 40 long reaches too far by itself.
     assert.deepEqual(messages({ ...coop, params: { width: { default: 5, min: 3, max: 40 }, length: { default: 5, min: 3, max: 40 } } }), [
-        '/structures/pen: 1600 cells with {"width":40,"length":40}: the bot takes on 600 at most',
-        '/structures/pen: reaches further than 32 blocks from the builder with {"width":40,"length":40}',
+        '/params/length/max: with length 40, "pen" reaches further than 32 blocks from the builder',
+        '/params/width/max: with width 40 and length 40, "pen" has 1600 cells: the bot takes on 600 at most',
+        '/params/length/max: with width 40 and length 40, "pen" has 1600 cells: the bot takes on 600 at most',
+    ]);
+    // With the usual values, on the box that reaches too far.
+    assert.deepEqual(messages({ ...coop, structures: { pen: { boxes: [{ block: 'oak_fence', from: [0, 0, 0], to: [1, 0, 0] }, { block: 'oak_fence', from: [0, 0, 40], to: [0, 0, 40] }] } }, steps: [pen] }), [
+        '/structures/pen/boxes/1: reaches further than 32 blocks from the builder with {"width":5,"length":5}',
+    ]);
+    // A bound, on the field that has it wrong.
+    assert.deepEqual(messages({ ...coop, params: { width: { default: 5, min: 3, max: 100 }, length: { default: 5, min: 6, max: 4 } } }), [
+        '/params/width/max: a parameter stays between 0 and 64',
+        '/params/length/max: max (4) is below min (6)',
+        '/exampleArgs: "length" of "pen" goes from 6 to 4, not 7.',
     ]);
     assert.deepEqual(messages({ ...known('lookout'), structures: { tower: { legend: { S: 'cobblestone' }, layers: [['SS', 'S?S']] } } }), [
         '/structures/tower/layers/0/1: this row is 3 wide, the first row of the layer is 2 wide',

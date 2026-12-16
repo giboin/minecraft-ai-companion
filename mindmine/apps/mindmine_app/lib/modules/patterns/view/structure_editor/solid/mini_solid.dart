@@ -1,0 +1,58 @@
+import 'package:flutter/material.dart';
+import 'package:mindmine/l10n/l10n.dart';
+import 'package:mindmine/modules/patterns/domain/models/structure_layout.dart';
+import 'package:mindmine/modules/patterns/domain/usecases/orbit_projection.dart';
+import 'package:mindmine/modules/patterns/view/structure_editor/solid/solid_canvas.dart';
+import 'package:mindmine_theme/mindmine_theme.dart';
+
+const _miniHeight = 150.0;
+
+class MiniSolid extends StatelessWidget {
+  const MiniSolid({
+    required this.layout,
+    required this.cut,
+    required this.agentName,
+    required this.onOpened,
+    super.key,
+  });
+
+  final StructureLayout layout;
+  final int cut;
+  final String? agentName;
+  final VoidCallback onOpened;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = context.l10n;
+
+    return AppTap(
+      onTap: onOpened,
+      semanticLabel: l10n.structureOpenSolid,
+      child: DecoratedBox(
+        decoration: theme.surfaces.well(),
+        child: Column(
+          crossAxisAlignment: .stretch,
+          children: [
+            SizedBox(
+              height: _miniHeight,
+              child: SolidCanvas(
+                layout: layout,
+                look: (cut: cut, coloring: .block, isAirShown: false),
+                orbit: const AlwaysStoppedAnimation(restingOrbit),
+                agentName: agentName,
+              ),
+            ),
+            Padding(
+              padding: theme.edgeInsets.p2,
+              child: Text(
+                l10n.structureMiniSolid(cut),
+                style: theme.textStyles.caption(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

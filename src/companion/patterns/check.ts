@@ -13,7 +13,7 @@ import { BLANK_WORLD } from './blank_world.ts';
 import type { Env } from './expr.ts';
 import { bind, expand } from './expand.ts';
 import { AIR, type Diagnostic, isChoice, isFlag, KEEP, type Param, type Pattern, PatternSchema, ScriptStep } from './schema.ts';
-import { layOut } from './structure.ts';
+import { layOut, type LocalCell } from './structure.ts';
 
 /** First word of a script line: the elementary bricks, as the brick console names them. */
 export const BRICKS = [
@@ -89,6 +89,27 @@ function callsItself(pattern: Pattern, library: ReadonlyMap<string, Pattern>): s
 }
 
 /** Everything wrong with a pattern; empty when it can be used. `raw` is the parsed JSON. */
+/** What makes a structure too big for the bot to take on, each on the structure or on the box that reaches too far. */
+export interface SizeProblem extends Diagnostic {
+    readonly structure: string;
+    /** What is wrong, without the values it was laid out with. */
+    readonly reason: string;
+    /** The structure and the kind of excess: the cells, or how far it reaches. */
+    readonly kind: string;
+}
+
+/** What makes a structure too big for the bot to take on, each on the structure or on the box that reaches too far. */
+export function sizeProblems(name: string, cells: readonly LocalCell[], env: Env): SizeProblem[] {
+    const root = `/structures/${name}`;
+    const using = Object.keys(env).length > 0 ? ` with ${JSON.stringify(env)}` : '';
+    const found: SizeProblem[] = [];
+    const add = (path: string, kind: string, reason: string) => found.push({ path, structure: name, reason, kind: `${name} ${kind}`, message: `${reason}${using}` });
+    if (cells.length > BUILD_LIMITS.cells) add(root, 'cells', `has ${cells.length} cells: the bot takes on ${BUILD_LIMITS.cells} at most`);
+    const far = new Set(cells.filter(cell => cell.at.some(n => Math.abs(n) > MAX_COORDINATE)).map(cell => cell.box));
+    for (const box of far) add(box === undefined ? root : `${root}/boxes/${box}`, 'far', `reaches further than ${MAX_COORDINATE} blocks from the builder`);
+    return found;
+}
+
 export function checkPattern(raw: unknown, context: CheckContext): Diagnostic[] {
     if (!Value.Check(PatternSchema, raw)) {
         const found: Diagnostic[] = [];
@@ -121,9 +142,11 @@ export function checkPattern(raw: unknown, context: CheckContext): Diagnostic[] 
             continue;
         }
         if (isFlag(param)) continue;
-        if (param.min > param.max) report(path, `min (${param.min}) is above max (${param.max})`);
-        else if (param.default !== undefined && (param.default < param.min || param.default > param.max)) report(path, `default (${param.default}) is outside ${param.min}..${param.max}`);
-        if (param.min < 0 || param.max > MAX_PARAM) report(path, `a parameter stays between 0 and ${MAX_PARAM}`);
+        // Each where it is written, so that an editor shows it under the field that has it wrong.
+        if (param.min < 0) report(`${path}/min`, `a parameter stays between 0 and ${MAX_PARAM}`);
+        if (param.max > MAX_PARAM) report(`${path}/max`, `a parameter stays between 0 and ${MAX_PARAM}`);
+        if (param.min > param.max) report(`${path}/max`, `max (${param.max}) is below min (${param.min})`);
+        else if (param.default !== undefined && (param.default < param.min || param.default > param.max)) report(`${path}/default`, `default (${param.default}) is outside ${param.min}..${param.max}`);
     }
     if (pattern.exampleArgs) {
         if (pattern.example === undefined) report('/exampleArgs', 'there is no "example" for these to be the arguments of');
@@ -147,13 +170,47 @@ export function checkPattern(raw: unknown, context: CheckContext): Diagnostic[] 
         });
     }
     for (const env of envs) {
-        const laid = layOut(structures, env);
-        for (const problem of laid.problems) report(problem.path, problem.message);
-        for (const [name, cells] of Object.entries(laid.structures)) {
-            if (cells.length > BUILD_LIMITS.cells) report(`/structures/${name}`, `${cells.length} cells${using(env)}: the bot takes on ${BUILD_LIMITS.cells} at most`);
-            if (cells.some(cell => cell.at.some(n => Math.abs(n) > MAX_COORDINATE))) report(`/structures/${name}`, `reaches further than ${MAX_COORDINATE} blocks from the builder${using(env)}`);
-        }
+        for (const problem of layOut(structures, env).problems) report(problem.path, problem.message);
     }
+    // A structure too big is said where it is made so: with the usual values, on the structure or the box that reaches too
+    // far; else on the bound or the choice of the one parameter that makes it so; else, for the values together, on the
+    // structure.
+    const usual = envs[0] ?? {};
+    const tooBig = (env: Env) => Object.entries(layOut(structures, env).structures).flatMap(([name, cells]) => sizeProblems(name, cells, env));
+    // What is already said of a structure, by kind of excess: the same excess is not said again with other values.
+    const said = new Set<string>();
+    for (const problem of tooBig(usual)) {
+        report(problem.path, problem.message);
+        said.add(problem.kind);
+    }
+    for (const [name, param] of Object.entries(pattern.params ?? {})) {
+        if (isFlag(param)) continue;
+        const tried: Array<[string, number | string]> = isChoice(param)
+            ? param.choices.map((choice, index) => [`/params/${name}/choices/${index}`, choice])
+            : [[`/params/${name}/min`, param.min], [`/params/${name}/max`, param.max]];
+        const blamed = new Set<string>();
+        for (const [path, value] of tried) {
+            if (usual[name] === value) continue;
+            for (const problem of tooBig({ ...usual, [name]: value })) {
+                if (said.has(problem.kind)) continue;
+                report(path, `with ${name} ${value}, "${problem.structure}" ${problem.reason}`);
+                blamed.add(problem.kind);
+            }
+        }
+        for (const kind of blamed) said.add(kind);
+    }
+    // Too big only with the values taken together: said on the bound of each parameter that takes part.
+    envs.slice(1).forEach((env, index) => {
+        const bound = index === 0 ? 'min' : 'max';
+        const changed = Object.entries(pattern.params ?? {}).filter(([name, param]) => !isFlag(param) && !isChoice(param) && env[name] !== usual[name]).map(([name]) => name);
+        const values = changed.map(name => `${name} ${env[name]}`).join(' and ');
+        for (const problem of tooBig(env)) {
+            if (said.has(problem.kind)) continue;
+            if (index > 1 || changed.length === 0) report(`/structures/${problem.structure}`, problem.message);
+            else for (const name of changed) report(`/params/${name}/${bound}`, `with ${values}, "${problem.structure}" ${problem.reason}`);
+            said.add(problem.kind);
+        }
+    });
     const built = new Set(pattern.steps.flatMap(step => (step.type === 'structure' ? [String(step.name)] : [])));
     for (const name of Object.keys(structures)) {
         if (!built.has(name)) report(`/structures/${name}`, 'no step builds this structure: add {"type":"structure","name":"' + name + '"} to the steps');

@@ -14,7 +14,7 @@ const _names = PatternNames(
   many: IListConst([
     ManyNameOption(
       name: 'wood',
-      kind: ManyKind.variants,
+      kind: .variants,
       items: IListConst(['oak_log', 'spruce_log']),
     ),
   ]),
@@ -33,7 +33,7 @@ void main() {
           label: 'item',
           value: 'stick',
           names: _names,
-          kind: NameKind.item,
+          kind: .item,
           parameters: const IListConst([
             ParameterNameOption(name: '=wood', choices: 'oak, spruce'),
           ]),
@@ -53,6 +53,6 @@ void main() {
     expect(find.text('stick'), findsOneWidget);
     await tester.tap(find.text('oak_planks'));
     await tester.pump();
-    expect(picked, 'oak_planks');
+    expect(picked, equals('oak_planks'));
   });
 }

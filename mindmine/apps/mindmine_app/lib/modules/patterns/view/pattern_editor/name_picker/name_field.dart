@@ -17,10 +17,12 @@ class NameField extends StatelessWidget {
     required this.parameters,
     required this.agentName,
     required this.onChanged,
+    this.isWrong = false,
     super.key,
   });
 
   final String label;
+  final bool isWrong;
   final String value;
   final PatternNames names;
   final NameKind kind;
@@ -56,6 +58,7 @@ class NameField extends StatelessWidget {
           decoration: InputDecoration(
             labelText: label,
             suffixIcon: const Icon(Icons.arrow_drop_down),
+            error: isWrong ? const SizedBox.shrink() : null,
           ),
           child: Row(
             spacing: theme.spacing.s2,

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import nbt from 'prismarine-nbt';
-import { checkPatternFor, deletePattern, importSchematic, listPatterns, patternNames, patternSchema, readPattern, writePattern } from './patterns_door.ts';
+import { checkPatternFor, deletePattern, importSchematic, layoutStructure, listPatterns, patternNames, patternSchema, readPattern, writePattern } from './patterns_door.ts';
 
 /** A Sponge .schem of version 2: a column of two oak planks with oak stairs upside down on top. */
 function column(): string {
@@ -92,4 +92,23 @@ test('the names an editor offers are the items of the version and the words for 
     assert.ok(names.many.find(entry => entry.name === 'bed')?.items.includes('red_bed'));
     assert.ok(names.many.find(entry => entry.name === 'meals')?.items.includes('bread'));
     assert.equal(names.fields.block, 'block');
+});
+
+test('a structure is laid out cell by cell for an editor, with the box that put each cell and the preview parameters', () => {
+    const pen = JSON.parse(readFileSync('src/companion/patterns/library/pen.json', 'utf8'));
+    const layout = layoutStructure(pen, 'pen', { width: 3, length: 4 });
+    assert.ok(layout.success);
+    if (!layout.success) return;
+    assert.deepEqual(layout.args, { width: 3, length: 4 });
+    // A ring of fences 3 by 4, its inside dug out (air, the second box), the gate in the middle of the near side.
+    assert.equal(layout.cells.filter(cell => cell.block === 'fence').length, 3 * 4 - 2 - 1);
+    assert.deepEqual(layout.cells.find(cell => cell.x === 1 && cell.z === 0), { x: 1, y: 0, z: 0, block: 'fence_gate', facing: 'forward', state: null, box: 2 });
+    assert.deepEqual(layout.marks.gate, [1, 0, 0]);
+    assert.equal(layoutStructure(pen, 'barn', null).success, false);
+    // A value the parameter cannot take is refused on that value; one the bot will not build is drawn, and said where.
+    const wrong = layoutStructure(pen, 'pen', { width: 64, length: 4 });
+    assert.deepEqual(wrong.problems, [{ path: '/args/width', message: '"width" of "pen" goes from 3 to 15, not 64.' }]);
+    const wide = layoutStructure({ ...pen, params: { ...pen.params, width: { ...pen.params.width, max: 64 } } }, 'pen', { width: 64, length: 15 });
+    assert.ok(wide.success);
+    assert.deepEqual(wide.problems, [{ path: '/structures/pen', message: 'has 960 cells: the bot takes on 600 at most with {"width":64,"length":15}' }]);
 });

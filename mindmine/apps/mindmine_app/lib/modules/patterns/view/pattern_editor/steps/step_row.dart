@@ -5,8 +5,8 @@ import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/patterns/domain/models/name_option.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_problem.dart';
 import 'package:mindmine/modules/patterns/domain/models/step_shape.dart';
+import 'package:mindmine/modules/patterns/domain/usecases/problems_at.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_document_edits.dart';
-import 'package:mindmine/modules/patterns/view/pattern_editor/pattern_form.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/steps/step_field_input.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 

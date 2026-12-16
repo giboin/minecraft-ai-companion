@@ -13,6 +13,7 @@ class PatternEditor extends ConsumerWidget {
     required this.entries,
     required this.agentNames,
     required this.onClosed,
+    required this.onStructureOpened,
     super.key,
   });
 
@@ -20,6 +21,7 @@ class PatternEditor extends ConsumerWidget {
   final IList<PatternEntry> entries;
   final IList<String> agentNames;
   final VoidCallback onClosed;
+  final ValueChanged<String> onStructureOpened;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -37,6 +39,7 @@ class PatternEditor extends ConsumerWidget {
           document: document,
           shapes: shapes,
           onSaved: onClosed,
+          onStructureOpened: onStructureOpened,
         ),
       (AsyncLoading(), _) ||
       (_, AsyncLoading()) => const Center(child: CircularProgressIndicator()),

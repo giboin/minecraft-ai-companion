@@ -2,16 +2,18 @@
 // whether it holds, one read whole, one checked or written from an editor, a schematic made into one, and one taken
 // away. What a pattern is and whether it holds is the companion's business (src/companion/patterns/): this file only
 // reads and writes the folders it names, for the MindServer's events.
+import { Value } from '@sinclair/typebox/value';
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'fs';
 import path from 'path';
 import { createGameData } from '../companion/game_data.ts';
-import { checkPattern } from '../companion/patterns/check.ts';
-import { STEP_TASKS } from '../companion/patterns/expand.ts';
+import { checkPattern, sizeProblems } from '../companion/patterns/check.ts';
+import { bind, STEP_TASKS } from '../companion/patterns/expand.ts';
 import { knowledgeOf } from '../companion/engine/knowledge.ts';
 import { itemVocabulary } from '../companion/items.ts';
 import { importFile } from '../companion/patterns/import.ts';
 import { DEFAULT_LIBRARY, DEFAULT_PATTERNS, loadLibrary, ownPatterns, SHARED_PATTERNS, savePattern } from '../companion/patterns/library.ts';
-import { type Diagnostic, type Pattern, PatternSchema, ScriptStep, StructureStep } from '../companion/patterns/schema.ts';
+import { type Arg, type Diagnostic, isChoice, isFlag, type Pattern, PatternSchema, ScriptStep, StructureStep } from '../companion/patterns/schema.ts';
+import { type EditorCell, layOut, structureCells, type Triple } from '../companion/patterns/structure.ts';
 import { MEALS } from '../companion/validate.ts';
 import { nameRefusal } from './agent_name.ts';
 
@@ -256,4 +258,44 @@ export function deletePattern(name: string, bot: string | null): { success: bool
     if (!found) return { success: false, error: `no pattern "${name}" ${bot === null ? 'shared by every bot' : `of ${bot}`}` };
     rmSync(path.join(folder, found.file));
     return { success: true, error: null };
+}
+
+export type StructureLayout =
+    | {
+          readonly success: true;
+          readonly cells: readonly EditorCell[];
+          readonly marks: Readonly<Record<string, Triple>>;
+          readonly base: number;
+          /** The parameters it was laid out with: those given, else the usual value, else the first choice or the least. */
+          readonly args: Readonly<Record<string, number | string | boolean>>;
+          readonly problems: readonly Diagnostic[];
+      }
+    | Refusal;
+
+/**
+ * One structure of a pattern being edited, laid out cell by cell for an editor to draw, with the parameters of its
+ * preview. A parameter with no usual value takes its first choice, or its least.
+ */
+export function layoutStructure(raw: unknown, name: string, args: Readonly<Record<string, Arg>> | null): StructureLayout {
+    if (!Value.Check(PatternSchema, raw)) return refused('the pattern is not written as a pattern: correct it first');
+    const pattern = raw as Pattern;
+    const structure = pattern.structures?.[name];
+    if (structure === undefined) return refused(`"${name}" is not a structure of this pattern`);
+    const fillers: Record<string, Arg> = {};
+    for (const [param, spec] of Object.entries(pattern.params ?? {})) {
+        if (spec.default !== undefined || (args?.[param] ?? null) !== null) continue;
+        fillers[param] = isChoice(spec) ? (spec.choices[0] ?? null) : isFlag(spec) ? false : spec.min;
+    }
+    // A value the parameter cannot take is said on that value, so that an editor shows it under its field.
+    const wrong: Diagnostic[] = Object.entries(args ?? {}).flatMap(([param, value]) =>
+        bind(pattern, { ...fillers, [param]: value }).errors.map(message => ({ path: `/args/${param}`, message })),
+    );
+    if (wrong.length > 0) return { success: false, error: wrong.map(problem => problem.message).join(' '), problems: wrong };
+    const { env, errors } = bind(pattern, { ...fillers, ...(args ?? {}) });
+    if (errors.length > 0) return refused(errors.join(' '));
+    const laid = structureCells(name, structure, env);
+    // What the bot will not take on with these values, as the checker says it: on the structure, or the box too far.
+    const cells = layOut(pattern.structures ?? {}, env).structures[name] ?? [];
+    const tooBig = sizeProblems(name, cells, env).map(({ path, message }) => ({ path, message }));
+    return { success: true, ...laid, problems: [...laid.problems, ...tooBig], args: env };
 }

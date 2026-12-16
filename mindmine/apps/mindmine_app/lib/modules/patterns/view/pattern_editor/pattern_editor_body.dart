@@ -26,6 +26,7 @@ class PatternEditorBody extends ConsumerStatefulWidget {
     required this.document,
     required this.shapes,
     required this.onSaved,
+    required this.onStructureOpened,
     super.key,
   });
 
@@ -35,17 +36,23 @@ class PatternEditorBody extends ConsumerStatefulWidget {
   final PatternDocument document;
   final IList<StepShape> shapes;
   final VoidCallback onSaved;
+  final ValueChanged<String> onStructureOpened;
 
   @override
   ConsumerState<PatternEditorBody> createState() => _PatternEditorBodyState();
 }
 
 class _PatternEditorBodyState extends ConsumerState<PatternEditorBody> {
-  late PatternDocument _document = widget.document;
+  late final PatternDraft? _draft = ref.read(
+    patternDraftsProvider,
+  )[widget.entry];
+  late PatternDocument _document = _draft?.document ?? widget.document;
   late final _jsonController = TextEditingController(
-    text: documentText(widget.document),
+    text: documentText(_document),
   );
-  late String? _agentName = widget.entry.agentName;
+  late String? _agentName = _draft == null
+      ? widget.entry.agentName
+      : _draft.agentName;
   late String _checkedText = _jsonController.text;
   bool _isJson = false;
   Timer? _checkTimer;
@@ -57,6 +64,11 @@ class _PatternEditorBodyState extends ConsumerState<PatternEditorBody> {
     _jsonController.dispose();
     super.dispose();
   }
+
+  void _keepDraft() => ref.read(patternDraftsProvider.notifier).keep(
+    widget.entry,
+    (document: _document, agentName: _agentName),
+  );
 
   void _scheduleCheck(String text) {
     _checkTimer?.cancel();
@@ -72,6 +84,7 @@ class _PatternEditorBodyState extends ConsumerState<PatternEditorBody> {
       _refusal = null;
     });
     _jsonController.text = text;
+    _keepDraft();
     _scheduleCheck(text);
   }
 
@@ -81,6 +94,7 @@ class _PatternEditorBodyState extends ConsumerState<PatternEditorBody> {
       _document = document ?? _document;
       _refusal = null;
     });
+    _keepDraft();
     _scheduleCheck(text);
   }
 
@@ -93,6 +107,7 @@ class _PatternEditorBodyState extends ConsumerState<PatternEditorBody> {
     if (!mounted) return;
     switch (change) {
       case PatternChangeDone():
+        ref.read(patternDraftsProvider.notifier).drop(widget.entry);
         widget.onSaved();
       case final PatternChangeRefused refusal:
         setState(() => _refusal = refusal);
@@ -137,7 +152,7 @@ class _PatternEditorBodyState extends ConsumerState<PatternEditorBody> {
             ),
           ],
         ),
-        PatternProblemsPanel(problems: problems, isChecking: !isChecked),
+        if (problems.isNotEmpty) PatternProblemsPanel(problems: problems),
         if (_isJson)
           TextField(
             controller: _jsonController,
@@ -152,6 +167,10 @@ class _PatternEditorBodyState extends ConsumerState<PatternEditorBody> {
             problems: problems,
             agentName: _agentName,
             onChanged: _editDocument,
+            onStructureOpened: (structure) {
+              _keepDraft();
+              widget.onStructureOpened(structure);
+            },
           ),
         EditorSaveBar(
           entry: widget.entry,
@@ -159,10 +178,13 @@ class _PatternEditorBodyState extends ConsumerState<PatternEditorBody> {
           agentNames: widget.agentNames,
           agentName: _agentName,
           canSave: isChecked && problems.isEmpty,
-          onScopeChanged: (agentName) => setState(() {
-            _agentName = agentName;
-            _refusal = null;
-          }),
+          onScopeChanged: (agentName) {
+            setState(() {
+              _agentName = agentName;
+              _refusal = null;
+            });
+            _keepDraft();
+          },
           onSaved: () => unawaited(_save()),
         ),
       ],

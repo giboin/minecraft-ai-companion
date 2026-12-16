@@ -1,4 +1,7 @@
 import { modelImage } from './item_image.ts';
+import { createGameData } from '../companion/game_data.ts';
+import { familyNamed } from '../companion/items.ts';
+import { structureLooks } from './block_looks.ts';
 import { renderedImage } from './item_render.ts';
 import { Server } from 'socket.io';
 import express from 'express';
@@ -13,7 +16,7 @@ import { saveAgent, forgetAgent } from './saved_agents.ts';
 import { feedbackIssueUrl, readRecentEvents } from './feedback.ts';
 import { choiceRefusal, DEFAULT_CHOICE, listServerModels, modelSources, profileModel, profileOf, readModel, saveModel, serviceOf, testModel } from './bot_model.ts';
 import { hasKey, saveKey, withKey } from '../utils/keys.js';
-import { checkPatternFor, deletePattern, importSchematic, listPatterns, patternNames, patternSchema, readPattern, writePattern } from './patterns_door.ts';
+import { checkPatternFor, deletePattern, importSchematic, layoutStructure, listPatterns, patternNames, patternSchema, readPattern, writePattern } from './patterns_door.ts';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Mindserver is:
@@ -90,18 +93,56 @@ export function createMindServer(host_public = false, port = 8080) {
     app.get('/model_sources.json', (req, res) => res.json(modelSources));
 
     // Texture proxy: resolve item/block textures using minecraft-assets with version fallback
+    // A family that a pattern writes ("fence", "bed": any wood, any colour) has no image of its own: it is shown
+    // as its first member. The game data of a version is read once, it holds every recipe.
+    const gameDataByVersion = new Map();
+    const assetsByVersion = new Map();
+    async function assetsOf(version) {
+        if (!assetsByVersion.has(version)) {
+            const mod = await import('minecraft-assets');
+            assetsByVersion.set(version, (mod.default || mod)(version));
+        }
+        return assetsByVersion.get(version);
+    }
+    function shownItem(name, version) {
+        let data = gameDataByVersion.get(version);
+        if (!data) {
+            data = createGameData(version);
+            gameDataByVersion.set(version, data);
+        }
+        if (data.hasItem(name)) return name;
+        return familyNamed(name, data)?.members.values().next().value ?? name;
+    }
+
+    // A texture the looks of a structure name ("block/oak_planks"): the first picture of it, a strip of pictures for
+    // what moves (water, fire) left whole.
+    app.get('/assets/texture/:agent/:folder/:name.png', async (req, res) => {
+        const { folder, name } = req.params;
+        if (!/^(block|item)$/.test(folder) || !/^[a-z0-9_]+$/.test(name)) return res.status(404).end();
+        try {
+            const assets = await assetsOf(versionOf(agent_connections[req.params.agent] ? req.params.agent : null));
+            const buffer = readFileSync(path.join(assets.directory, folder === 'item' ? 'items' : 'blocks', `${name}.png`));
+            res.setHeader('Content-Type', 'image/png');
+            res.setHeader('Cache-Control', 'max-age=86400');
+            return res.end(buffer);
+        } catch {
+            return res.status(404).end();
+        }
+    });
+
     app.get('/assets/item/:agent/:name.png', async (req, res) => {
         try {
             const agentName = req.params.agent;
             const rawName = req.params.name;
-            const itemName = String(rawName).toLowerCase();
+            const writtenName = String(rawName).toLowerCase();
             // A name of the game only: the name makes a path to a file below.
-            if (!/^[a-z0-9_]+$/.test(itemName)) return res.status(404).end();
+            if (!/^[a-z0-9_]+$/.test(writtenName)) return res.status(404).end();
             const conn = agent_connections[agentName];
             const preferred = conn?.settings?.minecraft_version;
             const candidates = [];
             if (preferred && preferred !== 'auto') candidates.push(preferred);
             candidates.push(OLDEST_VERSION);
+            const itemName = shownItem(writtenName, candidates[0]);
 
             // Lazy import to avoid ESM/CJS conflicts
             const mod = await import('minecraft-assets');
@@ -432,6 +473,20 @@ export function createMindServer(host_public = false, port = 8080) {
 
         socket.on('pattern-names', (bot, callback) => {
             callback({ names: patternNames(versionOf(bot ?? null)) });
+        });
+
+        // What each cell of a laid out structure looks like, built: the faces of its block, for a client that draws it.
+        socket.on('structure-looks', async (bot, cells, callback) => {
+            try {
+                const version = versionOf(bot ?? null);
+                callback({ success: true, ...structureLooks(await assetsOf(version), Array.isArray(cells) ? cells : [], name => shownItem(name, version)) });
+            } catch (error) {
+                callback({ success: false, error: String(error?.message ?? error) });
+            }
+        });
+
+        socket.on('layout-structure', (pattern, name, args, callback) => {
+            callback(layoutStructure(pattern, name, args ?? null));
         });
 
         socket.on('read-pattern', (name, owner, bot, callback) => {

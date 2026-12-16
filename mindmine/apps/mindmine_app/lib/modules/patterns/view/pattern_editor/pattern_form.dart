@@ -3,11 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_problem.dart';
 import 'package:mindmine/modules/patterns/domain/models/step_shape.dart';
+import 'package:mindmine/modules/patterns/domain/usecases/problems_at.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_change_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_document_edits.dart';
+import 'package:mindmine/modules/patterns/infra/adapters/structure_edits.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/document_text_field.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/parameter_editor.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/steps/step_editor.dart';
+import 'package:mindmine/modules/patterns/view/pattern_editor/structures/structures_section.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 class PatternForm extends StatelessWidget {
@@ -17,6 +20,7 @@ class PatternForm extends StatelessWidget {
     required this.problems,
     required this.agentName,
     required this.onChanged,
+    required this.onStructureOpened,
     super.key,
   });
 
@@ -25,6 +29,7 @@ class PatternForm extends StatelessWidget {
   final IList<PatternProblem> problems;
   final String? agentName;
   final ValueChanged<PatternDocument> onChanged;
+  final ValueChanged<String> onStructureOpened;
 
   @override
   Widget build(BuildContext context) {
@@ -57,6 +62,17 @@ class PatternForm extends StatelessWidget {
           onChanged: (parameters) =>
               onChanged(withParameters(document, parameters)),
         ),
+        StructuresSection(
+          document: document,
+          agentName: agentName,
+          problems: problems,
+          isFree: (name) => isStructureName(document, name),
+          onOpened: onStructureOpened,
+          onCreated: (name) {
+            onChanged(withNewStructure(document, name));
+            onStructureOpened(name);
+          },
+        ),
         StepEditor(
           steps: stepsOf(document),
           shapes: shapes,
@@ -68,14 +84,4 @@ class PatternForm extends StatelessWidget {
       ],
     );
   }
-}
-
-String? problemText(IList<PatternProblem> problems, String path) {
-  final messages = problems
-      .where(
-        (problem) => problem.path == path || problem.path.startsWith('$path/'),
-      )
-      .map((problem) => problem.message);
-
-  return messages.isEmpty ? null : messages.join('\n');
 }

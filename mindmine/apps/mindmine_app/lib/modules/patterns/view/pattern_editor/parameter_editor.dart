@@ -2,9 +2,9 @@ import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/material.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_problem.dart';
+import 'package:mindmine/modules/patterns/domain/usecases/problems_at.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_document_edits.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/document_text_field.dart';
-import 'package:mindmine/modules/patterns/view/pattern_editor/pattern_form.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 const _shortFieldWidth = 96.0;
@@ -60,6 +60,10 @@ class ParameterEditor extends StatelessWidget {
                         child: DocumentTextField(
                           value: parameterText(parameter, key),
                           label: key,
+                          isWrong: problemsUnder(
+                            problems,
+                            parameterPath(name, key),
+                          ).isNotEmpty,
                           onChanged: (text) => onChanged(
                             parameters.add(
                               name,
@@ -75,10 +79,23 @@ class ParameterEditor extends StatelessWidget {
                     ),
                   ],
                 ),
+                for (final key in parameterKeys(parameter))
+                  for (final problem in problemsUnder(
+                    problems,
+                    parameterPath(name, key),
+                  ))
+                    Text(
+                      l10n.editorFieldProblem(key, problem.message),
+                      style: theme.textStyles.hint(
+                        color: theme.colors.destructive,
+                      ),
+                    ),
                 DocumentTextField(
                   value: parameterText(parameter, docKey),
                   label: l10n.patternParameterDoc,
-                  error: problemText(problems, '/params/$name'),
+                  error:
+                      exactProblemText(problems, parameterPath(name)) ??
+                      problemText(problems, parameterPath(name, docKey)),
                   onChanged: (text) => onChanged(
                     parameters.add(
                       name,

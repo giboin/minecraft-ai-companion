@@ -3,6 +3,7 @@ import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/material.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_entry.dart';
+import 'package:mindmine/modules/patterns/infra/adapters/pattern_change_adapter.dart';
 import 'package:mindmine/modules/patterns/view/delete_pattern_button.dart';
 import 'package:mindmine/modules/patterns/view/pattern_chip.dart';
 import 'package:mindmine/modules/patterns/view/pattern_detail/pattern_parameters_table.dart';
@@ -18,6 +19,7 @@ class PatternDetail extends StatelessWidget {
     required this.agentNames,
     required this.onDeleted,
     required this.onEdit,
+    required this.onStructureOpened,
     super.key,
   });
 
@@ -26,6 +28,7 @@ class PatternDetail extends StatelessWidget {
   final IList<String> agentNames;
   final VoidCallback onDeleted;
   final VoidCallback onEdit;
+  final void Function(String name, PatternDocument document) onStructureOpened;
 
   @override
   Widget build(BuildContext context) {
@@ -104,7 +107,10 @@ class PatternDetail extends StatelessWidget {
           children: [
             if (current.parameters.isNotEmpty)
               PatternParametersTable(parameters: current.parameters),
-            PatternStepsList(steps: current.steps),
+            PatternStepsList(
+              entry: current,
+              onStructureOpened: onStructureOpened,
+            ),
           ],
         ),
       ],

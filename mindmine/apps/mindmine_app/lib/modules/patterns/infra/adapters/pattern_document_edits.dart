@@ -182,3 +182,9 @@ IList<ParameterNameOption> choiceParameters(PatternDocument document) => [
         choices: parameterText(value, choicesKey),
       ),
 ].lock;
+
+IList<String> parameterChoices(ParameterDocument parameter) =>
+    switch (parameter[choicesKey]) {
+      final List<Object?> choices => choices.whereType<String>().toIList(),
+      _ => const IList.empty(),
+    };

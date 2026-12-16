@@ -1172,11 +1172,7 @@
     "@editorOtherField": {
         "description": "Help of a field that only the JSON tab edits"
     },
-    "editorChecking": "Vérification…",
-    "@editorChecking": {
-        "description": "Title of the check while the bot checks the pattern"
-    },
-    "editorProblems": "{count, plural, =0{Vérification : aucun problème} =1{Vérification : 1 problème} other{Vérification : {count} problèmes}}",
+    "editorProblems": "{count, plural, =1{1 problème} other{{count} problèmes}}",
     "@editorProblems": {
         "description": "Title of the check of the pattern",
         "placeholders": {
@@ -1234,5 +1230,655 @@
     "nameKeysHint": "↑ ↓ pour choisir · Entrée pour valider · Échap pour fermer",
     "@nameKeysHint": {
         "description": "Keys of the name menu"
+    },
+    "structuresTitle": "Structures",
+    "@structuresTitle": {
+        "description": "Title of the structures of a pattern in the editor"
+    },
+    "structureEditLabel": "Modifier la structure {name}",
+    "@structureEditLabel": {
+        "description": "Screen reader label of the button that opens a structure",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "structureTitle": "Structure {name}",
+    "@structureTitle": {
+        "description": "Title of the structure page",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "structurePreview": "Aperçu avec",
+    "@structurePreview": {
+        "description": "Before the parameters the preview is drawn with"
+    },
+    "structureLevel": "Niveau {y}",
+    "@structureLevel": {
+        "description": "One level of the structure",
+        "placeholders": {
+            "y": {
+                "type": "int"
+            }
+        }
+    },
+    "structureLevelBlocks": "{count, plural, =0{aucun bloc} =1{1 bloc} other{{count} blocs}}",
+    "@structureLevelBlocks": {
+        "description": "How many blocks a level holds",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "structureFarSide": "loin ↑",
+    "@structureFarSide": {
+        "description": "Axis label above the top grid"
+    },
+    "structureCellLabel": "droite {right}, haut {up}, loin {far} : {what}",
+    "@structureCellLabel": {
+        "description": "Semantics of a cell",
+        "placeholders": {
+            "right": {
+                "type": "int"
+            },
+            "up": {
+                "type": "int"
+            },
+            "far": {
+                "type": "int"
+            },
+            "what": {
+                "type": "String"
+            }
+        }
+    },
+    "structureCellEmpty": "Rien",
+    "@structureCellEmpty": {
+        "description": "A cell where nothing is put"
+    },
+    "structureCellDug": "Creusé (air)",
+    "@structureCellDug": {
+        "description": "A cell that is dug out"
+    },
+    "structureCellByLayers": "Posé par les couches",
+    "@structureCellByLayers": {
+        "description": "The block of the cell comes from the layers"
+    },
+    "structureBlock": "Bloc",
+    "@structureBlock": {
+        "description": "Label of the block field"
+    },
+    "structureFacingValue": "{facing, select, forward{l'avant} back{l'arrière} left{la gauche} right{la droite} other{{facing}}}",
+    "@structureFacingValue": {
+        "description": "Which way a block faces",
+        "placeholders": {
+            "facing": {
+                "type": "String"
+            }
+        }
+    },
+    "structureDig": "Creuser (air)",
+    "@structureDig": {
+        "description": "Button that digs the cell out"
+    },
+    "structureKeep": "Laisser tel quel",
+    "@structureKeep": {
+        "description": "Button that leaves the cell as the world has it"
+    },
+    "structureFrom": "De {axis}",
+    "@structureFrom": {
+        "description": "Coordinate of the first corner",
+        "placeholders": {
+            "axis": {
+                "type": "String"
+            }
+        }
+    },
+    "structureTo": "À {axis}",
+    "@structureTo": {
+        "description": "Coordinate of the second corner",
+        "placeholders": {
+            "axis": {
+                "type": "String"
+            }
+        }
+    },
+    "structureBase": "Base",
+    "@structureBase": {
+        "description": "Label of the height of the lowest level"
+    },
+    "structureBaseHint": "0 : posé sur le sol, -1 : remplace le sol",
+    "@structureBaseHint": {
+        "description": "Help of the base"
+    },
+    "structureDraftNote": "Les changements vont dans le brouillon du pattern : enregistre-le depuis « Modifier {name} ».",
+    "@structureDraftNote": {
+        "description": "Where the changes of a structure go",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "structureNoLayout": "Le bot ne peut pas dessiner cette structure : {reason}",
+    "@structureNoLayout": {
+        "description": "The bot refused to lay the structure out",
+        "placeholders": {
+            "reason": {
+                "type": "String"
+            }
+        }
+    },
+    "structureNew": "Structure",
+    "@structureNew": {
+        "description": "Button that creates a structure"
+    },
+    "structureNewTitle": "Nouvelle structure",
+    "@structureNewTitle": {
+        "description": "Title of the dialog that creates a structure"
+    },
+    "structureNewHint": "Une étape la construit est ajoutée à la fin des étapes : déplace-la où elle doit avoir lieu.",
+    "@structureNewHint": {
+        "description": "Explanation of the dialog that creates a structure"
+    },
+    "structureNewName": "Nom",
+    "@structureNewName": {
+        "description": "Label of the name of the new structure"
+    },
+    "structureNewNameTaken": "Lettres minuscules, chiffres et _, en commençant par une lettre, et pas un nom déjà pris",
+    "@structureNewNameTaken": {
+        "description": "Error on the name of the new structure"
+    },
+    "structureNewCreate": "Créer et ouvrir",
+    "@structureNewCreate": {
+        "description": "Button that confirms the creation of a structure"
+    },
+    "editorFieldProblem": "{field} : {message}",
+    "@editorFieldProblem": {
+        "description": "A problem shown below a row, after the name of the field it is about",
+        "placeholders": {
+            "field": {
+                "type": "String"
+            },
+            "message": {
+                "type": "String"
+            }
+        }
+    },
+    "structureAxisRight": "droite",
+    "@structureAxisRight": {
+        "description": "Axis label: blocks to the right of the bot"
+    },
+    "structureAxisUp": "haut",
+    "@structureAxisUp": {
+        "description": "Axis label: blocks up"
+    },
+    "structureAxisFar": "loin",
+    "@structureAxisFar": {
+        "description": "Axis label: blocks away from the bot"
+    },
+    "structureBotLooks": "Le bot est devant, il regarde vers le fond",
+    "@structureBotLooks": {
+        "description": "Caption under the front view"
+    },
+    "structureBotStands": "Le bot est ici, il regarde vers le haut de la grille",
+    "@structureBotStands": {
+        "description": "Caption under the top view"
+    },
+    "structureBrush": "Pinceau",
+    "@structureBrush": {
+        "description": "Title of the block picker of the tools"
+    },
+    "structureCell": "Case",
+    "@structureCell": {
+        "description": "Inspector title for one cell"
+    },
+    "structureCellByZone": "Posé par la zone {number}",
+    "@structureCellByZone": {
+        "description": "Link from a cell to the zone that puts it",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "structureCellWhere": "droite {right} · haut {up} · loin {far}",
+    "@structureCellWhere": {
+        "description": "Where a cell is",
+        "placeholders": {
+            "right": {
+                "type": "int"
+            },
+            "up": {
+                "type": "int"
+            },
+            "far": {
+                "type": "int"
+            }
+        }
+    },
+    "structureColorByBlock": "Par bloc",
+    "@structureColorByBlock": {
+        "description": "3D colours by block"
+    },
+    "structureColorByZone": "Par zone",
+    "@structureColorByZone": {
+        "description": "3D colours by zone"
+    },
+    "structureCopyZone": "Dupliquer",
+    "@structureCopyZone": {
+        "description": "Button: copy the zone"
+    },
+    "structureCornerFrom": "De",
+    "@structureCornerFrom": {
+        "description": "First corner of a zone"
+    },
+    "structureCornerTo": "À",
+    "@structureCornerTo": {
+        "description": "Second corner of a zone"
+    },
+    "structureCorners": "Coins (inclus)",
+    "@structureCorners": {
+        "description": "Title of the corners of a zone"
+    },
+    "structureCounts": "{zones, plural, =0{aucune zone} =1{1 zone} other{{zones} zones}}, {marks, plural, =0{aucun repère} =1{1 repère} other{{marks} repères}}",
+    "@structureCounts": {
+        "description": "What the structure holds",
+        "placeholders": {
+            "zones": {
+                "type": "int"
+            },
+            "marks": {
+                "type": "int"
+            }
+        }
+    },
+    "structureCutAbove": "Couper au-dessus du niveau",
+    "@structureCutAbove": {
+        "description": "Label of the cut level chips of the 3D view"
+    },
+    "structureFacingHint": "Vers où le bloc regarde, vu de dessus : le haut est loin du bot.",
+    "@structureFacingHint": {
+        "description": "Help of the facing compass"
+    },
+    "structureFacingTitle": "Orientation",
+    "@structureFacingTitle": {
+        "description": "Title of the facing compass"
+    },
+    "structureGround": "sol (base {base})",
+    "@structureGround": {
+        "description": "The ground line in the level list",
+        "placeholders": {
+            "base": {
+                "type": "int"
+            }
+        }
+    },
+    "structureGroundDown": "Enfoncer",
+    "@structureGroundDown": {
+        "description": "Button: the structure goes one level deeper in the ground"
+    },
+    "structureGroundUp": "Remonter",
+    "@structureGroundUp": {
+        "description": "Button: the structure goes one level up from the ground"
+    },
+    "structureHeight": "Hauteur",
+    "@structureHeight": {
+        "description": "Title of the level list"
+    },
+    "structureHoverHint": "Survolez une case pour voir sa position",
+    "@structureHoverHint": {
+        "description": "Caption when no cell is under the pointer"
+    },
+    "structureInspectorHint": "Cliquez une case, une zone ou un repère pour le modifier.",
+    "@structureInspectorHint": {
+        "description": "Help when nothing is selected"
+    },
+    "structureLayersNote": "Cette structure est écrite en couches : ses cases se modifient dans le JSON.",
+    "@structureLayersNote": {
+        "description": "Note when the structure uses layers"
+    },
+    "structureLeftSide": "← gauche",
+    "@structureLeftSide": {
+        "description": "Axis label on the left of the grid"
+    },
+    "structureLevelAbove": "vide, pour monter plus haut",
+    "@structureLevelAbove": {
+        "description": "The empty level above the structure"
+    },
+    "structureMark": "Repère",
+    "@structureMark": {
+        "description": "Inspector title for a mark"
+    },
+    "structureMarkHint": "Un endroit nommé de la structure, que les étapes peuvent viser.",
+    "@structureMarkHint": {
+        "description": "Help of a mark"
+    },
+    "structureMarkName": "Nom",
+    "@structureMarkName": {
+        "description": "Field: the name of a mark"
+    },
+    "structureMarkNameRule": "minuscules, chiffres et _, unique",
+    "@structureMarkNameRule": {
+        "description": "Rule of a mark name"
+    },
+    "structureMiniSolid": "3D jusqu'au niveau {level} : ouvrir",
+    "@structureMiniSolid": {
+        "description": "Caption of the small 3D view",
+        "placeholders": {
+            "level": {
+                "type": "int"
+            }
+        }
+    },
+    "structureNeedsBrush": "Choisissez d'abord un bloc dans le pinceau.",
+    "@structureNeedsBrush": {
+        "description": "Warning: a tool needs a block"
+    },
+    "structureNoProblem": "Aucun problème",
+    "@structureNoProblem": {
+        "description": "Problems menu when there is none"
+    },
+    "structureOpenSolid": "Ouvrir la vue 3D",
+    "@structureOpenSolid": {
+        "description": "Semantics of the small 3D view"
+    },
+    "structureProblems": "{count, plural, =1{1 problème} other{{count} problèmes}}",
+    "@structureProblems": {
+        "description": "Problems menu button",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "structureRedo": "Rétablir",
+    "@structureRedo": {
+        "description": "Tooltip: redo"
+    },
+    "structureRemoveMark": "Supprimer {name}",
+    "@structureRemoveMark": {
+        "description": "Button: remove a mark",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "structureRemoveState": "Retirer {key}",
+    "@structureRemoveState": {
+        "description": "Tooltip: remove a state value",
+        "placeholders": {
+            "key": {
+                "type": "String"
+            }
+        }
+    },
+    "structureRemoveZone": "Supprimer la zone {number}",
+    "@structureRemoveZone": {
+        "description": "Button: remove a zone",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "structureRightSide": "droite →",
+    "@structureRightSide": {
+        "description": "Axis label on the right of the grid"
+    },
+    "structureShowAir": "Montrer l'air",
+    "@structureShowAir": {
+        "description": "Toggle: show dug cells in 3D"
+    },
+    "structureSlice": "Tranche {far}",
+    "@structureSlice": {
+        "description": "One slice of the front view",
+        "placeholders": {
+            "far": {
+                "type": "int"
+            }
+        }
+    },
+    "structureSlices": "Profondeur",
+    "@structureSlices": {
+        "description": "Title of the slice list"
+    },
+    "structureSolidLabel": "Vue 3D jusqu'au niveau {level}",
+    "@structureSolidLabel": {
+        "description": "Semantics of the 3D view",
+        "placeholders": {
+            "level": {
+                "type": "int"
+            }
+        }
+    },
+    "structureState": "État",
+    "@structureState": {
+        "description": "Field name: the block state"
+    },
+    "structureSummary": "Structure",
+    "@structureSummary": {
+        "description": "Inspector title when nothing is selected"
+    },
+    "structureTakeBlock": "Prendre {block}",
+    "@structureTakeBlock": {
+        "description": "Tooltip of a brush block",
+        "placeholders": {
+            "block": {
+                "type": "String"
+            }
+        }
+    },
+    "structureToolSelect": "Choisir",
+    "@structureToolSelect": {
+        "description": "Tool name"
+    },
+    "structureToolSelectHint": "Cliquez une case pour la voir dans l'inspecteur.",
+    "@structureToolSelectHint": {
+        "description": "Tool help"
+    },
+    "structureToolPaint": "Peindre",
+    "@structureToolPaint": {
+        "description": "Tool name"
+    },
+    "structureToolPaintHint": "Cliquez ou glissez pour poser le bloc du pinceau.",
+    "@structureToolPaintHint": {
+        "description": "Tool help"
+    },
+    "structureToolRectangle": "Rectangle",
+    "@structureToolRectangle": {
+        "description": "Tool name"
+    },
+    "structureToolRectangleHint": "Glissez d'un coin à l'autre : une zone est faite.",
+    "@structureToolRectangleHint": {
+        "description": "Tool help"
+    },
+    "structureToolDig": "Creuser",
+    "@structureToolDig": {
+        "description": "Tool name"
+    },
+    "structureToolDigHint": "Cliquez ou glissez : le bot vide ces cases.",
+    "@structureToolDigHint": {
+        "description": "Tool help"
+    },
+    "structureToolKeep": "Laisser",
+    "@structureToolKeep": {
+        "description": "Tool name"
+    },
+    "structureToolKeepHint": "Cliquez ou glissez : le bot ne touche pas à ces cases.",
+    "@structureToolKeepHint": {
+        "description": "Tool help"
+    },
+    "structureToolPick": "Pipette",
+    "@structureToolPick": {
+        "description": "Tool name"
+    },
+    "structureToolPickHint": "Cliquez une case pour prendre son bloc dans le pinceau.",
+    "@structureToolPickHint": {
+        "description": "Tool help"
+    },
+    "structureToolMark": "Repère",
+    "@structureToolMark": {
+        "description": "Tool name"
+    },
+    "structureToolMarkHint": "Cliquez une case pour y mettre un repère.",
+    "@structureToolMarkHint": {
+        "description": "Tool help"
+    },
+    "structureTurnLeft": "Tourner à gauche",
+    "@structureTurnLeft": {
+        "description": "Tooltip: turn the 3D view"
+    },
+    "structureTurnRight": "Tourner à droite",
+    "@structureTurnRight": {
+        "description": "Tooltip: turn the 3D view"
+    },
+    "structureUndo": "Annuler",
+    "@structureUndo": {
+        "description": "Tooltip: undo"
+    },
+    "structureUpSide": "haut ↑",
+    "@structureUpSide": {
+        "description": "Axis label above the front grid"
+    },
+    "structureViewFront": "Face",
+    "@structureViewFront": {
+        "description": "View name"
+    },
+    "structureViewSolid": "3D",
+    "@structureViewSolid": {
+        "description": "View name"
+    },
+    "structureViewTop": "Dessus",
+    "@structureViewTop": {
+        "description": "View name"
+    },
+    "structureWrittenAs": "écrit {block}",
+    "@structureWrittenAs": {
+        "description": "The block as the pattern writes it",
+        "placeholders": {
+            "block": {
+                "type": "String"
+            }
+        }
+    },
+    "structureZone": "Zone {number}",
+    "@structureZone": {
+        "description": "Inspector title for a zone",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "structureZoneEmpty": "vide",
+    "@structureZoneEmpty": {
+        "description": "A zone that puts no cell"
+    },
+    "structureZoneLabel": "Zone {number} : {block}",
+    "@structureZoneLabel": {
+        "description": "Semantics of a zone row",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            },
+            "block": {
+                "type": "String"
+            }
+        }
+    },
+    "structureZoneOrder": "{number} sur {count} : une zone plus bas dans la liste couvre celles d'avant.",
+    "@structureZoneOrder": {
+        "description": "Order of a zone",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            },
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "structureZoneProblem": "Zone {number} : {message}",
+    "@structureZoneProblem": {
+        "description": "A problem of a zone",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            },
+            "message": {
+                "type": "String"
+            }
+        }
+    },
+    "structureZoneSize": "{width} × {height} × {depth}",
+    "@structureZoneSize": {
+        "description": "Size of a zone",
+        "placeholders": {
+            "width": {
+                "type": "int"
+            },
+            "height": {
+                "type": "int"
+            },
+            "depth": {
+                "type": "int"
+            }
+        }
+    },
+    "structureZones": "{count, plural, =0{Zones} =1{1 zone} other{{count} zones}}",
+    "@structureZones": {
+        "description": "Title of the zone list",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "structureZonesHint": "Glissez pour changer l'ordre : la dernière gagne.",
+    "@structureZonesHint": {
+        "description": "Help of the zone list"
+    },
+    "structureCardSummary": "{width} × {height} × {depth} · {zones, plural, =0{aucune zone} =1{1 zone} other{{zones} zones}} · {marks, plural, =0{aucun repère} =1{1 repère} other{{marks} repères}} · base {base}",
+    "@structureCardSummary": {
+        "description": "What a structure holds, on its card",
+        "placeholders": {
+            "width": {
+                "type": "int"
+            },
+            "height": {
+                "type": "int"
+            },
+            "depth": {
+                "type": "int"
+            },
+            "zones": {
+                "type": "int"
+            },
+            "marks": {
+                "type": "int"
+            },
+            "base": {
+                "type": "int"
+            }
+        }
+    },
+    "structureOpenEditor": "Ouvrir l'éditeur",
+    "@structureOpenEditor": {
+        "description": "Button: open the structure editor"
+    },
+    "structuresHint": "La vignette montre la structure en 3D, avec les valeurs par défaut des paramètres.",
+    "@structuresHint": {
+        "description": "Help of the structure cards"
+    },
+    "structureNewNameRule": "Minuscules, chiffres et _, en commençant par une lettre.",
+    "@structureNewNameRule": {
+        "description": "Rule of a structure name"
     }
 }
