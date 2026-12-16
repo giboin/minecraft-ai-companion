@@ -25,6 +25,9 @@ What is left to do, from play sessions.
 - The End after the kill: the end gateway (an ender pearl thrown through it) to the outer islands, the cities and their
   elytra and shulkers. Up to the kill and the egg it is played (fight and egg tried live in one session, the way there
   before it). Torches are not among the provisions of the trip: without one the egg is refused in the End (no wood there).
+- Elytra flight, once the bot can get elytra (the End cities above): flown along a way planned for gliding, the
+  rockets carried as fuel. To start from: nether-pathfinder (babbaj, github.com/babbaj/nether-pathfinder: no licence
+  file, ask its author before taking code), the planner of Baritone's elytra process (`ElytraProcess`, LGPL-3.0, ideas only).
 - Xp farms: one the player showed (a `mark` of kind `xp_farm`) is used, none is built. The bot could make one itself from a
   spawner it found (a dark room the mobs are led out of to a drop that leaves them one blow from death) or in the End (a
   platform endermen spawn on, a drop or a gap they are struck through), and mark it.
