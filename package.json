@@ -42,6 +42,7 @@
         "node-canvas-webgl": "^0.3.0",
         "openai": "^4.4.0",
         "prismarine-item": "^1.15.0",
+        "prismarine-nbt": "^2.8.0",
         "prismarine-viewer": "^1.32.0",
         "replicate": "^0.29.4",
         "socket.io": "^4.7.2",

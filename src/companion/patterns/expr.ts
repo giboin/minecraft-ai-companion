@@ -14,6 +14,21 @@ export function nameOf(text: string, env: Env): string | boolean | null {
     return typeof value === 'string' || typeof value === 'boolean' ? value : null;
 }
 
+/**
+ * A name with choices filled in: "{wood}_stairs" with wood = "spruce" is "spruce_stairs", so that one parameter
+ * changes the wood of planks, stairs and slabs at once. An error names the first brace that holds no choice.
+ */
+export function fillIn(text: string, env: Env): { readonly ok: true; readonly value: string } | { readonly ok: false; readonly error: string } {
+    let error: string | null = null;
+    const value = text.replace(/\{([^}]*)\}/g, (whole, name: string) => {
+        const held = own(env, name.trim());
+        if (typeof held === 'string') return held;
+        error ??= `"${whole}" in "${text}" names no choice parameter`;
+        return whole;
+    });
+    return error === null ? { ok: true, value } : { ok: false, error };
+}
+
 export type Evaluated = { readonly ok: true; readonly value: number } | { readonly ok: false; readonly error: string };
 
 const TOKEN = /\s*(\d+|[a-z][a-z0-9_]*|[-+*/%()])/y;

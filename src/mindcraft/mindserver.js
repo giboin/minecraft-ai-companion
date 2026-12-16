@@ -11,6 +11,7 @@ import { saveAgent, forgetAgent } from './saved_agents.ts';
 import { feedbackIssueUrl, readRecentEvents } from './feedback.ts';
 import { choiceRefusal, DEFAULT_CHOICE, listServerModels, modelSources, profileModel, profileOf, readModel, saveModel, serviceOf, testModel } from './bot_model.ts';
 import { hasKey, saveKey, withKey } from '../utils/keys.js';
+import { deletePattern, importSchematic, listPatterns } from './patterns_door.ts';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Mindserver is:
@@ -379,6 +380,31 @@ export function createMindServer(host_public = false, port = 8080) {
             callback(await setModel(choice, key));
         });
 
+        // The player's patterns: every one, with whose it is (shipped, shared by every bot, or one bot's own), so that a
+        // client shows which; a schematic made into one, for a bot or for all; one taken away. A bot reads its patterns
+        // when it starts: those that know the pattern changed are started again, and take their queue back.
+        socket.on('list-patterns', (callback) => {
+            callback({ patterns: listPatterns(Object.keys(agent_connections)) });
+        });
+
+        socket.on('import-schematic', async (request, callback) => {
+            const bot = request?.bot ?? null;
+            const version = (bot && agent_connections[bot]?.settings?.minecraft_version) || OLDEST_VERSION;
+            try {
+                const reply = await importSchematic({ ...request, bot, minecraft_version: version === 'auto' ? OLDEST_VERSION : version });
+                callback(reply);
+                if (reply.success) restartPatternReaders(bot);
+            } catch (error) {
+                callback({ success: false, error: error.message, problems: [] });
+            }
+        });
+
+        socket.on('delete-pattern', (name, bot, callback) => {
+            const reply = deletePattern(name, bot ?? null);
+            callback(reply);
+            if (reply.success) restartPatternReaders(bot ?? null);
+        });
+
         socket.on('listen-to-agents', () => {
             addListener(socket);
         });
@@ -502,6 +528,13 @@ async function renameAgent(oldName, newName) {
         busy_names.delete(newName);
     }
     return { success: true, error: null };
+}
+
+// The agents in game that read the patterns of `bot` (all of them for a shared one) start again to read them anew.
+function restartPatternReaders(bot) {
+    for (const [name, agent] of Object.entries(agent_connections)) {
+        if (agent.in_game && (bot === null || name === bot)) agent.socket?.emit('restart-agent');
+    }
 }
 
 function agentsStatusUpdate(socket) {

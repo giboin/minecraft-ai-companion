@@ -169,14 +169,21 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   (which animal, how many, what to do afterwards) is baked in.
 - **Default patterns** (`src/companion/patterns/defaults/`): the way a player usually goes about something, shipped with
   the bot but the player's own: what to take along before a trip (`prepare_nether`, `prepare_end`, `prepare_long_trip`,
-  `prepare_caving`, `prepare_underwater`). A pattern of `bots/<name>/patterns/` with the same name replaces one (a broken
-  one leaves it in place): folders are read library, defaults, the bot's own (`patternFolders`). Nothing calls a
+  `prepare_caving`, `prepare_underwater`). A pattern of the player's with the same name replaces one (a broken
+  one leaves it in place): folders are read library, defaults, `bots/_patterns/` (the player's, shared by every bot), then
+  `bots/<name>/patterns/` (that bot's alone) (`patternFolders`). Nothing calls a
   `prepare_*` but the model or the player; what a composition cannot work without stays in the engine (`provisions` in
   `threats.ts`). A step marked `"optional": true` is left out when it cannot be done from here (a potion before blaze powder),
   and the player is told; a step written wrong is still refused.
 - **User patterns**: anything opinionated. They are written in JSON against the schema
   (`node scripts/check-pattern.ts --schema` prints it, ready to constrain a model that writes one)
   and checked with `node scripts/check-pattern.ts file.json`, which lists every problem with its JSON path. **You do not have the right to create user patterns yourself** unless the user explicitely asks himself.
+  A schematic (`.schem` of WorldEdit, `.litematic`) is made into one by `node scripts/import-schematic.ts`, or a client's
+  `import-schematic` event (`src/mindcraft/patterns_door.ts`, with `list-patterns` saying whose each pattern is): boxes with the
+  `state` of each block (directions written as if forward were north, turned with the frame), whole layers bottom up in parts
+  of one build each, each wood and colour a parameter (`"{wood}_stairs"`), what nobody puts down by hand left out and said
+  (`patterns/import.ts`, the reader in `patterns/schematic.ts`). What stands on a wall (`wall_torch`) is put down with its item
+  (`wallBlocks` in `knowledge.ts`).
 - **Do not add an opinionated pattern to the built-in library to make a request work.** A cow farm, for
   instance, is a user pattern: a pen, a field and `herd` / `breed` steps. If it cannot be expressed or does
   not work, a primitive or a lower layer is missing.

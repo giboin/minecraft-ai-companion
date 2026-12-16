@@ -232,6 +232,8 @@ function resolveBlock(name: string, context: ValidationContext, choices: Choices
     // What grows is named after what it gives as often as after the plant: "carrot" for a field of carrots.
     const crop = cropNamed(name);
     if (crop?.plot && context.data.isBlock(crop.block)) return found(crop.block);
+    // What is put down with an item of another name and stands as a block of its own: a torch on a wall.
+    if (knowledgeOf(context.data).placedWith[name.trim()] !== undefined) return found(name.trim());
     const resolved = resolveItem(name, context.data);
     if (!resolved.ok) return { ok: false, error: unknownItem(name, resolved.suggestions) };
     const blocks = resolved.items.filter(item => context.data.isBlock(item));
@@ -314,7 +316,7 @@ function resolveBuild(request: Extract<TaskRequest, { type: 'build' }>, context:
                 if (!of.ok) return of.error;
                 const [r0 = 0, u0 = 0, f0 = 0] = entry.from;
                 const [r1 = 0, u1 = 0, f1 = 0] = entry.to;
-                boxes.push({ block: of.block, from: [r0, u0, f0], to: [r1, u1, f1], ...(entry.facing ? { facing: entry.facing } : {}) });
+                boxes.push({ block: of.block, from: [r0, u0, f0], to: [r1, u1, f1], ...(entry.facing ? { facing: entry.facing } : {}), ...(entry.state ? { state: entry.state } : {}) });
             }
             shape = { kind: 'boxes', boxes };
             asked = { ok: true, block: 'air' };

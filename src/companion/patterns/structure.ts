@@ -2,9 +2,9 @@
 // the builder standing at the origin and looking forward. Together they are centred on the
 // builder's axis and start one block ahead, so the bot never stands inside what it builds.
 // They share that frame: a cell written at the same coordinates in two structures is the same cell.
-import { orientationOf } from '../bricks/orientation.ts';
+import { orientationOf, placements, settable } from '../bricks/orientation.ts';
 import { own } from '../types.ts';
-import { type Env, evaluate, nameOf } from './expr.ts';
+import { type Env, evaluate, fillIn, nameOf } from './expr.ts';
 import { AIR, type Diagnostic, type Expr, type Heading, KEEP, type Structure } from './schema.ts';
 
 export type Triple = readonly [number, number, number];
@@ -13,6 +13,8 @@ export interface LocalCell {
     readonly at: Triple;
     readonly block: string;
     readonly facing?: Heading;
+    /** As written in the pattern: directions as if forward were north. */
+    readonly state?: Readonly<Record<string, string>>;
 }
 
 export interface LaidOut {
@@ -27,6 +29,7 @@ interface Raw {
     z: number;
     block: string;
     facing?: Heading;
+    state?: Readonly<Record<string, string>>;
 }
 
 const keyOf = (x: number, y: number, z: number) => `${x},${y},${z}`;
@@ -46,6 +49,11 @@ export function layOut(structures: Readonly<Record<string, Structure>>, env: Env
         };
         /** A block, or "=name" for the one a choice parameter holds. */
         const blockOf = (written: string, path: string): string => {
+            if (written.includes('{')) {
+                const filled = fillIn(written, env);
+                if (!filled.ok) problems.push({ path, message: `${filled.error}: braces hold the name of a parameter with "choices"` });
+                return filled.ok ? filled.value : KEEP;
+            }
             if (!written.startsWith('=')) return written;
             const named = nameOf(written, env);
             const chosen = typeof named === 'string' ? named : null;
@@ -79,6 +87,13 @@ export function layOut(structures: Readonly<Record<string, Structure>>, env: Env
             const path = `${root}/boxes/${index}`;
             const block = blockOf(box.block, `${path}/block`);
             if (box.facing && block !== KEEP && orientationOf(block) === null) problems.push({ path: `${path}/facing`, message: `${block} is not a block the game turns when it is put down: leave "facing" out` });
+            const state = box.state && Object.keys(box.state).length > 0 ? box.state : undefined;
+            if (state && block !== KEEP && block !== AIR) {
+                const unset = Object.keys(state).filter(property => !(property in settable(state)));
+                if (unset.length > 0) problems.push({ path: `${path}/state`, message: `${unset.join(', ')} follow${unset.length === 1 ? 's' : ''} from the blocks around, not from how it is put down: leave ${unset.length === 1 ? 'it' : 'them'} out` });
+                else if (box.facing && state.facing) problems.push({ path: `${path}/state/facing`, message: 'the facing is said twice: keep "facing" or the one of "state"' });
+                else if (placements(block, state).length === 0) problems.push({ path: `${path}/state`, message: `${block} cannot be put down standing ${JSON.stringify(state)}` });
+            }
             const from = box.from.map((expr, axis) => number(expr, `${path}/from/${axis}`));
             const to = box.to.map((expr, axis) => number(expr, `${path}/to/${axis}`));
             const span = (axis: number) => [Math.min(from[axis]!, to[axis]!), Math.max(from[axis]!, to[axis]!)] as const;
@@ -89,7 +104,7 @@ export function layOut(structures: Readonly<Record<string, Structure>>, env: Env
                 for (let z = z0; z <= z1; z++) {
                     for (let x = x0; x <= x1; x++) {
                         if (block === KEEP) cells.delete(keyOf(x, y, z));
-                        else cells.set(keyOf(x, y, z), { x, y, z, block, ...(box.facing ? { facing: box.facing } : {}) });
+                        else cells.set(keyOf(x, y, z), { x, y, z, block, ...(box.facing ? { facing: box.facing } : {}), ...(state ? { state } : {}) });
                     }
                 }
             }
@@ -119,7 +134,7 @@ export function layOut(structures: Readonly<Record<string, Structure>>, env: Env
     const framed = (x: number, y: number, z: number): Triple => [x + shift, y, z + ahead];
 
     return {
-        structures: Object.fromEntries(Object.entries(raw).map(([name, cells]) => [name, cells.map(cell => ({ at: framed(cell.x, cell.y, cell.z), block: cell.block, ...(cell.facing ? { facing: cell.facing } : {}) }))])),
+        structures: Object.fromEntries(Object.entries(raw).map(([name, cells]) => [name, cells.map(cell => ({ at: framed(cell.x, cell.y, cell.z), block: cell.block, ...(cell.facing ? { facing: cell.facing } : {}), ...(cell.state ? { state: cell.state } : {}) }))])),
         marks: Object.fromEntries(Object.entries(marks).map(([name, [x, y, z]]) => [name, framed(x, y, z)])),
         problems,
     };

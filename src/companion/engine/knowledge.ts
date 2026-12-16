@@ -289,6 +289,20 @@ const LOOTED: Readonly<Record<string, string>> = {
     netherite_upgrade_smithing_template: 'the chests of a bastion remnant in the Nether (always in the treasure room)',
 };
 
+/**
+ * What stands on a wall is another block than the item put there: a torch against a wall is a `wall_torch`, a sign a
+ * `oak_wall_sign`, a head a `zombie_wall_head`. Each such block, with the item that puts it down. So is the wire of
+ * redstone, and the string of a tripwire.
+ */
+export function wallBlocks(data: GameData): Record<string, string> {
+    const found: Record<string, string> = { redstone_wire: 'redstone', tripwire: 'string' };
+    for (const item of data.itemNames()) {
+        const wall = item === 'torch' ? 'wall_torch' : item.replace(/_(torch|hanging_sign|sign|banner|head|skull|fan)$/, '_wall_$1');
+        if (wall !== item) found[wall] = item;
+    }
+    return Object.fromEntries(Object.entries(found).filter(([, item]) => data.hasItem(item)));
+}
+
 export function knowledgeOf(data: GameData): Knowledge {
     let know = cache.get(data);
     if (!know) {
@@ -432,7 +446,7 @@ function build(data: GameData): Knowledge {
         wears: golden,
     }));
     const entityUses = [...everyEntityUse, ...sold, ...bought, ...barters].filter(entry => entry.tools.some(tool => data.hasItem(tool)) && Object.keys(entry.gives).every(item => data.hasItem(item)));
-    const placedWith = Object.fromEntries(grown.map(crop => [crop.block, crop.seed]));
+    const placedWith = { ...wallBlocks(data), ...Object.fromEntries(grown.map(crop => [crop.block, crop.seed])) };
     const growsOn = Object.fromEntries(grown.filter(crop => crop.ground.length > 0).map(crop => [crop.block, crop.ground]));
     const hangsOn = Object.fromEntries(grown.flatMap(crop => (crop.beside ? [[crop.block, crop.beside.filter(block => data.isBlock(block))] as const] : [])));
     const hangsUnder = Object.fromEntries(grown.flatMap(crop => (crop.under ? [[crop.block, crop.under.filter(block => data.isBlock(block))] as const] : [])));

@@ -3,6 +3,7 @@
 // task of the model goes through. Pure: nothing here touches the game.
 import { Value } from '@sinclair/typebox/value';
 import { cropNamed } from '../crops.ts';
+import { knowledgeOf } from '../engine/knowledge.ts';
 import { familyNamed, suggestItems } from '../items.ts';
 import { livestockNamed } from '../livestock.ts';
 import { BUILD_LIMITS } from '../shapes.ts';
@@ -59,8 +60,9 @@ function nameProblem(name: string, data: GameData): string | null {
 
 function blockProblem(name: string, data: GameData): string | null {
     // A choice parameter: its choices are checked where they are listed, and each one is laid out.
-    if (name.startsWith('=')) return null;
-    if (name === AIR || name === KEEP || data.isBlock(name)) return null;
+    // With a choice in braces ("{wood}_stairs"): each choice is laid out, and what it makes is checked there.
+    if (name.startsWith('=') || name.includes('{')) return null;
+    if (name === AIR || name === KEEP || data.isBlock(name) || knowledgeOf(data).placedWith[name] !== undefined) return null;
     // A family ("fence", "bed"): any of its members, as long as they are blocks.
     const family = familyNamed(name, data);
     if (family && [...family.members.values()].some(item => data.isBlock(item))) return null;
@@ -104,10 +106,14 @@ export function checkPattern(raw: unknown, context: CheckContext): Diagnostic[] 
         if (!found.some(known => known.path === path && known.message === message)) found.push({ path, message });
     };
 
+    // A choice written in braces ("{wood}_stairs") is a part of names, not a name: what it makes is checked once laid out.
+    const written = Object.values(pattern.structures ?? {}).flatMap(structure => [...Object.values(structure.legend ?? {}), ...(structure.boxes ?? []).map(box => box.block)]);
+    const braced = new Set(written.flatMap(block => [...block.matchAll(/\{\s*([a-z][a-z0-9_]*)\s*\}/g)].map(match => match[1]!)));
     for (const [name, param] of Object.entries(pattern.params ?? {})) {
         const path = `/params/${name}`;
         if (isChoice(param)) {
             if (param.default !== undefined && !param.choices.includes(param.default)) report(`${path}/default`, `"${param.default}" is not one of the choices (${param.choices.join(', ')})`);
+            if (braced.has(name)) continue;
             param.choices.forEach((choice, index) => {
                 const problem = nameProblem(choice, data);
                 if (problem) report(`${path}/choices/${index}`, problem);

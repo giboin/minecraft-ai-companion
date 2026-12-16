@@ -104,6 +104,8 @@ export const TASK_REQUESTS = [
                         to: Type.Array(Type.Integer(), { minItems: 3, maxItems: 3 }),
                         // Left out by the model: which way a gate or stairs face is written in a pattern.
                         facing: Type.Optional(Type.Union([Type.Literal('forward'), Type.Literal('back'), Type.Literal('left'), Type.Literal('right')])),
+                        // Left out by the model too: the state a block stands in comes from a pattern, most often one read from a schematic.
+                        state: Type.Optional(Type.Record(Type.String(), Type.String())),
                     },
                     strict,
                 ),

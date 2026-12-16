@@ -56,7 +56,7 @@ const ORIENTED: readonly (readonly [RegExp, Orientation])[] = [
     [/_trapdoor$|^trapdoor$/, 'hatch'],
     [/(^|_)(fence_gate|door|stairs|bed)$/, 'look'],
     [
-        /^(furnace|blast_furnace|smoker|chest|trapped_chest|ender_chest|carved_pumpkin|jack_o_lantern|lectern|loom|stonecutter|beehive|bee_nest|end_portal_frame|chiseled_bookshelf|decorated_pot|crafter|vault|trial_spawner)$|_glazed_terracotta$/,
+        /^(repeater|comparator|furnace|blast_furnace|smoker|chest|trapped_chest|ender_chest|carved_pumpkin|jack_o_lantern|lectern|loom|stonecutter|beehive|bee_nest|end_portal_frame|chiseled_bookshelf|decorated_pot|crafter|vault|trial_spawner)$|_glazed_terracotta$/,
         'toward',
     ],
     [/^(chipped_|damaged_)?anvil$/, 'aside'],

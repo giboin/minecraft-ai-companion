@@ -417,6 +417,20 @@ test('stairs upside down with nothing beside them lean on a block put down for i
     assert.deepEqual(sides.map(side => game.blockAt(side)).filter(block => block !== 'air'), []);
 });
 
+test('a torch on a wall, as a schematic names it, is put down with a torch', async () => {
+    const { game, executor, reports } = setup();
+    game.inv = { torch: 1 };
+    // A niche in the rock: the wall it hangs on is to the west.
+    const at = { x: 3, y: 64, z: 0 };
+    game.dug.add('3,64,0');
+    await executor.submit('replace', [{ type: 'build', shape: { kind: 'single' }, block: 'wall_torch', where: { kind: 'here' }, direction: null, cells: [{ ...at, block: 'wall_torch', state: { facing: 'east' } }] } as Task]);
+    await executor.settled();
+    assert.deepEqual(reports().map(report => report.outcome), ['done'], JSON.stringify(reports()));
+    assert.equal(game.blockAt(at), 'wall_torch');
+    assert.deepEqual(game.stateAt(at), { facing: 'east' });
+    assert.equal(game.inv.torch ?? 0, 0);
+});
+
 test('building a wall fetches the missing blocks, then places them all', async () => {
     const { game, executor, reports, events } = setup();
     game.inv = { wooden_pickaxe: 1, stick: 2, crafting_table: 1, cobblestone: 4 };

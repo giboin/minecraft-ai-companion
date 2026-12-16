@@ -37,6 +37,8 @@ export interface Box {
     readonly to: readonly [number, number, number];
     /** Which way the blocks face, in the frame: "forward" is away from the builder. */
     readonly facing?: Heading;
+    /** The state the blocks stand in, as the game names it, written as if forward were north: turned with the frame (`stateToWorld`). */
+    readonly state?: Readonly<Record<string, string>>;
 }
 
 export type Heading = 'forward' | 'back' | 'left' | 'right';
@@ -48,6 +50,23 @@ const CLOCKWISE: readonly Facing[] = ['north', 'east', 'south', 'west'];
 /** A heading in a frame, as a direction in the world. */
 export function headingToWorld(frame: Frame, heading: Heading): Facing {
     return CLOCKWISE[(CLOCKWISE.indexOf(frame.facing) + TURNS[heading]) % 4]!;
+}
+
+/**
+ * A state written as if forward were north, as it stands in the frame: the directions a property names (a facing, an
+ * axis, a sign's sixteen turns) are turned with it. What says nothing of a direction (`half`, `type`) is left alone.
+ */
+export function stateToWorld(frame: Frame, state: Readonly<Record<string, string>>): Record<string, string> {
+    const turns = CLOCKWISE.indexOf(frame.facing);
+    const turned: Record<string, string> = {};
+    for (const [key, value] of Object.entries(state)) {
+        const compass = CLOCKWISE.indexOf(value as Facing);
+        if (compass >= 0) turned[key] = CLOCKWISE[(compass + turns) % 4]!;
+        else if (key === 'axis' && turns % 2 === 1 && (value === 'x' || value === 'z')) turned[key] = value === 'x' ? 'z' : 'x';
+        else if (key === 'rotation' && /^\d+$/.test(value)) turned[key] = String((Number(value) + 4 * turns) % 16);
+        else turned[key] = value;
+    }
+    return turned;
 }
 
 export type Shape =
@@ -221,9 +240,10 @@ function boxCells(frame: Frame, box: Box): PlannedCell[] {
     const [r0, r1] = range(box.from[0], box.to[0]);
     const [u0, u1] = range(box.from[1], box.to[1]);
     const [f0, f1] = range(box.from[2], box.to[2]);
+    const state = box.state && stateToWorld(frame, box.state);
     for (let up = u0; up <= u1; up++) {
         for (let forward = f0; forward <= f1; forward++) {
-            for (let right = r0; right <= r1; right++) cells.push({ ...toWorld(frame, right, up, forward), block: box.block, ...(box.facing ? { facing: headingToWorld(frame, box.facing) } : {}) });
+            for (let right = r0; right <= r1; right++) cells.push({ ...toWorld(frame, right, up, forward), block: box.block, ...(box.facing ? { facing: headingToWorld(frame, box.facing) } : {}), ...(state ? { state } : {}) });
         }
     }
     return cells;

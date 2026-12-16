@@ -76,10 +76,11 @@ stand and the nearest set aside when no path reaches it (`MineProcess`: `mine.ts
   atom carries the state too, and `support` then only counts the neighbours behind the faces `placements` allows: stairs
   upside down wait for a block beside or over them, and with none coming are shored up there, on a cell that rests
   already; such a prop is written on the task and taken down once the build stands (`takeDown`), unless a block beside
-  it would drop without it. Not yet seen in game through the engine (no task carries a state before the importer). The order from here:
-  the importer
-  (boxes with a `state`, structures of at most 600 cells bottom up, a rename table for old files), then the hand-over
-  through the MindServer. Decided with the player: a pattern is shared by every bot or kept for one, and the desktop app
+  it would drop without it. The importer, done on 2026-12-16: `patterns/schematic.ts` reads the files, `patterns/import.ts`
+  makes boxes with a `state`, parts of at most 600 cells bottom up, old names renamed, woods and colours as parameters
+  (`"{wood}_stairs"`); `scripts/import-schematic.ts` and the MindServer's `import-schematic` / `list-patterns` /
+  `delete-pattern` hand it over (a house of 3188 blocks: six parts, six parameters, under 2 s with the check). Not yet seen
+  in game. Decided with the player: a pattern is shared by every bot or kept for one, and the desktop app
   shows which; signs and chest contents are left out; a block standing with the wrong state is broken and put back; each material of
   the file becomes a parameter with `choices`, the file's block by default ("in oak" is the player's word).
 - **nether-pathfinder** (babbaj, no licence file: ask its author): elytra flight, once elytra are played.

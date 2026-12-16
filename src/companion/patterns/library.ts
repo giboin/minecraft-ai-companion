@@ -1,12 +1,12 @@
 // The patterns the bot knows: one JSON file each, in folders read in order. A file that does not pass the
 // checker is left out, and said so.
 //
-// Three folders, each over the one before: the library (neutral primitives a play style is built from: a pen,
+// Four folders, each over the one before: the library (neutral primitives a play style is built from: a pen,
 // a field), the defaults (the way a player usually goes about something, such as what to take along into the
-// nether: shipped with the bot, but the player's to change), and the bot's own folder, where the player or an AI
-// on their behalf writes patterns. A pattern there with the name of one before replaces it; a broken one leaves
-// the one it would have replaced in place.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+// nether: shipped with the bot, but the player's to change), the player's patterns shared by every bot, and the
+// bot's own folder, where the player or an AI on their behalf writes patterns for that bot alone. A pattern there
+// with the name of one before replaces it; a broken one leaves the one it would have replaced in place.
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Value } from '@sinclair/typebox/value';
 import { own, type GameData } from '../types.ts';
@@ -15,8 +15,38 @@ import { type Diagnostic, type Pattern, PatternSchema, rangeOf } from './schema.
 
 export const DEFAULT_LIBRARY = join(import.meta.dirname, 'library');
 export const DEFAULT_PATTERNS = join(import.meta.dirname, 'defaults');
+/** The player's patterns that every bot knows. */
+export const SHARED_PATTERNS = join('bots', '_patterns');
+/** Where the patterns of one bot are, or those shared by all of them. */
+export const ownPatterns = (bot: string | null): string => (bot === null ? SHARED_PATTERNS : join('bots', bot, 'patterns'));
 /** The folders a bot reads its patterns from, the later over the earlier. */
-export const patternFolders = (bot: string): string[] => [DEFAULT_LIBRARY, DEFAULT_PATTERNS, join('bots', bot, 'patterns')];
+export const patternFolders = (bot: string): string[] => [DEFAULT_LIBRARY, DEFAULT_PATTERNS, SHARED_PATTERNS, ownPatterns(bot)];
+
+/** Indented, but a box on one line: a house read from a schematic has a thousand of them. */
+function readable(pattern: Pattern): string {
+    const boxes: string[] = [];
+    const marked = JSON.stringify(
+        pattern,
+        (key, value: unknown) => {
+            if (key !== 'boxes' || !Array.isArray(value)) return value;
+            return value.map(box => {
+                boxes.push(JSON.stringify(box));
+                return `\u0000${boxes.length - 1}`;
+            });
+        },
+        2,
+    );
+    return marked.replace(/"\\u0000(\d+)"/g, (_, index: string) => boxes[Number(index)]!);
+}
+
+/** Writes a pattern of the player's, for one bot or (`null`) for all; the file is named after the pattern. Returns its path. */
+export function savePattern(pattern: Pattern, bot: string | null): string {
+    const folder = ownPatterns(bot);
+    mkdirSync(folder, { recursive: true });
+    const file = join(folder, `${pattern.name}.json`);
+    writeFileSync(file, `${readable(pattern)}\n`);
+    return file;
+}
 
 export interface Library {
     readonly patterns: ReadonlyMap<string, Pattern>;

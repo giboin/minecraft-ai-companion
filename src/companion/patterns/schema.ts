@@ -67,8 +67,19 @@ const Structure = Type.Object(
         legend: Type.Optional(Type.Record(Char, Type.String())),
         /** Bottom layer first. In a layer, the first row is the far side; in a row, the first character is the left. */
         layers: Type.Optional(Type.Array(Type.Array(Type.String()))),
-        /** Filled boxes, both corners included, applied after the layers; a later one overrides what is under it. */
-        boxes: Type.Optional(Type.Array(Type.Object({ block: Type.String(), from: Coords, to: Coords, facing: Type.Optional(Heading) }, strict))),
+        /**
+         * Filled boxes, both corners included, applied after the layers; a later one overrides what is under it.
+         * `state`: what the game says of the block beyond its name (`half: top`, `axis: x`, `type: double`), the
+         * directions written as if forward were north; only what putting it down sets is kept.
+         */
+        boxes: Type.Optional(
+            Type.Array(
+                Type.Object(
+                    { block: Type.String(), from: Coords, to: Coords, facing: Type.Optional(Heading), state: Type.Optional(Type.Record(Type.String({ pattern: '^[a-z_]+$' }), Type.String({ pattern: '^[a-z0-9_]+$' }))) },
+                    strict,
+                ),
+            ),
+        ),
         /** Named spots: a legend character that appears exactly once in this structure, or coordinates. */
         marks: Type.Optional(Type.Record(Name, Type.Union([Char, Coords]))),
     },
