@@ -109,8 +109,27 @@ interface Lane {
     readonly high: number;
 }
 
+/** Faster than this in blocks a tick, on any axis, is no body the game moves: the terminal speed of a fall is under four. */
+const WILD = 5;
+let toldWild = false;
+
+/**
+ * A body the physics can step: finite and within the game's speeds. The physics looks at every block the body could sweep in a
+ * tick, and a body off the scale (seen on the top of an End gateway) made it look through the whole world, the process held
+ * up for minutes with the bot on a block over the void.
+ */
+function sane(body: SimBody): boolean {
+    const ok = [body.pos.x, body.pos.y, body.pos.z].every(Number.isFinite) && [body.vel.x, body.vel.y, body.vel.z].every(v => Number.isFinite(v) && Math.abs(v) < WILD);
+    if (!ok && !toldWild) {
+        toldWild = true;
+        console.warn(`[stride] a body off the scale, not simulated: at ${body.pos}, moving ${body.vel}`);
+    }
+    return ok;
+}
+
 /** A tick the run cannot go on from: a wall, a hard fall, water or lava, or a cell a rule keeps the walk off. */
 function spoilt(world: StrideWorld, body: SimBody, lane: Lane): boolean {
+    if (!sane(body)) return true;
     if (body.isCollidedHorizontally || body.isInLava || body.isInWater) return true;
     if (body.vel.y < HARD_FALL) return true;
     const { x, y, z } = body.pos;
@@ -134,7 +153,7 @@ function run(world: StrideWorld, path: readonly PathNode[], at: number, keys: Om
     const startZ = Math.floor(body.pos.z) + 0.5;
     let ticks = 0;
     for (;;) {
-        if (ticks > 0 && spoilt(world, body, lane)) return null;
+        if (ticks === 0 ? !sane(body) : spoilt(world, body, lane)) return null;
         if (reached(body.pos, target)) break;
         if (++ticks > limit) return null;
         body.yaw = keys.yaw;
