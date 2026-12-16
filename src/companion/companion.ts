@@ -653,6 +653,8 @@ export class Companion {
         const inventory = Object.entries(world.inventory())
             .map(([item, count]) => `${item} ${count}`)
             .join(', ');
+        // What is worn is held too: a model told only of the bags believes the bot bare, and says so, or asks for armor it has on.
+        const worn = Object.keys(world.worn()).join(', ');
         const { queue, stance } = this.executor.state();
         const [current, ...queued] = queue;
         const aside = this.options.memory.aside();
@@ -673,7 +675,7 @@ export class Companion {
         const lately = this.options.memory.recentJournal(JOURNAL_SHOWN).filter(text => !inWindow.has(text));
         return [
             `[STATE] Health ${vitals.health}/20, food ${vitals.food}/20, ${vitals.night ? 'night' : 'day'}. Position ${position.x} ${position.y} ${position.z}.`,
-            `Inventory: ${inventory || 'empty'}.`,
+            `Inventory: ${inventory || 'empty'}.${worn ? ` Wearing: ${worn}.` : ''}`,
             // The task, then what it is part of (the goal), then where the engine is inside it (the step).
             `Current task: ${current ? `${numberedTask(current)}${describePurpose(current) ? ` (${describePurpose(current)})` : ''}` : 'none'}${queued.length > 0 ? `, then: ${queued.map(numberedTask).join('; ')}` : ''}.${current ? describeActivity(this.activity, current, Date.now()) : ''}`,
             // Said only when there is something: most turns have nothing put aside, and the line would be noise.
