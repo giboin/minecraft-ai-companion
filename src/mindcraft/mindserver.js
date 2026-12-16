@@ -59,6 +59,8 @@ class AgentConnection {
         // made by a client, so kept in bots/ (saved_agents.ts); an agent of a profile file is not
         this.saved = saved;
         this.in_game = false;
+        // why the agent is out of the game when it did not choose to be: 'name_taken', else null
+        this.offline_reason = null;
         this.full_state = null;
         this.viewer_port = viewer_port;
     }
@@ -73,9 +75,19 @@ export function registerAgent(settings, viewer_port, saved = false) {
     agent_connections[settings.profile.name] = agentConnection;
 }
 
-export function logoutAgent(agentName) {
+export function logoutAgent(agentName, offlineReason = null) {
     if (agent_connections[agentName]) {
         agent_connections[agentName].in_game = false;
+        agent_connections[agentName].offline_reason = offlineReason;
+        agentsStatusUpdate();
+    }
+}
+
+// A start, asked or a restart, leaves behind why the agent was out.
+export function agentStarting(agentName) {
+    const agent = agent_connections[agentName];
+    if (agent?.offline_reason) {
+        agent.offline_reason = null;
         agentsStatusUpdate();
     }
 }
@@ -630,6 +642,8 @@ async function renameAgent(oldName, newName) {
             delete agent_connections[oldName];
             agent.setSettings({ ...agent.settings, profile: { ...agent.settings.profile, name: newName } });
             agent.in_game = false;
+            // the game refused the old name: nothing is known yet of the new one
+            agent.offline_reason = null;
             agent.socket = null;
             agent_connections[newName] = agent;
         });
@@ -671,7 +685,8 @@ function agentsStatusUpdate(socket) {
             name: agentName, 
             in_game: conn.in_game,
             viewerPort: conn.viewer_port,
-            socket_connected: !!conn.socket
+            socket_connected: !!conn.socket,
+            offline_reason: conn.offline_reason
         });
     };
     socket.emit('agents-status', agents);

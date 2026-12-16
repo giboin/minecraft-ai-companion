@@ -19,6 +19,7 @@ import { Prompter } from '../models/prompter.js';
 import { initBot } from '../utils/mcdata.js';
 import { ActionManager } from './action_manager.js';
 import { handleDisconnection, log, validateNameFormat } from './connection_handler.js';
+import { NAME_TAKEN_EXIT } from '../process/exit_codes.js';
 import { History } from './history.js';
 import { sendOutputToServer, serverProxy } from './mindserver_proxy.js';
 import { initModes } from './modes.js';
@@ -125,8 +126,8 @@ export class Agent {
             if (this.disconnectHandled) return;
             this.disconnectHandled = true;
             monitor.error('disconnected', `could not join the game: ${describeReason(reason)}`, reason);
-            handleDisconnection(this.name, reason);
-            process.exit(1);
+            const { type } = handleDisconnection(this.name, reason);
+            process.exit(type === 'name_conflict' ? NAME_TAKEN_EXIT : 1);
         };
         events.once('kicked', onDisconnect);
         events.once('end', onDisconnect);
@@ -382,8 +383,8 @@ export class Agent {
         const onRuntimeDisconnect = (reason: unknown) => {
             if (this.disconnectHandled) return;
             this.monitor?.error('disconnected', describeReason(reason), reason);
-            const { msg } = handleDisconnection(this.name, reason);
-            this.cleanKill(msg);
+            const { type, msg } = handleDisconnection(this.name, reason);
+            this.cleanKill(msg, type === 'name_conflict' ? NAME_TAKEN_EXIT : 1);
         };
         events.on('end', onRuntimeDisconnect);
         events.on('kicked', onRuntimeDisconnect);
@@ -435,7 +436,7 @@ export class Agent {
         if (expected) this.monitor?.record({ type: 'restart', reason: msg });
         else this.monitor?.error('killed', msg);
         void this.history.add('system', msg);
-        this.bot.chat(code > 1 ? 'Restarting.' : 'Exiting.');
+        this.bot.chat(code > 1 && code !== NAME_TAKEN_EXIT ? 'Restarting.' : 'Exiting.');
         void this.history.save();
         process.exit(code);
     }

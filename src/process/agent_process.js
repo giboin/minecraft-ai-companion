@@ -1,6 +1,7 @@
 import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
-import { logoutAgent } from '../mindcraft/mindserver.js';
+import { logoutAgent, agentStarting } from '../mindcraft/mindserver.js';
+import { NAME_TAKEN_EXIT } from './exit_codes.js';
 import { appendLine } from '../companion/monitor/journal.ts';
 
 // The agent journals its own life, but not a death it does not see coming (SIGKILL, out of
@@ -21,6 +22,7 @@ export class AgentProcess {
     start(load_memory=false, init_message=null, count_id=0) {
         this.count_id = count_id;
         this.running = true;
+        agentStarting(this.name);
 
         let args = [init_agent_path, this.name];
         args.push('-n', this.name);
@@ -40,8 +42,13 @@ export class AgentProcess {
         agentProcess.on('exit', (code, signal) => {
             console.log(`Agent process exited with code ${code} and signal ${signal}`);
             this.running = false;
+            if (code === NAME_TAKEN_EXIT) {
+                logoutAgent(this.name, 'name_taken');
+                journalExit(this.name, 'info', code, signal, 'not restarted: a player of this name is in the world');
+                return;
+            }
             logoutAgent(this.name);
-            
+
             const restarting = code !== 0 && code <= 1 && signal !== 'SIGINT' && Date.now() - last_restart >= 10000;
             // Killed by a signal nobody sent on purpose, or a crash loop: worth an error.
             const level = signal && signal !== 'SIGINT' && signal !== 'SIGTERM' ? 'error' : 'info';
