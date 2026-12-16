@@ -177,7 +177,7 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   (which animal, how many, what to do afterwards) is baked in.
 - **Default patterns** (`src/companion/patterns/defaults/`): the way a player usually goes about something, shipped with
   the bot but the player's own: what to take along before a trip (`prepare_nether`, `prepare_end`, `prepare_long_trip`,
-  `prepare_caving`, `prepare_underwater`). A pattern of the player's with the same name replaces one (a broken
+  `prepare_caving`, `prepare_underwater`, `prepare_raid`; which opinion goes where: `.claude/rules/opinions.md`). A pattern of the player's with the same name replaces one (a broken
   one leaves it in place): folders are read library, defaults, `bots/_patterns/` (the player's, shared by every bot), then
   `bots/<name>/patterns/` (that bot's alone) (`patternFolders`). Nothing calls a
   `prepare_*` but the model or the player; what a composition cannot work without stays in the engine (`provisions` in

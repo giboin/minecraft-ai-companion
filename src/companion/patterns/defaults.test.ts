@@ -33,7 +33,7 @@ const tools = (item: string): Record<string, unknown> => ({ format: 1, name: 'to
 
 test('the default patterns pass the checker beside the library', () => {
     assert.deepEqual(defaults.rejected, []);
-    for (const name of ['prepare_nether', 'prepare_end', 'prepare_long_trip', 'prepare_caving', 'prepare_underwater']) assert.ok(defaults.patterns.has(name), name);
+    for (const name of ['prepare_nether', 'prepare_end', 'prepare_long_trip', 'prepare_caving', 'prepare_underwater', 'prepare_raid']) assert.ok(defaults.patterns.has(name), name);
 });
 
 test('a pattern of a later folder replaces the one of the same name, and a broken one leaves it in place', () => {
@@ -97,4 +97,20 @@ test('"meals" is anything eaten, as the engine counts a meal, where "food" is ra
 test('a whole armor asked for in one "obtain" is sent back as its four pieces', () => {
     const refusal = resolveTask({ type: 'obtain', item: 'iron armor or better', count: 1 }, { data, world: new FakeGame(), player: 'louis', knownPlaces: [], hasRoom: false });
     assert.equal(refusal, '"iron armor or better" is not one item but four pieces: send one "obtain" for each, count 1: "iron_helmet or better", "iron_chestplate or better", "iron_leggings or better", "iron_boots or better".');
+});
+
+test('every default pattern is promised by the validator, its dry run included, with what is left out said', () => {
+    for (const [name, pattern] of defaults.patterns) {
+        if (!name.startsWith('prepare_')) continue;
+        const validation = validateTurn(
+            { queue: 'replace', tasks: [{ type: 'do', pattern: name, args: {}, at: null, direction: null, site: null, terrain: null }], stance: 'keep', remember: [], reply: '' },
+            { data, world: new FakeGame(), player: 'louis', knownPlaces: [], hasRoom: false, patterns: defaults.patterns },
+        );
+        assert.ok(validation.ok, `${name}: ${validation.ok ? '' : validation.errors.join(' ')}`);
+        // A task for every step but those left out, and only optional ones may be.
+        const optional = pattern.steps.filter(step => 'optional' in step && step.optional === true).length;
+        assert.equal(validation.tasks.length, pattern.steps.length - validation.left.length, name);
+        assert.ok(validation.left.length <= optional, name);
+        for (const left of validation.left) assert.ok(left.why.length > 0, `${name}: ${left.step}`);
+    }
 });
