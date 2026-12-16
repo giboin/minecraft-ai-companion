@@ -21,9 +21,10 @@ const CENTRED = 0.2;
 /** One block forward, crouched: a crouched body does not walk off an edge, whatever the lag. True when it got there. */
 async function creep(bot: CompanionBot, cell: Vec3): Promise<boolean> {
     const until = Date.now() + STEP_MS;
-    bot.setControlState('sneak', true);
     try {
         while (Date.now() < until && !bot.interrupt_code) {
+            // Every tick: the reflex at edges lets go of the key when it sees no drop ahead, and this walk is crouched all along.
+            bot.setControlState('sneak', true);
             const off = cell.offset(0.5, 0, 0.5).minus(bot.entity.position);
             if (Math.hypot(off.x, off.z) <= CENTRED) return true;
             await bot.look(Math.atan2(-off.x, -off.z), 0, true);

@@ -73,7 +73,7 @@ export const breaksFalls = (bot: CompanionBot): boolean => dimensionOf(bot) !== 
 /** Once per bot. */
 export function watchFalls(bot: CompanionBot): void {
     if (falls.has(bot)) return;
-    guardVoidEdges(bot);
+    guardEdges(bot);
     const state: Falling = { top: null, ready: false, poured: null, landed: 0, sent: null, floor: null };
     falls.set(bot, state);
     bot.on('physicsTick', () => {
@@ -127,41 +127,67 @@ export function watchFalls(bot: CompanionBot): void {
 
 /** Ticks of the body's own speed it is looked ahead by, for an edge: a sprint covers a block in three. */
 const EDGE_AHEAD = 3;
-/** Under a column with nothing solid this far down, it is the void. */
-const VOID_BELOW = 64;
+/** A drop deeper than this hurts (a point of health a block after three): it is not walked off by mistake. */
+const HURTING_DROP = 3;
+/** How far down the floor is looked for under an edge: past it, it is the void, or as bad. */
+const DROP_LOOKED = 64;
 const HALF_WIDTH = 0.3;
+/** What ends a fall without harm: the game counts no fall into it. */
+const BREAKS_FALL = /^(water|bubble_column|slime_block|hay_block|powder_snow|cobweb|scaffolding)$/;
 const crouched = new WeakSet<CompanionBot>();
+/** The way the path-finder is walking, as it last told it: a drop it means to take is not an edge to stop at. */
+const ways = new WeakMap<CompanionBot, readonly { x: number; y: number; z: number }[]>();
 
-/** Nothing solid under this column, down to the void: no ledge to land on. */
-function overVoid(bot: CompanionBot, x: number, y: number, z: number): boolean {
-    for (let depth = 1; depth <= VOID_BELOW; depth++) {
-        const block = bot.blockAt(new Vec3(x, y - depth, z));
+/** Whether stepping off into this column, from feet at `feet`, is a fall that hurts: deeper than three blocks, the void, or lava. */
+function hurtingDrop(bot: CompanionBot, x: number, feet: number, z: number): boolean {
+    for (let depth = 1; depth <= DROP_LOOKED; depth++) {
+        const block = bot.blockAt(new Vec3(x, feet - depth, z));
+        // An unloaded column says nothing: no edge is made up out of it.
         if (block === null) return false;
-        if (block.boundingBox === 'block') return false;
+        if (block.name === 'lava') return true;
+        if (BREAKS_FALL.test(block.name) || block.getProperties?.().waterlogged === true) return false;
+        if (block.boundingBox === 'block') return depth - 1 > HURTING_DROP;
     }
     return true;
 }
 
+/** The path-finder's way goes down this column: the drop is one it means to take (a jump off a roof the rule `perched` allows). */
+function meant(bot: CompanionBot, x: number, feet: number, z: number): boolean {
+    return (ways.get(bot) ?? []).some(node => Math.floor(node.x) === x && Math.floor(node.z) === z && Math.floor(node.y) < feet);
+}
+
 /**
- * At the edge of the void, crouched, as players walk a bridge in the End: a crouched body does not walk off an edge. A walk that turns
- * on a bridge a block wide, sprinting, carried the bot past its corner and down; three times in one afternoon. Only in the End, where
- * every edge may be the void's, and only while the body is about to be over it: a crouched walk is slow.
+ * At an edge, crouched, as a player walks a bridge: a crouched body does not walk off an edge. A walk that turned on a bridge a
+ * block wide, sprinting, carried the bot past its corner and down: into the void of the End three times in one afternoon, and
+ * a bridge over a ravine or a lava lake is no different. Whatever the world, only while the body is about to step over a drop that
+ * hurts, and never where the path-finder's own way goes down: a crouched walk is slow, and crouched the bot drops off nothing.
  */
-export function guardVoidEdges(bot: CompanionBot): void {
+export function guardEdges(bot: CompanionBot): void {
+    bot.on('path_update' as never, ((results: { path?: readonly { x: number; y: number; z: number }[] }) => ways.set(bot, results.path ?? [])) as never);
+    for (const done of ['goal_reached', 'path_reset', 'path_stop'] as const) bot.on(done as never, (() => ways.delete(bot)) as never);
     bot.on('physicsTick', () => {
         const body = bot.entity;
         if (!body) return;
         const danger =
-            dimensionOf(bot) === 'the_end' &&
             body.onGround &&
+            !body.isInWater &&
             (() => {
                 const ahead = body.position.plus(new Vec3(body.velocity.x, 0, body.velocity.z).scaled(EDGE_AHEAD));
                 const feet = Math.floor(ahead.y + 0.01);
-                return [-HALF_WIDTH, HALF_WIDTH].some(dx => [-HALF_WIDTH, HALF_WIDTH].some(dz => overVoid(bot, Math.floor(ahead.x + dx), feet, Math.floor(ahead.z + dz))));
+                const cells = new Map<string, [number, number]>();
+                for (const dx of [-HALF_WIDTH, HALF_WIDTH]) {
+                    for (const dz of [-HALF_WIDTH, HALF_WIDTH]) {
+                        const x = Math.floor(ahead.x + dx);
+                        const z = Math.floor(ahead.z + dz);
+                        cells.set(`${x},${z}`, [x, z]);
+                    }
+                }
+                return [...cells.values()].some(([x, z]) => hurtingDrop(bot, x, feet, z) && !meant(bot, x, feet, z));
             })();
-        if (danger && !crouched.has(bot)) {
+        if (danger) {
+            // Held every tick: the path-finder lets go of the key once it has put a block down at that edge.
             crouched.add(bot);
-            bot.setControlState('sneak', true);
+            if (!bot.getControlState('sneak')) bot.setControlState('sneak', true);
         } else if (!danger && crouched.has(bot)) {
             crouched.delete(bot);
             bot.setControlState('sneak', false);

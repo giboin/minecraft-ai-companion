@@ -156,8 +156,9 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   first (`hunt.ts`, `frame.ts`); a frame outside the End is a player's (the rule `displays`). A shulker's bullet is struck by the reflex that deflects
   fireballs (`deflect.ts`). Without the seed, the search goes through the gateway that faces out and spirals on from the other side.
   High over the void the bot walks as a player does (`compositions/skyway.ts`): a bridge of its own blocks walked crouched, from a column
-  to a ship's frame and back, and a stair put down step by step off the top of a gateway, where the way through leaves it. In the End, a
-  body about to be over the void crouches by reflex (`guardVoidEdges`, `fall.ts`), and a stride never cuts across a cell with no floor.
+  to a ship's frame and back, and a stair put down step by step off the top of a gateway, where the way through leaves it.
+- **No walk falls off a bridge.** In every world, a body about to step over a drop that hurts (more than three blocks, the void, lava)
+  crouches by reflex (`guardEdges`, `fall.ts`), unless the path-finder's way goes down there; a stride never cuts across a cell with no floor.
 - **A raid on the village is fought, by one fit for it.** A raid is read from its boss bar (`bricks.raidOn`); its raiders are `raider` in
   `threats.ts`. Armed, fed and in health, the bot leaves its task for them (`defending` event, said once), armor carried put on first, one
   far off walked to before the fight; what would take it down in fewer than three blows as the armor worn leaves them (`blowOf` in
