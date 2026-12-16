@@ -10,7 +10,12 @@ export type PlanResult =
     /** `stuck` is the condition nothing can bring about; `actions` is what can be done all the same. */
     | { readonly ok: false; readonly stuck: Atom; readonly actions: readonly Action[] };
 
-const MAX_DEPTH = 14;
+/**
+ * How deep a chain of needs is followed. Netherite down to the first wooden pickaxe is fifteen links since copper tools
+ * came between wood and iron: cut at fourteen, the player was told netherite needs diamonds, rather than the Nether.
+ * Not much more: the search grows fast with it (at twenty, a test that takes seconds ran for minutes).
+ */
+const MAX_DEPTH = 16;
 const MAX_REPEATS = 64;
 const MAX_ROUNDS = 16;
 
