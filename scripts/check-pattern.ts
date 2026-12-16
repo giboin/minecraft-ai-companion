@@ -1,13 +1,14 @@
 // Check pattern files without starting the game: what is wrong with each, or what it is made
 // of and the tasks it turns into with its default parameters.
 //
-//   node scripts/check-pattern.ts [file.json…] [--mc <version>]
+//   node scripts/check-pattern.ts [file.json…] [--mc <version>]   (default: the oldest version the bot plays)
 //   node scripts/check-pattern.ts --schema     prints the JSON schema of a pattern, to constrain a model that writes one
 //
 // With no file, checks the library and the default patterns. Exit code 1 when a pattern is refused.
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { createGameData } from '../src/companion/game_data.ts';
+import versions from '../src/mindcraft/game_versions.json' with { type: 'json' };
 import { checkPattern } from '../src/companion/patterns/check.ts';
 import { BLANK_WORLD } from '../src/companion/patterns/blank_world.ts';
 import { bind, expand, type PlainRequest } from '../src/companion/patterns/expand.ts';
@@ -24,7 +25,7 @@ if (args.includes('--schema')) {
     process.exit(0);
 }
 const versionAt = args.indexOf('--mc');
-const version = versionAt === -1 ? '1.21.1' : (args.splice(versionAt, 2)[1] ?? '1.21.1');
+const version = versionAt === -1 ? versions.oldest : (args.splice(versionAt, 2)[1] ?? versions.oldest);
 const data = createGameData(version);
 const library = loadLibrary([DEFAULT_LIBRARY, DEFAULT_PATTERNS], data);
 

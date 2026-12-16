@@ -4,6 +4,7 @@ import { levelOf, pointsAt } from './engine/model.ts';
 import { cropKind } from './crops.ts';
 import { inBiome } from './scarce.ts';
 import { createGameData } from './game_data.ts';
+import versions from '../mindcraft/game_versions.json' with { type: 'json' };
 import type { PlannedCell } from './shapes.ts';
 import type { Facing } from './room.ts';
 import { itemsOf, mayTake, withOpened, withPlaced } from './chests.ts';
@@ -11,7 +12,8 @@ import type { ContainerHooks } from './compositions/guard_store.ts';
 import type { AccessRule, BlockName, ContainerRecord, EnchantChoice, EyeSight, ContainerSeen, Containers, ItemName, Position, SkillOutcome, Skills, Stump, WorldView } from './types.ts';
 import { BREWING_FUEL, BREWING_STAND, BREWS } from './potions.ts';
 
-export const data = createGameData('1.21.1');
+// The oldest version of the game the bot plays (game_versions.json): what it is tested on.
+export const data = createGameData(versions.oldest);
 const ok: SkillOutcome = { interrupted: false, log: '' };
 
 /** What the bot knows of its containers, kept in memory only: the same rules as the real ones (chests.ts). */

@@ -147,7 +147,7 @@ test('what takes long to fish for is told to the player, and only sent once they
     const ask = (item: string) => validateTurn({ queue: 'replace', tasks: [{ type: 'obtain', item, count: 1 }], stance: 'keep', remember: [], reply: '' }, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches });
     const first = ask('nautilus_shell');
     assert.equal(first.ok, false);
-    assert.match(first.ok ? '' : first.errors.join(' '), /about 50 minutes of fishing.*ask whether to go ahead/);
+    assert.match(first.ok ? '' : first.errors.join(' '), /about 50 minutes in all of fishing.*ask whether to go ahead/);
     assert.deepEqual([...told], ['long:nautilus_shell']);
     answered.add('long:nautilus_shell');
     assert.equal(ask('nautilus_shell').ok, true);
