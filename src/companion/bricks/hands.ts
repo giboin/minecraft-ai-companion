@@ -411,18 +411,43 @@ export function installHands(bot: BrickBot): void {
             let stalled = false;
             let mark = bot.entity.position.clone();
             let markedAt = Date.now();
+            // Pacing is the other way of going nowhere: up a vine and down again against a trunk, for minutes, never any
+            // closer to the goal (seen in play: nine minutes under a giant jungle tree). Moving, but within a few blocks
+            // and no nearer: given up too.
+            const goalAt = target ? (() => {
+                const [x = 0, y = 0, z = 0] = target.split(',').map(Number);
+                return bot.entity.position.clone().set(x + 0.5, y + 0.5, z + 0.5);
+            })() : null;
+            let area = bot.entity.position.clone();
+            let nearest = goalAt ? bot.entity.position.distanceTo(goalAt) : Infinity;
+            let pacingSince = Date.now();
             // Digging the way through is work done standing still: each block that comes away counts.
             // (The block being dug is no sign: it stays named when a dig is left hanging.)
             const dugOne = () => {
                 markedAt = Date.now();
+                pacingSince = Date.now();
             };
             bot.on('diggingCompleted', dugOne);
-            // Away from a fixed cell is no such thing: marking time there is a walk that goes nowhere.
-            const inner = (goal as { goal?: { constructor?: { name?: string } } } | undefined)?.goal?.constructor?.name ?? '';
-            const watch = /Follow/.test(kind) || (/Invert/.test(kind) && /Follow/.test(inner))
+            // Away from a fixed cell is no such thing: marking time there is a walk that goes nowhere. Nor is following
+            // something lying on the ground: an item that fell where nobody stands was followed for minutes, standing still.
+            type Followed = { entity?: { name?: string } };
+            const innerGoal = (goal as { goal?: { constructor?: { name?: string } } & Followed } | undefined)?.goal;
+            const inner = innerGoal?.constructor?.name ?? '';
+            const followed = (goal as Followed | undefined)?.entity ?? innerGoal?.entity;
+            const lying = followed?.name === 'item' || followed?.name === 'experience_orb';
+            const watch = !lying && (/Follow/.test(kind) || (/Invert/.test(kind) && /Follow/.test(inner)))
                 ? null
                 : setInterval(() => {
                       const at = bot.entity.position;
+                      const nearer = goalAt !== null && at.distanceTo(goalAt) < nearest - 1;
+                      if (nearer) nearest = at.distanceTo(goalAt!);
+                      if (nearer || at.distanceTo(area) >= PACING_RADIUS) {
+                          area = at.clone();
+                          pacingSince = Date.now();
+                      } else if (Date.now() - pacingSince > PACING_MS && !stalled) {
+                          stalled = true;
+                          finder.stop();
+                      }
                       if (at.distanceTo(mark) >= STILL_RADIUS) {
                           mark = at.clone();
                           markedAt = Date.now();
@@ -438,7 +463,10 @@ export function installHands(bot: BrickBot): void {
             } catch (err) {
                 // Where it stood still, and in what: what the journal needs to tell the ground that held it.
                 const here = bot.entity.position.floored();
-                const error = stalled
+                const pacing = stalled && Date.now() - markedAt <= STILL_MS;
+                const error = pacing
+                    ? `went back and forth for ${PACING_MS / 1000} s at ${here.x},${here.y},${here.z}, no nearer, in ${bot.blockAt(here)?.name ?? '?'}, on ${bot.blockAt(here.offset(0, -1, 0))?.name ?? '?'}`
+                    : stalled
                     ? `stood still for ${STILL_MS / 1000} s at ${here.x},${here.y},${here.z} in ${bot.blockAt(here)?.name ?? '?'}, on ${bot.blockAt(here.offset(0, -1, 0))?.name ?? '?'}`
                     : err instanceof Error ? err.message : String(err);
                 trace(bot, { type: 'path', goal: described, ok: false, took: Date.now() - start, error });
@@ -457,6 +485,9 @@ export function installHands(bot: BrickBot): void {
 /** Less than this far in that long is standing still (Mindcraft's unstuck reflex waits 20 s within 2 blocks). */
 const STILL_RADIUS = 2;
 const STILL_MS = 12_000;
+/** Moving, but never this far from where it was and never nearer the goal, this long: pacing. */
+const PACING_RADIUS = 6;
+const PACING_MS = 30_000;
 const FORCE_STOP_MS = 2000;
 
 /** Plants that hold a body like a ladder: in a canopy, the bot believes it climbs while the game keeps it where it was. */
