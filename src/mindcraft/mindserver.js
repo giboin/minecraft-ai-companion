@@ -1,3 +1,4 @@
+import { modelImage } from './item_image.ts';
 import { Server } from 'socket.io';
 import express from 'express';
 import http from 'http';
@@ -137,6 +138,8 @@ export function createMindServer(host_public = false, port = 8080) {
                     const base = assets.directory;
                     guessPaths.push(path.join(base, 'items', `${itemName}.png`));
                     guessPaths.push(path.join(base, 'blocks', `${itemName}.png`));
+                    const modelled = modelImage(assets, itemName);
+                    if (modelled) guessPaths.push(modelled);
                     for (const p of guessPaths) {
                         try {
                             const fsMod = await import('fs');
