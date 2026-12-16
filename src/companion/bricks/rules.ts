@@ -361,12 +361,16 @@ export const wayBack: Rule = {
     before(bot, act) {
         const block = dig(act);
         if (!block || freeToCut(bot)) return null;
-        const why = cutsWayBackAt(bot, block);
+        // A step of the path-finder's breaks its blocks one after the other: what is left of the step counts as gone, as it
+        // did when the step was planned. Judged alone, the head cell of a step up was refused, the step planned again, and
+        // refused again, a few times a second.
+        const why = cutsWayBack(cellsOf(bot), block.position, restOfStep(bot, block.position));
         return why ? `that ${block.name} is not dug: ${why}` : null;
     },
     movements(bot, movements) {
         if (keptWayBack.has(movements) || typeof movements.getNeighbors !== 'function') return;
         keptWayBack.add(movements);
+        followPath(bot);
         const view = cellsOf(bot);
         let memory = { at: 0, cuts: new Map<string, boolean>() };
         const getNeighbors = movements.getNeighbors.bind(movements);
@@ -388,6 +392,25 @@ export const wayBack: Rule = {
         };
     },
 };
+
+type PathNode = { readonly x: number; readonly y: number; readonly z: number; readonly toBreak: readonly Vec3[] };
+/** The path the path-finder walks, by bot: its first node is the step under way, with what it has still to break. */
+const paths = new WeakMap<BrickBot, readonly PathNode[]>();
+
+function followPath(bot: BrickBot): void {
+    const events = bot as unknown as { on?: (event: 'path_update', listener: (results: { path?: readonly PathNode[] }) => void) => void };
+    if (paths.has(bot) || typeof events.on !== 'function') return;
+    paths.set(bot, []);
+    events.on('path_update', results => paths.set(bot, results.path ?? []));
+}
+
+/** The other blocks the step under way breaks, when this block is one of that step's: its cell or the one over it. */
+function restOfStep(bot: BrickBot, at: Vec3): readonly Vec3[] {
+    const step = paths.get(bot)?.[0];
+    if (!step || step.toBreak.length === 0) return [];
+    const ofStep = Math.abs(step.x - at.x) <= 1 && Math.abs(step.z - at.z) <= 1 && at.y - step.y >= -1 && at.y - step.y <= 2;
+    return ofStep ? step.toBreak.filter(other => !other.equals(at)) : [];
+}
 
 /** What people keep things in, sleep in and walk through: not broken unless the bot put it there itself. */
 const BELONGINGS = /^(chest|trapped_chest|barrel|ender_chest|furnace|blast_furnace|smoker|crafting_table|hopper|dispenser|dropper|brewing_stand|anvil|enchanting_table|lectern|jukebox)$|_bed$|_door$|shulker_box$/;
