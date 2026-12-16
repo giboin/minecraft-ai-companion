@@ -5,7 +5,8 @@
 import { landmarkKindOf, XP_FARM, xpFarms } from '../places.ts';
 import { coversOf, type Facing, fillColumns, openGroundProblem, roomCells, roomFrame, underGround } from '../room.ts';
 import { DARK } from '../bricks/light.ts';
-import { unlike } from '../bricks/orientation.ts';
+import { orientationOf, unlike } from '../bricks/orientation.ts';
+import { FALLS } from '../bricks/rules.ts';
 import { BUILD_LIMITS, darkFloors, type Frame, orderCells, type PlannedCell, shapeCells, spaceCells, torchCells, toWorld } from '../shapes.ts';
 import { PEN_REACH } from '../livestock.ts';
 import { CROPS, cropKind } from '../crops.ts';
@@ -1749,6 +1750,7 @@ export class Engine {
         // Ground that is fine as it is stays as it is: grass or sand under sugar cane.
         let verdict = await this.pursue(all(cells.map(planned => cell(planned, planned.accept ?? accepted(planned), planned.state && { ...(planned.facing ? { facing: planned.facing } : {}), ...planned.state }))), run, { work, subject: 'build' });
         if (verdict === 'done') verdict = await this.setStraight(cells, run);
+        if (verdict === 'done') verdict = await this.takeDown(cells, run);
         if (verdict === 'done' && work === 'lighting') verdict = await this.checkLit(run);
         if (verdict !== 'done') return verdict;
         const { places, world } = this.deps;
@@ -1789,6 +1791,31 @@ export class Engine {
         }
         const left = wrong();
         return left.length === 0 ? 'done' : blocked('refused', `${left.length} block(s) do not stand as they should, the first ${left[0]!.block} at ${left[0]!.x} ${left[0]!.y} ${left[0]!.z}`);
+    }
+
+    /**
+     * What was put down only to rest a block on is taken down once the build stands, the highest first, as a player breaks
+     * the dirt they climbed or leant on. A prop next to a block that would drop without it (a torch, sand, a door, a ladder)
+     * stays: the build matters more than the tidying.
+     */
+    private async takeDown(cells: readonly PlannedCell[], run: Run): Promise<Verdict> {
+        const head = this.queue[0];
+        const props = head?.type === 'build' ? (head.scaffold ?? []) : [];
+        if (props.length === 0) return 'done';
+        const { world, skills } = this.deps;
+        const built = new Map(cells.map(planned => [key(planned), planned.block]));
+        const loose = (block: string) =>
+            this.know.passable.has(block) || FALLS.test(block) || this.know.growsOn[block] !== undefined || this.know.hangsOn[block] !== undefined ||
+            this.know.hangsUnder[block] !== undefined || ['side', 'attached'].includes(orientationOf(block) ?? '') || /_door$|_pressure_plate$|carpet$|rail$/.test(block);
+        const down = props
+            .filter(at => !built.has(key(at)) && world.blockAt(at) !== AIR && !neighbours(at).some(side => {
+                const block = built.get(key(side));
+                return block !== undefined && block !== AIR && loose(block);
+            }))
+            .sort((a, b) => b.y - a.y);
+        if (down.length > 0 && !run.cancelled) await skills.build(down.map(at => ({ ...at, block: AIR })));
+        this.settle<typeof head & { type: 'build' }>('build', { scaffold: undefined });
+        return run.cancelled ? 'cancelled' : 'done';
     }
 
     /**
@@ -2256,9 +2283,11 @@ export class Engine {
             case 'place':
             case 'dig': {
                 const cells: PlannedCell[] = [];
+                const shored: { at: Pos; block: string }[] = [];
                 for (const next of planned) {
                     // Some blocks are put down with an item of another name: wheat, with seeds.
                     if (next.op === 'place') {
+                        if (next.scaffold) shored.push({ at: next.at, block: next.block });
                         const item = this.know.placedWith[next.block];
                         const shape = this.shapes.get(key(next.at));
                         // What hangs on a side is put against its hold, not against the ground under it.
@@ -2274,7 +2303,13 @@ export class Engine {
                     else if (next.op === 'dig') cells.push({ ...next.at, block: AIR });
                     else break;
                 }
-                return skills.build(cells);
+                if (shored.length === 0) return skills.build(cells);
+                return skills.build(cells).then(outcome => {
+                    const head = this.queue[0];
+                    const standing = shored.filter(prop => this.deps.world.blockAt(prop.at) === prop.block).map(prop => prop.at);
+                    if (head?.type === 'build' && standing.length > 0) this.settle<typeof head>('build', { scaffold: [...(head.scaffold ?? []), ...standing] });
+                    return outcome;
+                });
             }
             case 'put': {
                 // A different side each time: what failed once is not tried again straight away.

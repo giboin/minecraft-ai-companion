@@ -494,7 +494,7 @@ const place: Operator<Of<'place'>> = {
             const rests = (p: Pos) => neighbours(p).some(n => cellAt(s, n) !== AIR && !know.passable.has(cellAt(s, n)));
             const free = (p: Pos) => s.wanted[key(p)] === undefined;
             const spot = spots.find(p => free(p) && rests(p)) ?? spots.find(rests) ?? spots.find(free) ?? spots[0];
-            return spot ? FILLERS.map(block => ({ op: 'place' as const, block, at: spot })) : [];
+            return spot ? FILLERS.map(block => ({ op: 'place' as const, block, at: spot, scaffold: true as const })) : [];
         }
         // Lighting a spot is putting a torch down where one stands.
         if (need.kind === 'lit') return [{ op: 'place', block: 'torch', at: s.at }];

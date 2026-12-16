@@ -251,6 +251,8 @@ type Work =
            * but read off the ground when it starts (what is in the way, what is missing underneath).
            */
           readonly terrain?: Exclude<Terrain, 'none'>;
+          /** The blocks put down only to rest others on, written as soon as they stand: taken down once the build does, after a restart too. */
+          readonly scaffold?: readonly Position[];
       }
     /**
      * The imperative way out of a pattern: gestures played in order, wrapped in the condition

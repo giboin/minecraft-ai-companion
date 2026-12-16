@@ -401,6 +401,22 @@ test('a block of the right name standing in the wrong state is broken and put ba
     assert.equal(straight.game.inv.oak_stairs, 1);
 });
 
+test('stairs upside down with nothing beside them lean on a block put down for it, taken down once they stand', async () => {
+    const { game, executor, reports } = setup();
+    game.inv = { oak_stairs: 1, dirt: 2, wooden_pickaxe: 1 };
+    // Open ground: rock up to 63, air from 64.
+    game.groundLevel = 64;
+    const at = { x: 3, y: 64, z: 0 };
+    const want = { facing: 'north', half: 'top' };
+    await executor.submit('replace', [{ type: 'build', shape: { kind: 'single' }, block: 'oak_stairs', where: { kind: 'here' }, direction: null, cells: [{ ...at, block: 'oak_stairs', state: want }] } as Task]);
+    await executor.settled();
+    assert.deepEqual(reports().map(report => report.outcome), ['done'], JSON.stringify(reports()));
+    assert.equal(game.blockAt(at), 'oak_stairs');
+    assert.deepEqual(game.stateAt(at), want);
+    const sides = [{ x: 2, y: 64, z: 0 }, { x: 4, y: 64, z: 0 }, { x: 3, y: 64, z: 1 }, { x: 3, y: 64, z: -1 }, { x: 3, y: 65, z: 0 }];
+    assert.deepEqual(sides.map(side => game.blockAt(side)).filter(block => block !== 'air'), []);
+});
+
 test('building a wall fetches the missing blocks, then places them all', async () => {
     const { game, executor, reports, events } = setup();
     game.inv = { wooden_pickaxe: 1, stick: 2, crafting_table: 1, cobblestone: 4 };

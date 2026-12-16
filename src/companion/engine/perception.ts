@@ -249,6 +249,8 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
         // What a block to place could rest against.
         if (!atom.blocks.includes(AIR)) {
             for (const p of neighbours(atom.at)) if (cells[key(p)] === undefined) look(p);
+            // A state that asks for a side (stairs upside down) may need a block shored up there: what that one would rest on.
+            if (atom.state) for (const p of neighbours(atom.at)) for (const q of neighbours(p)) if (cells[key(q)] === undefined) look(q);
             // Over a drop: how far down the ground is, in case the block has to be shored up from it.
             for (let depth = 1; depth <= SHORING_DEPTH && cells[key({ ...atom.at, y: atom.at.y - depth })] === AIR; depth++) {
                 const below = { ...atom.at, y: atom.at.y - depth - 1 };

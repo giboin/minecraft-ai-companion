@@ -75,7 +75,8 @@ stand and the nearest set aside when no path reaches it (`MineProcess`: `mine.ts
   a build are right the engine reads the states and breaks and puts back what stands wrong (`setStraight`). A `block`
   atom carries the state too, and `support` then only counts the neighbours behind the faces `placements` allows: stairs
   upside down wait for a block beside or over them, and with none coming are shored up there, on a cell that rests
-  already. Not yet seen in game through the engine (no task carries a state before the importer). The order from here:
+  already; such a prop is written on the task and taken down once the build stands (`takeDown`), unless a block beside
+  it would drop without it. Not yet seen in game through the engine (no task carries a state before the importer). The order from here:
   the importer
   (boxes with a `state`, structures of at most 600 cells bottom up, a rename table for old files), then the hand-over
   through the MindServer. Decided with the player: a pattern is shared by every bot or kept for one, and the desktop app

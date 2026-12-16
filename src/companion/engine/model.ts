@@ -205,7 +205,8 @@ export type Action =
     | { readonly op: 'explore'; readonly what: readonly string[]; readonly key: string | null }
     /** Dig for ore that is found around `level`. */
     | { readonly op: 'prospect'; readonly what: readonly string[]; readonly level: number }
-    | { readonly op: 'place'; readonly block: string; readonly at: Pos }
+    /** `scaffold`: put down only to rest another block on, and taken down once the build stands. */
+    | { readonly op: 'place'; readonly block: string; readonly at: Pos; readonly scaffold?: true }
     | { readonly op: 'dig'; readonly at: Pos }
     /** Put a crafting table or a furnace down next to the bot; where exactly is settled on the spot. */
     | { readonly op: 'put'; readonly block: string }
