@@ -8,7 +8,7 @@ import { menaceOf } from '../threats.ts';
 import { BOTTLES_PER_BREW, BREWING_FUEL, BREWING_STAND } from '../potions.ts';
 import { own } from '../types.ts';
 import { placements, STEPS } from '../bricks/orientation.ts';
-import { ENCHANTING, MOUNTS, MOUTHFULS_PER_PET, PETS, END_ARRIVAL, END_PORTAL, END_VOID, acrossVoid, FISHING_ROD, indexOf, shelvesFor, soldBearing, sturdyTools, topOffer } from './knowledge.ts';
+import { ENCHANTING, MOUNTS, MOUTHFULS_PER_PET, PETS, END_ARRIVAL, END_PORTAL, END_VOID, acrossVoid, FLIGHT, FISHING_ROD, rocketsFor, winged, indexOf, shelvesFor, soldBearing, sturdyTools, topOffer } from './knowledge.ts';
 import {
     type Action,
     AIR,
@@ -624,8 +624,12 @@ const move: Operator<Of<'move'>> = {
         return [];
     },
     // In the End, a walk from the main island to the outer ones, or back, crosses the void through a gateway: a pearl is thrown in.
-    needs: (action, s) =>
-        s.dimension === END_PORTAL.to && action.to !== 'self' && 'pos' in action.to && acrossVoid(s.at, action.to.pos) ? { requires: [], consumes: { [END_VOID.pearl]: 1 } } : NOTHING,
+    // With wings and the rockets for it, the void is flown over instead (compositions/glide.ts), and the rockets burn.
+    needs: (action, s) => {
+        if (s.dimension !== END_PORTAL.to || action.to === 'self' || !('pos' in action.to) || !acrossVoid(s.at, action.to.pos)) return NOTHING;
+        const away = dist(s.at, action.to.pos);
+        return winged(s.inventory, away, 'over_void') ? { requires: [], consumes: { [FLIGHT.fuel]: rocketsFor(away, 'over_void') } } : { requires: [], consumes: { [END_VOID.pearl]: 1 } };
+    },
     cost: () => 0.5,
     apply(action, s) {
         if (action.to === 'self') return;
@@ -637,7 +641,10 @@ const move: Operator<Of<'move'>> = {
         const goal = action.to.pos;
         const d = dist(s.at, goal);
         if (d <= action.within) return;
-        if (s.dimension === END_PORTAL.to && acrossVoid(s.at, goal)) add(s, END_VOID.pearl, -1);
+        if (s.dimension === END_PORTAL.to && acrossVoid(s.at, goal)) {
+            if (winged(s.inventory, d, 'over_void')) add(s, FLIGHT.fuel, -rocketsFor(d, 'over_void'));
+            else add(s, END_VOID.pearl, -1);
+        }
         // Stop one block short of the limit, so that rounding to a cell stays within it.
         const stop = Math.max(0, action.within - 1);
         s.at = round({

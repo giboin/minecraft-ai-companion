@@ -563,6 +563,21 @@ test('the walk back from the outer islands to the exit portal throws a pearl int
     assert.ok(!dryRun({ kind: 'near', to: { pos: { x: 0, y: 64, z: 0 } }, within: 2 }, game, data, false).result.ok, 'no pearl, no way across');
 });
 
+test('with wings and the rockets for it, the void is flown over: no pearl, the rockets burn; too few rockets, a pearl again', () => {
+    const game = new FakeGame();
+    game.dimension = 'the_end';
+    game.here = { x: 1200, y: 64, z: 0 };
+    game.mobs = new Set();
+    game.wearing = { elytra: 1 };
+    game.inv = { firework_rocket: 64 };
+    const goal = { kind: 'near', to: { pos: { x: 0, y: 64, z: 0 } }, within: 2 } as const;
+    const plan = dryRun(goal, game, data, false).result;
+    assert.ok(plan.ok, JSON.stringify(plan));
+    assert.deepEqual(plan.actions.map(action => action.op), ['move']);
+    game.inv = { firework_rocket: 8 };
+    assert.ok(!dryRun(goal, game, data, false).result.ok, 'eight rockets do not cross twelve hundred blocks of void, and there is no pearl');
+});
+
 test('an elytra out of reach from the overworld says where it lies', () => {
     const game = new FakeGame();
     const plan = dryRun({ kind: 'has', items: ['elytra'], count: 1 }, game, data, true).result;

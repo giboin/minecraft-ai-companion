@@ -164,6 +164,9 @@ export const FLIGHT = { wings: 'elytra', fuel: 'firework_rocket', perRocket: 64,
 /** Rockets wanted for a flight of `distance` blocks, as `FLIGHT` counts them: over the End's void, or under the nether's roof. */
 export const rocketsFor = (distance: number, where: 'open' | 'over_void' | 'under_roof' = 'open'): number =>
     Math.ceil((distance / FLIGHT.perRocket) * (where === 'over_void' ? FLIGHT.overVoid : where === 'under_roof' ? FLIGHT.underRoof : 1)) + FLIGHT.spare;
+/** Whether what is carried (worn included) flies a way of `distance` blocks: the wings, and the rockets `rocketsFor` counts. */
+export const winged = (inventory: Readonly<Record<string, number>>, distance: number, where: 'open' | 'over_void' | 'under_roof' = 'open'): boolean =>
+    (inventory[FLIGHT.wings] ?? 0) > 0 && (inventory[FLIGHT.fuel] ?? 0) >= rocketsFor(distance, where);
 
 /**
  * What bone meal brings up on grass, by biome: the first feature of the biome that the game lets bone meal spawn

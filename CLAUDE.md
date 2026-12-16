@@ -150,7 +150,7 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   but the one that crosses it (the rule `portals`).
 - **Beyond the dragon, the outer End.** The main island and the outer islands are a void apart (`END_VOID`, `acrossVoid` in `knowledge.ts`):
   a walk across it throws a pearl into a gateway (`compositions/gateway.ts`, before any long walk), so the `move` that crosses it uses up a
-  pearl, and a search for what lives out there (`beyondVoid` of a habitat in `scarce.ts`) carries two and blocks to bridge with (end stone
+  pearl (with an elytra and the rockets `winged` counts in `knowledge.ts`, the void is flown over and the rockets burn instead), and a search for what lives out there (`beyondVoid` of a habitat in `scarce.ts`) carries two and blocks to bridge with (end stone
   among them, `EXTRA_SCAFFOLD` of the walk). The elytra is `framed_elytra` in `scarce.ts`: `bricks.kindsOf` names an item frame by what it
   holds, the frame is hunted like a creature (struck, its drop picked up), seen from far off and climbed to with the blocks dug for it
   first (`hunt.ts`, `frame.ts`); a frame outside the End is a player's (the rule `displays`). A shulker's bullet is struck by the reflex that deflects
