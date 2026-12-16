@@ -3,19 +3,10 @@
 What is left to do, from play sessions.
 
 ## Known faults
-- `giant_tree` (four saplings in a square: jungle, spruce, dark oak): the pale oak is not among
-  its choices, older versions of the game not knowing it.
-- Felling a big jungle tree by hand: seen in a play session, four logs took ten minutes, one walk
-  to a log up the trunk lasting more than six (`long_walk`, then `no_progress`). Walks of five
-  seconds to each log up there were already in older sessions.
-- A gallery over a hollow: the floor is put down, dug out and put down again one block lower
-  before the bot steps on. It gets across, with a wasted gesture.
-- Light under slabs, stairs, tilled earth and paths: they count as rock, the game data calling them
-  clear while they stop light by their full faces only. Beside one of them the bot may find a cell
-  a little darker than it is.
-- A block nobody finds lying around (a skeleton skull, a shulker box) is looked for on foot: the
-  game data only says that breaking one gives it, so the plan is to explore until one is in sight.
-  `scarce.ts` covers what the Nether and the End alone hold, not what is only ever crafted or dropped.
+- A giant tree (a jungle or spruce two by two, past 64 logs) is not felled whole: its two bottom layers are cut and the
+  rest of the trunk is left hanging in the air, which later requests for wood go up to on foot.
+- Drops of creatures that only live in a structure (a shulker's shell, an evoker's totem, a trident from a drowned) are
+  refused: those creatures are not among the huntable ones, so a shulker box cannot be had.
 - Taking logs from the houses of a village: seen in a play session, nothing forbids it. A rule of
   caution, or expected?
 
