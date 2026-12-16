@@ -366,6 +366,18 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
                 felling = null;
                 continue;
             }
+            // The log under the feet (the bot came up the trunk, or onto a stump): never dug from under oneself, and asked for
+            // again and again, twenty times a second, the felling stood there for minutes. A step off it first, as for an ore.
+            const under = next && Math.floor(here.x) === next.x && Math.floor(here.z) === next.z && Math.floor(here.y - 0.01) === next.y;
+            if (under && steppedOff < MAX_STEPS_OFF) {
+                steppedOff++;
+                await walk(bot, { awayFrom: next, distance: 2 }, bricks.LIGHT_FOOTED);
+                continue;
+            }
+            if (under) {
+                skipped.add(next.toString());
+                continue;
+            }
             best = { block, score: 0 };
         }
         let considered = 0;
@@ -416,6 +428,7 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
                 const cells = logs.map(log => new Vec3Class(log.x, log.y, log.z));
                 const feet = feetOf(cells, sapling, nameAt);
                 felling = { wood: best.block.name, sapling, left: cells, logs: cells, feet };
+                steppedOff = 0;
                 // Told even when it cannot be sown back (no foot on earth): it is a tree felled all the same.
                 felled?.({ feet: feet.map(foot => ({ x: foot.x, y: foot.y, z: foot.z })), sapling: sapling.block });
                 await comeDown(bot, cells);
