@@ -18,10 +18,11 @@ function cave(blocks: Record<string, string> = {}) {
         registry,
         game: { minY: -64, height: 384 },
         blockAt: (p: Vec3) => {
-            // "furnace:lit": a block with a state.
+            // "furnace:lit", "oak_slab:type=top,waterlogged": a block with a state.
             const [name = 'air', state] = (map.get(`${p.x},${p.y},${p.z}`) ?? (p.y >= 70 ? 'air' : 'stone')).split(':');
+            const properties = Object.fromEntries((state ? state.split(',') : []).map(part => (part.includes('=') ? part.split('=') : [part.replace('!', ''), !part.startsWith('!')])));
             // The light the chunk came with says daylight everywhere: nothing may read it.
-            return { name, boundingBox: registry.blocksByName[name]?.boundingBox, light: 15, skyLight: 15, getProperties: () => (state ? { [state.replace('!', '')]: !state.startsWith('!') } : {}) };
+            return { name, boundingBox: registry.blocksByName[name]?.boundingBox, light: 15, skyLight: 15, getProperties: () => properties };
         },
     } as unknown as BrickBot;
     const set = (key: string, name: string) => {
@@ -84,7 +85,28 @@ test('what is over a cell takes what the game says it takes: nothing for glass, 
     assert.equal(under('glass'), 15);
     // The leaf itself is at 14, the air under it at 13.
     assert.equal(under('oak_leaves'), 13);
-    assert.equal(under('oak_slab'), 0);
+    assert.equal(under('oak_slab:type=bottom'), 0);
+    assert.equal(under('oak_slab:type=top'), 0);
+    assert.equal(under('farmland'), 0);
+});
+
+test('a slab, a stair or tilled earth stops light by its whole faces only: it goes round them through the rest', () => {
+    // A torch at one end of the tunnel, a block across it at x 3 on both rows.
+    const across = (low: string, high = 'stone') => cave({ '0,64,0': 'torch', '3,64,0': low, '3,65,0': high }).level(4);
+    assert.equal(across('stone'), 0);
+    // Through the slab's open side, a level lost there as through air.
+    assert.equal(across('oak_slab:type=bottom'), 10);
+    assert.equal(across('farmland'), 10);
+    assert.equal(across('stone_stairs:facing=north,half=bottom,shape=straight'), 10);
+    // A stair's back faces the torch, or the other way: a whole face across the way.
+    assert.equal(across('stone_stairs:facing=west,half=bottom,shape=straight'), 0);
+    assert.equal(across('stone_stairs:facing=east,half=bottom,shape=straight'), 0);
+    // An outer corner has no whole side.
+    assert.equal(across('stone_stairs:facing=east,half=bottom,shape=outer_left'), 10);
+    assert.equal(across('oak_slab:type=double'), 0);
+    // Light from under a slab goes up through neither its base nor its top.
+    const over = (slab: string) => cave({ '0,64,0': 'torch', '0,65,0': slab, '0,66,0': 'air', '1,65,0': 'stone', '1,64,0': 'stone' }).level(0, 66);
+    assert.deepEqual([over('oak_slab:type=top'), over('oak_slab:type=bottom'), over('glass')], [0, 0, 12]);
 });
 
 test('where the world is not loaded there is no light to tell', () => {

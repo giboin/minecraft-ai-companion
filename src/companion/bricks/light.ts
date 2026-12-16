@@ -53,33 +53,54 @@ const WHEN_LIT: Readonly<Record<string, number>> = {
 const CANDLE = 3;
 const BERRIES = 14;
 const GLOW_LICHEN = 7;
-/**
- * Blocks the game data calls clear, and that stop light by their full faces (a slab by its base,
- * tilled earth by all but its top). Taken as rock: it errs towards the dark, where a cave under a
- * field would otherwise pass for daylight.
- */
-const SHAPED = /(_slab|_stairs)$|^(farmland|dirt_path)$/;
-
-/** What a block does to light: how much it gives, how much it takes from what goes through. */
+/** What a block does to light: how much it gives, how much it takes from what goes through, which of its faces are whole. */
 interface Optics {
     readonly emit: number;
     readonly filter: number;
+    /** A bit for each of `SIDES` whose face is whole: light goes through such a block, but not through those faces. */
+    readonly faces: number;
 }
-const ROCK: Optics = { emit: 0, filter: FULL };
+const ROCK: Optics = { emit: 0, filter: FULL, faces: 0 };
+
+const EAST = 1, WEST = 2, UP = 4, DOWN = 8, SOUTH = 16, NORTH = 32;
+const FACING: Readonly<Record<string, number>> = { east: EAST, west: WEST, south: SOUTH, north: NORTH };
+/** The side a quarter turn left of each, looking towards it from above: what an inner stair's corner adds. */
+const LEFT: Readonly<Record<string, string>> = { north: 'west', west: 'south', south: 'east', east: 'north' };
+const RIGHT: Readonly<Record<string, string>> = { north: 'east', east: 'south', south: 'west', west: 'north' };
+
+/**
+ * Blocks the game data calls clear, and that stop light by their whole faces only, as the game
+ * does with their shape: a slab by its base or its top, a stair by those and its back, tilled
+ * earth, a path and a layer of snow by their base. Light goes round them through the rest.
+ */
+function facesOf(name: string, state: Record<string, unknown>): number {
+    if (name.endsWith('_slab')) return state.type === 'double' ? -1 : state.type === 'top' ? UP : DOWN;
+    if (name.endsWith('_stairs')) {
+        const facing = String(state.facing ?? 'north');
+        let faces = (state.half === 'top' ? UP : DOWN) | (String(state.shape ?? 'straight').startsWith('outer') ? 0 : (FACING[facing] ?? 0));
+        if (state.shape === 'inner_left') faces |= FACING[LEFT[facing] ?? ''] ?? 0;
+        if (state.shape === 'inner_right') faces |= FACING[RIGHT[facing] ?? ''] ?? 0;
+        return faces;
+    }
+    if (name === 'farmland' || name === 'dirt_path') return DOWN;
+    if (name === 'snow') return Number(state.layers ?? 1) >= 8 ? -1 : DOWN;
+    return 0;
+}
 
 type Seen = { name: string; stateId?: number; boundingBox?: string; getProperties?: () => Record<string, unknown> };
 
 function opticsOf(bot: BrickBot, block: Seen): Optics {
     const data = bot.registry.blocksByName[block.name] as { emitLight?: number; filterLight?: number } | undefined;
-    // A block the data does not know lets light through when one can walk through it.
-    const filter = SHAPED.test(block.name) ? FULL : (data?.filterLight ?? (block.boundingBox === 'empty' ? 0 : FULL));
     const state = block.getProperties?.() ?? {};
+    const faces = facesOf(block.name, state);
+    // A block the data does not know lets light through when one can walk through it. One whole on every face is rock.
+    const filter = faces === -1 ? FULL : (data?.filterLight ?? (block.boundingBox === 'empty' ? 0 : FULL));
     let emit = data?.emitLight ?? 0;
     if (state.lit === false) emit = 0;
     else if (state.lit === true && emit === 0) emit = block.name.endsWith('candle') ? CANDLE * Number(state.candles ?? 1) : (WHEN_LIT[block.name] ?? (block.name.endsWith('candle_cake') ? CANDLE : 0));
     else if (state.berries === true) emit = BERRIES;
     else if (block.name === 'glow_lichen') emit = GLOW_LICHEN;
-    return { emit, filter };
+    return { emit, filter, faces: faces === -1 ? 0 : faces };
 }
 
 /** What each state of a block does to light, by game data: it never changes. */
@@ -138,7 +159,8 @@ function underSky(bot: BrickBot, memory: Memory, x: number, y: number, z: number
     const game = bot.game as { minY?: number; height?: number } | undefined;
     const top = Math.min(y + SKY_SCAN, (game?.minY ?? -64) + (game?.height ?? 384) - 1);
     for (let up = y + 1; up <= top; up++) {
-        if ((opticsAt(bot, memory, x, up, z) ?? ROCK).filter === 0) continue;
+        const optics = opticsAt(bot, memory, x, up, z) ?? ROCK;
+        if (optics.filter === 0 && !(optics.faces & (UP | DOWN))) continue;
         column.roofAt = Math.max(column.roofAt, up);
         return false;
     }
@@ -179,11 +201,15 @@ function search(bot: BrickBot, cell: Cell, asked: 'both' | 'most' | 'sky'): Ligh
             const optics = opticsAt(bot, memory, x, y, z) ?? ROCK;
             block = Math.max(block, optics.emit - loss);
             // The sky's light is taken from by the very block it falls on (the top leaf of a tree).
-            if (optics.filter < FULL && underSky(bot, memory, x, y, z)) sky = Math.max(sky, FULL - optics.filter - loss);
+            if (optics.filter < FULL && !(optics.faces & UP) && underSky(bot, memory, x, y, z)) sky = Math.max(sky, FULL - optics.filter - loss);
             // Light came into this cell from its neighbours, losing what this cell takes.
             const before = loss + Math.max(1, optics.filter);
             if (before >= FULL) continue;
-            for (const [dx, dy, dz] of SIDES) {
+            for (let side = 0; side < SIDES.length; side++) {
+                const [dx, dy, dz] = SIDES[side]!;
+                // Light came in through the face of this cell on that side, and out of the neighbour's face towards it.
+                if (optics.faces & (1 << side)) continue;
+                if (((opticsAt(bot, memory, x + dx, y + dy, z + dz) ?? ROCK).faces & (1 << (side ^ 1))) !== 0) continue;
                 const index = indexOf(x + dx, y + dy, z + dz);
                 if (least[index]! <= before) continue;
                 least[index] = before;
