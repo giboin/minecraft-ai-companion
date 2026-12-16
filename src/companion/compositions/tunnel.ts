@@ -232,7 +232,11 @@ export async function tunnel(bot: CompanionBot, searchFor: readonly BlockName[],
             // against the edge of the one under them, and down again on the far side.
             const sides = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]] as const;
             const holds = sides.some(([dx, dy, dz]) => bot.blockAt(new Vec3(under.x + dx, under.y + dy, under.z + dz))?.boundingBox === 'block');
-            if (!holds && target.y === from - 1) {
+            // The step's own block is already a floor over the hollow: dug, its floor would be put back one block lower
+            // (the rule of the chasm refusing the dig first, and the staircase turning to the next way, again and again).
+            // Across on it at the feet's level, as over a wide cave.
+            const solidStep = bot.blockAt(new Vec3(target.x, target.y, target.z))?.boundingBox === 'block';
+            if ((!holds || solidStep) && target.y === from - 1) {
                 rebased = true;
                 return advance({ ...target, y: from }, headroom);
             }
