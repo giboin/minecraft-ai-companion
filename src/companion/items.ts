@@ -167,9 +167,68 @@ function potionAsLabelled(name: string): string {
     return after ? `${after[3] ?? ''}potion_of_${after[1] ?? ''}${after[2]}` : plural;
 }
 
+// ---- ladders ---------------------------------------------------------------------
+// What is made in tiers, worst to best: a piece of armor by the points the game gives it (copper and gold below iron),
+// a tool by what it mines and how long it lasts. "iron_chestplate or better" is any chestplate from iron up: what
+// a player means by "at least iron", and what the planner then gets the cheapest way.
+
+const LADDERS: readonly { readonly tiers: readonly string[]; readonly kinds: readonly string[] }[] = [
+    { tiers: ['leather', 'copper', 'golden', 'chainmail', 'iron', 'diamond', 'netherite'], kinds: ['helmet', 'chestplate', 'leggings', 'boots'] },
+    { tiers: ['wooden', 'golden', 'stone', 'copper', 'iron', 'diamond', 'netherite'], kinds: ['pickaxe', 'shovel', 'axe', 'hoe', 'sword'] },
+];
+const ARMOR = LADDERS[0]!;
+
+/** "iron_chestplate or better", "at least iron chestplate": the tier written, the rest of the name. */
+const AT_LEAST = [/^(.+)_or_(?:better|above|higher)$/, /^at_least_(.+)$/];
+
+/** The items from this one up its ladder, in the game; null when it is on none. */
+function andBetter(item: string, data: GameData): ItemName[] | null {
+    for (const { tiers, kinds } of LADDERS) {
+        const tier = tiers.findIndex(candidate => kinds.some(kind => item === `${candidate}_${kind}`));
+        if (tier < 0) continue;
+        const kind = item.slice(tiers[tier]!.length + 1);
+        return tiers.slice(tier).map(better => `${better}_${kind}`).filter(better => data.hasItem(better));
+    }
+    return null;
+}
+
+/** "iron_chestplate or better" for a list that is one piece from its tier up its ladder; null for any other list. */
+export function ladderLabel(items: readonly string[], data?: GameData): string | null {
+    const [first] = items;
+    if (!first || items.length < 2) return null;
+    for (const { tiers, kinds } of LADDERS) {
+        const kind = kinds.find(candidate => first.endsWith(`_${candidate}`));
+        const tier = kind ? tiers.indexOf(first.slice(0, -kind.length - 1)) : -1;
+        if (!kind || tier < 0) continue;
+        const up = tiers.slice(tier).map(better => `${better}_${kind}`).filter(better => !data || data.hasItem(better));
+        if (items.every(item => up.includes(item))) return `${first} or better`;
+    }
+    return null;
+}
+
+/**
+ * A whole armor ("iron armor", "at least iron armor"): not an item but four, one per piece, each written as `obtain`
+ * takes it. Null when the name is not a set of armor.
+ */
+export function armorPieces(raw: string): string[] | null {
+    const name = normalize(raw);
+    const bare = AT_LEAST.map(form => form.exec(name)?.[1]).find(found => found !== undefined);
+    const set = /^(\w+?)_(?:armor|armour|set_of_armor)$/.exec(bare ?? name);
+    if (!set || !ARMOR.tiers.includes(set[1]!)) return null;
+    return ARMOR.kinds.map(kind => `${set[1]}_${kind}${bare !== undefined ? ' or better' : ''}`);
+}
+
 /** Turn a free-form name into the game item(s) it designates. */
 export function resolveItem(raw: string, data: GameData): ItemResolution {
     const name = normalize(raw);
+    // A tier and up: "iron_chestplate or better".
+    for (const form of AT_LEAST) {
+        const found = form.exec(name);
+        if (!found) continue;
+        const one = resolveItem(found[1]!, data);
+        const ladder = one.ok && one.items.length === 1 ? andBetter(one.items[0]!, data) : null;
+        if (ladder) return { ok: true, items: ladder };
+    }
     const group = GROUP_ALIASES.get(name);
     if (group) return { ok: true, items: groups(data)[group] };
     const alias = ITEM_ALIASES.get(name);

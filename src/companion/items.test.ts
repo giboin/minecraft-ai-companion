@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { data } from './fake_game.ts';
-import { resolveItem } from './items.ts';
+import { armorPieces, ladderLabel, resolveItem } from './items.ts';
 
 test('a word every object answers to is an item nobody knows', () => {
     // The tables these names are looked up in are objects, which inherit "constructor" and "__proto__".
@@ -10,4 +10,27 @@ test('a word every object answers to is an item nobody knows', () => {
         assert.deepEqual(resolveItem(word, data), { ok: false, suggestions: [] }, word);
         assert.deepEqual([data.hasItem(word), data.isBlock(word), data.isWalkThrough(word), data.stackSize(word), data.smeltInputs(word)], [false, false, false, 64, []], word);
     }
+});
+
+test('a tier and up: "iron_chestplate or better" is any chestplate from iron up, and reads back so', () => {
+    const items = (name: string) => {
+        const resolved = resolveItem(name, data);
+        return resolved.ok ? resolved.items : null;
+    };
+    const iron = items('iron_chestplate or better');
+    assert.deepEqual(iron?.slice(0, 3), ['iron_chestplate', 'diamond_chestplate', 'netherite_chestplate']);
+    assert.deepEqual(items('at least iron helmet')?.[0], 'iron_helmet');
+    assert.ok(items('stone pickaxe or better')?.includes('diamond_pickaxe'));
+    assert.equal(items('stone pickaxe or better')?.includes('wooden_pickaxe'), false);
+    // Something that comes in no tiers has no "better".
+    assert.equal(items('dirt or better'), null);
+    assert.equal(ladderLabel(iron!), 'iron_chestplate or better');
+    assert.equal(ladderLabel(['oak_log', 'birch_log']), null);
+});
+
+test('a whole armor is four pieces, each written the way "obtain" takes it', () => {
+    assert.deepEqual(armorPieces('iron armor'), ['iron_helmet', 'iron_chestplate', 'iron_leggings', 'iron_boots']);
+    assert.deepEqual(armorPieces('at least diamond armor'), ['diamond_helmet or better', 'diamond_chestplate or better', 'diamond_leggings or better', 'diamond_boots or better']);
+    assert.equal(armorPieces('leather_horse_armor'), null);
+    assert.equal(armorPieces('iron_chestplate'), null);
 });

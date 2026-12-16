@@ -1,7 +1,7 @@
 {
     "format": 1,
     "name": "prepare_nether",
-    "doc": "Get ready to go into the nether: food, blocks, a golden piece to wear for the piglins, and if they can be had a shield, a bow and fire resistance potions.",
+    "doc": "Get ready to go into the nether: food, blocks, armor of iron or better with golden boots for the piglins, and if they can be had a shield, a bow and fire resistance potions.",
     "example": "get ready for the nether",
     "params": {
         "meals": {
@@ -21,6 +21,21 @@
             "type": "obtain",
             "item": "cobblestone",
             "count": 64
+        },
+        {
+            "type": "obtain",
+            "item": "iron_helmet or better",
+            "count": 1
+        },
+        {
+            "type": "obtain",
+            "item": "iron_chestplate or better",
+            "count": 1
+        },
+        {
+            "type": "obtain",
+            "item": "iron_leggings or better",
+            "count": 1
         },
         {
             "type": "obtain",

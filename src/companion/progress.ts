@@ -1,4 +1,5 @@
 import { fieldWord } from './crops.ts';
+import { ladderLabel } from './items.ts';
 import type { DigLocation, ExecutorEvent, Stance, Task, TaskBlockReason, TaskReport } from './types.ts';
 
 /** Chat lines said without the LLM. Each can be overridden in the profile under `progress_lines`. */
@@ -90,6 +91,8 @@ function itemsLabel(items: readonly string[] | 'all'): string {
     if (items === 'all') return 'everything';
     const first = items[0] ?? 'nothing';
     if (items.length === 1) return first;
+    const ladder = ladderLabel(items);
+    if (ladder) return ladder;
     // A group (any log, any planks) reads better by its family name; a mixed one (the meals) by a few of its members.
     const family = first.replace(/^.*_/, '');
     if (items.every(item => item === family || item.endsWith(`_${family}`))) return `any ${family}`;

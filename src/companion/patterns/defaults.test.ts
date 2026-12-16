@@ -93,3 +93,8 @@ test('"meals" is anything eaten, as the engine counts a meal, where "food" is ra
     assert.ok((items('Repas') as readonly string[]).includes('bread'));
     assert.equal((items('food') as readonly string[]).includes('bread'), false);
 });
+
+test('a whole armor asked for in one "obtain" is sent back as its four pieces', () => {
+    const refusal = resolveTask({ type: 'obtain', item: 'iron armor or better', count: 1 }, { data, world: new FakeGame(), player: 'louis', knownPlaces: [], hasRoom: false });
+    assert.equal(refusal, '"iron armor or better" is not one item but four pieces: send one "obtain" for each, count 1: "iron_helmet or better", "iron_chestplate or better", "iron_leggings or better", "iron_boots or better".');
+});

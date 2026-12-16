@@ -1,4 +1,4 @@
-import { type Family, familyNamed, resolveItem } from './items.ts';
+import { armorPieces, type Family, familyNamed, resolveItem } from './items.ts';
 import { dryRun } from './engine/dry_run.ts';
 import { cropNamed, cropOfBlock, CROPS, grownAs } from './crops.ts';
 import { LIVESTOCK, type Livestock, livestockNamed, PEN_REACH, several } from './livestock.ts';
@@ -838,6 +838,9 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
     const { data, world, player } = context;
     switch (request.type) {
         case 'obtain': {
+            // A whole armor is four things to get, each its own "obtain": the planner counts one kind of thing at a time.
+            const pieces = armorPieces(request.item);
+            if (pieces) return `"${request.item}" is not one item but four pieces: send one "obtain" for each, count 1: ${pieces.map(piece => `"${piece}"`).join(', ')}.`;
             // Something to eat, whatever it is: what the engine counts as a meal (knowledge.ts), raw meat that cooks into one included.
             const resolved = MEALS.has(request.item.trim().toLowerCase()) ? { ok: true as const, items: knowledgeOf(data).meals } : resolveItem(request.item, data);
             if (!resolved.ok) return unknownItem(request.item, resolved.suggestions);
