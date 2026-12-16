@@ -54,7 +54,7 @@ export interface GameData {
      * The enchantments of the game: the kind of item each goes on, whether a table offers it (mending only comes from elsewhere),
      * and whether it is a curse (a grindstone leaves those on).
      */
-    enchantments?(): readonly { readonly name: string; readonly category: string; readonly table: boolean; readonly curse?: true }[];
+    enchantments?(): readonly { readonly name: string; readonly category: string; readonly table: boolean; readonly curse?: true; readonly max?: number }[];
     /** What repairs the item at an anvil (diamond for a diamond pickaxe), empty for one that does not wear or that nothing repairs. */
     repairWith?(item: ItemName): readonly ItemName[];
 }

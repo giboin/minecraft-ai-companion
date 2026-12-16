@@ -288,7 +288,10 @@ export interface Drop {
 
 export interface Mob {
     readonly health: number;
+    /** What one kill drops of each item: below one for what only drops by luck (a wither skeleton's skull). */
     readonly drops: Readonly<Record<string, number>>;
+    /** What each level of looting on the blade adds to the chance of a drop of luck (`RARE_DROPS`). */
+    readonly looting?: Readonly<Record<string, number>>;
 }
 
 /** What using an item on a block does (brick 4). */

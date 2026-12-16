@@ -149,6 +149,9 @@ export const SCARCE: readonly Scarce[] = [
     ...elsewhere(END_BLOCKS, 'the End', 'the_end'),
     // Flies about a fortress of the Nether and shoots fire: what brewing and eyes of ender start from.
     { kind: 'blaze', item: 'blaze_rod', mob: true, health: 20, where: 'a fortress in the Nether', world: 'the_nether', habitat: FORTRESS },
+    // Walks the halls of a fortress of the Nether, a stone sword in hand, and withers what it strikes. Its skull drops by
+    // luck alone (RARE_DROPS, knowledge.ts): it is farmed a kill at a time, in the fortress.
+    { kind: 'wither_skeleton', item: 'wither_skeleton_skull', mob: true, health: 20, where: 'a fortress in the Nether', world: 'the_nether', habitat: FORTRESS },
     // Out in the dark anywhere, never many at once; struck, it turns and teleports about. What eyes of ender are made of.
     // The warped forests of the Nether are full of them, day and night: only striders and they spawn there (AltoClef's way).
     {

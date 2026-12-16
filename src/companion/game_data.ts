@@ -35,7 +35,8 @@ const MIN_DROP_CHANCE = 0.5;
 
 // Blocks whose drop is real but that must never be broken to get it:
 // they are placed by players or are not found lying around.
-const EXCLUDED_SOURCE_BLOCKS = new Set(['campfire', 'soul_campfire', 'ender_chest', 'redstone_wire', 'tripwire', 'farmland', 'dirt_path']);
+// A wither skeleton's skull is never laid down by the world: one standing was put there by a player, and is no way to get one.
+const EXCLUDED_SOURCE_BLOCKS = new Set(['campfire', 'soul_campfire', 'ender_chest', 'redstone_wire', 'tripwire', 'farmland', 'dirt_path', 'wither_skeleton_skull', 'wither_skeleton_wall_skull']);
 const EXCLUDED_SOURCE_PREFIXES = ['potted_', 'wall_', 'infested_'];
 // A craftable block that the world lays down too, where it is found: the hay bales of a village, nine wheat each (AltoClef
 // fed itself on them). Without it, bread with no field ripe was "sow one first", a stack of hay in sight.
@@ -154,8 +155,8 @@ export function createGameData(version: string): GameData {
         smeltInputs: item => (own(data.itemsByName, item) ? own(SMELTING, item) ?? none : none),
         enchantments: () =>
             (data.enchantmentsArray ?? []).map(entry => {
-                const raw = entry as { name: string; category?: string; treasureOnly?: boolean; discoverable?: boolean; curse?: boolean };
-                return { name: raw.name, category: raw.category ?? '', table: raw.treasureOnly !== true && raw.discoverable !== false, ...(raw.curse === true ? { curse: true } : {}) };
+                const raw = entry as { name: string; category?: string; treasureOnly?: boolean; discoverable?: boolean; curse?: boolean; maxLevel?: number };
+                return { name: raw.name, category: raw.category ?? '', table: raw.treasureOnly !== true && raw.discoverable !== false, ...(raw.curse === true ? { curse: true } : {}), ...(raw.maxLevel ? { max: raw.maxLevel } : {}) };
             }),
         repairWith: item => (own(data.itemsByName, item) as { repairWith?: readonly string[] } | undefined)?.repairWith ?? none,
         enchantCategories: item => (own(data.itemsByName, item) as { enchantCategories?: readonly string[] } | undefined)?.enchantCategories ?? none,

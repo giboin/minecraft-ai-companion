@@ -2,7 +2,7 @@ import { armorPieces, type Family, familyNamed, resolveItem } from './items.ts';
 import { dryRun } from './engine/dry_run.ts';
 import { cropNamed, cropOfBlock, CROPS, grownAs } from './crops.ts';
 import { LIVESTOCK, type Livestock, livestockNamed, PEN_REACH, several } from './livestock.ts';
-import { ENCHANTING, END_PORTAL, enchantmentsFor, knowledgeOf, MOUNTS, PETS } from './engine/knowledge.ts';
+import { dropChance, ENCHANTING, END_PORTAL, enchantmentsFor, knowledgeOf, MOUNTS, PETS } from './engine/knowledge.ts';
 import { type Obstacle, obstacleTo, scarceBehind } from './engine/obstacle.ts';
 import { all, type Atom, type Condition, has } from './engine/model.ts';
 import { foundIn } from './engine/operators.ts';
@@ -17,7 +17,7 @@ import { type PlaceFound, placeKey } from './places.ts';
 import type { TaskRequest, Turn } from './schema.ts';
 import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type DigLocation, type GameData, type ItemName, type Containers, type Position, type Seed, type Stance, type Task, type Whereabouts, type WorldView } from './types.ts';
 import { describeTask } from './progress.ts';
-import { slowPart } from './engine/actions.ts';
+import { KILL_SECONDS, slowPart } from './engine/actions.ts';
 
 export interface ValidationContext {
     readonly data: GameData;
@@ -372,22 +372,22 @@ function noWayToTheEnd(stuck: Atom, context: ValidationContext): string {
 }
 
 /** What to say of a rarity that lies where the bot is not (a world it can be sent to) or cannot go at all. */
-function outOfReach(what: string, rare: Scarce, why: string): string {
+function outOfReach(what: string, rare: Scarce, why: string, note = ''): string {
     const ending = rare.beyond ? 'it cannot be done yet' : `it has to be fetched there: say so, and that I go when they ask me to travel there, after which they can ask for it again`;
-    return `There is no way to get ${what} ${rare.beyond ? 'for now' : 'from here'}: ${rare.item} only comes from ${rare.where}, and ${why}. Send no task; tell the player ${ending}.`;
+    return `There is no way to get ${what} ${rare.beyond ? 'for now' : 'from here'}: ${rare.item} only comes from ${rare.where}, and ${why}.${note} Send no task; tell the player ${ending}.`;
 }
 
 /**
  * What cannot be done right now, and what to tell the player instead of promising it: still
  * growing, just sown in this very turn, never sown, a long way off, or out of reach.
  */
-function standsInTheWay(item: ItemName, obstacle: Obstacle, context: ValidationContext, waits = false): string {
+function standsInTheWay(item: ItemName, obstacle: Obstacle, context: ValidationContext, waits = false, count = 1): string {
     if (obstacle.kind === 'scarce' || obstacle.kind === 'beyond') {
         const { rare } = obstacle;
         const what = item === rare.item ? rare.item : `${item} (it takes ${rare.item})`;
-        if (obstacle.kind === 'beyond') return outOfReach(what, rare, obstacle.why);
+        if (obstacle.kind === 'beyond') return outOfReach(what, rare, obstacle.why, lootingNote(rare.item, count, context));
         context.searches?.offered(rare.item);
-        return `Getting ${what} means a long search: ${rare.item} only comes from ${rare.where}, and none is in sight. I am not good at long searches yet: it can take a long time and find nothing. Send no task. Tell the player so and ask whether to go looking anyway; only if they then say yes, send {"type":"search","item":"${rare.item}","count":...}.`;
+        return `Getting ${what} means a long search: ${rare.item} only comes from ${rare.where}, and none is in sight. I am not good at long searches yet: it can take a long time and find nothing.${lootingNote(rare.item, count, context)} Send no task. Tell the player so and ask whether to go looking anyway; only if they then say yes, send {"type":"search","item":"${rare.item}","count":...}.`;
     }
     const { block } = obstacle.crop;
     const gives = grownAs(obstacle.crop);
@@ -495,6 +495,8 @@ function resolveEnchant(request: Extract<TaskRequest, { type: 'enchant' }>, cont
     const item = takes.find(kind => (carried[kind] ?? 0) > (world.enchanted?.()[kind] ?? 0)) ?? takes[0]!;
     const count = request.count ?? 1;
     // The enchantments asked for: ones a table gives, and gives this item.
+    const tooHigh = beyondMaxLevel(request.enchantments, data);
+    if (tooHigh) return tooHigh;
     const want = request.enchantments.map(enchantmentName).filter(name => name.length > 0);
     const fits = enchantmentsFor(item, know);
     for (const name of want) {
@@ -549,6 +551,8 @@ function resolveCombine(request: Extract<TaskRequest, { type: 'combine' }>, cont
     const other = asked === null ? (materials.find(material => (carried[material] ?? 0) > 0) ?? materials[0]) : asked === 'book' ? BOOK : (resolveItem(asked, data).ok ? asked : undefined);
     const ways = `an enchanted book (its enchantments go on ${item})${materials.length > 0 ? `, its material (${materials.slice(0, 3).join(', ')}) to repair it` : ''}, or another ${item}`;
     if (other === undefined) return asked === null ? `Nothing repairs ${item} at an anvil. What may go with it: ${ways}.` : `"${request.with}" is not an item. What may go with ${item} at an anvil: ${ways}.`;
+    const tooHigh = beyondMaxLevel(request.enchantments, data);
+    if (tooHigh) return tooHigh;
     const want = request.enchantments.map(enchantmentName).filter(name => name.length > 0);
     if (other === BOOK) {
         const kinds = data.enchantCategories?.(item) ?? [];
@@ -607,6 +611,59 @@ function resolveGrindstone(item: ItemName, context: ValidationContext): Task | s
         return unobtainable(item, result.stuck.kind === 'has' ? (result.stuck.items[0] ?? GRINDSTONE) : GRINDSTONE, context);
     }
     return { type: 'combine', item, with: GRINDSTONE };
+}
+
+const LOOTING = 'looting';
+
+/** The most looting on a blade the bot carries. */
+const lootingCarried = (context: ValidationContext): number =>
+    Math.max(0, ...(context.world.gear?.() ?? []).filter(gear => /_(sword|axe)$/.test(gear.item)).map(gear => gear.levels?.[LOOTING] ?? (gear.enchantments.includes(LOOTING) ? 1 : 0)));
+
+const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+
+/** The level written after an enchantment's name ("looting 5", "Fire Aspect II"), when there is one. */
+function levelAsked(name: string): number | undefined {
+    const written = /[\s_-](\d+|i{1,3}|iv|v|vi{1,3}|ix|x)$/i.exec(name.trim())?.[1];
+    if (written === undefined) return undefined;
+    return /^\d+$/.test(written) ? Number(written) : ROMAN.indexOf(written.toUpperCase());
+}
+
+/**
+ * A level the game never gives (looting 5: it goes up to III): nothing is promised, and the player is asked whether the best
+ * there is will do. Without it the level was cut off the name, and the bot enchanted for less than was asked, without a word.
+ */
+function beyondMaxLevel(asked: readonly string[], data: GameData): string | null {
+    for (const raw of asked) {
+        const level = levelAsked(raw);
+        const name = enchantmentName(raw);
+        const max = data.enchantments?.().find(entry => entry.name === name)?.max;
+        if (level === undefined || max === undefined || level <= max) continue;
+        return `${name} goes no higher than ${ROMAN[max] ?? max} in the game: ${name} ${ROMAN[level] ?? level} does not exist. Send no task. Tell the player so, and ask whether ${name} ${ROMAN[max] ?? max}, the best there is, will do.`;
+    }
+    return null;
+}
+
+/**
+ * What a farm by luck could be quicker with, said with the time it takes: a blade with looting makes a creature drop what
+ * it drops by luck more often. When the bot's blade has less than the most there is, the player is asked whether to try
+ * for it first (a table gives it by luck, a book at an anvil for sure), or to go with what the bot has: theirs to say.
+ */
+function lootingNote(item: ItemName, count: number, context: ValidationContext): string {
+    const { data, world } = context;
+    const know = knowledgeOf(data);
+    const mob = Object.entries(know.mobs).find(([, entry]) => entry.looting?.[item] !== undefined);
+    if (!mob) return '';
+    const [kind, entry] = mob;
+    const max = data.enchantments?.().find(enchantment => enchantment.name === LOOTING)?.max ?? 3;
+    const blades = (world.gear?.() ?? []).filter(gear => /_(sword|axe)$/.test(gear.item));
+    const has = lootingCarried(context);
+    const kills = (level: number) => Math.ceil(count / (dropChance(entry, item, level) ?? 1));
+    const minutes = (level: number) => Math.round((kills(level) * KILL_SECONDS) / 60);
+    const mine = has > 0 ? `my blade has ${LOOTING} ${ROMAN[has] ?? has}` : `my blade has no ${LOOTING}`;
+    const toKill = (level: number) => `about ${kills(level)} ${kind.replaceAll('_', ' ')}s to kill (${minutes(level)} minutes)`;
+    if (has >= max) return ` For ${count}, ${mine}, the most there is: ${toKill(has)}.`;
+    const blade = blades.map(gear => gear.item).find(name => name.endsWith('_sword')) ?? 'iron_sword';
+    return ` For ${count}, as it is (${mine}): ${toKill(has)}; with ${LOOTING} ${ROMAN[max] ?? max} on my blade, ${toKill(max)}. Ask the player whether to try to get ${LOOTING} first: at an enchanting table it comes by luck, from I to ${ROMAN[max] ?? max} ({"type":"enchant","item":"${blade}","count":1,"enchantments":["${LOOTING}"],"level":30,"spend":3}), or from an enchanted book of it at an anvil, carried or bought from a librarian ({"type":"combine","item":"${blade}","with":"enchanted_book","enchantments":["${LOOTING}"]}); or to go with what I have.`;
 }
 
 /** An enchantment as the game names it: "Fire Aspect II" is fire_aspect. */
@@ -857,17 +914,17 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             const { result } = dryRun(has(resolved.items, count), world, data, false, context.containers);
             if (!result.ok) {
                 const obstacle = obstacleTo(result.stuck, world, knowledgeOf(data));
-                if (obstacle) return standsInTheWay(first, obstacle, context);
+                if (obstacle) return standsInTheWay(first, obstacle, context, false, count);
                 const here = world.whereabouts().dimension;
                 if (result.stuck.kind === 'sees' && result.stuck.what.every(kind => !foundIn(here, kind))) return notInThisWorld(first, result.stuck.what, here, context);
                 const lacking = result.stuck.kind === 'has' ? (result.stuck.items[0] ?? first) : first;
                 return unobtainable(first, lacking, context);
             }
             // What only luck gives, slowly (a treasure fished for): the player is told how long first, and agrees.
-            const slow = slowPart(result.actions, knowledgeOf(data));
+            const slow = slowPart(result.actions, knowledgeOf(data), lootingCarried(context));
             if (slow && context.searches && !context.searches.agreed(`long:${first}`)) {
                 context.searches.offered(`long:${first}`);
-                return `The player has not agreed yet: ${count} ${first} takes a long time, about ${slow.minutes} minutes of ${slow.how} (${slow.item}), and luck may make it longer. Send no task. Tell the player how long it takes and ask whether to go ahead; send the "obtain" again only once they have answered yes.`;
+                return `The player has not agreed yet: ${count} ${first} takes a long time, about ${slow.minutes} minutes of ${slow.how} (${slow.item}), and luck may make it longer.${lootingNote(slow.item, count, context)} Send no task. Tell the player how long it takes and ask whether to go ahead; send the "obtain" again only once they have answered yes.`;
             }
             return { type: 'obtain', items: resolved.items, count, ...(typeof request.trees === 'number' ? { trees: request.trees } : {}) };
         }
@@ -1099,11 +1156,11 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
                 return `"search" is only for what is not found around here and takes a long search far away. For "${first}", use {"type":"obtain","item":"${first}",...}.`;
             }
             const why = whyBeyond(rare, world.whereabouts().dimension);
-            if (why !== undefined) return outOfReach(first, rare, why);
+            if (why !== undefined) return outOfReach(first, rare, why, lootingNote(rare.item, request.count ?? 1, context));
             // Never on the bot's own initiative: the player has to have been told, and to have answered.
             if (context.searches && !context.searches.agreed(rare.item)) {
                 context.searches.offered(rare.item);
-                return `The player has not agreed to a search yet. ${rare.item} only comes from ${rare.where}: finding it means a long search, which I am not good at yet, and it can take a long time and find nothing. Send no task. Tell the player so and ask whether to go looking anyway; send "search" only once they have answered yes.`;
+                return `The player has not agreed to a search yet. ${rare.item} only comes from ${rare.where}: finding it means a long search, which I am not good at yet, and it can take a long time and find nothing.${lootingNote(rare.item, request.count ?? 1, context)} Send no task. Tell the player so and ask whether to go looking anyway; send "search" only once they have answered yes.`;
             }
             const count = request.count ?? defaultCount(first, data);
             const { result } = dryRun(has(resolved.items, count), world, data, true, context.containers);

@@ -1,4 +1,5 @@
 import type { Block } from 'prismarine-block';
+import type { Item } from 'prismarine-item';
 import type { Entity } from 'prismarine-entity';
 import { Vec3 as Vec3Class, type Vec3 } from 'vec3';
 import pathfinder from 'mineflayer-pathfinder';
@@ -6,6 +7,7 @@ import { type Crop, cropKind, footSide, ofPlant, type Stage, stageOf } from '../
 import type { BrickBot } from '../bricks/types.ts';
 import { cutsWayBackAt, letsLiquidIn, stepBesideAt, sweepsWrongly as sweptWrongly } from '../bricks/rules.ts';
 export { torchWall } from '../bricks/blocks.ts';
+import { enchantmentsOf } from '../bricks/items.ts';
 import type { BlockName, ItemName, Position } from '../types.ts';
 
 export type CompanionBot = BrickBot;
@@ -402,6 +404,20 @@ export function bestBlade(bot: CompanionBot): ItemName | null {
     };
     const best = bot.inventory.items().map(stack => stack.name).filter(name => rank(name) >= 0).sort((a, b) => rank(b) - rank(a))[0];
     return best ?? null;
+}
+
+/** The level of looting on a stack, 0 for none. */
+export const lootingOf = (bot: CompanionBot, stack: Item | null | undefined): number =>
+    stack ? (enchantmentsOf(bot.registry, stack).find(on => on.name === 'looting')?.level ?? 0) : 0;
+
+/**
+ * The blade a creature is killed with for what it drops: the one with the most looting, as a player takes their looting
+ * sword out to farm, the best of those when several have as much. Null when no blade carried has any: the best blade then.
+ */
+export function lootingBlade(bot: CompanionBot): Item | null {
+    const blades = bot.inventory.items().filter(stack => /_(sword|axe)$/.test(stack.name) && lootingOf(bot, stack) > 0);
+    const tier = (stack: Item) => (stack.name.endsWith('_sword') ? 100 : 0) + BLADE_TIERS.indexOf(stack.name.split('_')[0]!);
+    return blades.sort((a, b) => lootingOf(bot, b) - lootingOf(bot, a) || tier(b) - tier(a))[0] ?? null;
 }
 
 /** Ticks a leap is given to come down before its blow is given up: a jump tops out after six. */

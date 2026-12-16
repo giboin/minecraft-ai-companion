@@ -1,3 +1,4 @@
+import type { Item } from 'prismarine-item';
 import type { Entity } from 'prismarine-entity';
 import type { Vec3 } from 'vec3';
 import * as skills from '../../agent/library/skills.js';
@@ -7,7 +8,7 @@ import { canShoot, inSight, shoot } from './archery.ts';
 import { dodging } from './breath.ts';
 import { reachTo, STRIKE_REACH } from './shelter.ts';
 import { handsFree, lowerShield, raiseShield } from './shield.ts';
-import { type CompanionBot, bestBlade, goals, leap, metadataOf, sweepsWrongly, wait } from './shared.ts';
+import { type CompanionBot, bestBlade, goals, leap, lootingBlade, lootingOf, metadataOf, sweepsWrongly, wait } from './shared.ts';
 
 // The fight the engine asks for when it decides to stand (defense.ts): the monsters within a range, the
 // nearest first, until none is left. As a player fights: what is still far off is shot when a bow is carried,
@@ -89,11 +90,14 @@ function pressed(bot: CompanionBot, isEnemy: (entity: Entity) => boolean): boole
  * Walk up to one creature and strike it until it is dead, the shield up between blows. Ends early when a
  * bow would do better (it backed off), or when it cannot be got near: false then.
  */
-async function strike(bot: CompanionBot, enemy: Entity, isEnemy: (entity: Entity) => boolean): Promise<{ blows: number; reached: boolean }> {
-    const blade = bestBlade(bot);
+async function strike(bot: CompanionBot, enemy: Entity, isEnemy: (entity: Entity) => boolean, looting: Item | null = null): Promise<{ blows: number; reached: boolean }> {
+    const blade = looting?.name ?? bestBlade(bot);
+    // In hand: the blade with looting itself, not another of its name.
+    const inHand = () => (looting ? bot.heldItem?.name === looting.name && lootingOf(bot, bot.heldItem) === lootingOf(bot, looting) : bot.heldItem?.name === blade);
     // A blade just taken in hand has its swing to make before its first blow is a full one.
-    const drawn = blade !== null && bot.heldItem?.name !== blade;
-    if (blade) await bricks.hold(bot, blade);
+    const drawn = blade !== null && !inHand();
+    if (looting) await bricks.hold(bot, looting);
+    else if (blade) await bricks.hold(bot, blade);
     const swing = swingMs(blade);
     let blows = 0;
     let lastBlow = drawn ? Date.now() : 0;
@@ -119,8 +123,9 @@ async function strike(bot: CompanionBot, enemy: Entity, isEnemy: (entity: Entity
             if (reach <= GUARD_FROM) raiseShield(bot, 'fight');
             else lowerShield(bot, 'fight');
             // Anything else taken in hand meanwhile (a reflex: the bucket of a fall) and the blade back: its swing starts over.
-            if (blade && bot.heldItem?.name !== blade) {
-                if ((await bricks.hold(bot, blade)).ok) lastBlow = Date.now();
+            if (blade && !inHand()) {
+                const again = looting ? bot.inventory.items().find(stack => stack.name === looting.name && lootingOf(bot, stack) === lootingOf(bot, looting)) : undefined;
+                if ((await bricks.hold(bot, again ?? blade)).ok) lastBlow = Date.now();
             }
             if (reach <= STRIKE_REACH && Date.now() - lastBlow >= swing) {
                 // A calm one beside it (an enderman by the dragon): struck from a jump, where the sword does not sweep.
@@ -174,7 +179,12 @@ export interface Fought {
  * Fight every enemy within `range`, nearest first, until none is left. A hunt fights the same way, for one creature: then
  * `isEnemy` is that one alone.
  */
-export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: Entity) => boolean): Promise<Fought> {
+/**
+ * `loot`: the creatures are killed for what they drop (a hunt): struck with the blade with the most looting when one is
+ * carried, and not shot when they come to the blade anyway, since looting is the blade's and an arrow's kill drops less.
+ */
+export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: Entity) => boolean, options: { readonly loot?: boolean } = {}): Promise<Fought> {
+    const looting = options.loot ? lootingBlade(bot) : null;
     const skipped = new Set<number>();
     const misses = new Map<number, number>();
     // Every one taken on, and where those that died fell: an arrow in flight kills after the bot has turned to the next.
@@ -192,7 +202,9 @@ export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: 
             // Every turn gives the rest of the bot a moment: a turn that does nothing (the bow and the blade each leaving the
             // creature to the other) must not spin without one, or the game drops the bot for not answering.
             await wait(0);
-            if (toShoot(bot, enemy) && !pressed(bot, isEnemy)) {
+            // What comes to the blade by itself waits for it, when the blade loots.
+            const forBlade = looting !== null && menaceOf(enemy.name ?? '').manner === 'melee';
+            if (!forBlade && toShoot(bot, enemy) && !pressed(bot, isEnemy)) {
                 bot.pathfinder.setGoal(null);
                 const health = healthOf(bot, enemy);
                 const shot = await shoot(bot, enemy, { danger: () => pressed(bot, isEnemy) });
@@ -209,7 +221,7 @@ export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: 
                 if (!shot.ok || missed >= MISSES) {
                     if (keptOff(enemy)) skipped.add(enemy.id);
                     else {
-                        const { blows: dealt, reached } = await strike(bot, enemy, isEnemy);
+                        const { blows: dealt, reached } = await strike(bot, enemy, isEnemy, looting);
                         blows += dealt;
                         if (!reached) skipped.add(enemy.id);
                     }
@@ -221,7 +233,7 @@ export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: 
                 skipped.add(enemy.id);
                 continue;
             }
-            const { blows: dealt, reached } = await strike(bot, enemy, isEnemy);
+            const { blows: dealt, reached } = await strike(bot, enemy, isEnemy, looting);
             blows += dealt;
             if (!reached) skipped.add(enemy.id);
         }

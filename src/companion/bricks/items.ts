@@ -23,9 +23,12 @@ const find = (bot: BrickBot, item: string) => {
 const byStack = (bot: BrickBot, item: string): boolean => bot.registry.itemsByName[item] === undefined;
 
 /** Brick 8: take an item in hand, or put a piece of armor on. */
-export async function hold(bot: BrickBot, item: string, where: Wear = 'hand'): Promise<Done> {
-    const stack = find(bot, item);
-    if (!stack) return failed('no_item', item);
+export async function hold(bot: BrickBot, item: string | Item, where: Wear = 'hand'): Promise<Done> {
+    // A stack given is that one, of several of a kind (the sword with looting); a kind already in hand stays the one in hand.
+    if (typeof item === 'string' && where === 'hand' && bot.heldItem && kindOf(bot.heldItem) === item) return done;
+    const stack = typeof item === 'string' ? find(bot, item) : item;
+    if (!stack) return failed('no_item', typeof item === 'string' ? item : item.name);
+    if (where === 'hand' && bot.heldItem === stack) return done;
     try {
         await bot.equip(stack, where);
         return done;

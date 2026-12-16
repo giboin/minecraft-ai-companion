@@ -2,7 +2,7 @@
 // the player hears it was after, and what to look for while exploring for it. Plus what the
 // engine does with a plan before its first action: keep to the course taken, and the orderings left.
 import type { StepInfo } from '../types.ts';
-import { indexOf } from './knowledge.ts';
+import { dropChance, indexOf } from './knowledge.ts';
 import { type Action, type Condition, count, holds, type Knowledge, neighbours, type Pos, type State } from './model.ts';
 import { LEFT_BY_SOMEONE, operatorOf } from './operators.ts';
 import { relevantKinds } from './perception.ts';
@@ -112,6 +112,8 @@ export function withoutChurn(actions: readonly Action[]): readonly Action[] {
 
 /** About how long one catch of a fishing rod takes: a bite after five to thirty seconds, and the cast. */
 const CATCH_SECONDS = 25;
+/** About how long one kill of a creature farmed for a drop of luck takes, the walk to the next one counted. */
+export const KILL_SECONDS = 20;
 /** A step of a plan expected to take longer than this is told to the player, who agrees to it first. */
 export const LONG_MINUTES = 10;
 
@@ -119,8 +121,16 @@ export const LONG_MINUTES = 10;
  * The slow part of a plan, when there is one: a step whose length is a matter of luck rather than of distance (fishing
  * for one catch in a hundred), with the minutes it should take. Null when no step of it takes long.
  */
-export function slowPart(actions: readonly Action[], know: Knowledge): { readonly item: string; readonly minutes: number; readonly how: string } | null {
+export function slowPart(actions: readonly Action[], know: Knowledge, looting = 0): { readonly item: string; readonly minutes: number; readonly how: string; readonly mob?: string } | null {
     for (const action of actions) {
+        // A kill that only drops it by luck (a wither skeleton's skull): as many kills as the chance asks, looting counted.
+        if (action.op === 'hunt') {
+            const chance = dropChance(know.mobs[action.mob] ?? { health: 0, drops: {} }, action.item, looting);
+            if (chance === undefined) continue;
+            const minutes = Math.round((Math.ceil(action.count / chance) * KILL_SECONDS) / 60);
+            if (minutes >= LONG_MINUTES) return { item: action.item, minutes, how: `hunting ${action.mob.replaceAll('_', ' ')}s, about one kill in ${Math.round(1 / chance)} dropping one`, mob: action.mob };
+            continue;
+        }
         if (action.op !== 'fish') continue;
         const perCatch = know.caught[action.item]?.perCatch ?? 1;
         const catches = Math.ceil(action.count / perCatch);

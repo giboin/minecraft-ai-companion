@@ -36,6 +36,23 @@ const FUELS: readonly { readonly match: (item: string) => boolean; readonly smel
 // Ancient debris is the nether's: it lies at the height where it is most often found there (the prospector only goes for it in that world).
 const DIG_LEVELS: Readonly<Record<string, number>> = { stone: 40, deepslate: -10, lava: -60, ancient_debris: 15 };
 
+/**
+ * What a creature drops only now and then, and what each level of looting on the blade that kills it adds to the chance: the
+ * game data leaves these out (too rare to plan on), but a player farms them all the same, a kill at a time. The chance is
+ * the game's loot table (`random_chance_with_enchanted_bonus`).
+ */
+export const RARE_DROPS: Readonly<Record<string, Readonly<Record<string, { readonly chance: number; readonly perLooting: number }>>>> = {
+    // The skull of a wither skeleton, three of which call up the wither: one kill in forty, one in eighteen with looting III.
+    wither_skeleton: { wither_skeleton_skull: { chance: 0.025, perLooting: 0.01 } },
+};
+
+/** The chance that one kill drops `item`, with a blade of that level of looting; undefined for what every kill drops. */
+export function dropChance(mob: Mob, item: string, looting = 0): number | undefined {
+    const per = mob.looting?.[item];
+    const base = mob.drops[item];
+    return per === undefined || base === undefined ? undefined : base + per * looting;
+}
+
 // Drops the game data leaves out because they are a matter of luck.
 const CHANCE_DROPS: readonly { readonly block: string; readonly item: string }[] = [
     { block: 'gravel', item: 'flint' },
@@ -373,12 +390,21 @@ function build(data: GameData): Knowledge {
     }
     // Creatures that are not farm animals, and only met far from home.
     for (const rare of SCARCE) if (rare.mob && data.hasItem(rare.item)) (mobDrops[rare.kind] ??= {})[rare.item] = 1;
+    // What a kill only drops by luck yields that much per kill: the hunt is paid for in the kills it takes.
+    const looting: Record<string, Record<string, number>> = {};
+    for (const [mob, items] of Object.entries(RARE_DROPS)) {
+        for (const [item, odds] of Object.entries(items)) {
+            if (!data.hasItem(item)) continue;
+            (mobDrops[mob] ??= {})[item] = odds.chance;
+            (looting[mob] ??= {})[item] = odds.perLooting;
+        }
+    }
     // Likewise for animals: a sheep leaves its wool. Only white is counted on: four sheep out of
     // five are white, and going after a rarer colour means killing the whole flock for it. Wool of
     // another colour that happens to drop is still used when there is enough of it.
     if (data.hasItem('white_wool')) (mobDrops.sheep ??= {}).white_wool = 1;
     const mobs: Record<string, Mob> = {};
-    for (const [kind, dropped] of Object.entries(mobDrops)) mobs[kind] = { health: ANIMAL_HEALTH[kind] ?? SCARCE.find(rare => rare.kind === kind)?.health ?? DEFAULT_HEALTH, drops: dropped };
+    for (const [kind, dropped] of Object.entries(mobDrops)) mobs[kind] = { health: ANIMAL_HEALTH[kind] ?? SCARCE.find(rare => rare.kind === kind)?.health ?? DEFAULT_HEALTH, drops: dropped, ...(looting[kind] ? { looting: looting[kind] } : {}) };
     const weapons = Object.fromEntries(Object.entries(WEAPONS).filter(([item]) => data.hasItem(item)));
     const launchers = Object.fromEntries(Object.entries(LAUNCHERS).filter(([item]) => data.hasItem(item)).map(([item, ammo]) => [item, ammo.filter(shot => data.hasItem(shot))] as const));
     const underground: Record<string, number> = {};

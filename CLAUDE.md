@@ -118,7 +118,11 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   With a bow, a creeper or a witch (`shot` in `threats.ts`) is shot from afar instead of making the bot dig in; an
   enderman or a breeze is `arrowproof`. What shoots and with what is the `launchers` table of `knowledge.ts`. Something
   that comes within arm's reach during a draw cuts it short for the blade. The loot is picked up where each one fell (and
-  under it). A hunt for a monster's drop (a blaze's rod, `scarce.ts`) fights it the same way.
+  under it). A hunt for a monster's drop (a blaze's rod, `scarce.ts`) fights it the same way. What a kill only drops by luck (a wither
+  skeleton's skull, `RARE_DROPS` in `knowledge.ts`, with what each level of looting adds) is farmed a kill at a time, struck with
+  the blade with the most looting (`lootingBlade`, no arrow for what comes to the blade); `validate.ts` tells the player how
+  long it takes and what looting III would save, and has them say whether to enchant for it first. A level the game does not
+  have (looting V) is refused, and the player asked whether the best there is will do.
 - **A far search heads for the habitat, then spirals.** `scarce.ts` gives each rarity a `habitat` (biome words, or a structure the seed
   knows): the engine's own reading of its `where` sentence, which the wiki cannot be (the engine never reads it). `headForHabitat`
   (engine) goes there first: with the seed, the nearest such biome (of the dimension the bot is in) or structure whatever the distance (`Seed.biome`, `seed.ts`), else
