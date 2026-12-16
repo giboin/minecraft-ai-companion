@@ -48,7 +48,7 @@ const MAX_DEPTH = 8;
  * someone wrote; and a task taken back is one of this game's, by a number only [STATE] gives.
  */
 const PLAYER_ONLY: ReadonlySet<string> = new Set(['reserve', 'take', 'resume']);
-const STEP_TASKS = TASK_REQUESTS.filter(variant => !PLAYER_ONLY.has(variant.properties.type.const));
+export const STEP_TASKS = TASK_REQUESTS.filter(variant => !PLAYER_ONLY.has(variant.properties.type.const));
 /** Every kind of step: the tasks of a turn, and the two that only a pattern has. */
 export const STEP_TYPES: readonly string[] = [...STEP_TASKS.map(variant => variant.properties.type.const), 'structure', 'script'];
 

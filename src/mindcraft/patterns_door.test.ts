@@ -76,7 +76,10 @@ test('an editor reads a pattern whole, has it checked, and writes it for one bot
         assert.equal(listPatterns([], '1.21.1').find(entry => entry.name === 'pen')?.problems.length, 0);
 
         assert.equal(writePattern(mine, '../x', '1.21.1').success, false);
-        assert.equal((patternSchema() as { type: string }).type, 'object');
+        const schema = patternSchema() as { pattern: { type: string }; steps: { properties: { type: { const: string } } }[] };
+        assert.equal(schema.pattern.type, 'object');
+        const kinds = schema.steps.map(step => step.properties.type.const);
+        assert.ok(kinds.includes('obtain') && kinds.includes('structure') && !kinds.includes('take'), kinds.join());
     } finally {
         process.chdir(home);
         rmSync(root, { recursive: true, force: true });

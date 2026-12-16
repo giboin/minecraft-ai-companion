@@ -6,9 +6,10 @@ import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'fs';
 import path from 'path';
 import { createGameData } from '../companion/game_data.ts';
 import { checkPattern } from '../companion/patterns/check.ts';
+import { STEP_TASKS } from '../companion/patterns/expand.ts';
 import { importFile } from '../companion/patterns/import.ts';
 import { DEFAULT_LIBRARY, DEFAULT_PATTERNS, loadLibrary, ownPatterns, SHARED_PATTERNS, savePattern } from '../companion/patterns/library.ts';
-import { type Diagnostic, type Pattern, PatternSchema } from '../companion/patterns/schema.ts';
+import { type Diagnostic, type Pattern, PatternSchema, ScriptStep, StructureStep } from '../companion/patterns/schema.ts';
 import { nameRefusal } from './agent_name.ts';
 
 /** Whose a pattern is: shipped with the bot (`library`, `default`), the player's for every bot (`shared`), or for one (`bot`). */
@@ -121,8 +122,12 @@ export function listPatterns(bots: readonly string[], version: string): PatternE
     ];
 }
 
-/** The JSON schema a pattern is written against, for an editor to lay its fields out from. */
-export const patternSchema = (): unknown => JSON.parse(JSON.stringify(PatternSchema));
+/**
+ * The JSON schema a pattern is written against, for an editor to lay its fields out from, and the shape of each kind
+ * of step: the pattern's own schema only asks a step for a type, the checker reads the rest. A step may also be marked
+ * `optional`, and a field of it may be "=param" in place of its value.
+ */
+export const patternSchema = (): unknown => JSON.parse(JSON.stringify({ pattern: PatternSchema, steps: [...STEP_TASKS, StructureStep, ScriptStep] }));
 
 type Refusal = { readonly success: false; readonly error: string; readonly problems: readonly Diagnostic[] };
 const refused = (error: string): Refusal => ({ success: false, error, problems: [] });
