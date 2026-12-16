@@ -1,3 +1,4 @@
+import { POTION_OVERLAY, potionLook } from './potions.ts';
 import type { GameData, ItemName } from './types.ts';
 
 export type ItemResolution =
@@ -245,4 +246,44 @@ export function resolveItem(raw: string, data: GameData): ItemResolution {
     const family = familyNamed(name, data);
     if (family) return { ok: true, items: [...family.members.values()] };
     return { ok: false, suggestions: suggestItems(name, data) };
+}
+
+// ---- vocabulary ------------------------------------------------------------------
+// Every name an item may be written with in a task, for an editor that offers them: the game's own, and the words
+// above that stand for several (a group, a family, a tier and up), each with the items it stands for.
+
+export interface NameForMany {
+    readonly name: string;
+    /** `variants`: any of them, alike but for a wood, a colour or a kind (a group, a family); `tier`: the first, or better. */
+    readonly kind: 'variants' | 'tier';
+    readonly items: readonly ItemName[];
+}
+
+export interface ItemVocabulary {
+    /** A potion is drawn as its bottle (`look.bottle`) with the liquid (`overlay`) tinted `look.tint` over it. */
+    readonly items: readonly { readonly name: ItemName; readonly block: boolean; readonly look: { readonly bottle: string; readonly tint: string } | null }[];
+    readonly overlay: string;
+    readonly many: readonly NameForMany[];
+}
+
+/** One word per group: the others are the same group said otherwise ("logs", "tree", "viande"). */
+const GROUP_WORDS: Readonly<Record<Group, string>> = { logs: 'wood', planks: 'planks', meat: 'meat' };
+
+export function itemVocabulary(data: GameData): ItemVocabulary {
+    const items = data.itemNames().map(name => ({ name, block: data.isBlock(name), look: potionLook(name) }));
+    const grouped = groups(data);
+    const fromGroups = (Object.keys(GROUP_WORDS) as Group[]).map(group => ({ name: GROUP_WORDS[group], kind: 'variants' as const, items: grouped[group] }));
+    const fromFamilies = [...families(data).values()].map(family => ({ name: family.name, kind: 'variants' as const, items: [...family.members.values()] }));
+    const fromLadders = LADDERS.flatMap(({ tiers, kinds }) =>
+        kinds.flatMap(kind => tiers.slice(0, -1).map(tier => `${tier}_${kind}`)),
+    ).flatMap(item => {
+        const up = data.hasItem(item) ? andBetter(item, data) : null;
+        return up && up.length > 1 ? [{ name: `${item} or better`, kind: 'tier' as const, items: up }] : [];
+    });
+    // A group's word comes before a family of the same name, as `resolveItem` reads it: "wood" is any log, not oak_wood.
+    const many = new Map<string, NameForMany>();
+    for (const entry of [...fromGroups, ...fromFamilies, ...fromLadders]) {
+        if (entry.items.length > 1 && !data.hasItem(entry.name) && !many.has(entry.name)) many.set(entry.name, entry);
+    }
+    return { items, overlay: POTION_OVERLAY, many: [...many.values()] };
 }

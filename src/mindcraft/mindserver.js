@@ -11,7 +11,7 @@ import { saveAgent, forgetAgent } from './saved_agents.ts';
 import { feedbackIssueUrl, readRecentEvents } from './feedback.ts';
 import { choiceRefusal, DEFAULT_CHOICE, listServerModels, modelSources, profileModel, profileOf, readModel, saveModel, serviceOf, testModel } from './bot_model.ts';
 import { hasKey, saveKey, withKey } from '../utils/keys.js';
-import { checkPatternFor, deletePattern, importSchematic, listPatterns, patternSchema, readPattern, writePattern } from './patterns_door.ts';
+import { checkPatternFor, deletePattern, importSchematic, listPatterns, patternNames, patternSchema, readPattern, writePattern } from './patterns_door.ts';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Mindserver is:
@@ -390,6 +390,10 @@ export function createMindServer(host_public = false, port = 8080) {
 
         socket.on('pattern-schema', (callback) => {
             callback({ schema: patternSchema() });
+        });
+
+        socket.on('pattern-names', (bot, callback) => {
+            callback({ names: patternNames(versionOf(bot ?? null)) });
         });
 
         socket.on('read-pattern', (name, owner, bot, callback) => {

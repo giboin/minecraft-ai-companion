@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import nbt from 'prismarine-nbt';
-import { checkPatternFor, deletePattern, importSchematic, listPatterns, patternSchema, readPattern, writePattern } from './patterns_door.ts';
+import { checkPatternFor, deletePattern, importSchematic, listPatterns, patternNames, patternSchema, readPattern, writePattern } from './patterns_door.ts';
 
 /** A Sponge .schem of version 2: a column of two oak planks with oak stairs upside down on top. */
 function column(): string {
@@ -84,4 +84,12 @@ test('an editor reads a pattern whole, has it checked, and writes it for one bot
         process.chdir(home);
         rmSync(root, { recursive: true, force: true });
     }
+});
+
+test('the names an editor offers are the items of the version and the words for several, with the fields that take one', () => {
+    const names = patternNames('1.21.1') as { items: { name: string; block: boolean }[]; many: { name: string; items: string[] }[]; fields: Record<string, string> };
+    assert.ok(names.items.some(item => item.name === 'oak_planks' && item.block));
+    assert.ok(names.many.find(entry => entry.name === 'bed')?.items.includes('red_bed'));
+    assert.ok(names.many.find(entry => entry.name === 'meals')?.items.includes('bread'));
+    assert.equal(names.fields.block, 'block');
 });

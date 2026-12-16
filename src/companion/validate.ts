@@ -64,7 +64,8 @@ export type Validation =
 
 const MAX_TASKS = 10;
 /** Words for anything eaten, against "food" and "meat", which are raw meat (items.ts). */
-const MEALS: ReadonlySet<string> = new Set(['meal', 'meals', 'repas']);
+/** Words for whatever the bot eats (`meals` of the knowledge), for an item: the first is the one an editor offers. */
+export const MEALS: ReadonlySet<string> = new Set(['meals', 'meal', 'repas']);
 /** How far animals are counted from. */
 const HERD_RANGE = 48;
 const EVERYTHING = new Set(['all', 'everything', 'tout', 'inventory']);

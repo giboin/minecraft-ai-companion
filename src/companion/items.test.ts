@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { data } from './fake_game.ts';
-import { armorPieces, ladderLabel, resolveItem } from './items.ts';
+import { armorPieces, itemVocabulary, ladderLabel, resolveItem } from './items.ts';
 
 test('a word every object answers to is an item nobody knows', () => {
     // The tables these names are looked up in are objects, which inherit "constructor" and "__proto__".
@@ -33,4 +33,13 @@ test('a whole armor is four pieces, each written the way "obtain" takes it', () 
     assert.deepEqual(armorPieces('at least diamond armor'), ['diamond_helmet or better', 'diamond_chestplate or better', 'diamond_leggings or better', 'diamond_boots or better']);
     assert.equal(armorPieces('leather_horse_armor'), null);
     assert.equal(armorPieces('iron_chestplate'), null);
+});
+
+test('every name the vocabulary offers is read back as the items it says it stands for', () => {
+    const vocabulary = itemVocabulary(data);
+    assert.ok(vocabulary.items.some(item => item.name === 'oak_planks' && item.block));
+    assert.ok(vocabulary.items.some(item => item.name === 'stick' && !item.block && item.look === null));
+    assert.deepEqual(vocabulary.items.find(item => item.name === 'splash_potion_of_long_fire_resistance')?.look, { bottle: 'splash_potion', tint: '#FF9900' });
+    for (const word of ['wood', 'bed', 'iron_chestplate or better']) assert.ok(vocabulary.many.some(entry => entry.name === word), word);
+    for (const entry of vocabulary.many) assert.deepEqual(resolveItem(entry.name, data), { ok: true, items: entry.items }, entry.name);
 });

@@ -36,6 +36,31 @@ export const POTION_NAMES: readonly string[] = (Object.keys(FORMS) as Form[]).fl
 const NAMED: ReadonlySet<string> = new Set(POTION_NAMES);
 export const isPotionName = (name: string): boolean => NAMED.has(name);
 
+/**
+ * The colour of what a bottle holds, as the game tints it (the colour of its effect; water, and the bottles a brewing
+ * starts from, are water's blue). A potion of two effects (the turtle master) is the mix of both.
+ */
+const COLOURS: Readonly<Record<string, string>> = {
+    water: '#385DC6', mundane: '#385DC6', thick: '#385DC6', awkward: '#385DC6',
+    night_vision: '#C2FF66', invisibility: '#F6F6F6', leaping: '#FDFF84', fire_resistance: '#FF9900',
+    swiftness: '#33EBFF', slowness: '#8BAFE0', turtle_master: '#8E7AE8', water_breathing: '#98DAC0',
+    healing: '#F82423', harming: '#A9656A', poison: '#87A363', regeneration: '#CD5CAB', strength: '#FFC700',
+    weakness: '#484D48', luck: '#59C106', slow_falling: '#F3CFB9', wind_charged: '#BDC9FF', weaving: '#78695A',
+    oozing: '#99FFA3', infested: '#8C9B8C',
+};
+
+/** The texture of the liquid in a bottle, tinted over the bottle itself. */
+export const POTION_OVERLAY = 'potion_overlay';
+
+const LOOKS: ReadonlyMap<string, { readonly bottle: Form; readonly tint: string }> = new Map(
+    (Object.keys(FORMS) as Form[]).flatMap(form =>
+        POTION_REGISTRY.map(potion => [potionName(form, potion), { bottle: form, tint: COLOURS[potion.replace(/^(long|strong)_/, '')] ?? COLOURS.water! }] as const),
+    ),
+);
+
+/** How a potion of the bot's names looks: the bottle it comes in, and the colour of what it holds; null for any other item. */
+export const potionLook = (name: string): { readonly bottle: string; readonly tint: string } | null => LOOKS.get(name) ?? null;
+
 interface StackLike {
     readonly name: string;
     readonly components?: readonly { readonly type: string; readonly data?: { readonly potionId?: number } }[];

@@ -7,9 +7,12 @@ import path from 'path';
 import { createGameData } from '../companion/game_data.ts';
 import { checkPattern } from '../companion/patterns/check.ts';
 import { STEP_TASKS } from '../companion/patterns/expand.ts';
+import { knowledgeOf } from '../companion/engine/knowledge.ts';
+import { itemVocabulary } from '../companion/items.ts';
 import { importFile } from '../companion/patterns/import.ts';
 import { DEFAULT_LIBRARY, DEFAULT_PATTERNS, loadLibrary, ownPatterns, SHARED_PATTERNS, savePattern } from '../companion/patterns/library.ts';
 import { type Diagnostic, type Pattern, PatternSchema, ScriptStep, StructureStep } from '../companion/patterns/schema.ts';
+import { MEALS } from '../companion/validate.ts';
 import { nameRefusal } from './agent_name.ts';
 
 /** Whose a pattern is: shipped with the bot (`library`, `default`), the player's for every bot (`shared`), or for one (`bot`). */
@@ -128,6 +131,23 @@ export function listPatterns(bots: readonly string[], version: string): PatternE
  * `optional`, and a field of it may be "=param" in place of its value.
  */
 export const patternSchema = (): unknown => JSON.parse(JSON.stringify({ pattern: PatternSchema, steps: [...STEP_TASKS, StructureStep, ScriptStep] }));
+
+/**
+ * The names an item may be written with in a step, for an editor to offer: the game's items of this version (`block`
+ * when it can be put down), the words that stand for several, each with its items and what it is (any of some variants,
+ * a tier or better, or `meals`: whatever the bot eats), and the fields of a step that take one: an item, or a block.
+ */
+export function patternNames(version: string): unknown {
+    const data = createGameData(version);
+    const { items, overlay, many } = itemVocabulary(data);
+    const [meals] = MEALS;
+    return {
+        items,
+        overlay,
+        many: meals === undefined ? many : [{ name: meals, kind: 'meals', items: knowledgeOf(data).meals }, ...many],
+        fields: { item: 'item', with: 'item', block: 'block' },
+    };
+}
 
 type Refusal = { readonly success: false; readonly error: string; readonly problems: readonly Diagnostic[] };
 const refused = (error: string): Refusal => ({ success: false, error, problems: [] });
