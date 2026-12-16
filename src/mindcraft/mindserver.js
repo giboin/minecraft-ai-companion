@@ -93,6 +93,8 @@ export function createMindServer(host_public = false, port = 8080) {
             const agentName = req.params.agent;
             const rawName = req.params.name;
             const itemName = String(rawName).toLowerCase();
+            // A name of the game only: the name makes a path to a file below.
+            if (!/^[a-z0-9_]+$/.test(itemName)) return res.status(404).end();
             const conn = agent_connections[agentName];
             const preferred = conn?.settings?.minecraft_version;
             const candidates = [];
@@ -106,6 +108,14 @@ export function createMindServer(host_public = false, port = 8080) {
             for (const ver of candidates) {
                 try {
                     const assets = mcAssetsFactory(ver);
+                    // The item's own image first: the index of textures gives some items another one (potion: the
+                    // liquid alone, without its bottle).
+                    try {
+                        const fsMod = await import('fs');
+                        const buf = fsMod.readFileSync(path.join(assets.directory, 'items', `${itemName}.png`));
+                        res.setHeader('Content-Type', 'image/png');
+                        return res.end(buf);
+                    } catch { /* not an item image: the index below */ }
                     // Prefer items path first, then blocks
                     const item = assets.items[itemName];
                     const block = assets.blocks[itemName];
