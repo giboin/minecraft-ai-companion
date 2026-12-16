@@ -1,3 +1,4 @@
+import 'package:adaptive_test/adaptive_test.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,12 +22,10 @@ const _names = PatternNames(
   fields: IMapConst({'item': NameKind.item}),
 );
 
-void main() {
-  testWidgets('the menu opens with the search focused, and a tap picks', (
-    tester,
-  ) async {
-    String? picked;
-    await tester.pumpApp(
+extension on WidgetTester {
+  Future<List<String>> pumpNameField({WindowConfigData? variant}) async {
+    final picks = <String>[];
+    await pumpApp(
       SizedBox(
         width: 200,
         child: NameField(
@@ -38,13 +37,28 @@ void main() {
             ParameterNameOption(name: '=wood', choices: 'oak, spruce'),
           ]),
           agentName: null,
-          onChanged: (name) => picked = name,
+          onChanged: picks.add,
         ),
       ),
+      windowConfig: variant,
     );
-    await tester.tap(find.text('stick'));
-    await tester.pump();
-    await tester.pump();
+
+    return picks;
+  }
+
+  Future<void> openMenu() async {
+    await tap(find.text('stick'));
+    await pump();
+    await pump();
+  }
+}
+
+void main() {
+  testWidgets('the menu opens with the search focused, and a tap picks', (
+    tester,
+  ) async {
+    final picks = await tester.pumpNameField();
+    await tester.openMenu();
     final search = tester.widget<TextField>(find.byType(TextField));
     expect(search.focusNode?.hasFocus, isTrue);
     await tester.enterText(find.byType(TextField), 'oak');
@@ -53,6 +67,29 @@ void main() {
     expect(find.text('stick'), findsOneWidget);
     await tester.tap(find.text('oak_planks'));
     await tester.pump();
-    expect(picked, equals('oak_planks'));
+    expect(picks, equals(['oak_planks']));
+  });
+
+  testWidgets('Enter picks the first name found', (tester) async {
+    final picks = await tester.pumpNameField();
+    await tester.openMenu();
+
+    await tester.enterText(find.byType(TextField), 'cobble');
+    await tester.pump();
+    await tester.testTextInput.receiveAction(.done);
+    await tester.pump();
+
+    expect(picks, equals(['cobblestone']));
+  });
+
+  testAdaptiveWidgets('renders the menu with the parameters and the names', (
+    tester,
+    variant,
+  ) async {
+    await tester.pumpNameField(variant: variant);
+    await tester.openMenu();
+    await tester.pumpAndSettle();
+
+    await tester.expectGolden<MaterialApp>(variant, suffix: 'name_menu');
   });
 }

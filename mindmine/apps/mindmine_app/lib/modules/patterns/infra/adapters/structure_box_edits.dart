@@ -14,15 +14,12 @@ Iterable<int> _corner(CellPosition position) => [
 ];
 
 bool _isOneCellAt(BoxDocument? box, CellPosition position) =>
-    box != null &&
-    const IterableEquality<Object?>().equals(
-      box[fromKey] as List<Object?>?,
-      _corner(position),
-    ) &&
-    const IterableEquality<Object?>().equals(
-      box[toKey] as List<Object?>?,
-      _corner(position),
-    );
+    switch ((box?[fromKey], box?[toKey])) {
+      (final List<Object?> from, final List<Object?> to) =>
+        const IterableEquality<Object?>().equals(from, _corner(position)) &&
+            const IterableEquality<Object?>().equals(to, _corner(position)),
+      _ => false,
+    };
 
 BoxDocument spanBox(String block, CellSpan span, {required String? facing}) => {
   blockKey: block,

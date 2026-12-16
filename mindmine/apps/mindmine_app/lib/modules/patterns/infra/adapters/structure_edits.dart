@@ -82,7 +82,9 @@ String boxText(BoxDocument box, String key) => switch (box[key]) {
 };
 
 String cornerText(BoxDocument box, String key, int axis) => switch (box[key]) {
-  final List<Object?> corner => switch (corner.elementAtOrNull(axis)) {
+  final List<Object?> corner when axis >= 0 => switch (corner.elementAtOrNull(
+    axis,
+  )) {
     null => _noText,
     final value => value.toString(),
   },
@@ -95,7 +97,9 @@ BoxDocument withCorner(BoxDocument box, String key, int axis, String text) {
     _ => <Object?>[0, 0, 0],
   };
   final trimmed = text.trim();
-  if (axis < corner.length) corner[axis] = int.tryParse(trimmed) ?? trimmed;
+  if (axis >= 0 && axis < corner.length) {
+    corner[axis] = int.tryParse(trimmed) ?? trimmed;
+  }
 
   return box.add(key, corner);
 }

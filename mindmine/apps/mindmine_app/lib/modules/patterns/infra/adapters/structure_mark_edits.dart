@@ -61,7 +61,8 @@ String freeMarkName(StructureDocument structure) =>
 
 String markText(StructureDocument structure, String name, int axis) =>
     switch (marksOf(structure)[name]) {
-      final List<Object?> corner => switch (corner.elementAtOrNull(axis)) {
+      final List<Object?> corner when axis >= 0 => switch (corner
+          .elementAtOrNull(axis)) {
         null => _noText,
         final value => '$value',
       },
@@ -80,7 +81,9 @@ StructureDocument withMarkAxis(
     _ => <Object?>[0, 0, 0],
   };
   final trimmed = text.trim();
-  if (axis < corner.length) corner[axis] = int.tryParse(trimmed) ?? trimmed;
+  if (axis >= 0 && axis < corner.length) {
+    corner[axis] = int.tryParse(trimmed) ?? trimmed;
+  }
 
   return _withMarks(structure, marksOf(structure).add(name, corner));
 }
