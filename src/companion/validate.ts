@@ -8,7 +8,7 @@ import { all, type Atom, type Condition, has } from './engine/model.ts';
 import { foundIn } from './engine/operators.ts';
 import { type Scarce, whyBeyond } from './scarce.ts';
 import { MENACES, menaceOf } from './threats.ts';
-import { expand, missingParams, type PlainRequest } from './patterns/expand.ts';
+import { expand, type LeftOut, missingParams, type PlainRequest } from './patterns/expand.ts';
 import { isChoice, isScript, type Pattern, rangeOf } from './patterns/schema.ts';
 import { chooseSite, CLEAR_LIMIT, terrainCells } from './site.ts';
 import { coversOf, liquidBeside, openGroundProblem, roomProblem, underGround } from './room.ts';
@@ -57,11 +57,14 @@ export interface ValidationContext {
 }
 
 export type Validation =
-    | { readonly ok: true; readonly tasks: readonly Task[]; readonly stance: Stance | null }
+    /** `left`: the optional steps of a pattern that were left out, cannot be done from here (patterns/expand.ts). */
+    | { readonly ok: true; readonly tasks: readonly Task[]; readonly stance: Stance | null; readonly left: readonly LeftOut[] }
     /** `kept`: what the model asked for that was fine, to keep in its next answer. */
     | { readonly ok: false; readonly errors: readonly string[]; readonly kept: readonly TaskRequest[] };
 
 const MAX_TASKS = 10;
+/** Words for anything eaten, against "food" and "meat", which are raw meat (items.ts). */
+const MEALS: ReadonlySet<string> = new Set(['meal', 'meals', 'repas']);
 /** How far animals are counted from. */
 const HERD_RANGE = 48;
 const EVERYTHING = new Set(['all', 'everything', 'tout', 'inventory']);
@@ -725,7 +728,7 @@ function placeProblem(tasks: readonly Task[], request: Extract<TaskRequest, { ty
 }
 
 /** A pattern asked for by name: the tasks it stands for. */
-function resolvePattern(request: Extract<TaskRequest, { type: 'do' }>, context: ValidationContext): readonly Task[] | string {
+function resolvePattern(request: Extract<TaskRequest, { type: 'do' }>, context: ValidationContext): { readonly tasks: readonly Task[]; readonly left: readonly LeftOut[] } | string {
     const library = context.patterns ?? new Map<string, Pattern>();
     const name = request.pattern.trim().toLowerCase().replace(/[\s-]+/g, '_');
     const pattern = library.get(name);
@@ -751,7 +754,7 @@ function resolvePattern(request: Extract<TaskRequest, { type: 'do' }>, context: 
     });
     if (expansion.ok) {
         const problem = clearingProblem(expansion.tasks, request, context) ?? plantedProblem(expansion.tasks, request, context) ?? placeProblem(expansion.tasks, request, context);
-        return problem ?? expansion.tasks;
+        return problem ?? { tasks: expansion.tasks, left: expansion.left };
     }
     // Wrong arguments are the caller's doing; anything else is the pattern's.
     return expansion.errors.map(error => (error.path === '/args' ? error.message : `"${name}" cannot be done here (${error.path}): ${error.message}`)).join(' ');
@@ -835,7 +838,8 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
     const { data, world, player } = context;
     switch (request.type) {
         case 'obtain': {
-            const resolved = resolveItem(request.item, data);
+            // Something to eat, whatever it is: what the engine counts as a meal (knowledge.ts), raw meat that cooks into one included.
+            const resolved = MEALS.has(request.item.trim().toLowerCase()) ? { ok: true as const, items: knowledgeOf(data).meals } : resolveItem(request.item, data);
             if (!resolved.ok) return unknownItem(request.item, resolved.suggestions);
             const first = resolved.items[0];
             if (first === undefined) return unknownItem(request.item, []);
@@ -1191,6 +1195,7 @@ export function validateTurn(turn: Turn, context: ValidationContext): Validation
         if (task.type === 'build' && task.shape.kind === 'box' && task.shape.hollow && !knownPlaces.includes(INSIDE)) knownPlaces.push(INSIDE, OUTSIDE);
     };
     const kept: TaskRequest[] = [];
+    const left: LeftOut[] = [];
     // Places that what is built earlier in this turn will stand on.
     const builtThisTurn = new Set<string>();
     for (const request of turn.tasks.slice(0, MAX_TASKS)) {
@@ -1199,7 +1204,8 @@ export function validateTurn(turn: Turn, context: ValidationContext): Validation
             errors.push(`"site":"exact" at "${request.at}" would tear down what an earlier task of this turn builds there. Leave "site" null: the ${request.pattern} goes on clear ground nearby.`);
             continue;
         }
-        const resolved = request.type === 'do' ? resolvePattern(request, { ...context, knownPlaces }) : resolveTask(request, { ...context, knownPlaces });
+        const pattern = request.type === 'do' ? resolvePattern(request, { ...context, knownPlaces }) : null;
+        const resolved = request.type === 'do' ? (typeof pattern === 'string' ? pattern : pattern!.tasks) : resolveTask(request, { ...context, knownPlaces });
         // Not a pattern: it is several tasks, and taking back one of them would not be taking it back.
         const again = typeof resolved === 'string' || request.type === 'resume' || request.type === 'do' ? null : sentAgain(Array.isArray(resolved) ? resolved : [resolved], context.numbered ?? []);
         if (typeof resolved === 'string') errors.push(resolved);
@@ -1207,10 +1213,11 @@ export function validateTurn(turn: Turn, context: ValidationContext): Validation
         else {
             kept.push(request);
             for (const task of Array.isArray(resolved) ? resolved : [resolved]) accept(task);
+            if (pattern && typeof pattern !== 'string') left.push(...pattern.left);
         }
     }
     const stance = resolveStance(turn.stance, context.player);
     if (typeof stance === 'string') errors.push(stance);
     if (errors.length > 0 || typeof stance === 'string') return { ok: false, errors, kept };
-    return { ok: true, tasks, stance };
+    return { ok: true, tasks, stance, left };
 }

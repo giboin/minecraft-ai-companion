@@ -4,14 +4,14 @@
 //   node scripts/check-pattern.ts [file.json…] [--mc <version>]
 //   node scripts/check-pattern.ts --schema     prints the JSON schema of a pattern, to constrain a model that writes one
 //
-// With no file, checks the whole library. Exit code 1 when a pattern is refused.
+// With no file, checks the library and the default patterns. Exit code 1 when a pattern is refused.
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { createGameData } from '../src/companion/game_data.ts';
 import { checkPattern } from '../src/companion/patterns/check.ts';
 import { BLANK_WORLD } from '../src/companion/patterns/blank_world.ts';
 import { bind, expand, type PlainRequest } from '../src/companion/patterns/expand.ts';
-import { DEFAULT_LIBRARY, loadLibrary } from '../src/companion/patterns/library.ts';
+import { DEFAULT_LIBRARY, DEFAULT_PATTERNS, loadLibrary } from '../src/companion/patterns/library.ts';
 import type { Pattern } from '../src/companion/patterns/schema.ts';
 import { layOut, materialsOf } from '../src/companion/patterns/structure.ts';
 import { describeTask } from '../src/companion/progress.ts';
@@ -26,7 +26,7 @@ if (args.includes('--schema')) {
 const versionAt = args.indexOf('--mc');
 const version = versionAt === -1 ? '1.21.1' : (args.splice(versionAt, 2)[1] ?? '1.21.1');
 const data = createGameData(version);
-const library = loadLibrary(DEFAULT_LIBRARY, data);
+const library = loadLibrary([DEFAULT_LIBRARY, DEFAULT_PATTERNS], data);
 
 const resolve = (request: PlainRequest, places: readonly string[]) => resolveTask(request, { data, world: BLANK_WORLD, player: 'player', knownPlaces: places, hasRoom: true });
 
@@ -37,7 +37,10 @@ function show(pattern: Pattern, patterns: ReadonlyMap<string, Pattern>): void {
         console.log(`    ${name}: ${Object.entries(materialsOf(cells)).map(([block, count]) => `${count} ${block}`).join(', ') || 'digging only'}`);
     }
     const expansion = expand(pattern, {}, { data, library: patterns, at: null, direction: null, resolve });
-    if (expansion.ok) expansion.tasks.forEach((task, index) => console.log(`    ${index + 1}. ${describeTask(task)}`));
+    if (!expansion.ok) return;
+    expansion.tasks.forEach((task, index) => console.log(`    ${index + 1}. ${describeTask(task)}`));
+    // In a world with nothing in it, from the overworld: worth reading, a misspelt item is left out the same way.
+    for (const { step, why } of expansion.left) console.log(`    optional, left out from a blank overworld: ${step}: ${why}`);
 }
 
 let refused = 0;

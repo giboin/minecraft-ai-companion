@@ -1,0 +1,49 @@
+{
+    "format": 1,
+    "name": "prepare_long_trip",
+    "doc": "Get ready for a long trip: food, torches, blocks, and if they can be had a bed, a boat and a shield.",
+    "example": "get ready for a long trip",
+    "params": {
+        "meals": {
+            "default": 32,
+            "min": 1,
+            "max": 64,
+            "doc": "How many meals to take along."
+        }
+    },
+    "steps": [
+        {
+            "type": "obtain",
+            "item": "meals",
+            "count": "=meals"
+        },
+        {
+            "type": "obtain",
+            "item": "torch",
+            "count": 32
+        },
+        {
+            "type": "obtain",
+            "item": "cobblestone",
+            "count": 32
+        },
+        {
+            "type": "obtain",
+            "item": "bed",
+            "count": 1,
+            "optional": true
+        },
+        {
+            "type": "obtain",
+            "item": "boat",
+            "count": 1,
+            "optional": true
+        },
+        {
+            "type": "obtain",
+            "item": "shield",
+            "count": 1,
+            "optional": true
+        }
+    ]
+}

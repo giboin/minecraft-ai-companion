@@ -1,0 +1,56 @@
+{
+    "format": 1,
+    "name": "prepare_nether",
+    "doc": "Get ready to go into the nether: food, blocks, a golden piece to wear for the piglins, and if they can be had a shield, a bow and fire resistance potions.",
+    "example": "get ready for the nether",
+    "params": {
+        "meals": {
+            "default": 16,
+            "min": 1,
+            "max": 64,
+            "doc": "How many meals to take along."
+        }
+    },
+    "steps": [
+        {
+            "type": "obtain",
+            "item": "meals",
+            "count": "=meals"
+        },
+        {
+            "type": "obtain",
+            "item": "cobblestone",
+            "count": 64
+        },
+        {
+            "type": "obtain",
+            "item": "golden_boots",
+            "count": 1,
+            "optional": true
+        },
+        {
+            "type": "obtain",
+            "item": "shield",
+            "count": 1,
+            "optional": true
+        },
+        {
+            "type": "obtain",
+            "item": "bow",
+            "count": 1,
+            "optional": true
+        },
+        {
+            "type": "obtain",
+            "item": "arrow",
+            "count": 32,
+            "optional": true
+        },
+        {
+            "type": "obtain",
+            "item": "potion_of_fire_resistance",
+            "count": 2,
+            "optional": true
+        }
+    ]
+}

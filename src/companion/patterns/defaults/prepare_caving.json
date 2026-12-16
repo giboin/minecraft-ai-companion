@@ -1,0 +1,55 @@
+{
+    "format": 1,
+    "name": "prepare_caving",
+    "doc": "Get ready to go down into caves: torches, food, blocks, and if they can be had a water bucket, a shield, a bow and arrows.",
+    "example": "get ready to explore caves",
+    "params": {
+        "meals": {
+            "default": 16,
+            "min": 1,
+            "max": 64,
+            "doc": "How many meals to take along."
+        }
+    },
+    "steps": [
+        {
+            "type": "obtain",
+            "item": "torch",
+            "count": 64
+        },
+        {
+            "type": "obtain",
+            "item": "meals",
+            "count": "=meals"
+        },
+        {
+            "type": "obtain",
+            "item": "cobblestone",
+            "count": 64
+        },
+        {
+            "type": "obtain",
+            "item": "water_bucket",
+            "count": 1,
+            "optional": true
+        },
+        {
+            "type": "obtain",
+            "item": "shield",
+            "count": 1,
+            "optional": true
+        },
+        {
+            "type": "obtain",
+            "item": "bow",
+            "count": 1,
+            "optional": true
+        },
+        {
+            "type": "obtain",
+            "item": "arrow",
+            "count": 32,
+            "optional": true
+        }
+    ]
+}

@@ -7,7 +7,7 @@ import { Engine } from './engine/engine.ts';
 import { has } from './engine/model.ts';
 import { resolveItem } from './items.ts';
 import { CONSOLIDATED_FACTS, MAX_FACTS, type Memory } from './memory.ts';
-import { type Activity, activityAfter, describeActivity, describePurpose, describeReport, describeStance, describeTask, Progress, type ProgressLines } from './progress.ts';
+import { type Activity, activityAfter, describeActivity, describePurpose, describeReport, describeStance, describeTask, Progress, type ProgressLines, readable } from './progress.ts';
 import type { TaskRequest, Turn, TurnSchema } from './schema.ts';
 import type { ExecutorEvent, GameData, Position, Seed, Skills, Task, TaskReport, WorldView } from './types.ts';
 import { catalogue, examples } from './patterns/library.ts';
@@ -18,6 +18,7 @@ import { narrowTurn, reportSchema, turnSchemaFor } from './schema.ts';
 import { needsWiki, referenceBlock, writeRequest } from './reference.ts';
 import { limitsOf, type MessageKind, type MessageRead, readingLine, readMessage } from './triage.ts';
 import { type Validation, validateTurn } from './validate.ts';
+import type { LeftOut } from './patterns/expand.ts';
 import type { Wiki } from './wiki.ts';
 
 /** The conversation window kept by Mindcraft's History class. */
@@ -768,6 +769,7 @@ export class Companion {
         }
         await history.add(name, compactTurn(turn));
         if (turn.reply.trim()) this.say(turn.reply.trim());
+        await this.sayLeftOut(validation.left);
         this.clearReports();
 
         // Not from a turn that was written with a page of the wiki in front of it: anyone can edit the wiki, and what is
@@ -1054,5 +1056,16 @@ export class Companion {
         const settled = this.settle(validation.tasks);
         if ((queue === 'replace' && settled.length === validation.tasks.length) || settled.length > 0) await this.queue(queue, settled, true);
         this.say(command === 'stop' ? 'Stopped.' : `OK: ${text}`);
+        await this.sayLeftOut(validation.left);
+    }
+
+    /**
+     * What a pattern goes without: its optional steps that cannot be done from here. The player hears it in a few
+     * words, as a player would say "no potion this time"; the model hears why, to answer a question about it.
+     */
+    private async sayLeftOut(left: readonly LeftOut[]): Promise<void> {
+        if (left.length === 0) return;
+        this.say(this.progress.line('leftOut', { steps: left.map(entry => readable(entry.step)).join(', ') }));
+        await this.options.history.add('system', `Left out of the pattern, it cannot be done from here: ${left.map(entry => `${entry.step} (${entry.why})`).join('; ')}.`);
     }
 }

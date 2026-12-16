@@ -27,6 +27,8 @@ export const DEFAULT_LINES = {
     done: 'Done: {task}.',
     blocked: 'I could not finish ({task}): {reason}.',
     refused: 'I cannot do that.',
+    /** The optional steps of a pattern left out: {steps} is what they were, in a few words. */
+    leftOut: 'I will go without {steps}: there is no way to get it from here for now.',
     /** What is said when the seed gave an estimate, not a sure thing: {why} is the reason, in a sentence. */
     uncertain: 'Careful, this one is only an estimate: {why}.',
 } as const;
@@ -71,7 +73,7 @@ const REASONS: Readonly<Record<TaskBlockReason, string>> = {
     unknown_place: 'the place {subject} is not known',
 };
 
-const readable = (name: string) => name.replaceAll('_', ' ');
+export const readable = (name: string) => name.replaceAll('_', ' ');
 
 /** Why the bot could not go to bed, by the code of the gesture. */
 const SLEEPLESS: Partial<Record<TaskBlockReason, string>> = {
@@ -87,8 +89,11 @@ function fill(template: string, values: Readonly<Record<string, string>>): strin
 function itemsLabel(items: readonly string[] | 'all'): string {
     if (items === 'all') return 'everything';
     const first = items[0] ?? 'nothing';
-    // A group (any log, any planks) reads better by its family name.
-    return items.length > 1 ? first.replace(/^.*_/, 'any ') : first;
+    if (items.length === 1) return first;
+    // A group (any log, any planks) reads better by its family name; a mixed one (the meals) by a few of its members.
+    const family = first.replace(/^.*_/, '');
+    if (items.every(item => item === family || item.endsWith(`_${family}`))) return `any ${family}`;
+    return `${items.slice(0, 3).join(', ')}${items.length > 3 ? ' or the like' : ''}`;
 }
 
 /** Where a room or a build goes, as words that follow its description; nothing for where the bot stands. */

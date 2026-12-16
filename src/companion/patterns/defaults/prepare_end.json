@@ -1,0 +1,59 @@
+{
+    "format": 1,
+    "name": "prepare_end",
+    "doc": "Get ready to go into the End and fight the dragon: a bow and arrows, food, blocks, a water bucket, and if they can be had a carved pumpkin, a bed and a shield.",
+    "example": "get ready for the end",
+    "params": {
+        "meals": {
+            "default": 16,
+            "min": 1,
+            "max": 64,
+            "doc": "How many meals to take along."
+        }
+    },
+    "steps": [
+        {
+            "type": "obtain",
+            "item": "bow",
+            "count": 1
+        },
+        {
+            "type": "obtain",
+            "item": "arrow",
+            "count": 64
+        },
+        {
+            "type": "obtain",
+            "item": "meals",
+            "count": "=meals"
+        },
+        {
+            "type": "obtain",
+            "item": "cobblestone",
+            "count": 64
+        },
+        {
+            "type": "obtain",
+            "item": "water_bucket",
+            "count": 1
+        },
+        {
+            "type": "obtain",
+            "item": "carved_pumpkin",
+            "count": 1,
+            "optional": true
+        },
+        {
+            "type": "obtain",
+            "item": "bed",
+            "count": 1,
+            "optional": true
+        },
+        {
+            "type": "obtain",
+            "item": "shield",
+            "count": 1,
+            "optional": true
+        }
+    ]
+}

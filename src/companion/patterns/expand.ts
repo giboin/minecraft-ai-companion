@@ -32,8 +32,14 @@ export interface ExpandContext {
     readonly places?: readonly string[];
 }
 
+/** An optional step left out because it cannot be done here and now: what it was, and why, as the check said it. */
+export interface LeftOut {
+    readonly step: string;
+    readonly why: string;
+}
+
 export type Expansion =
-    | { readonly ok: true; readonly tasks: readonly Task[]; readonly places: readonly string[] }
+    | { readonly ok: true; readonly tasks: readonly Task[]; readonly places: readonly string[]; readonly left: readonly LeftOut[] }
     | { readonly ok: false; readonly errors: readonly Diagnostic[] };
 
 const MAX_DEPTH = 8;
@@ -47,6 +53,13 @@ const STEP_TASKS = TASK_REQUESTS.filter(variant => !PLAYER_ONLY.has(variant.prop
 export const STEP_TYPES: readonly string[] = [...STEP_TASKS.map(variant => variant.properties.type.const), 'structure', 'script'];
 
 let sites = 0;
+
+/** A step in a few words, for the player: "1 potion_of_fire_resistance", "a do of prepare_nether". */
+function stepLabel(request: Record<string, unknown>): string {
+    if (request.type === 'obtain') return `${typeof request.count === 'number' ? `${request.count} ` : ''}${String(request.item)}`;
+    const what = ['item', 'mob', 'animal', 'pattern', 'place'].map(key => request[key]).find(value => typeof value === 'string');
+    return `${String(request.type)}${what ? ` ${String(what)}` : ''}`;
+}
 
 const FLAG_WORDS: ReadonlyMap<string, boolean> = new Map([
     ['true', true], ['yes', true], ['1', true],
@@ -106,10 +119,14 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
     const footprint = every.length > 0 ? { min: bound(Math.min), max: bound(Math.max) } : undefined;
     const places = [...(context.places ?? [])];
     const tasks: Task[] = [];
+    const left: LeftOut[] = [];
     let laidOut = false;
 
-    pattern.steps.forEach((step, index) => {
+    pattern.steps.forEach((written, index) => {
         const path = `/steps/${index}`;
+        // Whether it may be left out is the pattern's business, not a field of the task it stands for.
+        const { optional: optionalField, ...step } = written;
+        const optional = optionalField === true;
         const fail = (message: string, at = path) => void errors.push({ path: at, message });
         const number = (expr: Expr | undefined, fallback: number, at: string): number => {
             if (expr === undefined) return fallback;
@@ -133,9 +150,11 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
         const resolve = (request: PlainRequest): Task | null => {
             const task = context.resolve(request, places);
             if (typeof task !== 'string') return task;
-            fail(task);
+            if (optional) left.push({ step: stepLabel(request as Record<string, unknown>), why: task });
+            else fail(task);
             return null;
         };
+        if (optional && (step.type === 'structure' || step.type === 'script')) return fail(`only a task or a "do" step can be optional, not a "${step.type}"`, `${path}/optional`);
 
         if (step.type === 'structure') {
             if (!Value.Check(StructureStep, step)) return fail('a "structure" step has exactly these fields: type, name');
@@ -246,8 +265,10 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
                 { ...outer, at: typed.at, direction: typed.direction, places, ...(typed.site === 'exact' ? { exact: true } : {}), ...(typed.terrain ? { terrain: typed.terrain } : {}) },
                 depth + 1,
             );
+            if (!inner.ok && optional) return void left.push({ step: `${callee.name}`, why: inner.errors.map(error => error.message).join(' ') });
             if (!inner.ok) return void errors.push(...inner.errors.map(error => ({ path, message: `in "${callee.name}", ${error.path}: ${error.message}` })));
             tasks.push(...inner.tasks);
+            left.push(...inner.left);
             places.splice(0, places.length, ...inner.places);
             return;
         }
@@ -273,5 +294,5 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
         const part = task.purpose?.pattern ?? task.purpose?.part;
         return { ...task, purpose: { pattern: pattern.name, ...(part !== undefined && part !== pattern.name ? { part } : {}) } };
     });
-    return { ok: true, tasks: named, places };
+    return { ok: true, tasks: named, places, left };
 }

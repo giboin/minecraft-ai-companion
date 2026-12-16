@@ -13,7 +13,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { Brain, type ChatModel, type ChatTurn } from '../src/companion/brain.ts';
 import { Decider } from '../src/companion/decider.ts';
 import { data } from '../src/companion/fake_game.ts';
-import { catalogue, DEFAULT_LIBRARY, examples, loadLibrary } from '../src/companion/patterns/library.ts';
+import { catalogue, DEFAULT_LIBRARY, DEFAULT_PATTERNS, examples, loadLibrary } from '../src/companion/patterns/library.ts';
 import { narrowTurn, type Turn, turnSchemaFor } from '../src/companion/schema.ts';
 import { CONFIDENT, limitsOf, type MessageKind, type MessageRead, readingLine, readMessage } from '../src/companion/triage.ts';
 import { createModel } from '../src/models/_model_map.js';
@@ -78,7 +78,7 @@ const CASES: Case[] = [
     { say: 'ok', when: 'working', kinds: ['talk'] },
 ];
 
-const library = loadLibrary(DEFAULT_LIBRARY, data).patterns;
+const library = loadLibrary([DEFAULT_LIBRARY, DEFAULT_PATTERNS], data).patterns;
 const model = createModel({ ...profile.model }) as ChatModel;
 const decider = Decider.for(model);
 if (!decider) throw new Error(`The first token of ${profile.model.model} cannot be read: no decider to measure.`);

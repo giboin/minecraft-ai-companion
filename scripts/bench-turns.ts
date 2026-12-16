@@ -9,7 +9,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Brain, type ChatModel } from '../src/companion/brain.ts';
 import { data, FakeGame } from '../src/companion/fake_game.ts';
-import { catalogue, DEFAULT_LIBRARY, examples, loadLibrary } from '../src/companion/patterns/library.ts';
+import { catalogue, DEFAULT_LIBRARY, DEFAULT_PATTERNS, examples, loadLibrary } from '../src/companion/patterns/library.ts';
 import type { Pattern } from '../src/companion/patterns/schema.ts';
 import { narrowTurn, type Turn, turnSchemaFor } from '../src/companion/schema.ts';
 import { Decider } from '../src/companion/decider.ts';
@@ -105,7 +105,7 @@ const CASES: Case[] = [
     { kind: 'plain', say: 'arrête tout', ok: t => t.queue !== 'append' && t.tasks.length === 0 && (t.stance === 'keep' || t.stance === 'free') },
 ];
 
-const library = loadLibrary(DEFAULT_LIBRARY, data).patterns;
+const library = loadLibrary([DEFAULT_LIBRARY, DEFAULT_PATTERNS], data).patterns;
 const none = new Map<string, Pattern>();
 // Without patterns the model is not told about "do" at all: the line that documents it is taken out.
 const plainTemplate = template.replace(/\n- \{"type":"do"[^\n]*/, '');

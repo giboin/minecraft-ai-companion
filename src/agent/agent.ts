@@ -5,7 +5,7 @@ import { keepOwnBlocks, traceTo, type BrickBot } from '../companion/bricks/index
 import { Decider } from '../companion/decider.ts';
 import { Companion } from '../companion/companion.ts';
 import { createGameData } from '../companion/game_data.ts';
-import { DEFAULT_LIBRARY, loadLibrary } from '../companion/patterns/library.ts';
+import { loadLibrary, patternFolders } from '../companion/patterns/library.ts';
 import { type CompanionBot, keepMounts, keepSightings } from '../companion/compositions.ts';
 import { Memory } from '../companion/memory.ts';
 import { createRanker, type Ranker } from '../companion/embeddings.ts';
@@ -195,7 +195,7 @@ export class Agent {
             isIdle: () => this.isIdle(),
         };
         const data = createGameData(this.bot.version);
-        const library = loadLibrary(DEFAULT_LIBRARY, data);
+        const library = loadLibrary(patternFolders(this.name), data);
         for (const { file, problems } of library.rejected) {
             console.warn(`Pattern ${file} left out:`, problems.map(problem => `${problem.path} ${problem.message}`).join('; '));
         }

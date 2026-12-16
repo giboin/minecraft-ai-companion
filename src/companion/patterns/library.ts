@@ -1,5 +1,11 @@
-// The patterns the bot knows: one JSON file each, in a folder. A file that does not pass the
+// The patterns the bot knows: one JSON file each, in folders read in order. A file that does not pass the
 // checker is left out, and said so.
+//
+// Three folders, each over the one before: the library (neutral primitives a play style is built from: a pen,
+// a field), the defaults (the way a player usually goes about something, such as what to take along into the
+// nether: shipped with the bot, but the player's to change), and the bot's own folder, where the player or an AI
+// on their behalf writes patterns. A pattern there with the name of one before replaces it; a broken one leaves
+// the one it would have replaced in place.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Value } from '@sinclair/typebox/value';
@@ -8,6 +14,9 @@ import { checkPattern } from './check.ts';
 import { type Diagnostic, type Pattern, PatternSchema, rangeOf } from './schema.ts';
 
 export const DEFAULT_LIBRARY = join(import.meta.dirname, 'library');
+export const DEFAULT_PATTERNS = join(import.meta.dirname, 'defaults');
+/** The folders a bot reads its patterns from, the later over the earlier. */
+export const patternFolders = (bot: string): string[] => [DEFAULT_LIBRARY, DEFAULT_PATTERNS, join('bots', bot, 'patterns')];
 
 export interface Library {
     readonly patterns: ReadonlyMap<string, Pattern>;
@@ -37,34 +46,48 @@ export function examples(patterns: ReadonlyMap<string, Pattern>, max = 4): strin
         });
 }
 
-export function loadLibrary(folder: string, data: GameData): Library {
+export function loadLibrary(folders: string | readonly string[], data: GameData): Library {
     const rejected: { file: string; problems: readonly Diagnostic[] }[] = [];
-    const parsed = new Map<string, { file: string; raw: unknown }>();
-    for (const file of existsSync(folder) ? readdirSync(folder).filter(name => name.endsWith('.json')).sort() : []) {
-        try {
-            const raw: unknown = JSON.parse(readFileSync(join(folder, file), 'utf8'));
-            const name = typeof raw === 'object' && raw !== null && 'name' in raw && typeof raw.name === 'string' ? raw.name : file;
-            if (parsed.has(name)) rejected.push({ file, problems: [{ path: '/name', message: `"${name}" is already the name of ${parsed.get(name)!.file}` }] });
-            else parsed.set(name, { file, raw });
-        } catch (err) {
-            rejected.push({ file, problems: [{ path: '/', message: `invalid JSON: ${err instanceof Error ? err.message : String(err)}` }] });
+    const list = typeof folders === 'string' ? [folders] : folders;
+    // Each name, with the files that give it, the last read last: the one in use, the others there to fall back on.
+    const stacks = new Map<string, { file: string; raw: unknown }[]>();
+    for (const folder of list) {
+        // Named as found: by the file alone when there is one folder, by its folder too when a later one may override it.
+        const label = (file: string) => (list.length > 1 ? join(folder, file) : file);
+        const here = new Map<string, { file: string; raw: unknown }>();
+        for (const file of existsSync(folder) ? readdirSync(folder).filter(name => name.endsWith('.json')).sort() : []) {
+            try {
+                const raw: unknown = JSON.parse(readFileSync(join(folder, file), 'utf8'));
+                const name = typeof raw === 'object' && raw !== null && 'name' in raw && typeof raw.name === 'string' ? raw.name : file;
+                if (here.has(name)) rejected.push({ file: label(file), problems: [{ path: '/name', message: `"${name}" is already the name of ${here.get(name)!.file}` }] });
+                else here.set(name, { file: label(file), raw });
+            } catch (err) {
+                rejected.push({ file: label(file), problems: [{ path: '/', message: `invalid JSON: ${err instanceof Error ? err.message : String(err)}` }] });
+            }
         }
+        for (const [name, entry] of here) stacks.set(name, [...(stacks.get(name) ?? []), entry]);
     }
     // Patterns call one another: drop the broken ones until those left only call patterns that hold.
     // One that is not even shaped as a pattern is not there for the others to call (whoever walks
     // its steps would find none to walk): the checker says what is wrong with its shape when its turn comes.
     const patterns = new Map<string, Pattern>();
-    for (const [name, { raw }] of parsed) if (Value.Check(PatternSchema, raw)) patterns.set(name, raw);
-    const left = new Set(parsed.keys());
+    const offer = (name: string) => {
+        const top = stacks.get(name)?.at(-1);
+        if (top && Value.Check(PatternSchema, top.raw)) patterns.set(name, top.raw);
+        else patterns.delete(name);
+    };
+    for (const name of stacks.keys()) offer(name);
     for (let changed = true; changed; ) {
         changed = false;
-        for (const [name, { file, raw }] of parsed) {
-            if (!left.has(name)) continue;
-            const problems = checkPattern(raw, { data, library: patterns });
+        for (const [name, stack] of stacks) {
+            const top = stack.at(-1);
+            if (!top) continue;
+            const problems = checkPattern(top.raw, { data, library: patterns });
             if (problems.length === 0) continue;
-            patterns.delete(name);
-            left.delete(name);
-            rejected.push({ file, problems });
+            rejected.push({ file: top.file, problems });
+            // The one it would have replaced is back.
+            stack.pop();
+            offer(name);
             changed = true;
         }
     }

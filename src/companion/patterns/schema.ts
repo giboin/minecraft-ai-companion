@@ -93,7 +93,12 @@ export const ScriptStep = Type.Object(
     { type: Type.Literal('script'), ensures: Ensures, do: Type.Array(Type.String(), { minItems: 1, maxItems: 24 }) },
     strict,
 );
-const Step = Type.Object({ type: Type.String() }, { additionalProperties: true });
+/**
+ * `optional`: a task or a `do` that is done when it can be, and left out, with the reason said, when it cannot
+ * (a potion before blaze powder can be had): the rest of the pattern goes ahead without it. A mistake in how the
+ * step is written is still refused.
+ */
+const Step = Type.Object({ type: Type.String(), optional: Type.Optional(Type.Boolean()) }, { additionalProperties: true });
 
 export const PatternSchema = Type.Object(
     {
@@ -114,7 +119,7 @@ export const PatternSchema = Type.Object(
 );
 
 /** A step carries the fields of its kind, which the checker reads; the schema here only asks for a "type". */
-export type Step = { type: string } & Record<string, unknown>;
+export type Step = { type: string; optional?: boolean } & Record<string, unknown>;
 
 /** A script step whose fields have the right shape (the checker says what is wrong otherwise). */
 export const isScript = (step: Step): step is Step & ScriptStep => step.type === 'script' && Value.Check(ScriptStep, step);

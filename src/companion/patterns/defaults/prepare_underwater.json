@@ -1,0 +1,27 @@
+{
+    "format": 1,
+    "name": "prepare_underwater",
+    "doc": "Get ready to dive and stay under water: food, and if they can be had water breathing potions.",
+    "example": "get ready to explore under the sea",
+    "params": {
+        "meals": {
+            "default": 16,
+            "min": 1,
+            "max": 64,
+            "doc": "How many meals to take along."
+        }
+    },
+    "steps": [
+        {
+            "type": "obtain",
+            "item": "meals",
+            "count": "=meals"
+        },
+        {
+            "type": "obtain",
+            "item": "potion_of_water_breathing",
+            "count": 3,
+            "optional": true
+        }
+    ]
+}
