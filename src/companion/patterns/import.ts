@@ -246,7 +246,7 @@ function materials(blocks: readonly string[], known: (block: string) => boolean)
 /** A file read, made into a pattern and checked as any pattern is: what to write, or what is wrong. */
 export async function importFile(
     file: Buffer,
-    options: { readonly name: string; readonly source: string; readonly data: GameData; readonly library: ReadonlyMap<string, Pattern> },
+    options: { readonly name: string; readonly source: string; readonly data: GameData; readonly library: ReadonlyMap<string, Pattern>; readonly doc?: string },
 ): Promise<Imported | { readonly error: string; readonly problems?: readonly Diagnostic[] }> {
     if (!/^[a-z][a-z0-9_]*$/.test(options.name) || options.name.length > 40) return { error: `"${options.name}" is no pattern name: lowercase letters, digits and _, a letter first, 40 at most` };
     let grid: Grid;
@@ -255,8 +255,11 @@ export async function importFile(
     } catch (err) {
         return { error: err instanceof Error ? err.message : String(err) };
     }
-    const imported = importSchematic(grid, options.name, options.data, options.source);
-    if ('error' in imported) return imported;
+    const made = importSchematic(grid, options.name, options.data, options.source);
+    if ('error' in made) return made;
+    // What the build is and when to make it is for the model to read: the player says it better than the sizes of the file.
+    const doc = options.doc?.trim();
+    const imported = doc ? { ...made, pattern: { ...made.pattern, doc } } : made;
     const problems = checkPattern(imported.pattern, { data: options.data, library: options.library });
     return problems.length > 0 ? { error: 'the pattern made of it does not hold', problems } : imported;
 }

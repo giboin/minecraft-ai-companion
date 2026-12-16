@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import nbt from 'prismarine-nbt';
-import { deletePattern, importSchematic, listPatterns } from './patterns_door.ts';
+import { checkPatternFor, deletePattern, importSchematic, listPatterns, patternSchema, readPattern, writePattern } from './patterns_door.ts';
 
 /** A Sponge .schem of version 2: a column of two oak planks with oak stairs upside down on top. */
 function column(): string {
@@ -26,11 +26,13 @@ test('a client imports a schematic for one bot or for all, sees whose each patte
         assert.ok(mine.success, mine.success ? '' : mine.error);
         assert.equal(mine.cells, 3);
         assert.equal((mine.pattern.params.wood as { default: string }).default, 'oak');
-        const shared = await importSchematic({ ...request, name: 'tower', bot: null });
+        assert.match(mine.pattern.doc, /^Built from column\.schem/);
+        const shared = await importSchematic({ ...request, name: 'tower', doc: 'A small tower. Only when a tower is asked for.', bot: null });
         assert.ok(shared.success);
-        const listed = listPatterns(['andy', 'bob']).filter(entry => entry.owner === 'bot' || entry.owner === 'shared');
+        assert.equal(shared.pattern.doc, 'A small tower. Only when a tower is asked for.', 'the player\'s words, for the model to choose it by');
+        const listed = listPatterns(['andy', 'bob'], '1.21.1').filter(entry => entry.owner === 'bot' || entry.owner === 'shared');
         assert.deepEqual(listed.map(entry => [entry.name, entry.owner, entry.bot]), [['tower', 'shared', null], ['column', 'bot', 'andy']]);
-        assert.ok(listPatterns([]).some(entry => entry.owner === 'library' && entry.name === 'pen'));
+        assert.ok(listPatterns([], '1.21.1').some(entry => entry.owner === 'library' && entry.name === 'pen'));
 
         const broken = await importSchematic({ ...request, data: Buffer.from('nope').toString('base64'), bot: null });
         assert.equal(broken.success, false);
@@ -39,6 +41,42 @@ test('a client imports a schematic for one bot or for all, sees whose each patte
         assert.deepEqual(deletePattern('column', 'andy'), { success: true, error: null });
         assert.equal(deletePattern('column', 'andy').success, false);
         assert.equal(deletePattern('pen', null).success, false, 'a shipped pattern is not the player\'s to delete');
+    } finally {
+        process.chdir(home);
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('an editor reads a pattern whole, has it checked, and writes it for one bot or all only when it holds', () => {
+    const home = process.cwd();
+    const root = mkdtempSync(join(tmpdir(), 'patterns-editor-'));
+    process.chdir(root);
+    try {
+        const shipped = readPattern('prepare_nether', 'default', null);
+        assert.ok(shipped.success);
+        const mine = { ...(shipped.pattern as object), doc: 'Get ready for the nether, without a bow.' };
+        assert.deepEqual(checkPatternFor(mine, null, '1.21.1'), []);
+        assert.deepEqual(writePattern(mine, null, '1.21.1'), { success: true, error: null });
+        const listed = listPatterns([], '1.21.1').filter(entry => entry.name === 'prepare_nether');
+        assert.deepEqual(listed.map(entry => entry.owner), ['default', 'shared'], 'the player\'s own over the shipped one');
+        assert.ok(listed[1]!.steps.length > 0);
+        assert.equal(listed[1]!.example, 'get ready for the nether');
+
+        const wrong = { ...mine, steps: [{ type: 'obtain', item: 'golden_boot', count: 1 }] };
+        const refused = writePattern(wrong, 'andy', '1.21.1');
+        assert.equal(refused.success, false);
+        assert.ok(!refused.success && refused.problems.some(problem => problem.path.startsWith('/steps/0')), JSON.stringify(refused));
+        assert.equal(readPattern('prepare_nether', 'bot', 'andy').success, false, 'nothing written that does not hold');
+
+        // A file written by hand that does not hold is listed with what is wrong with it.
+        mkdirSync(join('bots', 'andy', 'patterns'), { recursive: true });
+        writeFileSync(join('bots', 'andy', 'patterns', 'hut.json'), JSON.stringify({ ...wrong, name: 'hut' }));
+        const hut = listPatterns(['andy'], '1.21.1').find(entry => entry.name === 'hut');
+        assert.ok(hut && hut.problems.length > 0);
+        assert.equal(listPatterns([], '1.21.1').find(entry => entry.name === 'pen')?.problems.length, 0);
+
+        assert.equal(writePattern(mine, '../x', '1.21.1').success, false);
+        assert.equal((patternSchema() as { type: string }).type, 'object');
     } finally {
         process.chdir(home);
         rmSync(root, { recursive: true, force: true });

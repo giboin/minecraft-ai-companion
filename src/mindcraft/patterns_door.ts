@@ -1,11 +1,14 @@
-// The player's patterns, as a client sees them: the list, with whose each one is (every bot's, or one bot's alone),
-// a schematic made into one, and one taken away. What a pattern is and whether it holds is the companion's business
-// (src/companion/patterns/): this file only reads and writes the folders it names, for the MindServer's events.
-import { existsSync, readdirSync, readFileSync, rmSync } from 'fs';
+// The player's patterns, as a client sees them: the list, with whose each one is (every bot's, or one bot's alone) and
+// whether it holds, one read whole, one checked or written from an editor, a schematic made into one, and one taken
+// away. What a pattern is and whether it holds is the companion's business (src/companion/patterns/): this file only
+// reads and writes the folders it names, for the MindServer's events.
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'fs';
 import path from 'path';
 import { createGameData } from '../companion/game_data.ts';
+import { checkPattern } from '../companion/patterns/check.ts';
 import { importFile } from '../companion/patterns/import.ts';
 import { DEFAULT_LIBRARY, DEFAULT_PATTERNS, loadLibrary, ownPatterns, SHARED_PATTERNS, savePattern } from '../companion/patterns/library.ts';
+import { type Diagnostic, type Pattern, PatternSchema } from '../companion/patterns/schema.ts';
 import { nameRefusal } from './agent_name.ts';
 
 /** Whose a pattern is: shipped with the bot (`library`, `default`), the player's for every bot (`shared`), or for one (`bot`). */
@@ -18,34 +21,143 @@ export interface PatternEntry {
     /** The bot it belongs to, when `owner` is `bot`. */
     readonly bot: string | null;
     readonly params: Readonly<Record<string, unknown>>;
+    /** What a player would say to have it done, shown to the model with the turn that answers it. */
+    readonly example: string | null;
+    readonly steps: readonly unknown[];
+    /** What is wrong with it, empty when it holds: a broken one is not used, and the one it would replace stays. */
+    readonly problems: readonly Diagnostic[];
 }
 
 /** The largest schematic a client may send, in bytes as the file is on disk. */
 const MAX_FILE = 8 * 1024 * 1024;
+const PATTERN_NAME = /^[a-z][a-z0-9_]*$/;
 
-function read(folder: string, owner: Owner, bot: string | null): PatternEntry[] {
+/** The folders a pattern of this owner is checked with: the shared ones see no bot's own. */
+const scope = (bot: string | null): string[] => [DEFAULT_LIBRARY, DEFAULT_PATTERNS, SHARED_PATTERNS, ...(bot === null ? [] : [ownPatterns(bot)])];
+
+function folderOf(owner: Owner, bot: string | null): string {
+    if (owner === 'library') return DEFAULT_LIBRARY;
+    if (owner === 'default') return DEFAULT_PATTERNS;
+    return ownPatterns(owner === 'shared' ? null : bot);
+}
+
+/** The JSON files of a folder, each with what it holds, or `null` when it is not JSON. */
+function filesOf(folder: string): { file: string; raw: unknown }[] {
     if (!existsSync(folder)) return [];
     return readdirSync(folder)
         .filter(file => file.endsWith('.json'))
         .sort()
-        .flatMap(file => {
+        .map(file => {
             try {
-                const raw = JSON.parse(readFileSync(path.join(folder, file), 'utf8'));
-                return typeof raw?.name === 'string' ? [{ name: raw.name, doc: String(raw.doc ?? ''), owner, bot, params: raw.params ?? {} }] : [];
+                return { file, raw: JSON.parse(readFileSync(path.join(folder, file), 'utf8')) as unknown };
             } catch {
-                return [];
+                return { file, raw: null };
             }
         });
 }
 
+const nameOf = (raw: unknown): string | null => (typeof raw === 'object' && raw !== null && 'name' in raw && typeof raw.name === 'string' ? raw.name : null);
+
+function read(owner: Owner, bot: string | null, rejected: ReadonlyMap<string, readonly Diagnostic[]>): PatternEntry[] {
+    const folder = folderOf(owner, bot);
+    return filesOf(folder).flatMap(({ file, raw }) => {
+        const name = nameOf(raw);
+        if (name === null) return [];
+        const pattern = raw as Partial<Pattern>;
+        return [
+            {
+                name,
+                doc: String(pattern.doc ?? ''),
+                owner,
+                bot,
+                params: pattern.params ?? {},
+                example: typeof pattern.example === 'string' ? pattern.example : null,
+                steps: Array.isArray(pattern.steps) ? pattern.steps : [],
+                problems: rejected.get(path.join(folder, file)) ?? [],
+            },
+        ];
+    });
+}
+
+/** The files of these folders as they stand: a check of them holds while it does not change. */
+function stateOf(folders: readonly string[], version: string): string {
+    const files = folders.flatMap(folder =>
+        existsSync(folder)
+            ? readdirSync(folder)
+                  .filter(file => file.endsWith('.json'))
+                  .map(file => {
+                      const stat = statSync(path.join(folder, file));
+                      return `${path.join(folder, file)}:${stat.mtimeMs}:${stat.size}`;
+                  })
+            : [],
+    );
+    return [version, ...files.sort()].join('|');
+}
+
+// A check of the library takes a second or more (each step is planned): a client lists the patterns often.
+const checked = new Map<string, { state: string; rejected: ReadonlyMap<string, readonly Diagnostic[]> }>();
+
+/** What is wrong with each file read with these folders, by its path. */
+function rejectedOf(folders: readonly string[], version: string): ReadonlyMap<string, readonly Diagnostic[]> {
+    const key = folders.join('|');
+    const state = stateOf(folders, version);
+    const known = checked.get(key);
+    if (known?.state === state) return known.rejected;
+    const rejected = new Map<string, Diagnostic[]>();
+    for (const { file, problems } of loadLibrary(folders, createGameData(version)).rejected) rejected.set(file, [...(rejected.get(file) ?? []), ...problems]);
+    checked.set(key, { state, rejected });
+    return rejected;
+}
+
 /** Every pattern of every folder: the same name may come twice, the bot's own over the shared one over the shipped one. */
-export function listPatterns(bots: readonly string[]): PatternEntry[] {
+export function listPatterns(bots: readonly string[], version: string): PatternEntry[] {
+    const named = bots.filter(bot => !nameRefusal(bot, []));
+    const common = rejectedOf(scope(null), version);
     return [
-        ...read(DEFAULT_LIBRARY, 'library', null),
-        ...read(DEFAULT_PATTERNS, 'default', null),
-        ...read(SHARED_PATTERNS, 'shared', null),
-        ...bots.filter(bot => !nameRefusal(bot, [])).flatMap(bot => read(ownPatterns(bot), 'bot', bot)),
+        ...read('library', null, common),
+        ...read('default', null, common),
+        ...read('shared', null, common),
+        ...named.flatMap(bot => read('bot', bot, rejectedOf(scope(bot), version))),
     ];
+}
+
+/** The JSON schema a pattern is written against, for an editor to lay its fields out from. */
+export const patternSchema = (): unknown => JSON.parse(JSON.stringify(PatternSchema));
+
+type Refusal = { readonly success: false; readonly error: string; readonly problems: readonly Diagnostic[] };
+const refused = (error: string): Refusal => ({ success: false, error, problems: [] });
+const botRefusal = (bot: string | null): string | null => (bot !== null && nameRefusal(bot, []) ? `"${bot}" is not the name of a bot` : null);
+
+/** One pattern as its file holds it, for an editor. */
+export function readPattern(name: string, owner: Owner, bot: string | null): { readonly success: true; readonly pattern: unknown } | Refusal {
+    if (typeof name !== 'string' || !PATTERN_NAME.test(name)) return refused(`"${name}" is not the name of a pattern`);
+    if (!['library', 'default', 'shared', 'bot'].includes(owner)) return refused(`"${owner}" is not whose a pattern is`);
+    const refusal = botRefusal(owner === 'bot' ? bot : null);
+    if (refusal) return refused(refusal);
+    const found = filesOf(folderOf(owner, bot)).find(({ raw }) => nameOf(raw) === name);
+    return found ? { success: true, pattern: found.raw } : refused(`no pattern "${name}" there`);
+}
+
+/** What is wrong with a pattern written for one bot or (`null`) for all, checked against the patterns it may call or replace. */
+export function checkPatternFor(raw: unknown, bot: string | null, version: string): readonly Diagnostic[] {
+    const refusal = botRefusal(bot);
+    if (refusal) return [{ path: '/', message: refusal }];
+    const data = createGameData(version);
+    return checkPattern(raw, { data, library: loadLibrary(scope(bot), data).patterns });
+}
+
+/** Writes a pattern of the player's when it holds, in place of any of theirs of the same name there. */
+export function writePattern(raw: unknown, bot: string | null, version: string): { readonly success: true; readonly error: null } | Refusal {
+    const refusal = botRefusal(bot);
+    if (refusal) return refused(refusal);
+    const problems = checkPatternFor(raw, bot, version);
+    if (problems.length > 0) return { success: false, error: 'the pattern does not hold', problems };
+    const pattern = raw as Pattern;
+    const folder = ownPatterns(bot);
+    // Two files of one name in a folder would both be refused: the one written takes the place of the other.
+    for (const { file, raw: other } of filesOf(folder)) if (nameOf(other) === pattern.name && file !== `${pattern.name}.json`) rmSync(path.join(folder, file));
+    savePattern(pattern, bot);
+    return { success: true, error: null };
 }
 
 export interface ImportRequest {
@@ -54,6 +166,8 @@ export interface ImportRequest {
     readonly file_name: string;
     /** The name the player will ask for it by. */
     readonly name: string;
+    /** What the model reads to choose it; the sizes of the file when it is not given. */
+    readonly doc?: string | null;
     /** The bot it is for, or null for every bot. */
     readonly bot: string | null;
     readonly minecraft_version: string;
@@ -69,26 +183,36 @@ export type ImportReply =
           readonly left_out: Readonly<Record<string, number>>;
           readonly states_dropped: Readonly<Record<string, number>>;
       }
-    | { readonly success: false; readonly error: string; readonly problems: readonly { readonly path: string; readonly message: string }[] };
+    | Refusal;
 
 export async function importSchematic(request: ImportRequest): Promise<ImportReply> {
-    const refused = (error: string): ImportReply => ({ success: false, error, problems: [] });
     if (typeof request?.data !== 'string' || typeof request.name !== 'string') return refused('a file and a name are needed');
     const bot = request.bot ?? null;
-    if (bot !== null && nameRefusal(bot, [])) return refused(`"${bot}" is not the name of a bot`);
+    const refusal = botRefusal(bot);
+    if (refusal) return refused(refusal);
     const file = Buffer.from(request.data, 'base64');
     if (file.length === 0) return refused('the file is empty');
     if (file.length > MAX_FILE) return refused(`the file is ${Math.round(file.length / 1024 / 1024)} MB: ${MAX_FILE / 1024 / 1024} MB at most`);
     const data = createGameData(request.minecraft_version);
     // Checked against the patterns it may call or replace: those of every bot, and the bot's own when it is for one.
-    const library = loadLibrary([DEFAULT_LIBRARY, DEFAULT_PATTERNS, SHARED_PATTERNS, ...(bot === null ? [] : [ownPatterns(bot)])], data).patterns;
-    const result = await importFile(file, { name: request.name, source: path.basename(String(request.file_name ?? 'schematic')), data, library });
+    const library = loadLibrary(scope(bot), data).patterns;
+    const doc = typeof request.doc === 'string' ? request.doc : undefined;
+    const result = await importFile(file, { name: request.name, source: path.basename(String(request.file_name ?? 'schematic')), data, library, doc });
     if ('error' in result) return { success: false, error: result.error, problems: result.problems ?? [] };
     savePattern(result.pattern, bot);
     const { pattern } = result;
     return {
         success: true,
-        pattern: { name: pattern.name, doc: pattern.doc, owner: bot === null ? 'shared' : 'bot', bot, params: pattern.params ?? {} },
+        pattern: {
+            name: pattern.name,
+            doc: pattern.doc,
+            owner: bot === null ? 'shared' : 'bot',
+            bot,
+            params: pattern.params ?? {},
+            example: pattern.example ?? null,
+            steps: pattern.steps,
+            problems: [],
+        },
         cells: result.cells,
         parts: Object.keys(pattern.structures ?? {}).length,
         renamed: result.renamed,
@@ -99,18 +223,12 @@ export async function importSchematic(request: ImportRequest): Promise<ImportRep
 
 /** Takes away one of the player's patterns: a shipped one is not theirs to delete (one of theirs of the same name replaces it). */
 export function deletePattern(name: string, bot: string | null): { success: boolean; error: string | null } {
-    if (typeof name !== 'string' || !/^[a-z][a-z0-9_]*$/.test(name)) return { success: false, error: `"${name}" is not the name of a pattern` };
-    if (bot !== null && nameRefusal(bot, [])) return { success: false, error: `"${bot}" is not the name of a bot` };
+    if (typeof name !== 'string' || !PATTERN_NAME.test(name)) return { success: false, error: `"${name}" is not the name of a pattern` };
+    const refusal = botRefusal(bot);
+    if (refusal) return { success: false, error: refusal };
     const folder = ownPatterns(bot);
-    const named = (entry: string) => {
-        try {
-            return JSON.parse(readFileSync(path.join(folder, entry), 'utf8'))?.name === name;
-        } catch {
-            return false;
-        }
-    };
-    const file = existsSync(folder) ? readdirSync(folder).find(entry => entry.endsWith('.json') && named(entry)) : undefined;
-    if (!file) return { success: false, error: `no pattern "${name}" ${bot === null ? 'shared by every bot' : `of ${bot}`}` };
-    rmSync(path.join(folder, file));
+    const found = filesOf(folder).find(({ raw }) => nameOf(raw) === name);
+    if (!found) return { success: false, error: `no pattern "${name}" ${bot === null ? 'shared by every bot' : `of ${bot}`}` };
+    rmSync(path.join(folder, found.file));
     return { success: true, error: null };
 }
