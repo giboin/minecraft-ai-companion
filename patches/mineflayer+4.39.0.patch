@@ -112,6 +112,20 @@ index d3291b0..7ff36e6 100644
      }
      if ((packet.reason === 3) || (packet.reason === 'change_game_mode')) {
        bot.game.gameMode = parseGameMode(packet.gameMode)
+diff --git a/node_modules/mineflayer/lib/plugins/health.js b/node_modules/mineflayer/lib/plugins/health.js
+index 94ff325..cc20679 100644
+--- a/node_modules/mineflayer/lib/plugins/health.js
++++ b/node_modules/mineflayer/lib/plugins/health.js
+@@ -5,6 +5,9 @@ function inject (bot, options) {
+ 
+   bot._client.on('respawn', (packet) => {
+     bot.isAlive = false
++    // The game makes a new player on respawn (a death or another dimension): what affected the old one goes with it, and the
++    // server sends again what still holds. Kept, a levitation caught before a death lifted the bot for ever after.
++    if (bot.entity) bot.entity.effects = {}
+     bot.emit('respawn')
+   })
+ 
 diff --git a/node_modules/mineflayer/lib/plugins/inventory.js b/node_modules/mineflayer/lib/plugins/inventory.js
 index bab0eef..c239431 100644
 --- a/node_modules/mineflayer/lib/plugins/inventory.js
