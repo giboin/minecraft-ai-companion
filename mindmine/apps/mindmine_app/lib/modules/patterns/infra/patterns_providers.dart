@@ -8,7 +8,6 @@ import 'package:mindmine/modules/patterns/domain/models/pattern_names.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_problem.dart';
 import 'package:mindmine/modules/patterns/domain/models/step_shape.dart';
 import 'package:mindmine/modules/patterns/domain/models/structure_layout.dart';
-import 'package:mindmine/modules/patterns/domain/usecases/block_color.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_change_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_entry_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_names_adapter.dart';

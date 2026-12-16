@@ -4,6 +4,8 @@ import 'package:mindmine/modules/patterns/domain/models/pattern_problem.dart';
 
 typedef CellPosition = ({int right, int up, int forward});
 
+typedef CellSpan = ({CellPosition from, CellPosition to});
+
 class StructureCell with EquatableMixin {
   const StructureCell({
     required this.position,

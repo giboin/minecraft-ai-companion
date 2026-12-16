@@ -40,6 +40,23 @@ Future<TextureAtlas> buildAtlas(IMap<String, ui.Image?> textures) async {
       tiles[blankTexture] ?? .zero,
       Paint()..color = const Color(0xFFFFFFFF),
     );
+  _drawTiles(canvas, textures, tiles);
+  final picture = recorder.endRecording();
+
+  final image = await picture.toImage(
+    (columns * atlasTile).ceil(),
+    (rows * atlasTile).ceil(),
+  );
+  picture.dispose();
+
+  return TextureAtlas(image: image, tiles: tiles);
+}
+
+void _drawTiles(
+  Canvas canvas,
+  IMap<String, ui.Image?> textures,
+  IMap<String, Rect> tiles,
+) {
   for (final MapEntry(key: texture, value: image) in textures.entries) {
     final tile = tiles[texture];
     if (image != null && tile != null) {
@@ -52,13 +69,4 @@ Future<TextureAtlas> buildAtlas(IMap<String, ui.Image?> textures) async {
       );
     }
   }
-  final picture = recorder.endRecording();
-
-  final image = await picture.toImage(
-    (columns * atlasTile).ceil(),
-    (rows * atlasTile).ceil(),
-  );
-  picture.dispose();
-
-  return TextureAtlas(image: image, tiles: tiles);
 }

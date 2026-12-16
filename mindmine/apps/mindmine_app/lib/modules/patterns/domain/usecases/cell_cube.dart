@@ -12,8 +12,8 @@ final _cubeTexture = <TexturePoint>[
   (across: 0, down: _full),
 ].lock;
 
-LookFace _cubeFace(LookSide side, List<LookPoint> corners) => LookFace(
-  corners: corners.lock,
+LookFace _cubeFace(LookSide side, IList<LookPoint> corners) => LookFace(
+  corners: corners,
   texturePoints: _cubeTexture,
   texture: blankTexture,
   tint: null,
@@ -25,42 +25,60 @@ LookFace _cubeFace(LookSide side, List<LookPoint> corners) => LookFace(
 // in the order of the faces that the server sends.
 final cubeLook = BlockLook(
   faces: [
-    _cubeFace(.up, [
-      (right: 0, up: 1, forward: 1),
-      (right: 1, up: 1, forward: 1),
-      (right: 1, up: 1, forward: 0),
-      (right: 0, up: 1, forward: 0),
-    ]),
-    _cubeFace(.down, [
-      (right: 0, up: 0, forward: 0),
-      (right: 1, up: 0, forward: 0),
-      (right: 1, up: 0, forward: 1),
-      (right: 0, up: 0, forward: 1),
-    ]),
-    _cubeFace(.back, [
-      (right: 0, up: 1, forward: 0),
-      (right: 1, up: 1, forward: 0),
-      (right: 1, up: 0, forward: 0),
-      (right: 0, up: 0, forward: 0),
-    ]),
-    _cubeFace(.forward, [
-      (right: 1, up: 1, forward: 1),
-      (right: 0, up: 1, forward: 1),
-      (right: 0, up: 0, forward: 1),
-      (right: 1, up: 0, forward: 1),
-    ]),
-    _cubeFace(.left, [
-      (right: 0, up: 1, forward: 1),
-      (right: 0, up: 1, forward: 0),
-      (right: 0, up: 0, forward: 0),
-      (right: 0, up: 0, forward: 1),
-    ]),
-    _cubeFace(.right, [
-      (right: 1, up: 1, forward: 0),
-      (right: 1, up: 1, forward: 1),
-      (right: 1, up: 0, forward: 1),
-      (right: 1, up: 0, forward: 0),
-    ]),
+    _cubeFace(
+      .up,
+      <LookPoint>[
+        (right: 0, up: 1, forward: 1),
+        (right: 1, up: 1, forward: 1),
+        (right: 1, up: 1, forward: 0),
+        (right: 0, up: 1, forward: 0),
+      ].lock,
+    ),
+    _cubeFace(
+      .down,
+      <LookPoint>[
+        (right: 0, up: 0, forward: 0),
+        (right: 1, up: 0, forward: 0),
+        (right: 1, up: 0, forward: 1),
+        (right: 0, up: 0, forward: 1),
+      ].lock,
+    ),
+    _cubeFace(
+      .back,
+      <LookPoint>[
+        (right: 0, up: 1, forward: 0),
+        (right: 1, up: 1, forward: 0),
+        (right: 1, up: 0, forward: 0),
+        (right: 0, up: 0, forward: 0),
+      ].lock,
+    ),
+    _cubeFace(
+      .forward,
+      <LookPoint>[
+        (right: 1, up: 1, forward: 1),
+        (right: 0, up: 1, forward: 1),
+        (right: 0, up: 0, forward: 1),
+        (right: 1, up: 0, forward: 1),
+      ].lock,
+    ),
+    _cubeFace(
+      .left,
+      <LookPoint>[
+        (right: 0, up: 1, forward: 1),
+        (right: 0, up: 1, forward: 0),
+        (right: 0, up: 0, forward: 0),
+        (right: 0, up: 0, forward: 1),
+      ].lock,
+    ),
+    _cubeFace(
+      .right,
+      <LookPoint>[
+        (right: 1, up: 1, forward: 0),
+        (right: 1, up: 1, forward: 1),
+        (right: 1, up: 0, forward: 1),
+        (right: 1, up: 0, forward: 0),
+      ].lock,
+    ),
   ].lock,
   isFull: true,
 );

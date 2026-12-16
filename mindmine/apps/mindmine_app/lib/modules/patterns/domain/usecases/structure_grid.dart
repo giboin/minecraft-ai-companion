@@ -38,8 +38,6 @@ String? markAt(StructureLayout layout, CellPosition position) => layout
 
 bool isDug(StructureCell cell) => cell.block == _dug;
 
-typedef CellSpan = ({CellPosition from, CellPosition to});
-
 CellSpan spanBetween(CellPosition start, CellPosition end) => (
   from: (
     right: start.right < end.right ? start.right : end.right,

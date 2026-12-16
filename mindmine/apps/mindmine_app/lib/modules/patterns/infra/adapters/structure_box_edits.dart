@@ -1,7 +1,6 @@
 import 'package:collection/collection.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:mindmine/modules/patterns/domain/models/structure_layout.dart';
-import 'package:mindmine/modules/patterns/domain/usecases/structure_grid.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/structure_edits.dart';
 
 const _stateKey = 'state';
@@ -71,7 +70,7 @@ StructureDocument withSpans(
   structure,
   spans.fold(
     boxesOf(structure),
-    (boxes, span) => spanCells(span) == 1
+    (boxes, span) => span.from == span.to
         ? _withCell(
             boxes,
             span.from,

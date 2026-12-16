@@ -1,7 +1,6 @@
 import 'package:collection/collection.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:mindmine/modules/patterns/domain/models/structure_layout.dart';
-import 'package:mindmine/modules/patterns/domain/usecases/structure_grid.dart';
 
 typedef _Line = ({int up, int forward});
 
