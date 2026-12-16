@@ -1,3 +1,4 @@
+import 'package:flutter/painting.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_service.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -21,4 +22,22 @@ Stream<bool> mindServerConnection(Ref ref) async* {
   final service = ref.watch(mindServerServiceProvider);
   yield service.isConnected;
   yield* service.connectionChanges;
+}
+
+// ignore: mindmine_lints/avoid_comments, a workaround
+// The route reads the version of the bot it names: an unknown one is the
+// oldest.
+const _anyAgent = '_';
+
+@riverpod
+ImageProvider itemIcon(
+  Ref ref, {
+  required String? agentName,
+  required String itemName,
+}) {
+  final iconUri = ref
+      .watch(mindServerServiceProvider)
+      .resolve('/assets/item/${agentName ?? _anyAgent}/$itemName.png');
+
+  return NetworkImage('$iconUri');
 }

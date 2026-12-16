@@ -1,7 +1,7 @@
 import 'dart:ui';
 
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
-import 'package:mindmine/modules/agents/view/pixel_sprite/pixel_sprite.dart';
+import 'package:mindmine/shared/view/pixel_sprite/pixel_sprite.dart';
 
 final _ghostPalette = {'X': const Color(0x38FFFFFF)}.lock;
 

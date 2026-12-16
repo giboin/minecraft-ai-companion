@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:mindmine/modules/agents/domain/usecases/vital_icon_fills.dart';
 import 'package:mindmine/modules/agents/view/agent_vitals/vital_sprites.dart';
-import 'package:mindmine/modules/agents/view/pixel_sprite/pixel_icon.dart';
+import 'package:mindmine/shared/view/pixel_sprite/pixel_icon.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 const _iconSize = 18.0;

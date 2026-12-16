@@ -3,10 +3,12 @@ import 'dart:convert';
 
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_entry.dart';
+import 'package:mindmine/modules/patterns/domain/models/pattern_names.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_problem.dart';
 import 'package:mindmine/modules/patterns/domain/models/step_shape.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_change_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_entry_adapter.dart';
+import 'package:mindmine/modules/patterns/infra/adapters/pattern_names_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/step_shape_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/schematic_file_picker.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
@@ -43,6 +45,15 @@ Future<IList<StepShape>> stepShapes(Ref ref) async {
 
   return adaptStepShapes(
     await service.request('pattern-schema', const IList.empty()),
+  );
+}
+
+@riverpod
+Future<PatternNames> patternNames(Ref ref, String? agentName) async {
+  final service = ref.watch(mindServerServiceProvider);
+
+  return adaptPatternNames(
+    await service.request('pattern-names', [agentName].lock),
   );
 }
 

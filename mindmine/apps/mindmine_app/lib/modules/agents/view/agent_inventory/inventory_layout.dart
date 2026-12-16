@@ -6,7 +6,7 @@ import 'package:mindmine/modules/agents/view/agent_inventory/equipment_slot.dart
 import 'package:mindmine/modules/agents/view/agent_inventory/equipment_sprites.dart';
 import 'package:mindmine/modules/agents/view/agent_inventory/inventory_metrics.dart';
 import 'package:mindmine/modules/agents/view/agent_inventory/inventory_slot.dart';
-import 'package:mindmine/modules/agents/view/agent_inventory/item_icon.dart';
+import 'package:mindmine/shared/view/item_icon.dart';
 
 const _armorRowCount = 4;
 

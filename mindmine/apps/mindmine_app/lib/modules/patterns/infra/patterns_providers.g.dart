@@ -93,6 +93,81 @@ final class StepShapesProvider
 
 String _$stepShapesHash() => r'5dc5e0115ff34eb851100f91794f490b82a096ca';
 
+@ProviderFor(patternNames)
+final patternNamesProvider = PatternNamesFamily._();
+
+final class PatternNamesProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<PatternNames>,
+          PatternNames,
+          FutureOr<PatternNames>
+        >
+    with $FutureModifier<PatternNames>, $FutureProvider<PatternNames> {
+  PatternNamesProvider._({
+    required PatternNamesFamily super.from,
+    required String? super.argument,
+  }) : super(
+         retry: null,
+         name: r'patternNamesProvider',
+         isAutoDispose: true,
+         dependencies: null,
+         $allTransitiveDependencies: null,
+       );
+
+  @override
+  String debugGetCreateSourceHash() => _$patternNamesHash();
+
+  @override
+  String toString() {
+    return r'patternNamesProvider'
+        ''
+        '($argument)';
+  }
+
+  @$internal
+  @override
+  $FutureProviderElement<PatternNames> $createElement(
+    $ProviderPointer pointer,
+  ) => $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<PatternNames> create(Ref ref) {
+    final argument = this.argument as String?;
+    return patternNames(ref, argument);
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is PatternNamesProvider && other.argument == argument;
+  }
+
+  @override
+  int get hashCode {
+    return argument.hashCode;
+  }
+}
+
+String _$patternNamesHash() => r'7c45bbc919f31fedb10c0fcc27344f8ca171dbaa';
+
+final class PatternNamesFamily extends $Family
+    with $FunctionalFamilyOverride<FutureOr<PatternNames>, String?> {
+  PatternNamesFamily._()
+    : super(
+        retry: null,
+        name: r'patternNamesProvider',
+        dependencies: null,
+        $allTransitiveDependencies: null,
+        isAutoDispose: true,
+      );
+
+  PatternNamesProvider call(String? agentName) =>
+      PatternNamesProvider._(argument: agentName, from: this);
+
+  @override
+  String toString() => r'patternNamesProvider';
+}
+
 @ProviderFor(patternDocument)
 final patternDocumentProvider = PatternDocumentFamily._();
 
@@ -230,7 +305,7 @@ final class PatternProblemsProvider
   }
 }
 
-String _$patternProblemsHash() => r'3241a3e7221e9cc648c3f9159ba3c3a189fd0729';
+String _$patternProblemsHash() => r'2014419e060ab4699724ebcf39f39b9da073a96b';
 
 final class PatternProblemsFamily extends $Family
     with

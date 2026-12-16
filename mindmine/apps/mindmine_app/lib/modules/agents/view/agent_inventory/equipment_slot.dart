@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/agents/view/agent_inventory/inventory_slot.dart';
-import 'package:mindmine/modules/agents/view/agent_inventory/item_icon.dart';
-import 'package:mindmine/modules/agents/view/pixel_sprite/pixel_icon.dart';
-import 'package:mindmine/modules/agents/view/pixel_sprite/pixel_sprite.dart';
+import 'package:mindmine/shared/view/item_icon.dart';
+import 'package:mindmine/shared/view/pixel_sprite/pixel_icon.dart';
+import 'package:mindmine/shared/view/pixel_sprite/pixel_sprite.dart';
 
 const slotIconFactor = 0.62;
 

@@ -1,7 +1,8 @@
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mindmine/modules/agents/domain/models/vital_icon_fill.dart';
-import 'package:mindmine/modules/agents/view/pixel_sprite/pixel_sprite.dart';
+import 'package:mindmine/shared/view/pixel_sprite/food_sprite.dart';
+import 'package:mindmine/shared/view/pixel_sprite/pixel_sprite.dart';
 
 const _transparentSymbol = '.';
 const _outlineSymbol = 'K';
@@ -31,27 +32,6 @@ final _heartPalette = {
   'D': const Color(0xFFBF0D0D),
 }.lock;
 
-final _foodRows = [
-  '.KKK.....',
-  'KMMMKK...',
-  'KMLMMMK..',
-  'KMMMMMK..',
-  'KDMMMMK..',
-  '.KDDMMKK.',
-  '..KKKKBBK',
-  '.....KBBK',
-  '......KK.',
-].lock;
-
-final _foodPalette = {
-  _outlineSymbol: _outline,
-  _emptySymbol: _drained,
-  'M': const Color(0xFFB4682C),
-  'L': const Color(0xFFE3A05A),
-  'D': const Color(0xFF8A4A1C),
-  'B': const Color(0xFFF1E7CC),
-}.lock;
-
 final heartSprites = VitalSprites(
   rows: _heartRows,
   palette: _heartPalette,
@@ -59,8 +39,8 @@ final heartSprites = VitalSprites(
 );
 
 final foodSprites = VitalSprites(
-  rows: _foodRows,
-  palette: _foodPalette,
+  rows: foodRows,
+  palette: foodPalette,
   isFilledInHalf: (columnIndex) => columnIndex >= _middleColumn,
 );
 

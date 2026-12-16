@@ -10,6 +10,9 @@ const _kindsByType = IMapConst<String, StepFieldKind>({
 });
 
 const _stepTypeKey = 'type';
+// ignore: mindmine_lints/avoid_comments, a workaround
+// The number of whole trees of `obtain`: left out until the player knows it.
+const _hiddenFields = ISetConst({_stepTypeKey, 'trees'});
 
 IList<StepShape> adaptStepShapes(Object? response) => switch (response) {
   {'schema': {'steps': final List<Object?> steps}} =>
@@ -33,7 +36,7 @@ IList<StepFieldShape> _adaptFields(Map<String, Object?> json) {
   return switch (json['properties']) {
     final Map<String, Object?> properties =>
       properties.entries
-          .where((property) => property.key != _stepTypeKey)
+          .where((property) => !_hiddenFields.contains(property.key))
           .map(
             (property) => _adaptField(
               property.key,

@@ -1,5 +1,5 @@
 import 'package:flutter/widgets.dart';
-import 'package:mindmine/modules/agents/view/pixel_sprite/pixel_sprite.dart';
+import 'package:mindmine/shared/view/pixel_sprite/pixel_sprite.dart';
 
 class PixelSpritePainter extends CustomPainter {
   const PixelSpritePainter(this.sprite);

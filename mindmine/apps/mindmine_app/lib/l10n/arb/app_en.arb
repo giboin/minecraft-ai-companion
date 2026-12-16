@@ -597,5 +597,14 @@
     "editorOtherField": "Edit in JSON",
     "editorChecking": "Checking…",
     "editorProblems": "{count, plural, =0{Check: no problem} =1{Check: 1 problem} other{Check: {count} problems}}",
-    "editorSave": "Save"
+    "editorSave": "Save",
+    "nameSearchHint": "Search for a block or an item",
+    "nameGroupParameters": "Parameters of this pattern",
+    "nameGroupMany": "Generic names",
+    "nameGroupItems": "Blocks and items",
+    "nameGroupOther": "Other",
+    "nameVariants": "{count, plural, =1{1 variant} other{{count} variants}}",
+    "nameKeep": "Keep \"{name}\"",
+    "nameUnknown": "The bot does not know this name",
+    "nameKeysHint": "↑ ↓ to choose · Enter to confirm · Esc to close"
 }

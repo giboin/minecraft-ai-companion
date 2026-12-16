@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:async/async.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
-import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mindmine/modules/agents/domain/models/agent.dart';
 import 'package:mindmine/modules/agents/domain/models/agent_settings.dart';
@@ -109,17 +108,4 @@ Future<AgentSettings> agentSettings(Ref ref, String agentName) async {
   return adaptAgentSettings(
     await service.request('get-settings', [agentName].lock),
   );
-}
-
-@riverpod
-ImageProvider itemIcon(
-  Ref ref, {
-  required String agentName,
-  required String itemName,
-}) {
-  final iconUri = ref
-      .watch(mindServerServiceProvider)
-      .resolve('/assets/item/$agentName/$itemName.png');
-
-  return NetworkImage('$iconUri');
 }

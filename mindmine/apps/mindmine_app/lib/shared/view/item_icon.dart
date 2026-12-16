@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mindmine/modules/agents/infra/agents_providers.dart';
+import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 class ItemIcon extends ConsumerWidget {
@@ -8,12 +8,14 @@ class ItemIcon extends ConsumerWidget {
     required this.agentName,
     required this.itemName,
     required this.size,
+    this.tint,
     super.key,
   });
 
-  final String agentName;
+  final String? agentName;
   final String itemName;
   final double size;
+  final Color? tint;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -27,6 +29,8 @@ class ItemIcon extends ConsumerWidget {
       height: size,
       fit: .contain,
       filterQuality: .none,
+      color: tint,
+      colorBlendMode: .modulate,
       excludeFromSemantics: true,
       errorBuilder: (_, _, _) => _MissingItemIcon(size: size),
     );

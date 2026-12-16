@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
+import 'package:mindmine/modules/patterns/domain/models/name_option.dart';
 import 'package:mindmine/modules/patterns/domain/models/step_shape.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_change_adapter.dart';
 
@@ -170,5 +171,14 @@ String parameterText(ParameterDocument parameter, String key) =>
     switch (parameter[key]) {
       null => _noText,
       final List<Object?> choices => choices.join(_choiceSeparator),
-      final value => '$value',
+      final value => value.toString(),
     };
+
+IList<ParameterNameOption> choiceParameters(PatternDocument document) => [
+  for (final MapEntry(:key, :value) in parametersOf(document).entries)
+    if (value.containsKey(choicesKey))
+      ParameterNameOption(
+        name: '$_parameterReference$key',
+        choices: parameterText(value, choicesKey),
+      ),
+].lock;

@@ -1,6 +1,7 @@
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/material.dart';
 import 'package:mindmine/l10n/l10n.dart';
+import 'package:mindmine/modules/patterns/domain/models/name_option.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_problem.dart';
 import 'package:mindmine/modules/patterns/domain/models/step_shape.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_document_edits.dart';
@@ -12,6 +13,8 @@ class StepEditor extends StatelessWidget {
     required this.steps,
     required this.shapes,
     required this.problems,
+    required this.parameters,
+    required this.agentName,
     required this.onChanged,
     super.key,
   });
@@ -19,6 +22,8 @@ class StepEditor extends StatelessWidget {
   final IList<StepDocument> steps;
   final IList<StepShape> shapes;
   final IList<PatternProblem> problems;
+  final IList<ParameterNameOption> parameters;
+  final String? agentName;
   final ValueChanged<IList<StepDocument>> onChanged;
 
   IList<StepDocument> _moved(int index, int offset) {
@@ -47,6 +52,8 @@ class StepEditor extends StatelessWidget {
             step: step,
             shapes: shapes,
             problems: problems,
+            parameters: parameters,
+            agentName: agentName,
             onChanged: (changed) => onChanged(steps.replace(index, changed)),
             onRemoved: () => onChanged(steps.removeAt(index)),
             onMovedUp: index == 0 ? null : () => onChanged(_moved(index, -1)),

@@ -8,7 +8,6 @@ import 'package:go_router/go_router.dart';
 import 'package:mindmine/app/navigation/routes.dart';
 import 'package:mindmine/app/view/app.dart';
 import 'package:mindmine/l10n/l10n.dart';
-import 'package:mindmine/modules/agents/infra/agents_providers.dart';
 import 'package:mindmine/modules/bot_server/infra/bot_server_providers.dart';
 import 'package:mindmine/modules/local_model/infra/local_model_providers.dart';
 import 'package:mindmine/shared/services/browser/browser_providers.dart';

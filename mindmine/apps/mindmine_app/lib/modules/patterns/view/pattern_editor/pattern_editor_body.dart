@@ -150,6 +150,7 @@ class _PatternEditorBodyState extends ConsumerState<PatternEditorBody> {
             document: _document,
             shapes: widget.shapes,
             problems: problems,
+            agentName: _agentName,
             onChanged: _editDocument,
           ),
         EditorSaveBar(

@@ -1188,5 +1188,51 @@
     "editorSave": "Enregistrer",
     "@editorSave": {
         "description": "Button that saves the pattern"
+    },
+    "nameSearchHint": "Chercher un bloc ou un item",
+    "@nameSearchHint": {
+        "description": "Search field of the menu that picks a block or an item"
+    },
+    "nameGroupParameters": "Paramètres de ce pattern",
+    "@nameGroupParameters": {
+        "description": "Title of the group of the pattern's parameters in the name menu"
+    },
+    "nameGroupMany": "Noms génériques",
+    "@nameGroupMany": {
+        "description": "Title of the group of names that stand for several items"
+    },
+    "nameGroupItems": "Blocs et items",
+    "@nameGroupItems": {
+        "description": "Title of the group of the game's blocks and items"
+    },
+    "nameGroupOther": "Autre",
+    "@nameGroupOther": {
+        "description": "Title of the group that keeps the typed name"
+    },
+    "nameVariants": "{count, plural, =1{1 variante} other{{count} variantes}}",
+    "@nameVariants": {
+        "description": "How many items a generic name stands for",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "nameKeep": "Garder « {name} »",
+    "@nameKeep": {
+        "description": "Option that keeps the typed name as it is",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "nameUnknown": "Le bot ne connaît pas ce nom",
+    "@nameUnknown": {
+        "description": "Warning beside a typed name the bot does not know"
+    },
+    "nameKeysHint": "↑ ↓ pour choisir · Entrée pour valider · Échap pour fermer",
+    "@nameKeysHint": {
+        "description": "Keys of the name menu"
     }
 }

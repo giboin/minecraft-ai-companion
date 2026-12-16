@@ -15,6 +15,7 @@ class PatternForm extends StatelessWidget {
     required this.document,
     required this.shapes,
     required this.problems,
+    required this.agentName,
     required this.onChanged,
     super.key,
   });
@@ -22,6 +23,7 @@ class PatternForm extends StatelessWidget {
   final PatternDocument document;
   final IList<StepShape> shapes;
   final IList<PatternProblem> problems;
+  final String? agentName;
   final ValueChanged<PatternDocument> onChanged;
 
   @override
@@ -59,6 +61,8 @@ class PatternForm extends StatelessWidget {
           steps: stepsOf(document),
           shapes: shapes,
           problems: problems,
+          parameters: choiceParameters(document),
+          agentName: agentName,
           onChanged: (steps) => onChanged(withSteps(document, steps)),
         ),
       ],
