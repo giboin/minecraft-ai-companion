@@ -145,3 +145,18 @@ export function inWater(bot: BrickBot): boolean {
     const feet = bot.entity.position.floored();
     return watery(bot.blockAt(feet)) || watery(bot.blockAt(feet.offset(0, -1, 0)));
 }
+
+/**
+ * Whether a raid is on in the village the bot is in: the game shows the raid's bar to whoever is within it, titled by its
+ * translation key, and says victory or defeat on the same bar once it is over. Read whatever shape the title comes in (a
+ * chat message, its JSON, plain text).
+ */
+export function raidOn(bot: BrickBot): boolean {
+    const bars = (bot as unknown as { bossBars?: readonly { title?: unknown }[] }).bossBars ?? [];
+    return bars.some(bar => {
+        const title = bar.title as { json?: unknown; toString?: () => string } | string | undefined;
+        const text = typeof title === 'string' ? title : `${JSON.stringify(title?.json ?? title ?? '')} ${title?.toString?.() ?? ''}`;
+        if (/victory|defeat/i.test(text)) return false;
+        return text.includes('event.minecraft.raid') || /\bRaid\b/.test(text);
+    });
+}

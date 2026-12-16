@@ -426,6 +426,10 @@ export type ExecutorEvent =
     | { readonly type: 'sheltering'; readonly why: string }
     /** Monsters the bot cannot take on, where digging in is no cover: it is leaving by a portal. */
     | { readonly type: 'withdrawing'; readonly why: string }
+    /** Hungry with nothing left to eat: the bot goes off to find food, leaving what it was doing (following its player, a task). */
+    | { readonly type: 'foraging'; readonly why: string }
+    /** A raid on the village the bot is in: it leaves what it was doing to fight the raiders. */
+    | { readonly type: 'defending'; readonly why: string }
     /** `why` is what the engine saw when it cut the gesture short; absent when the stop came from elsewhere (a reflex of Mindcraft, a new order). */
     | { readonly type: 'interrupted'; readonly why?: string }
     | { readonly type: 'resumed' }
@@ -611,7 +615,8 @@ export interface Skills {
     /** Drink a potion of fire resistance that is carried. */
     drinkFireResistance(): Promise<SkillOutcome>;
     /** Fight the hostile mobs within this range until none is left. */
-    fight(range: number): Promise<SkillOutcome>;
+    /** `only`: the kinds fought, when not every monster around is (the raiders of a raid, not the drowned in the river). */
+    fight(range: number, only?: readonly string[]): Promise<SkillOutcome>;
     /** Get this far away from where the bot stands. */
     flee(distance: number): Promise<SkillOutcome>;
     give(player: string, item: ItemName, count: number): Promise<SkillOutcome>;
@@ -704,6 +709,11 @@ export interface WorldView {
     mounted?(): boolean;
     /** The body is in water, under it or afloat at its top (seagrass and waterlogged blocks count): no hole is dug there. */
     inWater?(): boolean;
+    /**
+     * A raid on a village the bot is in (the game shows its bar to whoever is within it), with the raiders within `range` of the
+     * bot, seen or not: they are at the villagers, behind the houses. Null when no raid is on there.
+     */
+    raid?(range: number): { readonly raiders: readonly { readonly kind: string; readonly distance: number; readonly position?: Position }[] } | null;
     /** The packs of the bot's own creatures in sight (a donkey with a chest), and what each holds: taken from like a chest. */
     packs?(): readonly { readonly at: Position; readonly items: Readonly<Record<ItemName, number>> }[];
     /** Is there a cell near that is hidden from the shooters of fire in view? */

@@ -20,6 +20,8 @@ export const DEFAULT_LINES = {
     interrupted: 'Hold on, something came up.',
     sheltering: 'Monsters I cannot take on: I am digging in until they are gone.',
     withdrawing: 'Monsters I cannot take on, and nowhere to dig in here: I am leaving through the portal.',
+    foraging: 'I have nothing left to eat: I am going to find some, and I will be back.',
+    defending: 'A raid on the village: I am going to fight the raiders.',
     resumed: 'Back to it.',
     bedtime: 'You are going to bed: me too.',
     /** Said when the bot could not go to bed with the others: {why} is the reason. */
@@ -271,6 +273,10 @@ export function activityAfter(activity: Activity | null, event: ExecutorEvent, n
             return { ...activity, held: 'dug in until the monsters around are gone' };
         case 'withdrawing':
             return { ...activity, held: 'leaving through the portal, away from monsters' };
+        case 'foraging':
+            return { ...activity, held: 'gone to find food, with nothing left to eat' };
+        case 'defending':
+            return { ...activity, held: 'fighting the raiders of a raid on the village' };
         case 'interrupted':
             return { ...activity, held: 'dealing with something that came up' };
         case 'resumed': {
@@ -395,6 +401,12 @@ export class Progress {
             case 'exploring':
                 message = this.line('exploring');
                 break;
+            case 'foraging':
+            case 'defending':
+                // Said whatever was said a moment ago: the player sees the bot leave, and has to know why.
+                this.touch();
+                this.say(this.line(event.type));
+                return;
             case 'heading':
                 // Said whatever was said a moment ago: it is the warning that this is a long way.
                 this.touch();

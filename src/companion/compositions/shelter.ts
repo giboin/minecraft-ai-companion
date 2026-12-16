@@ -76,8 +76,11 @@ export async function surface(bot: CompanionBot): Promise<void> {
  * the ground, against the walls of the hole. Two deep, there would be nothing to set it against.
  */
 const BURROW_DEPTH = 3;
-/** Ground that gives way to bare hands in a moment. Sand and gravel fall, and are left alone. */
-const SOFT = new Set(['dirt', 'grass_block', 'coarse_dirt', 'podzol', 'mycelium', 'rooted_dirt', 'mud', 'clay', 'snow_block', 'moss_block', 'farmland', 'dirt_path']);
+/**
+ * Ground that gives way to bare hands in a moment. Sand and gravel too: dug straight down, what is over each block is the bot's
+ * own column, and nothing falls. Refused, a bot in a desert village had no hole from a ravager.
+ */
+const SOFT = new Set(['dirt', 'grass_block', 'coarse_dirt', 'podzol', 'mycelium', 'rooted_dirt', 'mud', 'clay', 'snow_block', 'moss_block', 'farmland', 'dirt_path', 'sand', 'red_sand', 'gravel']);
 /** What a hole is closed with. */
 const LIDS = ['dirt', 'cobblestone', 'cobbled_deepslate', 'netherrack', 'stone', 'andesite', 'diorite', 'granite', 'deepslate', 'tuff'];
 
@@ -120,11 +123,15 @@ export async function shelter(bot: CompanionBot): Promise<FailureCode | undefine
     if (bot.interrupt_code) return undefined;
     if (dug < BURROW_DEPTH) return 'unsafe';
     // What was dug fell in with the bot: it is what closes the hole. The lid goes right over the head.
-    const lidAtHand = () => LIDS.find(item => held(bot, item) > 0) ?? bot.inventory.items().find(stack => bot.registry.blocksByName[stack.name]?.boundingBox === 'block')?.name;
+    // Never what falls (the sand just dug): put over the head with nothing under it, it comes down on the bot.
+    const lidAtHand = () => LIDS.find(item => held(bot, item) > 0) ?? bot.inventory.items().find(stack => bot.registry.blocksByName[stack.name]?.boundingBox === 'block' && !FALLS.test(stack.name))?.name;
     // It lies at the bot's feet: an open hole is no shelter, so it is picked up, by hand if the game has not done it already.
     await bricks.wait(bot, () => lidAtHand() !== undefined, 1500);
     for (let round = 0; round < 3 && lidAtHand() === undefined && !bot.interrupt_code; round++) {
-        if (!(await bricks.pickUp(bot, 3)).ok) await bricks.wait(bot, 500);
+        const picked = await bricks.pickUp(bot, 3);
+        // Nothing on the ground (what was dug falls, and is no lid): no use looking again.
+        if (!picked.ok && picked.why === 'no_target') break;
+        if (!picked.ok) await bricks.wait(bot, 500);
     }
     const lid = lidAtHand();
     console.log(`[shelter] ${dug} deep, lid: ${lid ?? 'none'}, bags: ${bot.inventory.items().map(stack => `${stack.name} ${stack.count}`).join(', ') || 'empty'}`);

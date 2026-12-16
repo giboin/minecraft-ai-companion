@@ -46,6 +46,10 @@ export function describeRecord(event: MonitorRecord): string | null {
             return `sheltering: ${event.why}`;
         case 'withdrawing':
             return `withdrawing through a portal: ${event.why}`;
+        case 'foraging':
+            return `gone to find food: ${event.why}`;
+        case 'defending':
+            return `defending the village: ${event.why}`;
         case 'located':
             return `${event.spot.kind} found at ${event.spot.x} ${event.spot.z} (${event.spot.dimension}), ${event.spot.away} blocks away`;
         case 'heading':

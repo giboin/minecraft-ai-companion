@@ -10,8 +10,8 @@ import { FALLS } from '../bricks/rules.ts';
 import { BUILD_LIMITS, darkFloors, type Frame, orderCells, type PlannedCell, shapeCells, spaceCells, torchCells, toWorld } from '../shapes.ts';
 import { PEN_REACH } from '../livestock.ts';
 import { CROPS, cropKind } from '../crops.ts';
-import { BROKEN_SPAWNERS, menaceOf } from '../threats.ts';
-import { ALERT, ARMED, HORIZON, respond, type Response, type Situation } from '../defense.ts';
+import { BROKEN_SPAWNERS, menaceOf, RAIDERS } from '../threats.ts';
+import { ALERT, ARMED, blowOf, HORIZON, respond, type Response, type Situation } from '../defense.ts';
 import { FAR_HOPS, habitatOf, inBiome } from '../scarce.ts';
 import { chooseSite, CLEAR_LIMIT, terrainCells } from '../site.ts';
 import { INSIDE, OUTSIDE } from '../types.ts';
@@ -72,6 +72,8 @@ export interface EngineDeps {
 
 /** Shortest pause between two gestures. The action manager kills the process on faster loops. */
 const STEP_PAUSE_MS = 500;
+/** Bites in a row that must miss before a food is left alone. */
+const MISSED_BITES = 2;
 /** What a plan does to get things: such a plan is worked out with what is in sight. */
 const FETCHES: ReadonlySet<string> = new Set(['explore', 'prospect', 'mine', 'hunt', 'slay', 'tame', 'put', 'craft', 'smelt', 'collect']);
 const FAILURE_PAUSE_MS = 1500;
@@ -171,6 +173,15 @@ const HEALED = 14;
  * what it ran from may have gone, or come round.
  */
 const STAND_BACK_MS = 120_000;
+/**
+ * A raid on the village the bot is in: the raiders this far off are gone for, as a player beside the player does, leaving the
+ * task or the stance, the bot armed and in health enough to take a blow (a vindicator's axe takes thirteen). As far as the
+ * raid's bar is shown: a wave came at ninety-seven blocks and waited there, and the raid only ends once each raider is dead.
+ */
+const RAID_REACH = 112;
+const RAID_FIT = 14;
+/** Beyond this, a raider is walked to before it is fought: the fight's own chase is for what is near. */
+const RAID_CHASE = 24;
 const MENDS: Atom = { kind: 'fed', min: HEALING_FOOD };
 const ARMING_PAUSE_MS = 20_000;
 /** How many monsters an armed bot comes out of its hole to. */
@@ -240,6 +251,12 @@ export class Engine {
     private shapes = new Map<string, Pick<PlannedCell, 'facing' | 'state'>>();
     private struggles = 0;
     private calmUntil = 0;
+    /** Fighting the raiders of a raid: the raid is then what the bot does, not a reason to cut it short. */
+    private raiding = false;
+    /** A raid was told the player: said once a raid, until it is over. */
+    private raidTold = false;
+    /** Gone to find food with nothing left to eat: said once, until the bot has eaten again. */
+    private foraging = false;
     /** When the bot last ran from something while hurt, and the health it mends to before going back (STAND_BACK_MS). */
     private standingBack: { readonly since: number; readonly to: number } | null = null;
     private readonly idleWatch: ReturnType<typeof setInterval>;
@@ -501,7 +518,8 @@ export class Engine {
         // In the water, not only under it: swimming at its top with the head out, no hole is to be dug either (nor with the air
         // kept full by a potion of water breathing).
         const submerged = threats.length > 0 && (world.vitals().air < 20 || world.inWater?.() === true);
-        return { health: world.vitals().health, ...(submerged ? { submerged } : {}), armor, weapon, ...(mounted ? { mounted } : {}), ...(bow ? { bow } : {}), ...((worn.shield ?? 0) > 0 ? { shield: true } : {}), threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null, niche, ...(fireproof !== undefined ? { fireproof } : {}), ...(cover !== undefined ? { cover } : {}), ...(hunting.length > 0 ? { hunting } : {}), ...(owned.length > 0 ? { owned } : {}) };
+        const raid = world.raid?.(RAID_REACH) != null;
+        return { health: world.vitals().health, ...(submerged ? { submerged } : {}), ...(raid ? { raid } : {}), armor, weapon, ...(mounted ? { mounted } : {}), ...(bow ? { bow } : {}), ...((worn.shield ?? 0) > 0 ? { shield: true } : {}), threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null, niche, ...(fireproof !== undefined ? { fireproof } : {}), ...(cover !== undefined ? { cover } : {}), ...(hunting.length > 0 ? { hunting } : {}), ...(owned.length > 0 ? { owned } : {}) };
     }
     /** The creatures the hunt under way goes after. */
     private hunting: readonly string[] = [];
@@ -568,8 +586,49 @@ export class Engine {
         const broken = VITALS.find(goal => !holds(goal, state, this.know) && (goal.kind === 'breath' || !this.inLair()));
         if (broken) return broken.kind === 'breath' ? `breath ${state.air}/20` : `${broken.kind} ${state.food}/20`;
         const response = respond(this.situation());
-        if (response.do === 'nothing') return this.standsBack() ? `standing back to mend, health ${this.deps.world.vitals().health}` : null;
+        if (response.do === 'nothing') {
+            if (this.standsBack()) return `standing back to mend, health ${this.deps.world.vitals().health}`;
+            const raider = this.raiding ? undefined : this.raidCall();
+            return raider ? `raid: a ${raider.kind} ${Math.round(raider.distance)} blocks away` : null;
+        }
         return `${response.do}${'why' in response ? `: ${response.why}` : ''}`;
+    }
+
+    /** The nearest raider to go for, when a raid is on where the bot is and it is fit to fight; undefined otherwise. */
+    private raidCall(): { readonly kind: string; readonly distance: number } | undefined {
+        const raid = this.deps.world.raid?.(RAID_REACH);
+        if (!raid) {
+            this.raidTold = false;
+            return undefined;
+        }
+        const situation = this.situation();
+        if (situation.weapon < ARMED || situation.health < RAID_FIT) return undefined;
+        // What is not to be stood next to (a ravager) is not gone for, unless an arrow reaches it and a bow is carried: the
+        // fight would only turn back from it, and be sent to it again.
+        // Nor what would take the bot down in fewer than three blows (a vindicator, to one in iron armor): that one is left to the
+        // golem and to the player, as a player in iron does.
+        const fought = (kind: string) => (menaceOf(kind).manner !== 'keep_away' || (situation.bow === true && menaceOf(kind).shot === true)) && situation.health >= 3 * blowOf(kind, situation.armor);
+        return [...raid.raiders].filter(raider => fought(raider.kind)).sort((a, b) => a.distance - b.distance)[0];
+    }
+
+    /** Go for the raiders of the raid on the village, nearest first; the bot's own defense still cuts it short. */
+    private async defendVillage(run: Run, raider: { readonly kind: string; readonly distance: number; readonly position?: Position }): Promise<'acted' | 'cancelled'> {
+        if (!this.raidTold) {
+            this.raidTold = true;
+            this.deps.emit({ type: 'defending', why: `a raid on the village, a ${raider.kind} ${Math.round(raider.distance)} blocks away` });
+        }
+        this.raiding = true;
+        try {
+            // One far off is walked to first, by the walk that goes far: the fight's own chase gives up after a few seconds without
+            // getting closer, and a pillager a hundred blocks off had the bot hold its sword in place for minutes.
+            const far = raider.position && raider.distance > RAID_CHASE;
+            const outcome = await this.gesture(run, () => (far ? this.deps.skills.goTo(raider.position!, RAID_CHASE / 2) : this.deps.skills.fight(Math.ceil(raider.distance) + 1, RAIDERS)), false);
+            if (!outcome) return 'cancelled';
+        } finally {
+            this.raiding = false;
+        }
+        await this.sleep(STEP_PAUSE_MS);
+        return 'acted';
     }
 
     /** Whether the bot is to stay back and mend now, forgetting it once healed or once long enough has gone by. */
@@ -647,6 +706,19 @@ export class Engine {
             return this.defend(response, run);
         }
         if (this.standsBack()) return this.standBack(run);
+        // Fed first, then the raid, as a player eats between two waves: the other way round, hunger cut the fight short every
+        // two seconds and the raid was taken up again before a bite.
+        if (holds(HUNGER, state, this.know)) {
+            this.foraging = false;
+            const raider = this.raidCall();
+            if (raider) {
+                // Armor carried goes on before the raiders are gone for: a bot given its armor a moment before walked off to the
+                // raid bare, and a vindicator took thirteen of its twenty in one blow.
+                const dressed = await this.dress(run);
+                if (dressed !== 'calm') return dressed;
+                return this.defendVillage(run, raider);
+            }
+        }
         // Hungry, the bot looks round for what it could eat (the bushes, the animals): only then, a look at every food there is
         // costs a sweep of the area.
         return this.mend(HUNGER, holds(HUNGER, state, this.know) ? state : this.perceive([HUNGER]), run, false);
@@ -673,6 +745,12 @@ export class Engine {
         if (inPlace && action?.op !== 'consume') return 'calm';
         // Only a danger that will not go away is given up on: finding food takes as many steps as it takes.
         if (!action || (danger && ++this.struggles > MAX_STRUGGLES)) return this.giveItARest();
+        // Nothing left to eat, the bot goes off for food and leaves what it was doing: said, as a player says it before going off.
+        // Said once a trip: a raw mutton eaten on the way leaves the bot hungry still, and it went on without saying it again.
+        if (goal.kind === 'fed' && action.op !== 'consume' && !this.foraging) {
+            this.foraging = true;
+            this.deps.emit({ type: 'foraging', why: `food ${this.deps.world.vitals().food}/20, nothing carried to eat; first: ${action.op}` });
+        }
         const before = action.op === 'consume' ? (this.deps.world.inventory()[action.item] ?? 0) : 0;
         const fedBefore = this.deps.world.vitals().food;
         const outcome = await this.gesture(run, () => this.perform(action, [action], state), true);
@@ -681,10 +759,17 @@ export class Engine {
         // Judged after the pause: the game tells the bags a moment after the last bite. Judged at once, bread just eaten was
         // taken for bread that would not be eaten, and a bot at one heart went hunting rabbits with three loaves in its bags.
         const eaten = (this.deps.world.inventory()[action.op === 'consume' ? action.item : ''] ?? 0) < before || this.deps.world.vitals().food > fedBefore;
+        // Left alone at the second miss in a row only: a bite that did not take once (shot at in a hole during a raid) had the
+        // bot judge its sixty loaves uneatable, and stop mending.
         if (action.op === 'consume' && !outcome.interrupted && !eaten) {
-            console.log(`[mend] ${action.item} was not eaten: left alone for ${UNEATEN_MS / 1000} s`);
-            this.uneaten.set(action.item, Date.now() + UNEATEN_MS);
-        }
+            const misses = (this.missedBites.get(action.item) ?? 0) + 1;
+            this.missedBites.set(action.item, misses);
+            if (misses >= MISSED_BITES) {
+                console.log(`[mend] ${action.item} was not eaten twice: left alone for ${UNEATEN_MS / 1000} s`);
+                this.uneaten.set(action.item, Date.now() + UNEATEN_MS);
+                this.missedBites.delete(action.item);
+            } else console.log(`[mend] ${action.item} was not eaten: tried again`);
+        } else if (action.op === 'consume' && eaten) this.missedBites.delete(action.item);
         return 'acted';
     }
 
@@ -749,7 +834,9 @@ export class Engine {
                 this.dugIn = { ticks: 0, few: 0, tall: response.tall === true };
             } else if (outcome && outcome.code) {
                 // No digging in here: an armed bot stands and fights, since what is on its heels is not shaken off by running; bare-handed, running is what is left.
-                const armed = this.situation().weapon >= ARMED;
+                // So is it from what no blade is a fight for (a ravager): striking at it only keeps the bot where it hits.
+                const now = this.situation();
+                const armed = now.weapon >= ARMED && !now.threats.some(threat => threat.distance <= ALERT && menaceOf(threat.kind).manner === 'keep_away');
                 console.log(`[defense] no shelter to be had here, ${armed ? 'fighting' : 'running'}`);
                 outcome = await this.gesture(run, () => (armed ? skills.fight(ALERT) : skills.flee(FLIGHT)), true);
             }
@@ -1108,6 +1195,8 @@ export class Engine {
     private unsold = new Set<number>();
     /** Foods that could not be eaten, until when they are left alone (see mend). */
     private uneaten = new Map<string, number>();
+    /** Bites in a row that did not take, by food: one alone is no reason to leave it. */
+    private missedBites = new Map<string, number>();
 
     /** Where the seed puts the stronghold nearest a spot of the overworld: worked out once, the strongholds do not move. */
     private stronghold(near: Pos): Pos | null {

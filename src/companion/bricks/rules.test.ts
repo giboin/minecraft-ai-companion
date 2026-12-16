@@ -600,3 +600,38 @@ test('traps: the plate over TNT and a tripwire are not stepped on, a plate on pl
     assert.equal(cost(4), 0);
     assert.ok(cost(6) >= 1000);
 });
+
+test('careful walk: perched where every way off is a longer drop, the bot jumps down at a cost it can bear', () => {
+    // On a post four blocks over the ground: no side has a floor within three.
+    const post = world({ '0,63,0': 'stone', '0,62,0': 'stone', '0,61,0': 'stone', '0,60,0': 'stone', '1,59,0': 'stone', '-1,59,0': 'stone', '0,59,1': 'stone', '0,59,-1': 'stone' });
+    const high = { maxDropDown: 4, infiniteLiquidDropdownDistance: true, allowParkour: true, blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>() };
+    post.bot.pathfinder.setMovements(high as never);
+    assert.equal(high.maxDropDown, 7);
+    // Hurt, it may cost less.
+    (post.bot as unknown as { health: number }).health = 7;
+    const hurt = { maxDropDown: 4, infiniteLiquidDropdownDistance: true, allowParkour: true, blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>() };
+    post.bot.pathfinder.setMovements(hurt as never);
+    assert.equal(hurt.maxDropDown, 5);
+    // A floor within three blocks beside it: the short way is taken, no longer drop allowed.
+    const low = world({ '0,63,0': 'stone', '1,61,0': 'stone' });
+    const near = { maxDropDown: 4, infiniteLiquidDropdownDistance: true, allowParkour: true, blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>() };
+    low.bot.pathfinder.setMovements(near as never);
+    assert.equal(near.maxDropDown, 3);
+});
+
+test('careful walk: a roof whose every edge drops further than three blocks is a perch too; open ground is none', () => {
+    const roof: Record<string, string> = { '0,63,0': 'air' };
+    for (const x of [-1, 0, 1]) for (const z of [-1, 0, 1]) roof[`${x},63,${z}`] = 'stone';
+    for (let x = -4; x <= 4; x++) for (let z = -4; z <= 4; z++) if (Math.abs(x) > 1 || Math.abs(z) > 1) roof[`${x},58,${z}`] = 'stone';
+    const onRoof = world(roof);
+    const movements = { maxDropDown: 4, infiniteLiquidDropdownDistance: true, allowParkour: true, blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>() };
+    onRoof.bot.pathfinder.setMovements(movements as never);
+    assert.equal(movements.maxDropDown, 7);
+    // Ground all round, well beyond the reach of the look: no perch.
+    const ground: Record<string, string> = {};
+    for (let x = -8; x <= 8; x++) for (let z = -8; z <= 8; z++) ground[`${x},63,${z}`] = 'stone';
+    const plain = world(ground);
+    const flat = { maxDropDown: 4, infiniteLiquidDropdownDistance: true, allowParkour: true, blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>() };
+    plain.bot.pathfinder.setMovements(flat as never);
+    assert.equal(flat.maxDropDown, 3);
+});

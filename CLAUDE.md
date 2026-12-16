@@ -148,6 +148,14 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   reckons it as the game does, and the rule `elsewhere` lets a bed go off outside the overworld only then. Home is the exit portal.
   The egg is not mined: `toppled` in `knowledge.ts` (the egg onto a torch), done by `compositions/topple.ts`. No walk steps into a portal
   but the one that crosses it (the rule `portals`).
+- **A raid on the village is fought, by one fit for it.** A raid is read from its boss bar (`bricks.raidOn`); its raiders are `raider` in
+  `threats.ts`. Armed, fed and in health, the bot leaves its task for them (`defending` event, said once), armor carried put on first, one
+  far off walked to before the fight; what would take it down in fewer than three blows as the armor worn leaves them (`blowOf` in
+  `defense.ts`, `hits` and `throughArmor` in `threats.ts`: a vindicator to one in iron) is left to the golem and the player. In a raid it
+  stands up to twice what it otherwise takes on before digging in. A ravager `outruns` the bot: dug in from (sand dug by hand, a lid
+  never of what falls), run from when no hole can be dug, never fought. A monster within arm's reach is struck, not dug in from. Gone
+  off for food with none carried, the bot says so once a trip (`foraging`). Perched where every way off is a longer drop than three
+  blocks (a roof, a lamp post: `perched` in `rules.ts`, a tree's crown is none), the careful walk lets it jump down at a cost it can bear.
 - **A spawner is dealt with by reflex.** Between two steps, with nothing pressing (`survive`, beside getting armed and
   dressing), a spawner within 16 blocks is lit with carried torches until every cell it spawns in (four blocks round, one up or
   down) has a block light of `SPAWNER_QUIET` (`light.ts`), or broken when `BROKEN_SPAWNERS` (`threats.ts`) names its creature

@@ -35,13 +35,19 @@ export interface Menace {
     readonly throughWalls?: true;
     /** How far one not to be stood next to is kept from, when that is further than a creeper's blast. */
     readonly keepAt?: number;
+    /** It runs faster than the bot: not run from on foot but dug in from, where it cannot reach. */
+    readonly outruns?: true;
+    /** It comes with a raid on a village: while one is on, the bot goes for it wherever it is in the village, as a player does. */
+    readonly raider?: true;
     /** How far what shoots reaches: a flight from it goes beyond, else it only gives it a back to shoot at. */
     readonly reach?: number;
     /**
-     * The most one blow of it takes (normal difficulty), when that is more than an ordinary monster's: two of them are what
-     * the bot does not stay to take. A guardian's beam took six health in one go through iron armor, its magic two more.
+     * The most one blow of it takes (normal difficulty) before armor, when that is more than an ordinary monster's: two of
+     * them, as the armor worn leaves them, are what the bot does not stay to take.
      */
     readonly hits?: number;
+    /** Its blow goes through armor (a guardian's beam is magic, in the main): `hits` is what it takes whatever is worn. */
+    readonly throughArmor?: true;
     /** The world it lives in and never leaves, where it is always to be found while it lives (the dragon, in the End). */
     readonly lair?: string;
     /** What heals it from afar while it stands: destroyed first, as a player does (the crystals on the dragon's pillars). */
@@ -74,17 +80,22 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     slime: ORDINARY,
     silverfish: { manner: 'melee', weight: 0.5 },
     cave_spider: { manner: 'melee', weight: 1.5 },
-    vindicator: { manner: 'melee', weight: 2.5 },
+    // Its axe takes thirteen, eight and a half through iron armor, once a second: iron armor and an iron sword died to it in
+    // three seconds. A raid's vindicators are gone for only by one who can take three of those blows.
+    vindicator: { manner: 'melee', weight: 2.5, hits: 13, raider: true },
     wither_skeleton: { manner: 'melee', weight: 2.5 },
     skeleton: { manner: 'ranged', weight: 1.5 },
     stray: { manner: 'ranged', weight: 1.5 },
     bogged: { manner: 'ranged', weight: 1.5 },
-    pillager: { manner: 'ranged', weight: 1.5 },
+    pillager: { manner: 'ranged', weight: 1.5, raider: true },
     blaze: { manner: 'ranged', weight: 2, fiery: true },
     phantom: { manner: 'ranged', weight: 1.5 },
     creeper: { manner: 'keep_away', weight: 3, shot: true },
-    witch: { manner: 'keep_away', weight: 2, shot: true },
-    ravager: { manner: 'keep_away', weight: 5 },
+    witch: { manner: 'keep_away', weight: 2, shot: true, raider: true },
+    // A hundred health and twelve a blow, tossing what it hits: no fight for a blade (an iron sword and iron armor died to two
+    // blows of one in a raid), nor for a few arrows. It charges: kept twelve blocks off.
+    // It outruns a bot on foot: three that ran from one were caught and killed from behind. Its blow does not reach down a hole.
+    ravager: { manner: 'keep_away', weight: 5, keepAt: 12, hits: 12, raider: true, outruns: true },
     // Its fireballs are struck back by a reflex of the body (compositions/deflect.ts); no sword reaches it, and running only gives it more time.
     ghast: { manner: 'deflect', weight: 3 },
     // The nether's own: hoglins and their zombie kin charge, a brute hits harder than any piglin, magma cubes are slimes that burn.
@@ -100,12 +111,14 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     // Water: a guardian's beam reaches from afar and a drowned has no such reach, so the fight is to be had close or not at all.
     // The beam reaches fifteen blocks (an elder's fourteen) and a guardian come up to swims off while it charges: several are
     // swum away from, beyond that reach, not chased.
-    guardian: { manner: 'ranged', weight: 2, reach: 15, hits: 8 },
-    elder_guardian: { manner: 'ranged', weight: 5, reach: 14, hits: 12 },
-    // Fangs from the ground and vexes through the walls: not a fight for a sword alone, and no use running.
-    evoker: { manner: 'keep_away', weight: 3, shot: true },
-    vex: { manner: 'melee', weight: 1.5, throughWalls: true },
-    illusioner: { manner: 'ranged', weight: 2.5 },
+    // A beam took six to seven health in one go through iron armor: what it takes is counted whatever is worn.
+    guardian: { manner: 'ranged', weight: 2, reach: 15, hits: 8, throughArmor: true },
+    elder_guardian: { manner: 'ranged', weight: 5, reach: 14, hits: 12, throughArmor: true },
+    // Its fangs rise from the ground under whoever it looks at, from afar, and its vexes go through walls: running is no use,
+    // and it is gone for, as a player does (it has the health of a zombie).
+    evoker: { manner: 'ranged', weight: 3, throughWalls: true, raider: true },
+    vex: { manner: 'melee', weight: 1.5, throughWalls: true, raider: true },
+    illusioner: { manner: 'ranged', weight: 2.5, raider: true },
     breeze: { manner: 'ranged', weight: 2.5, arrowproof: true },
     endermite: { manner: 'melee', weight: 0.5 },
     shulker: { manner: 'ranged', weight: 2 },
@@ -173,3 +186,6 @@ export const isLeftAlone = (kind: string): boolean => menaceOf(kind).manner === 
 
 /** The mobs whose attacks burn: what cover and fire resistance are for. */
 export const FIERY: ReadonlySet<string> = new Set(Object.entries(MENACES).filter(([, menace]) => menace.fiery).map(([kind]) => kind));
+
+/** What comes with a raid: fought wherever it is in the village while one is on. */
+export const RAIDERS: readonly string[] = Object.entries(MENACES).flatMap(([kind, menace]) => (menace.raider ? [kind] : []));

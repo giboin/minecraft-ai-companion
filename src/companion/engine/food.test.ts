@@ -10,6 +10,7 @@ import { knowledgeOf } from './knowledge.ts';
 function setup() {
     const game = new FakeGame();
     const events: ExecutorEvent[] = [];
+    const said = () => events.filter(event => event.type === 'foraging').length;
     const executor = new Engine({
         data,
         world: game,
@@ -22,7 +23,7 @@ function setup() {
         sleep: () => new Promise(resolve => setImmediate(resolve)),
     });
     const reports = () => events.flatMap(event => (event.type === 'task_finished' ? [event.report] : []));
-    return { game, executor, reports };
+    return { game, executor, reports, said };
 }
 
 const obtain = (item: ItemName, count = 1): Task => ({ type: 'obtain', items: [item], count });
@@ -95,7 +96,7 @@ test('a hungry bot eats the fish it carries, and the stews', async () => {
     }
 });
 
-test('a food that would not be eaten is left for another', async () => {
+test('a food that would not be eaten twice in a row is left for another', async () => {
     const { game, executor } = setup();
     game.visible.add('oak_log');
     game.hunger = 6;
@@ -103,7 +104,7 @@ test('a food that would not be eaten is left for another', async () => {
     game.uneatable.add('cake');
     await executor.submit('replace', [obtain('oak_log', 1)]);
     await executor.settled();
-    assert.deepEqual(game.calls.slice(0, 2), ['eat cake', 'eat cooked_cod']);
+    assert.deepEqual(game.calls.slice(0, 3), ['eat cake', 'eat cake', 'eat cooked_cod']);
     assert.equal(game.calls.at(-1), 'mine oak_log');
 });
 
@@ -164,4 +165,22 @@ test('a hungry bot with nothing to eat picks the ripe berries in sight, without 
     assert.ok(!game.calls.some(call => call.startsWith('explore')), game.calls.join(', '));
     assert.ok(game.calls.includes('mine sweet_berries'), game.calls.join(', '));
     assert.ok(game.calls.includes('eat sweet_berries'), game.calls.join(', '));
+});
+
+test('a hungry bot with nothing to eat says it goes off for food, once, and not when it eats what it carries', async () => {
+    const off = setup();
+    off.game.visible.add('oak_log');
+    off.game.visible.add('sweet_berry_bush:ripe');
+    off.game.hunger = 2;
+    await off.executor.submit('replace', [obtain('oak_log', 1)]);
+    await off.executor.settled();
+    assert.equal(off.said(), 1);
+
+    const fed = setup();
+    fed.game.visible.add('oak_log');
+    fed.game.inv = { bread: 3 };
+    fed.game.hunger = 6;
+    await fed.executor.submit('replace', [obtain('oak_log', 1)]);
+    await fed.executor.settled();
+    assert.equal(fed.said(), 0);
 });

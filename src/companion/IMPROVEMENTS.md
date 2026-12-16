@@ -28,8 +28,6 @@ What is left to do, from play sessions.
 - Xp farms: one the player showed (a `mark` of kind `xp_farm`) is used, none is built. The bot could make one itself from a
   spawner it found (a dark room the mobs are led out of to a drop that leaves them one blow from death) or in the End (a
   platform endermen spawn on, a drop or a gap they are struck through), and mark it.
-- Dangerous places: the keys and vaults of trial chambers are not played, nor the elder guardian's mining fatigue (a
-  monument's blocks are mined as if it were not there).
 
 ## Determinism and AI
 

@@ -233,13 +233,13 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         strike: stopBelow => act('strike', MINUTES.short, () => gestures.strikeFromCover(bot, isHostile, stopBelow)),
         takeCover: () => act('cover', MINUTES.short, async () => ((await gestures.takeCover(bot)) ? undefined : 'unsafe')),
         drinkFireResistance: () => act('drink', MINUTES.short, async () => ((await gestures.drinkFireResistance(bot)) ? undefined : 'unsafe')),
-        fight: range =>
+        fight: (range, only) =>
             act('fight', MINUTES.short, async () => {
                 // Mindcraft's own reflexes of combat stand back while the fight is on, as its own fighting skill had them do.
                 const modes = (bot as unknown as { modes?: { pause(mode: string): void } }).modes;
                 modes?.pause('self_defense');
                 modes?.pause('cowardice');
-                await gestures.fight(bot, range, isHostile);
+                await gestures.fight(bot, range, only ? entity => isHostile(entity) && only.includes(entity.name ?? '') : isHostile);
             }),
         flee: distance =>
             act('flee', MINUTES.short, async () => {
@@ -541,6 +541,14 @@ export function createWorldView(agent: AgentHandle): WorldView {
         fireResistance: () => gestures.fireResistance(bot),
         mounted: () => bricks.mountOf(bot) !== null,
         inWater: () => bricks.inWater(bot),
+        raid(range) {
+            if (!bricks.raidOn(bot)) return null;
+            const here = bot.entity.position;
+            const raiders = Object.values(bot.entities)
+                .filter(entity => entity !== bot.entity && menaceOf(entity.name ?? '').raider === true && entity.position.distanceTo(here) <= range)
+                .map(entity => ({ kind: entity.name ?? '', distance: entity.position.distanceTo(here), position: { x: entity.position.x, y: entity.position.y, z: entity.position.z } }));
+            return { raiders };
+        },
         packs: () => gestures.packsInSight(bot),
         coverNear: () => gestures.findCover(bot) !== null,
         threats(range) {

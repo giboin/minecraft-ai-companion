@@ -7,7 +7,7 @@ import { installHands, permitted, Refused } from './bricks/hands.ts';
 import { BURROW, enforceCaution } from './bricks/rules.ts';
 import type { BrickBot } from './bricks/types.ts';
 import { DEATHS_TOO_MANY, DEATHS_WINDOW_MS, recentDeaths } from './companion.ts';
-import { respond, type Situation } from './defense.ts';
+import { blowOf, respond, type Situation } from './defense.ts';
 import { menaceOf } from './threats.ts';
 import { isAngry, provokedBy, watchAnger } from './bricks/anger.ts';
 import { EventEmitter } from 'node:events';
@@ -74,8 +74,10 @@ test('with a bow, what is not to be stood next to is shot from afar, and still r
     // A bow and no blade: the creeper alone is still a fight from afar.
     assert.equal(decide({ bow: true, weapon: 1, threats: [at('creeper', 11)] }).do, 'fight');
     assert.equal(decide({ bow: true, threats: [at('creeper', 5)] }).do, 'retreat');
-    // What is too big for an arrow is no lighter for one.
+    // What is too big for an arrow is no lighter for one: within the reach of its charge, it is run from.
+    // A ravager outruns the bot: dug in from, not run from.
     assert.equal(decide({ bow: true, threats: [at('ravager', 10)] }).do, 'shelter');
+    assert.equal(decide({ bow: true, threats: [at('ravager', 15)] }).do, 'shelter');
     // A shield and a bow: a skeleton and a zombie together are one fight, not a reason to dig in.
     assert.equal(decide({ threats: [at('skeleton', 10), at('zombie', 11)] }).do, 'shelter');
     assert.equal(decide({ bow: true, shield: true, threats: [at('skeleton', 10), at('zombie', 11)] }).do, 'fight');
@@ -108,7 +110,9 @@ test('what is only angry when hit is not an enemy for the old skills either', ()
 });
 
 test('the hostile mobs the table was missing are weighed, not taken for ordinary ones', () => {
-    assert.equal(decide({ threats: [at('evoker', 5)] }).do, 'retreat');
+    // Its vexes go through walls: no hole is dug from it. Armed, it is gone for; bare-handed, run from.
+    assert.equal(decide({ threats: [at('evoker', 5)] }).do, 'fight');
+    assert.equal(decide({ weapon: 1, threats: [at('evoker', 5)] }).do, 'retreat');
     assert.equal(decide({ threats: [at('guardian', 8)] }).do, 'fight');
     assert.equal(decide({ threats: [at('elder_guardian', 8)] }).do, 'shelter');
 });
@@ -337,4 +341,47 @@ test('hurt, what shoots counts as far as it shoots: a guardian thirteen blocks o
     assert.equal(decide({ health: 5, submerged: true, threats: [at('guardian', 13)] }).do, 'retreat');
     // A zombie that far off is not yet a danger, hurt or not.
     assert.deepEqual(decide({ health: 5, threats: [at('zombie', 13)] }), { do: 'nothing' });
+});
+
+test('in a raid, an armed bot stands and fights the raiders rather than dig in; hurt, it still gets out of it', () => {
+    // In iron armor: a vindicator's blow is eight and a half through it.
+    const raid = [at('vindicator', 5), at('pillager', 9), at('vindicator', 11)];
+    assert.equal(decide({ armor: 15, threats: [...raid, at('pillager', 7), at('pillager', 8)] }).do, 'shelter');
+    assert.equal(decide({ armor: 15, raid: true, threats: raid }).do, 'fight');
+    assert.equal(decide({ armor: 15, raid: true, weapon: 1, threats: raid }).do, 'shelter');
+    assert.equal(decide({ armor: 15, raid: true, health: 5, threats: raid }).do, 'shelter');
+    // Bare of armor, two of its blows are more than a full bar: it is not stood up to.
+    assert.equal(decide({ raid: true, threats: [at('vindicator', 5)] }).do, 'shelter');
+});
+
+test('a ravager is no fight for a blade, raid or not: within twelve blocks it is dug in from, as it outruns the bot', () => {
+    assert.deepEqual(decide({ raid: true, threats: [at('ravager', 10)] }), { do: 'shelter', why: 'a ravager is 10 blocks away, faster than I run' });
+    assert.equal(decide({ raid: true, threats: [at('ravager', 10), at('pillager', 6)] }).do, 'shelter');
+    // In the water there is no hole: swum away from.
+    assert.equal(decide({ submerged: true, threats: [at('ravager', 10)] }).do, 'retreat');
+    // Further off, in a raid, the bot holds its ground and fights the rest; out of one, it digs in from it.
+    assert.equal(decide({ armor: 15, raid: true, threats: [at('ravager', 15), at('pillager', 5)] }).do, 'fight');
+    assert.equal(decide({ threats: [at('ravager', 15)] }).do, 'shelter');
+});
+
+test('a blow is counted as the armor worn leaves it, but a beam of magic whatever is worn', () => {
+    assert.equal(blowOf('vindicator', 0), 13);
+    assert.ok(Math.abs(blowOf('vindicator', 15) - 8.58) < 0.01);
+    assert.equal(blowOf('guardian', 15), 8);
+    assert.equal(blowOf('zombie', 0), 0);
+});
+
+test('a raid is stood up to at twice the odds, not more; and hurt, whatever was run from, the bot mends before going back', () => {
+    const horde = [at('vindicator', 5), at('vindicator', 6), at('vindicator', 7), at('pillager', 8), at('pillager', 9), at('evoker', 10)];
+    // An evoker among them: no hole from its vexes, it is run from.
+    assert.equal(decide({ armor: 15, raid: true, threats: horde }).do, 'retreat');
+    assert.equal(decide({ armor: 15, raid: true, threats: horde.slice(0, 5) }).do, 'shelter');
+    assert.deepEqual(decide({ health: 5, threats: [at('witch', 6)] }), { do: 'retreat', distance: 12, why: 'a witch is 6 blocks away', mendTo: 14 });
+    assert.deepEqual(decide({ threats: [at('witch', 6)] }), { do: 'retreat', distance: 12, why: 'a witch is 6 blocks away' });
+});
+
+test('a monster within arm\'s reach leaves no time to dig in: armed, the bot strikes it', () => {
+    assert.equal(decide({ armor: 15, health: 10, threats: [at('vindicator', 1)] }).do, 'fight');
+    assert.equal(decide({ armor: 15, health: 10, weapon: 1, threats: [at('vindicator', 1)] }).do, 'shelter');
+    assert.equal(decide({ threats: [at('zombie', 2), at('zombie', 4), at('zombie', 5)] }).do, 'fight');
 });

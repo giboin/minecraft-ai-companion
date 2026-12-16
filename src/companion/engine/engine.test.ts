@@ -854,6 +854,22 @@ test('where there is no digging in, running is what is left', async () => {
     assert.deepEqual(game.calls, ['shelter', 'flee', 'mine oak_log']);
 });
 
+test('armed, with no digging in, what no blade is a fight for (a ravager) is run from, not struck', async () => {
+    const { game, executor } = setup();
+    game.visible.add('oak_log');
+    game.inv = { iron_sword: 1 };
+    game.monsters = [{ id: 1, kind: 'ravager', position: { x: 8, y: 64, z: 0 } }];
+    game.noShelter = true;
+    const flee = game.flee.bind(game);
+    game.flee = () => {
+        game.monsters = [];
+        return flee();
+    };
+    await executor.submit('replace', [obtain('oak_log', 1)]);
+    await executor.settled();
+    assert.deepEqual(game.calls.slice(0, 2), ['shelter', 'flee']);
+});
+
 test('the makings of a sword in the bags: it is made on the spot, then the monster is fought', async () => {
     const { game, executor } = setup();
     game.visible.add('oak_log');
@@ -1124,4 +1140,91 @@ test('hurt, a bot that ran stands back and mends before it goes back to its task
     await setupped.executor.settled();
     assert.deepEqual(game.calls, ['flee', 'mine oak_log']);
     assert.ok(healthAtWork >= 20, `went back to work at ${healthAtWork} health`);
+});
+
+test('a raid on the village: an armed bot leaves its task for the raiders, says so once, and only when fit to fight', async () => {
+    const { game, events, executor } = setup();
+    game.inv = { stone_sword: 1 };
+    game.visible.add('oak_log');
+    // The raid lasts until its raiders are fought.
+    let raiders = [{ kind: 'pillager', distance: 30 }];
+    (game as unknown as { raid: () => unknown }).raid = () => (raiders.length > 0 ? { raiders } : null);
+    const fight = game.fight.bind(game);
+    game.fight = () => {
+        raiders = [];
+        return fight();
+    };
+    await executor.submit('replace', [obtain('oak_log', 1)]);
+    await executor.settled();
+    assert.deepEqual(game.calls, ['fight', 'mine oak_log']);
+    assert.equal(events.filter(event => event.type === 'defending').length, 1);
+
+    // Armor carried goes on before it goes.
+    const undressed = setup();
+    undressed.game.inv = { stone_sword: 1, iron_chestplate: 1 };
+    undressed.game.visible.add('oak_log');
+    let coming = [{ kind: 'pillager', distance: 20 }];
+    (undressed.game as unknown as { raid: () => unknown }).raid = () => (coming.length > 0 ? { raiders: coming } : null);
+    const sword = undressed.game.fight.bind(undressed.game);
+    undressed.game.fight = () => {
+        coming = [];
+        return sword();
+    };
+    await undressed.executor.submit('replace', [obtain('oak_log', 1)]);
+    await undressed.executor.settled();
+    assert.deepEqual(undressed.game.calls.slice(0, 2), ['wear iron_chestplate', 'fight']);
+
+    // One far off is walked to first: the fight's own chase is for what is near.
+    const far = setup();
+    far.game.inv = { stone_sword: 1 };
+    far.game.visible.add('oak_log');
+    let distant = [{ kind: 'pillager', distance: 90, position: { x: 90, y: 64, z: 0 } }];
+    (far.game as unknown as { raid: () => unknown }).raid = () => (distant.length > 0 ? { raiders: distant } : null);
+    const walk = far.game.goTo.bind(far.game);
+    far.game.goTo = (position: Position) => {
+        distant = [{ kind: 'pillager', distance: 10, position }];
+        return walk(position);
+    };
+    const blade = far.game.fight.bind(far.game);
+    far.game.fight = () => {
+        distant = [];
+        return blade();
+    };
+    await far.executor.submit('replace', [obtain('oak_log', 1)]);
+    await far.executor.settled();
+    assert.deepEqual(far.game.calls.filter(call => !call.startsWith('mine')).map(call => call.split(' ')[0]), ['goTo', 'fight']);
+
+    // Hungry, it eats first, then goes.
+    const hungry = setup();
+    hungry.game.inv = { stone_sword: 1, bread: 3 };
+    hungry.game.hunger = 6;
+    hungry.game.visible.add('oak_log');
+    let more = [{ kind: 'pillager', distance: 20 }];
+    (hungry.game as unknown as { raid: () => unknown }).raid = () => (more.length > 0 ? { raiders: more } : null);
+    const strike = hungry.game.fight.bind(hungry.game);
+    hungry.game.fight = () => {
+        more = [];
+        return strike();
+    };
+    await hungry.executor.submit('replace', [obtain('oak_log', 1)]);
+    await hungry.executor.settled();
+    const calls = hungry.game.calls;
+    assert.ok(calls.includes('eat bread') && calls.includes('fight') && calls.indexOf('eat bread') < calls.indexOf('fight'), calls.join(', '));
+
+    // A vindicator, to one bare of armor: two of its blows are more than a full bar, it is left to the golem and the player.
+    const unarmored = setup();
+    unarmored.game.inv = { stone_sword: 1 };
+    unarmored.game.visible.add('oak_log');
+    (unarmored.game as unknown as { raid: () => unknown }).raid = () => ({ raiders: [{ kind: 'vindicator', distance: 30 }] });
+    await unarmored.executor.submit('replace', [obtain('oak_log', 1)]);
+    await unarmored.executor.settled();
+    assert.deepEqual(unarmored.game.calls, ['mine oak_log']);
+
+    // Bare-handed, the raid is left to others.
+    const bare = setup();
+    bare.game.visible.add('oak_log');
+    (bare.game as unknown as { raid: () => unknown }).raid = () => ({ raiders: [{ kind: 'pillager', distance: 30 }] });
+    await bare.executor.submit('replace', [obtain('oak_log', 1)]);
+    await bare.executor.settled();
+    assert.deepEqual(bare.game.calls, ['mine oak_log']);
 });

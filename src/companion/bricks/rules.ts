@@ -178,6 +178,62 @@ export const chasm: Rule = {
     },
 };
 
+/** The health a fall off a perch may cost at most, whatever the bot has left. */
+const PERCH_FALL = 4;
+
+/** The health a jump down off a perch may cost: some of what is left, never the last of it. */
+function bearableFall(bot: BrickBot): number {
+    const health = (bot as unknown as { health?: number }).health ?? 20;
+    return Math.max(0, Math.min(PERCH_FALL, Math.floor((health - 1) / 3)));
+}
+
+/** How far round the bot a perch is looked over: a walk that gets further is no perch. */
+const PERCH_REACH = 6;
+
+/**
+ * Whether the bot stands on a perch: a place (a roof, the top of a post) it cannot walk off by harmless steps, which drops
+ * onto a floor within a fall it can bear. The cells it can reach by such steps are gone over, `PERCH_REACH` blocks round:
+ * one that gets further is no perch, nor is a pit with no edge to drop from, nor an edge over the void with nothing to land on,
+ * nor a tree's crown.
+ */
+export function perched(bot: BrickBot): boolean {
+    const solid = (at: Vec3) => bot.blockAt(at)?.boundingBox === 'block';
+    const floor = (at: Vec3) => solid(at) || bot.blockAt(at)?.name === 'water';
+    const start = bot.entity.position.floored();
+    // Standing on a slab, the path-finder counts from the cell above it: so does this.
+    if (solid(start) && bot.entity.position.y - start.y > 0.001) start.y += 1;
+    const deepest = MAX_DROP + bearableFall(bot);
+    const seen = new Set<string>([start.toString()]);
+    const queue = [start];
+    let opens = false;
+    while (queue.length > 0) {
+        const cell = queue.shift()!;
+        if (Math.max(Math.abs(cell.x - start.x), Math.abs(cell.z - start.z)) >= PERCH_REACH) return false;
+        // The top of a tree is no perch: the way down goes through its leaves, broken on the way, and a longer drop allowed
+        // there had the bot jump off a spruce onto a lower bough and stay stuck on it.
+        if (bot.blockAt(cell.offset(0, -1, 0))?.name.endsWith('_leaves')) return false;
+        for (const side of SIDES) {
+            const beside = cell.plus(side);
+            let next: Vec3 | null = null;
+            if (solid(beside)) {
+                if (!solid(beside.offset(0, 1, 0)) && !solid(beside.offset(0, 2, 0)) && !solid(cell.offset(0, 2, 0))) next = beside.offset(0, 1, 0);
+            } else if (!solid(beside.offset(0, 1, 0))) {
+                for (let depth = 1; depth <= deepest; depth++) {
+                    if (!floor(beside.offset(0, -depth, 0))) continue;
+                    if (depth <= MAX_DROP) next = beside.offset(0, 1 - depth, 0);
+                    else opens = true;
+                    break;
+                }
+            }
+            if (next && !seen.has(next.toString())) {
+                seen.add(next.toString());
+                queue.push(next);
+            }
+        }
+    }
+    return opens;
+}
+
 const keptOverChasms = new WeakSet<object>();
 
 /** Whether the block in a cell is a floor (open above) with an open fall under it deeper than the bot survives. */
@@ -975,7 +1031,9 @@ const AVOIDED = ['magma_block', 'cactus', 'sweet_berry_bush', 'campfire', 'soul_
 export const carefulWalk: Rule = {
     name: 'careful walk',
     movements(bot, movements) {
-        movements.maxDropDown = Math.min(movements.maxDropDown, MAX_DROP);
+        // Perched where every way off is a longer drop (on a lamp post of the village, where a player put it), the bot jumps
+        // down as a player does, at a cost in health it can bear: kept to three blocks, it stood up there through a raid.
+        if (movements.maxDropDown >= MAX_DROP) movements.maxDropDown = perched(bot) ? MAX_DROP + bearableFall(bot) : MAX_DROP;
         movements.infiniteLiquidDropdownDistance = false;
         movements.allowParkour = false;
         for (const name of AVOIDED) {
