@@ -1,6 +1,6 @@
 ---
 name: maquettes
-description: Use whenever you plan, make, change or show a web maquette (mockup) of a screen or a component of the app.
+description: Use whenever you plan, make, change or show a web maquette (mockup) of a screen or a component of the MindMine desktop app (`mindmine/`). A maquette in this repo is always for that app.
 ---
 
 # Maquettes

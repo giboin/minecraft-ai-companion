@@ -7,7 +7,7 @@ guidance goes, and what can move to another project.
 |---|---|---|---|---|
 | general | any project, any language | `rules/general/` | `project-writing-guidance` (the `writing-guidance` skill is in `~/.claude/skills/`) | |
 | flutter | a Flutter project with the same stack (riverpod, melos, dcm, adaptive_test, marionette) | `rules/flutter/` | `custom-painters`, `gestures`, `flutter-qa`, `tappable-widgets` | `bug-reviewer`, `performance-reviewer`, `accessibility-reviewer` |
-| project | only this app | `rules/project/`, `CLAUDE.md` | `maquettes` (the URL of the canvas) | |
+| project | only this app | `rules/project/`, `CLAUDE.md` | `maquettes` (the URL of the canvas), in `.claude/skills/` of the repo root: it loads in a session that starts at the root too | |
 | flutter + project | the rule is general, the code is of this app | | | `code-quality-reviewer` (the lints of `mindmine_lints`) |
 
 The rules, the skills and the reviewers cite code of the app where they come
