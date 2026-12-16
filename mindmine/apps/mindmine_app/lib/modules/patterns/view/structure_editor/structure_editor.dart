@@ -7,6 +7,8 @@ import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_entry.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_problem.dart';
 import 'package:mindmine/modules/patterns/domain/models/structure_layout.dart';
+import 'package:mindmine/modules/patterns/infra/adapters/parameter_preview.dart';
+import 'package:mindmine/modules/patterns/infra/adapters/pattern_change_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_document_edits.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/structure_edits.dart';
 import 'package:mindmine/modules/patterns/infra/patterns_providers.dart';
@@ -18,6 +20,7 @@ import 'package:mindmine_theme/mindmine_theme.dart';
 
 const _noText = '';
 const _layoutDelay = Duration(milliseconds: 400);
+const _previewDelay = Duration(milliseconds: 150);
 
 class StructureEditor extends ConsumerStatefulWidget {
   const StructureEditor({
@@ -39,7 +42,9 @@ class _StructureEditorState extends ConsumerState<StructureEditor> {
   late String _laidOutText = _documentText;
   late final _controller = StructureEditorController(onEdited: _editStructure);
   IMap<String, String> _args = const IMap.empty();
+  IMap<String, String> _laidOutArgs = const IMap.empty();
   Timer? _layoutTimer;
+  Timer? _previewTimer;
   StructureLayout? _shown;
 
   PatternDraft? get _draft => ref.read(patternDraftsProvider)[widget.identity];
@@ -52,6 +57,7 @@ class _StructureEditorState extends ConsumerState<StructureEditor> {
   @override
   void dispose() {
     _layoutTimer?.cancel();
+    _previewTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -64,9 +70,42 @@ class _StructureEditorState extends ConsumerState<StructureEditor> {
       document: document,
       agentName: draft.agentName,
     ));
+  }
+
+  // ignore: mindmine_lints/avoid_comments, a workaround
+  // The grid follows each change of the draft, also one made out of the
+  // editor (the save bar cancels it), once the typing stops.
+  void _layOutLater(PatternDocument document) {
     _layoutTimer?.cancel();
     _layoutTimer = Timer(_layoutDelay, () {
       if (mounted) setState(() => _laidOutText = documentText(document));
+    });
+  }
+
+  // ignore: mindmine_lints/avoid_comments, a workaround
+  // A drag of a slider gives a value at each step: the server lays out only
+  // the value where the drag stops.
+  void _changeArgs(IMap<String, String> args) {
+    setState(() => _args = args);
+    _previewTimer?.cancel();
+    _previewTimer = Timer(_previewDelay, () {
+      if (mounted) setState(() => _laidOutArgs = args);
+    });
+  }
+
+  void _keepDefaults() {
+    final draft = _draft;
+    if (draft == null) return;
+    final document = withPreviewDefaults(draft.document, _args);
+    ref.read(patternDraftsProvider.notifier).keep(widget.identity, (
+      document: document,
+      agentName: draft.agentName,
+    ));
+    _previewTimer?.cancel();
+    setState(() {
+      _args = const IMap.empty();
+      _laidOutArgs = const IMap.empty();
+      _laidOutText = documentText(document);
     });
   }
 
@@ -79,12 +118,20 @@ class _StructureEditorState extends ConsumerState<StructureEditor> {
       return Text(l10n.patternNoAnswer, style: theme.textStyles.body());
     }
     final document = draft.document;
+    ref.listen(
+      patternDraftsProvider.select(
+        (drafts) => drafts[widget.identity]?.document,
+      ),
+      (_, changed) {
+        if (changed != null) _layOutLater(changed);
+      },
+    );
     final answer = ref
         .watch(
           structureLayoutProvider(
             documentText: _laidOutText,
             name: widget.name,
-            args: _args,
+            args: previewArgs(document, _laidOutArgs),
           ),
         )
         .value;
@@ -101,6 +148,7 @@ class _StructureEditorState extends ConsumerState<StructureEditor> {
         layout: _shown,
         names: ref.watch(patternNamesProvider(draft.agentName)).value ?? .empty,
         choices: choiceParameters(document),
+        parameters: parametersOf(document),
         agentName: draft.agentName,
         problems:
             ref
@@ -118,7 +166,6 @@ class _StructureEditorState extends ConsumerState<StructureEditor> {
           null => const IList.empty(),
         },
       ),
-      parameters: parametersOf(document),
       args: _args,
       refusal: switch (answer) {
         StructureNotLaidOut(:final reason, :final problems)
@@ -127,7 +174,8 @@ class _StructureEditorState extends ConsumerState<StructureEditor> {
         StructureNotLaidOut() || StructureLaidOut() || null => null,
       },
       controller: _controller,
-      onArgsChanged: (args) => setState(() => _args = args),
+      onArgsChanged: _changeArgs,
+      onDefaultsKept: _keepDefaults,
     );
 
     return SingleChildScrollView(

@@ -4,6 +4,7 @@ import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/patterns/domain/models/structure_layout.dart';
 import 'package:mindmine/modules/patterns/domain/usecases/problems_at.dart';
 import 'package:mindmine/modules/patterns/domain/usecases/structure_grid.dart';
+import 'package:mindmine/modules/patterns/infra/adapters/parameter_preview.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/structure_box_edits.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/structure_edits.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/name_picker/name_field.dart';
@@ -78,6 +79,7 @@ class ZoneInspector extends StatelessWidget {
           path: path,
           problems: problems,
           span: zoneSpan(layout, index),
+          sizes: sizeParameters(scene.parameters),
           onChanged: _edit,
         ),
         FacingCompass(

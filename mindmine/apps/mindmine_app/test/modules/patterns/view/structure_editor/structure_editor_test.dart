@@ -75,9 +75,7 @@ class _LayoutServer extends FakeMindServerService {
 void _stay() {}
 
 void main() {
-  testWidgets('an impossible width typed is said under its field', (
-    tester,
-  ) async {
+  testWidgets('an impossible width is said under its slider', (tester) async {
     final container = ProviderContainer.test(
       overrides: [mindServerServiceProvider.overrideWithValue(_LayoutServer())],
     );
@@ -101,15 +99,26 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.bySemanticsLabel(RegExp('oak_fence')), findsNWidgets(3));
+    expect(
+      find.bySemanticsLabel(RegExp(r'^right .*oak_fence$')),
+      findsNWidgets(3),
+    );
 
-    await tester.enterText(find.widgetWithText(TextField, '3'), '7');
+    tester.widget<Slider>(find.byType(Slider)).onChanged?.call(7);
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
-    expect(find.bySemanticsLabel(RegExp('oak_fence')), findsNWidgets(7));
+    expect(
+      find.bySemanticsLabel(RegExp(r'^right .*oak_fence$')),
+      findsNWidgets(7),
+    );
 
-    await tester.enterText(find.widgetWithText(TextField, '7'), '64');
+    tester.widget<Slider>(find.byType(Slider)).onChanged?.call(64);
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(find.text(_tooWide), findsOneWidget);
-    expect(find.bySemanticsLabel(RegExp('oak_fence')), findsNWidgets(7));
+    expect(
+      find.bySemanticsLabel(RegExp(r'^right .*oak_fence$')),
+      findsNWidgets(7),
+    );
   });
 }

@@ -1,9 +1,13 @@
 import 'dart:ui';
 
+import 'package:fast_immutable_collections/fast_immutable_collections.dart';
+
 import 'package:mindmine/modules/patterns/domain/models/structure_layout.dart';
+import 'package:mindmine/modules/patterns/domain/usecases/parameter_reach.dart';
 
 import 'package:mindmine/modules/patterns/domain/usecases/structure_grid.dart';
 import 'package:mindmine/modules/patterns/domain/usecases/structure_plane.dart';
+import 'package:mindmine/modules/patterns/infra/adapters/structure_edits.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/plane/plane_cell.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/plane/plane_overlay_painter.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/zones/zone_colors.dart';
@@ -76,3 +80,55 @@ PlaneOutline? zoneOutline(
   },
   _ => null,
 };
+
+typedef PlaneReach = ({IList<Rect> areas, IList<(Offset, Offset)> edges});
+
+const noReach = (
+  areas: IListConst<Rect>([]),
+  edges: IListConst<(Offset, Offset)>([]),
+);
+
+(Offset, Offset)? _edgeOf(Rect area, StructurePlane plane, CornerAxis corner) =>
+    switch ((plane, corner.axis, corner.corner == fromKey)) {
+      (_, 0, true) => (area.topLeft, area.bottomLeft),
+      (_, 0, false) => (area.topRight, area.bottomRight),
+      (.front, 1, true) ||
+      (.top, 2, true) => (area.bottomLeft, area.bottomRight),
+      (.front, 1, false) || (.top, 2, false) => (area.topLeft, area.topRight),
+      _ => null,
+    };
+
+PlaneReach planeReach(
+  StructureLayout layout,
+  StructureReach reach,
+  StructurePlane plane,
+  int depth,
+  PlaneBounds bounds,
+) {
+  final zones = [
+    for (final box in reach.boxes)
+      if (zoneSpan(layout, box.box) case final span?)
+        if (spanArea(span, plane, depth, bounds, planeCellSize)
+            case final area?)
+          (area: area, corners: box.corners),
+  ];
+  final marks = [
+    for (final name in reach.marks)
+      if (layout.marks[name] case final position?)
+        ?spanArea(
+          (from: position, to: position),
+          plane,
+          depth,
+          bounds,
+          planeCellSize,
+        ),
+  ];
+
+  return (
+    areas: [...zones.map((zone) => zone.area), ...marks].lock,
+    edges: [
+      for (final zone in zones)
+        for (final corner in zone.corners) ?_edgeOf(zone.area, plane, corner),
+    ].lock,
+  );
+}

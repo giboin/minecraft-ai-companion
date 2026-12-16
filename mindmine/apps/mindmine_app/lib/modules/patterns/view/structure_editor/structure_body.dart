@@ -1,8 +1,7 @@
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/material.dart';
 import 'package:mindmine/l10n/l10n.dart';
-import 'package:mindmine/modules/patterns/infra/adapters/pattern_document_edits.dart';
-import 'package:mindmine/modules/patterns/view/structure_editor/preview_args_bar.dart';
+import 'package:mindmine/modules/patterns/view/structure_editor/parameters/parameter_panel.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/route_entrance.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/structure_editor_controller.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/structure_header.dart';
@@ -15,22 +14,22 @@ class StructureBody extends StatelessWidget {
     required this.backLabel,
     required this.onClosed,
     required this.scene,
-    required this.parameters,
     required this.args,
     required this.refusal,
     required this.controller,
     required this.onArgsChanged,
+    required this.onDefaultsKept,
     super.key,
   });
 
   final String backLabel;
   final VoidCallback onClosed;
   final StructureScene scene;
-  final IMap<String, ParameterDocument> parameters;
   final IMap<String, String> args;
   final String? refusal;
   final StructureEditorController controller;
   final ValueChanged<IMap<String, String>> onArgsChanged;
+  final VoidCallback onDefaultsKept;
 
   @override
   Widget build(BuildContext context) {
@@ -74,15 +73,6 @@ class StructureBody extends StatelessWidget {
                   ],
                 ),
               ),
-              RouteEntrance(
-                begin: 0.45,
-                child: PreviewArgsBar(
-                  parameters: parameters,
-                  args: args,
-                  problems: scene.previewProblems,
-                  onChanged: onArgsChanged,
-                ),
-              ),
               if (refusal != null)
                 Text(
                   l10n.structureNoLayout(refusal),
@@ -92,11 +82,18 @@ class StructureBody extends StatelessWidget {
                 const Center(child: CircularProgressIndicator())
               else if (layout != null)
                 RouteEntrance(
-                  begin: 0.55,
+                  begin: 0.45,
                   child: StructurePanes(
                     scene: scene,
                     layout: layout,
                     controller: controller,
+                    parameterPanel: ParameterPanel(
+                      scene: scene,
+                      args: args,
+                      controller: controller,
+                      onArgsChanged: onArgsChanged,
+                      onDefaultsKept: onDefaultsKept,
+                    ),
                   ),
                 ),
             ],

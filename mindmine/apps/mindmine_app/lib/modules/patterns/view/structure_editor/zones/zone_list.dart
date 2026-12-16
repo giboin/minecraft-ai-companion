@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/patterns/domain/models/structure_layout.dart';
+import 'package:mindmine/modules/patterns/domain/usecases/parameter_reach.dart';
 import 'package:mindmine/modules/patterns/domain/usecases/problems_at.dart';
 import 'package:mindmine/modules/patterns/domain/usecases/structure_grid.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/structure_box_edits.dart';
@@ -47,6 +48,13 @@ class ZoneList extends StatelessWidget {
         .nonNulls
         .toSet();
     final selection = controller.selection;
+    final reached = switch (controller.hoveredParameter) {
+      final parameter? => structureReach(
+        scene.structure,
+        parameter,
+      ).boxes.map((reach) => reach.box).toSet(),
+      null => const <int>{},
+    };
 
     return Column(
       crossAxisAlignment: .stretch,
@@ -71,6 +79,7 @@ class ZoneList extends StatelessWidget {
             args: scene.args,
             agentName: scene.agentName,
             isSelected: selection is ZoneSelected && selection.box == index,
+            isReached: reached.contains(index),
             isWrong: wrongBoxes.contains(index),
             onSelected: () => controller.select(ZoneSelected(index)),
             onHovered: controller.hoverZone,

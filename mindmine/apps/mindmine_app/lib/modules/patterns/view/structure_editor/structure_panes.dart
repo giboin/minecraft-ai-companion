@@ -1,32 +1,31 @@
 import 'package:flutter/material.dart';
 import 'package:mindmine/modules/patterns/domain/models/structure_layout.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/inspector/inspector_panel.dart';
-import 'package:mindmine/modules/patterns/view/structure_editor/palette/brush_panel.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/plane/plane_view.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/solid/solid_view.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/structure_editor_controller.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/structure_scene.dart';
+import 'package:mindmine/modules/patterns/view/structure_editor/tools/tool_bar.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/zones/zone_list.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 const _sideWidth = 260.0;
-const _inspectorWidth = 300.0;
+const _inspectorWidth = 340.0;
 const _viewMinWidth = 520.0;
 
-// ignore: mindmine_lints/avoid_comments, a workaround
-// The blocks and zones, the view and the inspector side by side when the
-// page is wide. Else the view takes the width and the panels go under it.
 class StructurePanes extends StatelessWidget {
   const StructurePanes({
     required this.scene,
     required this.layout,
     required this.controller,
+    required this.parameterPanel,
     super.key,
   });
 
   final StructureScene scene;
   final StructureLayout layout;
   final StructureEditorController controller;
+  final Widget parameterPanel;
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +37,7 @@ class StructurePanes extends StatelessWidget {
       crossAxisAlignment: .stretch,
       spacing: theme.spacing.s5,
       children: [
-        BrushPanel(scene: scene, controller: controller),
+        parameterPanel,
         ZoneList(scene: scene, layout: layout, controller: controller),
       ],
     );
@@ -67,7 +66,7 @@ class StructurePanes extends StatelessWidget {
       controller: controller,
     );
 
-    return LayoutBuilder(
+    final panes = LayoutBuilder(
       builder: (context, constraints) =>
           constraints.maxWidth >=
               sideWidth + inspectorWidth + _viewMinWidth + theme.spacing.s5 * 2
@@ -95,6 +94,16 @@ class StructurePanes extends StatelessWidget {
                 ),
               ],
             ),
+    );
+
+    return Column(
+      crossAxisAlignment: .stretch,
+      spacing: theme.spacing.s4,
+      children: [
+        if (controller.view != .solid)
+          ToolBar(scene: scene, controller: controller),
+        panes,
+      ],
     );
   }
 }

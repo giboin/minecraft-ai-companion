@@ -603,7 +603,6 @@
     "structuresTitle": "Structures",
     "structureEditLabel": "Edit the structure {name}",
     "structureTitle": "Structure {name}",
-    "structurePreview": "Preview with",
     "structureLevel": "Level {y}",
     "structureLevelBlocks": "{count, plural, =0{no block} =1{1 block} other{{count} blocks}}",
     "structureFarSide": "far ↑",
@@ -719,5 +718,14 @@
                 "type": "String"
             }
         }
-    }
+    },
+    "structureParameters": "Parameters",
+    "structureParametersHint": "Drag to see the structure at another size. Put the pointer on a parameter to see what follows it.",
+    "structureParameterBounds": "{minimum} · default {defaultValue} · {maximum}",
+    "structureParameterValue": "{name}: {value}",
+    "structureKeepDefaults": "Keep these values as defaults",
+    "structureBackToDefaults": "Go back to the defaults",
+    "structureLinkTitle": "Link {corner} {axis} to a parameter",
+    "structureLinkHint": "Select a corner field to link it to a parameter.",
+    "structureFixedValue": "Fixed value: {value}"
 }

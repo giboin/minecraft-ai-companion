@@ -3,15 +3,16 @@ import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/material.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/patterns/domain/models/structure_layout.dart';
+import 'package:mindmine/modules/patterns/domain/usecases/parameter_reach.dart';
 import 'package:mindmine/modules/patterns/domain/usecases/problems_at.dart';
 import 'package:mindmine/modules/patterns/domain/usecases/structure_grid.dart';
 import 'package:mindmine/modules/patterns/domain/usecases/structure_plane.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/structure_edits.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/plane/depth_elevator.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/plane/plane_actions.dart';
+import 'package:mindmine/modules/patterns/view/structure_editor/plane/plane_geometry.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/plane/plane_grid.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/plane/plane_shortcuts.dart';
-import 'package:mindmine/modules/patterns/view/structure_editor/plane/tool_bar.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/problems_menu.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/solid/mini_solid.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/structure_editor_controller.dart';
@@ -68,107 +69,108 @@ class PlaneView extends StatelessWidget {
       controller: controller,
     );
 
-    return Column(
+    return Row(
+      crossAxisAlignment: .start,
       spacing: theme.spacing.s4,
       children: [
-        ToolBar(controller: controller),
-        Row(
-          crossAxisAlignment: .start,
-          spacing: theme.spacing.s4,
-          children: [
-            Expanded(
-              child: Column(
+        Expanded(
+          child: Column(
+            spacing: theme.spacing.s2,
+            children: [
+              Text(switch (plane) {
+                .top => l10n.structureFarSide,
+                .front => l10n.structureUpSide,
+              }, style: caption),
+              SingleChildScrollView(
+                scrollDirection: .horizontal,
+                child: Row(
+                  mainAxisSize: .min,
+                  spacing: theme.spacing.s2,
+                  children: [
+                    RotatedBox(
+                      quarterTurns: 3,
+                      child: Text(l10n.structureLeftSide, style: caption),
+                    ),
+                    PlaneShortcuts(
+                      controller: controller,
+                      actions: actions,
+                      child: PlaneGrid(
+                        plane: plane,
+                        depth: depth,
+                        layout: layout,
+                        actions: actions,
+                        wrongBoxes: structureProblems(scene)
+                            .map(problemBox)
+                            .nonNulls
+                            .toISet(),
+                        agentName: scene.agentName,
+                        reach: switch (controller.hoveredParameter) {
+                          final parameter? => planeReach(
+                            layout,
+                            structureReach(scene.structure, parameter),
+                            plane,
+                            depth,
+                            planeBounds(layout, plane),
+                          ),
+                          null => noReach,
+                        },
+                        controller: controller,
+                      ),
+                    ),
+                    RotatedBox(
+                      quarterTurns: 1,
+                      child: Text(l10n.structureRightSide, style: caption),
+                    ),
+                  ],
+                ),
+              ),
+              Row(
+                mainAxisSize: .min,
                 spacing: theme.spacing.s2,
                 children: [
-                  Text(switch (plane) {
-                    .top => l10n.structureFarSide,
-                    .front => l10n.structureUpSide,
-                  }, style: caption),
-                  SingleChildScrollView(
-                    scrollDirection: .horizontal,
-                    child: Row(
-                      mainAxisSize: .min,
-                      spacing: theme.spacing.s2,
-                      children: [
-                        RotatedBox(
-                          quarterTurns: 3,
-                          child: Text(l10n.structureLeftSide, style: caption),
-                        ),
-                        PlaneShortcuts(
-                          controller: controller,
-                          actions: actions,
-                          child: PlaneGrid(
-                            plane: plane,
-                            depth: depth,
-                            layout: layout,
-                            actions: actions,
-                            wrongBoxes: structureProblems(scene)
-                                .map(problemBox)
-                                .nonNulls
-                                .toISet(),
-                            agentName: scene.agentName,
-                            controller: controller,
-                          ),
-                        ),
-                        RotatedBox(
-                          quarterTurns: 1,
-                          child: Text(l10n.structureRightSide, style: caption),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Row(
-                    mainAxisSize: .min,
-                    spacing: theme.spacing.s2,
-                    children: [
-                      Icon(
-                        Icons.smart_toy_outlined,
-                        color: theme.colors.primary,
-                      ),
-                      Flexible(
-                        child: Text(switch (plane) {
-                          .top => l10n.structureBotStands,
-                          .front => l10n.structureBotLooks,
-                        }, style: theme.textStyles.label()),
-                      ),
-                    ],
+                  Icon(Icons.smart_toy_outlined, color: theme.colors.primary),
+                  Flexible(
+                    child: Text(switch (plane) {
+                      .top => l10n.structureBotStands,
+                      .front => l10n.structureBotLooks,
+                    }, style: theme.textStyles.label()),
                   ),
                 ],
               ),
-            ),
-            SizedBox(
-              width: textScaler.scale(_elevatorWidth),
-              child: Column(
-                crossAxisAlignment: .stretch,
-                spacing: theme.spacing.s4,
-                children: [
-                  DepthElevator(
-                    plane: plane,
-                    layout: layout,
-                    depth: depth,
-                    onPicked: switch (plane) {
-                      .top => controller.pickLevel,
-                      .front => controller.pickSlice,
-                    },
-                    onGroundMoved: !isBaseNumber
-                        ? null
-                        : (moved) => controller.edit(
-                            scene.structure,
-                            withBase(scene.structure, '$moved'),
-                          ),
-                  ),
-                  if (plane == .top)
-                    MiniSolid(
-                      name: scene.name,
-                      layout: layout,
-                      cut: depth,
-                      agentName: scene.agentName,
-                      onOpened: () => controller.show(.solid),
-                    ),
-                ],
+            ],
+          ),
+        ),
+        SizedBox(
+          width: textScaler.scale(_elevatorWidth),
+          child: Column(
+            crossAxisAlignment: .stretch,
+            spacing: theme.spacing.s4,
+            children: [
+              DepthElevator(
+                plane: plane,
+                layout: layout,
+                depth: depth,
+                onPicked: switch (plane) {
+                  .top => controller.pickLevel,
+                  .front => controller.pickSlice,
+                },
+                onGroundMoved: !isBaseNumber
+                    ? null
+                    : (moved) => controller.edit(
+                        scene.structure,
+                        withBase(scene.structure, '$moved'),
+                      ),
               ),
-            ),
-          ],
+              if (plane == .top)
+                MiniSolid(
+                  name: scene.name,
+                  layout: layout,
+                  cut: depth,
+                  agentName: scene.agentName,
+                  onOpened: () => controller.show(.solid),
+                ),
+            ],
+          ),
         ),
       ],
     );

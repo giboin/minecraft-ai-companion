@@ -1216,10 +1216,6 @@
             }
         }
     },
-    "structurePreview": "Aperçu avec",
-    "@structurePreview": {
-        "description": "Before the parameters the preview is drawn with"
-    },
     "structureLevel": "Niveau {y}",
     "@structureLevel": {
         "description": "One level of the structure",
@@ -1842,6 +1838,55 @@
         "placeholders": {
             "name": {
                 "type": "String"
+            }
+        }
+    },
+    "structureParameters": "Paramètres",
+    "structureParametersHint": "Glissez pour voir la structure à une autre taille. Survolez un paramètre pour voir ce qui le suit.",
+    "structureParameterBounds": "{minimum} · défaut {defaultValue} · {maximum}",
+    "@structureParameterBounds": {
+        "placeholders": {
+            "minimum": {
+                "type": "int"
+            },
+            "defaultValue": {
+                "type": "String"
+            },
+            "maximum": {
+                "type": "int"
+            }
+        }
+    },
+    "structureParameterValue": "{name} : {value}",
+    "@structureParameterValue": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "value": {
+                "type": "int"
+            }
+        }
+    },
+    "structureKeepDefaults": "Garder ces valeurs par défaut",
+    "structureBackToDefaults": "Revenir aux valeurs par défaut",
+    "structureLinkTitle": "Lier {corner} {axis} à un paramètre",
+    "@structureLinkTitle": {
+        "placeholders": {
+            "corner": {
+                "type": "String"
+            },
+            "axis": {
+                "type": "String"
+            }
+        }
+    },
+    "structureLinkHint": "Sélectionnez un champ de coin pour le lier à un paramètre.",
+    "structureFixedValue": "Valeur fixe : {value}",
+    "@structureFixedValue": {
+        "placeholders": {
+            "value": {
+                "type": "int"
             }
         }
     }

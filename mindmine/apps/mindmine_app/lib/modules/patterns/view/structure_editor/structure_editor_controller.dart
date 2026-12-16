@@ -51,6 +51,7 @@ class StructureEditorController extends ChangeNotifier {
   int? _slice;
   StructureSelection _selection = const NothingSelected();
   int? _hoveredZone;
+  String? _hoveredParameter;
   IList<StructureDocument> _undone = const IListConst([]);
   IList<StructureDocument> _redone = const IListConst([]);
 
@@ -62,6 +63,7 @@ class StructureEditorController extends ChangeNotifier {
   int? get slice => _slice;
   StructureSelection get selection => _selection;
   int? get hoveredZone => _hoveredZone;
+  String? get hoveredParameter => _hoveredParameter;
   bool get canUndo => _undone.isNotEmpty;
   bool get canRedo => _redone.isNotEmpty;
 
@@ -91,6 +93,16 @@ class StructureEditorController extends ChangeNotifier {
   void hoverZone(int? box) {
     if (box == _hoveredZone) return;
     _set(() => _hoveredZone = box);
+  }
+
+  void hoverParameter(String name) {
+    if (name == _hoveredParameter) return;
+    _set(() => _hoveredParameter = name);
+  }
+
+  void leaveParameter(String name) {
+    if (name != _hoveredParameter) return;
+    _set(() => _hoveredParameter = null);
   }
 
   void edit(StructureDocument before, StructureDocument after) {

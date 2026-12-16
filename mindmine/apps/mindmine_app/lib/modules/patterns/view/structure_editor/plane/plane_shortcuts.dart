@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/plane/plane_actions.dart';
-import 'package:mindmine/modules/patterns/view/structure_editor/plane/tool_look.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/structure_editor_controller.dart';
+import 'package:mindmine/modules/patterns/view/structure_editor/tools/tool_look.dart';
 
 class PlaneShortcuts extends StatelessWidget {
   const PlaneShortcuts({

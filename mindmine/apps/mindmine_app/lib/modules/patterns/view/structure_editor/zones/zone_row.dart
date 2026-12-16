@@ -2,8 +2,11 @@ import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/material.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/patterns/domain/models/structure_layout.dart';
+import 'package:mindmine/modules/patterns/domain/usecases/parameter_reach.dart';
 import 'package:mindmine/modules/patterns/domain/usecases/preview_name.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/structure_edits.dart';
+import 'package:mindmine/modules/patterns/view/structure_editor/parameters/parameter_chip.dart';
+import 'package:mindmine/modules/patterns/view/structure_editor/row_highlight.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/zones/zone_colors.dart';
 import 'package:mindmine/shared/view/item_icon.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
@@ -20,6 +23,7 @@ class ZoneRow extends StatelessWidget {
     required this.args,
     required this.agentName,
     required this.isSelected,
+    required this.isReached,
     required this.isWrong,
     required this.onSelected,
     required this.onHovered,
@@ -32,6 +36,7 @@ class ZoneRow extends StatelessWidget {
   final IMap<String, String> args;
   final String? agentName;
   final bool isSelected;
+  final bool isReached;
   final bool isWrong;
   final VoidCallback onSelected;
   final ValueChanged<int?> onHovered;
@@ -55,12 +60,10 @@ class ZoneRow extends StatelessWidget {
             minHeight: kMinInteractiveDimension,
           ),
           padding: .symmetric(horizontal: theme.spacing.s2),
-          decoration: BoxDecoration(
-            color: isSelected ? theme.colors.secondary : null,
-            borderRadius: const .all(.circular(ThemeSurfaces.wellRadius)),
-            border: .all(
-              color: isSelected ? theme.colors.primary : Colors.transparent,
-            ),
+          decoration: rowHighlight(
+            theme,
+            isFilled: isSelected || isReached,
+            isOutlined: isSelected,
           ),
           child: Row(
             spacing: theme.spacing.s2,
@@ -102,15 +105,24 @@ class ZoneRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: .ellipsis,
                     ),
-                    Text(
-                      span == null
-                          ? l10n.structureZoneEmpty
-                          : l10n.structureZoneSize(
-                              span.to.right - span.from.right + 1,
-                              span.to.up - span.from.up + 1,
-                              span.to.forward - span.from.forward + 1,
-                            ),
-                      style: theme.textStyles.caption(),
+                    Wrap(
+                      spacing: theme.spacing.s1,
+                      runSpacing: theme.spacing.s1,
+                      crossAxisAlignment: .center,
+                      children: [
+                        Text(
+                          span == null
+                              ? l10n.structureZoneEmpty
+                              : l10n.structureZoneSize(
+                                  span.to.right - span.from.right + 1,
+                                  span.to.up - span.from.up + 1,
+                                  span.to.forward - span.from.forward + 1,
+                                ),
+                          style: theme.textStyles.caption(),
+                        ),
+                        for (final parameter in boxParameters(box))
+                          ParameterChip(text: parameter),
+                      ],
                     ),
                   ],
                 ),

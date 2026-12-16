@@ -3,6 +3,7 @@ import 'package:mindmine/modules/patterns/domain/models/name_option.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_names.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_problem.dart';
 import 'package:mindmine/modules/patterns/domain/models/structure_layout.dart';
+import 'package:mindmine/modules/patterns/infra/adapters/pattern_document_edits.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/structure_edits.dart';
 
 // ignore: mindmine_lints/avoid_comments, a workaround
@@ -15,6 +16,7 @@ class StructureScene {
     required this.layout,
     required this.names,
     required this.choices,
+    required this.parameters,
     required this.agentName,
     required this.problems,
     required this.previewProblems,
@@ -25,6 +27,7 @@ class StructureScene {
   final StructureLayout? layout;
   final PatternNames names;
   final IList<ParameterNameOption> choices;
+  final IMap<String, ParameterDocument> parameters;
   final String? agentName;
   final IList<PatternProblem> problems;
   final IList<PatternProblem> previewProblems;

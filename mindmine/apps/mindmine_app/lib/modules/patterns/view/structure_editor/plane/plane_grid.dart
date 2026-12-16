@@ -19,6 +19,7 @@ class PlaneGrid extends StatefulWidget {
     required this.actions,
     required this.wrongBoxes,
     required this.agentName,
+    required this.reach,
     required this.controller,
     super.key,
   });
@@ -29,6 +30,7 @@ class PlaneGrid extends StatefulWidget {
   final PlaneActions actions;
   final ISet<int> wrongBoxes;
   final String? agentName;
+  final PlaneReach reach;
   final StructureEditorController controller;
 
   @override
@@ -142,6 +144,8 @@ class _PlaneGridState extends State<PlaneGrid> {
                     ? groundLine(widget.layout.base, bounds, planeCellSize)
                     : null,
                 groundColor: theme.colors.success,
+                reach: widget.reach,
+                reachColor: theme.colors.primary,
               ),
               child: Column(
                 mainAxisSize: .min,
