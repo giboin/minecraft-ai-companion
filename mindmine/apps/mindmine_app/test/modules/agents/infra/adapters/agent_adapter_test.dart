@@ -12,9 +12,20 @@ void main() {
         adaptAgents(agentsStatusJson),
         equals(
           const IListConst([
-            Agent(name: 'andy', presence: .inGame),
-            Agent(name: 'bob', presence: .joining),
-            Agent(name: 'carl', presence: .offline),
+            Agent(name: 'andy', presence: .inGame, isNameUsedInGame: false),
+            Agent(name: 'bob', presence: .joining, isNameUsedInGame: false),
+            Agent(name: 'carl', presence: .offline, isNameUsedInGame: false),
+          ]),
+        ),
+      );
+    });
+
+    test('reads that the name of an agent is taken in the game', () {
+      expect(
+        adaptAgents(nameUsedInGameAgentsStatusJson),
+        equals(
+          const IListConst([
+            Agent(name: 'andy', presence: .offline, isNameUsedInGame: true),
           ]),
         ),
       );

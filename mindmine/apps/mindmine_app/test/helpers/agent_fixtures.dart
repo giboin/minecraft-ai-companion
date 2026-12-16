@@ -39,6 +39,15 @@ const agentsStatusJson = [
   },
 ];
 
+const nameUsedInGameAgentsStatusJson = [
+  <String, dynamic>{
+    'name': 'andy',
+    'in_game': false,
+    'socket_connected': false,
+    'offline_reason': 'name_taken',
+  },
+];
+
 const agentStatesJson = <String, dynamic>{
   'andy': {
     'gameplay': {
@@ -96,6 +105,11 @@ extension ReceiveAgents on WidgetTester {
     server
       ..receive('state-update', agentStatesJson)
       ..receive('bot-output', ['andy', 'On my way!']);
+    await pumpAndSettle();
+  }
+
+  Future<void> receiveNameUsedInGameAgents(FakeMindServerService server) async {
+    server.receive('agents-status', nameUsedInGameAgentsStatusJson);
     await pumpAndSettle();
   }
 }

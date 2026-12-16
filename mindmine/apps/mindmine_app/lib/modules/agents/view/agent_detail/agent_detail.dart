@@ -3,6 +3,7 @@ import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/agents/domain/models/agent.dart';
 import 'package:mindmine/modules/agents/view/agent_detail/agent_activity_tab.dart';
 import 'package:mindmine/modules/agents/view/agent_detail/agent_detail_header.dart';
+import 'package:mindmine/modules/agents/view/agent_detail/agent_name_editor.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 class AgentDetail extends StatefulWidget {
@@ -22,7 +23,14 @@ class AgentDetail extends StatefulWidget {
 }
 
 class _AgentDetailState extends State<AgentDetail> {
+  final _renameRequests = RenameRequests();
   bool _isPatternsTab = false;
+
+  @override
+  void dispose() {
+    _renameRequests.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -44,6 +52,7 @@ class _AgentDetailState extends State<AgentDetail> {
                 AgentDetailHeader(
                   agent: widget.agent,
                   onRenamed: widget.onRenamed,
+                  renameRequests: _renameRequests,
                 ),
                 Align(
                   alignment: .centerLeft,
@@ -72,7 +81,12 @@ class _AgentDetailState extends State<AgentDetail> {
       ],
       body: _isPatternsTab
           ? widget.agentPatterns(widget.agent.name)
-          : SingleChildScrollView(child: AgentActivityTab(agent: widget.agent)),
+          : SingleChildScrollView(
+              child: AgentActivityTab(
+                agent: widget.agent,
+                onRename: _renameRequests.request,
+              ),
+            ),
     );
   }
 }

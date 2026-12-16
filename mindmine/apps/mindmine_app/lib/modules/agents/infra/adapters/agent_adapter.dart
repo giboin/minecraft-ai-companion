@@ -15,5 +15,6 @@ Agent _adaptAgent(Map<String, dynamic> json) {
       (_, true) => .joining,
       _ => .offline,
     },
+    isNameUsedInGame: json['offline_reason'] == 'name_taken',
   );
 }

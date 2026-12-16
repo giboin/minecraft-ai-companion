@@ -17,7 +17,11 @@ extension on WidgetTester {
   ) async {
     final newNames = <String>[];
     await pumpApp(
-      AgentNameEditor(agentName: 'andy', onRenamed: newNames.add),
+      AgentNameEditor(
+        agentName: 'andy',
+        onRenamed: newNames.add,
+        renameRequests: RenameRequests(),
+      ),
       windowConfig: variant,
       overrides: [mindServerServiceProvider.overrideWithValue(server)],
     );

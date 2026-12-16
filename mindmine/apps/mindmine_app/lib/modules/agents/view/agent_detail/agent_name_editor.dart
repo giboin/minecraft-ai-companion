@@ -12,15 +12,21 @@ const _fieldWidth = 280.0;
 const _hintWidth = 560.0;
 const _hintMaximumLines = 3;
 
+class RenameRequests extends ChangeNotifier {
+  void request() => notifyListeners();
+}
+
 class AgentNameEditor extends ConsumerStatefulWidget {
   const AgentNameEditor({
     required this.agentName,
     required this.onRenamed,
+    required this.renameRequests,
     super.key,
   });
 
   final String agentName;
   final ValueChanged<String> onRenamed;
+  final Listenable renameRequests;
 
   @override
   ConsumerState<AgentNameEditor> createState() => _AgentNameEditorState();
@@ -35,7 +41,22 @@ class _AgentNameEditorState extends ConsumerState<AgentNameEditor> {
   String? _refusal;
 
   @override
+  void initState() {
+    super.initState();
+    widget.renameRequests.addListener(_startEditing);
+  }
+
+  @override
+  void didUpdateWidget(AgentNameEditor oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.renameRequests == widget.renameRequests) return;
+    oldWidget.renameRequests.removeListener(_startEditing);
+    widget.renameRequests.addListener(_startEditing);
+  }
+
+  @override
   void dispose() {
+    widget.renameRequests.removeListener(_startEditing);
     _nameController.dispose();
     _fieldFocusNode.dispose();
     _editButtonFocusNode.dispose();
@@ -43,6 +64,7 @@ class _AgentNameEditorState extends ConsumerState<AgentNameEditor> {
   }
 
   void _startEditing() {
+    if (_isEditing) return _fieldFocusNode.requestFocus();
     _nameController.text = widget.agentName;
     _nameController.selection = .new(
       baseOffset: 0,
@@ -52,6 +74,12 @@ class _AgentNameEditorState extends ConsumerState<AgentNameEditor> {
       _isEditing = true;
       _refusal = null;
     });
+    // ignore: mindmine_lints/avoid_comments, a workaround
+    // An autofocus does nothing when another button has the focus: a
+    // request from outside the editor leaves the focus on that button.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _fieldFocusNode.requestFocus(),
+    );
   }
 
   void _stopEditing() {

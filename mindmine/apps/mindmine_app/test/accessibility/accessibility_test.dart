@@ -133,6 +133,14 @@ final _screenStates = <String, Future<void> Function(WidgetTester tester)>{
     await tester.pumpAndSettle();
   },
   'agents screen': _pumpAgents,
+  'agents screen with a name used in the game': (tester) async {
+    final server = buildFakeMindServerService();
+    await tester.pumpWholeApp(
+      overrides: [mindServerServiceProvider.overrideWithValue(server)],
+    );
+    await tester.pumpAndSettle();
+    await tester.receiveNameUsedInGameAgents(server);
+  },
   'agents drawer on a narrow window': (tester) async {
     tester.view.physicalSize = _narrowWindowSize;
     tester.view.devicePixelRatio = 1;

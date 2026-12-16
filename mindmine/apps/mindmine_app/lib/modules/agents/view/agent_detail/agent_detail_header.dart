@@ -6,25 +6,24 @@ import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/agents/domain/models/agent.dart';
 import 'package:mindmine/modules/agents/infra/mutations/agent_mutations.dart';
 import 'package:mindmine/modules/agents/view/agent_detail/agent_name_editor.dart';
-import 'package:mindmine/modules/agents/view/agent_presence_style.dart';
+import 'package:mindmine/modules/agents/view/agent_presence_pill.dart';
 import 'package:mindmine/modules/agents/view/feedback_dialog.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/agent_settings_dialog.dart';
 import 'package:mindmine/shared/view/confirm_dialog.dart';
 import 'package:mindmine/shared/view/route_opener.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
-const _pillAlpha = 0.14;
-const _pillBorderAlpha = 0.25;
-
 class AgentDetailHeader extends ConsumerWidget {
   const AgentDetailHeader({
     required this.agent,
     required this.onRenamed,
+    required this.renameRequests,
     super.key,
   });
 
   final Agent agent;
   final ValueChanged<String> onRenamed;
+  final Listenable renameRequests;
 
   void _run(WidgetRef ref, AgentCommand command) =>
       unawaited(runAgentCommand(ref, command: command, agentName: agent.name));
@@ -38,14 +37,19 @@ class AgentDetailHeader extends ConsumerWidget {
       connectionLabel,
       connectionSemanticLabel,
       connectionCommand,
-    ) = switch (agent.presence) {
-      .inGame => (
+    ) = switch ((agent.presence, agent.isNameUsedInGame)) {
+      (.inGame, _) => (
         l10n.disconnect,
         l10n.disconnectOf(agentName),
         AgentCommand.disconnect,
       ),
-      .joining => (l10n.connecting, l10n.connecting, null),
-      .offline => (
+      (.joining, _) => (l10n.connecting, l10n.connecting, null),
+      (.offline, true) => (
+        l10n.connect,
+        l10n.nameUsedInGameTitle(agentName),
+        null,
+      ),
+      (.offline, false) => (
         l10n.connect,
         l10n.connectOf(agentName),
         AgentCommand.connect,
@@ -65,10 +69,11 @@ class AgentDetailHeader extends ConsumerWidget {
               child: AgentNameEditor(
                 agentName: agentName,
                 onRenamed: onRenamed,
+                renameRequests: renameRequests,
               ),
             ),
             const AppGap.g3(),
-            _PresencePill(presence: agent.presence),
+            AgentPresencePill(presence: agent.presence),
           ],
         ),
         Wrap(
@@ -153,45 +158,6 @@ class AgentDetailHeader extends ConsumerWidget {
           ],
         ),
       ],
-    );
-  }
-}
-
-class _PresencePill extends StatelessWidget {
-  const _PresencePill({required this.presence});
-
-  final AgentPresence presence;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final l10n = context.l10n;
-    final color = presence.color(theme.colors);
-
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: color.withValues(alpha: _pillAlpha),
-        shape: StadiumBorder(
-          side: BorderSide(color: color.withValues(alpha: _pillBorderAlpha)),
-        ),
-      ),
-      child: Padding(
-        padding: .symmetric(
-          horizontal: theme.spacing.s2_5,
-          vertical: theme.spacing.s1,
-        ),
-        child: Row(
-          mainAxisSize: .min,
-          spacing: theme.spacing.s1_5,
-          children: [
-            StatusDot(color: color),
-            Text(
-              presence.label(l10n),
-              style: theme.textStyles.caption(color: color),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

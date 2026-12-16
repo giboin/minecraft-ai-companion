@@ -182,6 +182,32 @@
     "@connect": {
         "description": "Button that connects an agent to the game"
     },
+    "nameUsedInGameTitle": "Un {name} est déjà dans la partie",
+    "@nameUsedInGameTitle": {
+        "description": "Title of the panel when the game has a player with the name of the agent",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "nameUsedInGameMessage": "Minecraft n'accepte qu'un joueur par nom.",
+    "@nameUsedInGameMessage": {
+        "description": "Why the game refuses the agent when its name is taken"
+    },
+    "renameAgent": "Renommer ce bot…",
+    "@renameAgent": {
+        "description": "Button that opens the name field of the agent"
+    },
+    "connectInPlaceOf": "Mettre l'autre {name} dehors et se connecter",
+    "@connectInPlaceOf": {
+        "description": "Button that connects the agent and puts out the player of the same name",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
     "connectOf": "Connecter {name}",
     "@connectOf": {
         "description": "Accessibility label",

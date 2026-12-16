@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mindmine/modules/agents/domain/models/agent.dart';
 import 'package:mindmine/modules/agents/infra/agents_providers.dart';
 import 'package:mindmine/modules/agents/view/agent_detail/agent_activity_panel.dart';
+import 'package:mindmine/modules/agents/view/agent_detail/agent_name_used_in_game_panel.dart';
 import 'package:mindmine/modules/agents/view/agent_detail/agent_stats.dart';
 import 'package:mindmine/modules/agents/view/agent_inventory/agent_inventory_panel.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
@@ -12,9 +13,14 @@ const _statsFlex = 10;
 const _inventoryFlex = 13;
 
 class AgentActivityTab extends ConsumerWidget {
-  const AgentActivityTab({required this.agent, super.key});
+  const AgentActivityTab({
+    required this.agent,
+    required this.onRename,
+    super.key,
+  });
 
   final Agent agent;
+  final VoidCallback onRename;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -33,7 +39,10 @@ class AgentActivityTab extends ConsumerWidget {
       crossAxisAlignment: .stretch,
       spacing: theme.spacing.s4,
       children: [
-        AgentActivityPanel(agent: agent, activity: state?.activity),
+        if (agent.isNameUsedInGame)
+          AgentNameUsedInGamePanel(agentName: agent.name, onRename: onRename)
+        else
+          AgentActivityPanel(agent: agent, activity: state?.activity),
         LayoutBuilder(
           builder: (_, constraints) =>
               constraints.maxWidth >= twoColumnsMinimumWidth
