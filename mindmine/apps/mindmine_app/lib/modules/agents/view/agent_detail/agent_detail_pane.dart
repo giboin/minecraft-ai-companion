@@ -12,12 +12,14 @@ class AgentDetailPane extends StatelessWidget {
     required this.agent,
     required this.leading,
     required this.onAgentRenamed,
+    required this.agentPatterns,
     super.key,
   });
 
   final Agent? agent;
   final Widget? leading;
   final ValueChanged<String> onAgentRenamed;
+  final Widget Function(String agentName) agentPatterns;
 
   @override
   Widget build(BuildContext context) {
@@ -71,6 +73,7 @@ class AgentDetailPane extends StatelessWidget {
                       key: ValueKey(agent.name),
                       agent: agent,
                       onRenamed: onAgentRenamed,
+                      agentPatterns: agentPatterns,
                     ),
                 ],
               ),

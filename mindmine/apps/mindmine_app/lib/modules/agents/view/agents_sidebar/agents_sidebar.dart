@@ -5,13 +5,14 @@ import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/agents/domain/models/agent.dart';
 import 'package:mindmine/modules/agents/view/agents_menu.dart';
 import 'package:mindmine/modules/agents/view/agents_sidebar/agent_list_tile.dart';
+import 'package:mindmine/modules/agents/view/agents_sidebar/sidebar_selectable_tile.dart';
 import 'package:mindmine/modules/agents/view/agents_sidebar/sidebar_tile_label.dart';
 import 'package:mindmine/modules/agents/view/join_world/join_world_button.dart';
-import 'package:mindmine/modules/agents/view/route_opener.dart';
 import 'package:mindmine/modules/agents/view/server_status_badge.dart';
 import 'package:mindmine/modules/agents/view/settings_dialog/create_agent_dialog.dart';
 import 'package:mindmine/modules/cheatcodes/view/double_tap_open_cheatcodes.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
+import 'package:mindmine/shared/view/route_opener.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 const _logoSize = 34.0;
@@ -22,6 +23,8 @@ class AgentsSidebar extends ConsumerWidget {
     required this.selectedAgentName,
     required this.onAgentSelected,
     required this.modelStatus,
+    required this.isPatternsOpen,
+    required this.onPatternsOpened,
     super.key,
   });
 
@@ -29,6 +32,8 @@ class AgentsSidebar extends ConsumerWidget {
   final String? selectedAgentName;
   final ValueChanged<String> onAgentSelected;
   final Widget modelStatus;
+  final bool isPatternsOpen;
+  final VoidCallback onPatternsOpened;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -72,7 +77,10 @@ class AgentsSidebar extends ConsumerWidget {
             key: ValueKey(agent.name),
             agent: agent,
             isSelected: agent.name == selectedAgentName,
-            onSelected: () => onAgentSelected(agent.name),
+            onSelected: () {
+              onAgentSelected(agent.name);
+              Scaffold.maybeOf(context)?.closeDrawer();
+            },
           ),
         RouteOpener(
           openRoute: (context) => showDialog<void>(
@@ -88,6 +96,29 @@ class AgentsSidebar extends ConsumerWidget {
                   ? theme.colors.primary
                   : theme.colors.mutedForeground,
             ),
+          ),
+        ),
+        const AppGap.g5(),
+        Padding(
+          padding: .symmetric(horizontal: theme.spacing.s2_5),
+          child: Text(
+            l10n.patternsSidebarTitle,
+            style: theme.textStyles.caption(
+              color: theme.colors.mutedForeground,
+            ),
+          ),
+        ),
+        const AppGap.g1_5(),
+        SidebarSelectableTile(
+          isSelected: isPatternsOpen,
+          onSelected: () {
+            onPatternsOpened();
+            Scaffold.maybeOf(context)?.closeDrawer();
+          },
+          child: SidebarTileLabel(
+            icon: Icons.grid_view,
+            label: l10n.patternsTitle,
+            color: theme.colors.foreground,
           ),
         ),
         const AppGap.g5(),

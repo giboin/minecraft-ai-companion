@@ -1,7 +1,7 @@
 import 'package:adaptive_test/adaptive_test.dart';
-import 'package:mindmine/modules/agents/view/confirm_dialog.dart';
+import 'package:mindmine/shared/view/confirm_dialog.dart';
 
-import '../../../helpers/pump_app.dart';
+import '../../helpers/pump_app.dart';
 
 void main() {
   testAdaptiveWidgets('ConfirmDialog renders its question', (

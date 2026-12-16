@@ -16,10 +16,26 @@ const _sidebarWidth = 244.0;
 const _detailMinimumWidth = 480.0;
 const _drawerMaximumWidthFactor = 0.85;
 
+typedef PatternsPaneBuilder = Widget Function(
+  IList<String> agentNames,
+  Widget? leading,
+);
+typedef AgentPatternsBuilder = Widget Function(
+  String agentName,
+  IList<String> agentNames,
+);
+
 class AgentsScreen extends ConsumerStatefulWidget {
-  const AgentsScreen({required this.modelStatus, super.key});
+  const AgentsScreen({
+    required this.modelStatus,
+    required this.patternsPane,
+    required this.agentPatterns,
+    super.key,
+  });
 
   final Widget modelStatus;
+  final PatternsPaneBuilder patternsPane;
+  final AgentPatternsBuilder agentPatterns;
 
   @override
   ConsumerState<AgentsScreen> createState() => _AgentsScreenState();
@@ -27,9 +43,14 @@ class AgentsScreen extends ConsumerStatefulWidget {
 
 class _AgentsScreenState extends ConsumerState<AgentsScreen> {
   String? _selectedAgentName;
+  bool _isPatternsOpen = false;
 
-  void _selectAgent(String agentName) =>
-      setState(() => _selectedAgentName = agentName);
+  void _selectAgent(String agentName) => setState(() {
+    _selectedAgentName = agentName;
+    _isPatternsOpen = false;
+  });
+
+  void _openPatterns() => setState(() => _isPatternsOpen = true);
 
   @override
   Widget build(BuildContext context) {
@@ -45,22 +66,25 @@ class _AgentsScreenState extends ConsumerState<AgentsScreen> {
       builder: (_, constraints) {
         final isWide =
             constraints.maxWidth >= sidebarWidth + _detailMinimumWidth;
-        final detailPane = AgentDetailPane(
-          agent: selectedAgent,
-          leading: isWide ? null : const AgentsDrawerBar(),
-          onAgentRenamed: _selectAgent,
-        );
+        final leading = isWide ? null : const AgentsDrawerBar();
+        final agentNames = agents.map((agent) => agent.name).toIList();
+        final detailPane = _isPatternsOpen
+            ? widget.patternsPane(agentNames, leading)
+            : AgentDetailPane(
+                agent: selectedAgent,
+                leading: leading,
+                onAgentRenamed: _selectAgent,
+                agentPatterns: (agentName) =>
+                    widget.agentPatterns(agentName, agentNames),
+              );
         final sidebarPanel = _SidebarPanel(
-          child: Builder(
-            builder: (context) => AgentsSidebar(
-              agents: agents,
-              selectedAgentName: selectedAgent?.name,
-              onAgentSelected: (agentName) {
-                _selectAgent(agentName);
-                Scaffold.maybeOf(context)?.closeDrawer();
-              },
-              modelStatus: widget.modelStatus,
-            ),
+          child: AgentsSidebar(
+            agents: agents,
+            selectedAgentName: _isPatternsOpen ? null : selectedAgent?.name,
+            onAgentSelected: _selectAgent,
+            isPatternsOpen: _isPatternsOpen,
+            onPatternsOpened: _openPatterns,
+            modelStatus: widget.modelStatus,
           ),
         );
 

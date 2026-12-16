@@ -1,0 +1,98 @@
+import 'package:fast_immutable_collections/fast_immutable_collections.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mindmine/l10n/l10n.dart';
+import 'package:mindmine/modules/patterns/domain/models/pattern_entry.dart';
+import 'package:mindmine/modules/patterns/infra/patterns_providers.dart';
+import 'package:mindmine/modules/patterns/view/agent_patterns/agent_pattern_table.dart';
+import 'package:mindmine/modules/patterns/view/pattern_detail/pattern_detail.dart';
+import 'package:mindmine/modules/patterns/view/pattern_editor/pattern_editor.dart';
+import 'package:mindmine/modules/patterns/view/pattern_list/pattern_list.dart';
+import 'package:mindmine_theme/mindmine_theme.dart';
+
+sealed class _Page {
+  const _Page();
+}
+
+class _ListPage extends _Page {
+  const _ListPage();
+}
+
+class _DetailPage extends _Page {
+  const _DetailPage(this.entry);
+
+  final PatternEntry entry;
+}
+
+class _EditorPage extends _Page {
+  const _EditorPage(this.entry);
+
+  final PatternEntry entry;
+}
+
+class PatternPages extends ConsumerStatefulWidget {
+  const PatternPages({
+    required this.agentName,
+    required this.agentNames,
+    super.key,
+  });
+
+  final String? agentName;
+  final IList<String> agentNames;
+
+  @override
+  ConsumerState<PatternPages> createState() => _PatternPagesState();
+}
+
+class _PatternPagesState extends ConsumerState<PatternPages> {
+  _Page _page = const _ListPage();
+
+  void _open(_Page page) => setState(() => _page = page);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final l10n = context.l10n;
+    final entries$ = ref.watch(patternsProvider);
+    final entries = entries$.value;
+    if (entries == null) {
+      return Padding(
+        padding: theme.edgeInsets.p8,
+        child: Center(
+          child: entries$.hasError
+              ? Text(l10n.patternsLoadError, style: theme.textStyles.body())
+              : const CircularProgressIndicator(),
+        ),
+      );
+    }
+    final agentName = widget.agentName;
+
+    return switch (_page) {
+      _ListPage() when agentName != null => AgentPatternTable(
+        agentName: agentName,
+        agentNames: widget.agentNames,
+        entries: entries,
+        onOpened: (entry) => _open(_DetailPage(entry)),
+      ),
+      _ListPage() => PatternList(
+        agentNames: widget.agentNames,
+        entries: entries,
+        onOpened: (entry) => _open(_DetailPage(entry)),
+      ),
+      _DetailPage(:final entry) => PatternDetail(
+        entry: entry,
+        entries: entries,
+        agentNames: widget.agentNames,
+        onBack: () => _open(const _ListPage()),
+        onEdit: () => _open(_EditorPage(entry)),
+      ),
+      _EditorPage(:final entry) => PatternEditor(
+        entry: entry,
+        entries: entries,
+        agentNames: widget.agentNames,
+        onClosed: () => _open(const _ListPage()),
+        onCancelled: () => _open(_DetailPage(entry)),
+      ),
+    };
+  }
+}

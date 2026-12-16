@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:adaptive_test/adaptive_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mindmine/modules/agents/view/route_opener.dart';
+import 'package:mindmine/shared/view/route_opener.dart';
 
-import '../../../helpers/pump_app.dart';
+import '../../helpers/pump_app.dart';
 
 const _label = 'open';
 

@@ -5,8 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/agents/infra/mutations/server_mutations.dart';
 import 'package:mindmine/modules/agents/view/agents_sidebar/sidebar_tile_label.dart';
-import 'package:mindmine/modules/agents/view/confirm_dialog.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
+import 'package:mindmine/shared/view/confirm_dialog.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 enum _MenuAction { disconnectAllAgents, fullShutdown }

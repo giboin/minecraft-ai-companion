@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:mindmine/l10n/l10n.dart';
-import 'package:mindmine/modules/agents/view/destructive_button.dart';
+import 'package:mindmine/shared/view/destructive_button.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 Future<bool> showConfirmDialog(

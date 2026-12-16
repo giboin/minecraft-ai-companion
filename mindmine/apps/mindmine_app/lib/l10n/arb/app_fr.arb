@@ -773,5 +773,420 @@
                 "type": "String"
             }
         }
+    },
+    "patternsTitle": "Patterns",
+    "@patternsTitle": {
+        "description": "Title of the patterns screen and of its entry in the sidebar"
+    },
+    "patternsSidebarTitle": "Pour tous les bots",
+    "@patternsSidebarTitle": {
+        "description": "Caption of the sidebar group of what every bot shares"
+    },
+    "agentTabActivity": "Activité",
+    "@agentTabActivity": {
+        "description": "Tab of an agent with its activity, stats and inventory"
+    },
+    "agentTabPatterns": "Patterns",
+    "@agentTabPatterns": {
+        "description": "Tab of an agent with the patterns it uses"
+    },
+    "patternsSearch": "Chercher un pattern",
+    "@patternsSearch": {
+        "description": "Hint of the search field of the patterns screen"
+    },
+    "patternsImport": "Importer un schéma…",
+    "@patternsImport": {
+        "description": "Button that opens the import of a schematic"
+    },
+    "patternsImportFor": "Importer pour {name}…",
+    "@patternsImportFor": {
+        "description": "Button that opens the import of a schematic for one agent",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "patternsLoadError": "Les patterns n'ont pas pu être lus.",
+    "@patternsLoadError": {
+        "description": "Text when the server gives no list of patterns"
+    },
+    "patternsSectionPlayer": "Les tiens",
+    "@patternsSectionPlayer": {
+        "description": "Section of the patterns of the player"
+    },
+    "patternsSectionDefaults": "Fournis avec Mindmine",
+    "@patternsSectionDefaults": {
+        "description": "Section of the patterns shipped with the bot, that the player can replace"
+    },
+    "patternsSectionLibrary": "Bibliothèque de base",
+    "@patternsSectionLibrary": {
+        "description": "Section of the neutral patterns of the library"
+    },
+    "patternOwnerLibrary": "Bibliothèque",
+    "@patternOwnerLibrary": {
+        "description": "Chip of a pattern of the library"
+    },
+    "patternOwnerDefaults": "Fourni",
+    "@patternOwnerDefaults": {
+        "description": "Chip of a pattern shipped with the bot"
+    },
+    "patternOwnerShared": "Pour tous les bots",
+    "@patternOwnerShared": {
+        "description": "Chip of a pattern of the player for every agent"
+    },
+    "patternOwnerAgent": "Seulement {name}",
+    "@patternOwnerAgent": {
+        "description": "Chip of a pattern of the player for one agent",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "patternBroken": "Cassé",
+    "@patternBroken": {
+        "description": "Chip of a pattern that does not pass the check of the bot"
+    },
+    "patternChecked": "Vérifié",
+    "@patternChecked": {
+        "description": "Chip of a pattern that passes the check of the bot"
+    },
+    "patternReplaces": "Remplace : {owner}",
+    "@patternReplaces": {
+        "description": "Chip of a pattern that replaces another of the same name",
+        "placeholders": {
+            "owner": {
+                "type": "String"
+            }
+        }
+    },
+    "patternParameterCount": "{count, plural, =1{1 paramètre} other{{count} paramètres}}",
+    "@patternParameterCount": {
+        "description": "Number of parameters of a pattern",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "patternColumnName": "Pattern",
+    "@patternColumnName": {
+        "description": "Column of the table of the patterns of an agent"
+    },
+    "patternColumnInUse": "Version utilisée",
+    "@patternColumnInUse": {
+        "description": "Column of the table of the patterns of an agent"
+    },
+    "patternColumnReplaces": "Remplace",
+    "@patternColumnReplaces": {
+        "description": "Column of the table of the patterns of an agent"
+    },
+    "patternColumnParameters": "Paramètres, par défaut",
+    "@patternColumnParameters": {
+        "description": "Column of the table of the patterns of an agent"
+    },
+    "patternEdit": "Modifier",
+    "@patternEdit": {
+        "description": "Button that opens the editor of a pattern"
+    },
+    "patternDelete": "Supprimer…",
+    "@patternDelete": {
+        "description": "Button that deletes a pattern of the player"
+    },
+    "patternDeleteConfirm": "Supprimer",
+    "@patternDeleteConfirm": {
+        "description": "Confirm button of the deletion of a pattern"
+    },
+    "patternDeleteSharedTitle": "Supprimer {name} pour tous les bots ?",
+    "@patternDeleteSharedTitle": {
+        "description": "Title of the confirmation of the deletion of a pattern for every agent",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "patternDeleteAgentTitle": "Supprimer {name} pour {agent} ?",
+    "@patternDeleteAgentTitle": {
+        "description": "Title of the confirmation of the deletion of a pattern of one agent",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "agent": {
+                "type": "String"
+            }
+        }
+    },
+    "patternChangeLoses": "{agent} ne saura plus le faire.",
+    "@patternChangeLoses": {
+        "description": "Effect of a change of a pattern on one agent",
+        "placeholders": {
+            "agent": {
+                "type": "String"
+            }
+        }
+    },
+    "patternChangeGains": "{agent} saura le faire.",
+    "@patternChangeGains": {
+        "description": "Effect of a change of a pattern on one agent",
+        "placeholders": {
+            "agent": {
+                "type": "String"
+            }
+        }
+    },
+    "patternChangeTakes": "{agent} utilisera la version : {owner}.",
+    "@patternChangeTakes": {
+        "description": "Effect of a change of a pattern on one agent",
+        "placeholders": {
+            "agent": {
+                "type": "String"
+            },
+            "owner": {
+                "type": "String"
+            }
+        }
+    },
+    "patternRestarted": "Redémarre pour le relire : {names}.",
+    "@patternRestarted": {
+        "description": "Agents that the server restarted after a change of a pattern",
+        "placeholders": {
+            "names": {
+                "type": "String"
+            }
+        }
+    },
+    "patternNoAnswer": "Le MindServer n'a pas répondu.",
+    "@patternNoAnswer": {
+        "description": "Error when the server does not answer"
+    },
+    "patternVersionsTitle": "Versions",
+    "@patternVersionsTitle": {
+        "description": "Title of the versions of a pattern"
+    },
+    "patternUsedBy": "Utilisé par : {names}",
+    "@patternUsedBy": {
+        "description": "Agents that use a version of a pattern",
+        "placeholders": {
+            "names": {
+                "type": "String"
+            }
+        }
+    },
+    "patternUsedByNobody": "Utilisé par : aucun bot",
+    "@patternUsedByNobody": {
+        "description": "Version of a pattern that no agent uses"
+    },
+    "patternParametersTitle": "Paramètres",
+    "@patternParametersTitle": {
+        "description": "Title of the parameters of a pattern"
+    },
+    "patternParameterName": "Nom",
+    "@patternParameterName": {
+        "description": "Column of the parameters of a pattern"
+    },
+    "patternParameterDefault": "Par défaut",
+    "@patternParameterDefault": {
+        "description": "Column of the parameters of a pattern"
+    },
+    "patternParameterValues": "Valeurs",
+    "@patternParameterValues": {
+        "description": "Column of the parameters of a pattern"
+    },
+    "patternParameterDoc": "Description",
+    "@patternParameterDoc": {
+        "description": "Field of the description of a parameter"
+    },
+    "patternParameterRange": "{minimum} à {maximum}",
+    "@patternParameterRange": {
+        "description": "Range of a number parameter",
+        "placeholders": {
+            "minimum": {
+                "type": "int"
+            },
+            "maximum": {
+                "type": "int"
+            }
+        }
+    },
+    "patternStepsTitle": "Étapes",
+    "@patternStepsTitle": {
+        "description": "Title of the steps of a pattern"
+    },
+    "patternStepOptional": "Si possible",
+    "@patternStepOptional": {
+        "description": "Chip of a step that the bot leaves out when it cannot do it"
+    },
+    "patternDocLabel": "Description pour le bot",
+    "@patternDocLabel": {
+        "description": "Field of the description of a pattern, that the model reads"
+    },
+    "patternDocHint": "Il la lit pour choisir ce pattern : dis ce qu'il fait et quand le prendre.",
+    "@patternDocHint": {
+        "description": "Help of the description of a pattern"
+    },
+    "patternScopeLabel": "Pour",
+    "@patternScopeLabel": {
+        "description": "Field of the agents that a pattern is for"
+    },
+    "importTitle": "Importer un schéma",
+    "@importTitle": {
+        "description": "Title of the import dialog"
+    },
+    "importHint": "Un .schem (WorldEdit) ou un .litematic devient un pattern que le bot sait construire.",
+    "@importHint": {
+        "description": "Hint of the import dialog"
+    },
+    "importNoFile": "Aucun fichier",
+    "@importNoFile": {
+        "description": "Text when no file is chosen"
+    },
+    "importChooseFile": "Choisir un fichier…",
+    "@importChooseFile": {
+        "description": "Button that picks a schematic"
+    },
+    "importChangeFile": "Changer",
+    "@importChangeFile": {
+        "description": "Button that picks another schematic"
+    },
+    "importName": "Nom",
+    "@importName": {
+        "description": "Field of the name of the imported pattern"
+    },
+    "importConfirm": "Importer",
+    "@importConfirm": {
+        "description": "Button that imports the schematic"
+    },
+    "importDone": "{name} est prêt : {owner}",
+    "@importDone": {
+        "description": "Title of the result of an import",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "owner": {
+                "type": "String"
+            }
+        }
+    },
+    "importCells": "Blocs",
+    "@importCells": {
+        "description": "Number of blocks of the imported pattern"
+    },
+    "importParts": "Parties",
+    "@importParts": {
+        "description": "Number of parts of the imported pattern"
+    },
+    "importLeftOut": "Laissé de côté",
+    "@importLeftOut": {
+        "description": "Blocks that the import left out"
+    },
+    "importRenamed": "Renommé",
+    "@importRenamed": {
+        "description": "Blocks that the import renamed"
+    },
+    "importDroppedStates": "État non gardé",
+    "@importDroppedStates": {
+        "description": "Block states that the import did not keep"
+    },
+    "editorTitle": "Modifier {name}",
+    "@editorTitle": {
+        "description": "Title of the editor of a pattern",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "editorForm": "Formulaire",
+    "@editorForm": {
+        "description": "Tab of the form of the editor"
+    },
+    "editorJson": "JSON",
+    "@editorJson": {
+        "description": "Tab of the JSON of the editor"
+    },
+    "editorGeneral": "Général",
+    "@editorGeneral": {
+        "description": "Section of the editor"
+    },
+    "editorExample": "Exemple de demande",
+    "@editorExample": {
+        "description": "Field of the example of a pattern"
+    },
+    "editorExampleHint": "Montré au bot comme une demande à laquelle répondre par ce pattern.",
+    "@editorExampleHint": {
+        "description": "Help of the example of a pattern"
+    },
+    "editorAddParameter": "Paramètre",
+    "@editorAddParameter": {
+        "description": "Button that adds a parameter"
+    },
+    "editorRemoveParameter": "Retirer le paramètre {name}",
+    "@editorRemoveParameter": {
+        "description": "Button that removes a parameter",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "editorAddStep": "Étape",
+    "@editorAddStep": {
+        "description": "Button that adds a step"
+    },
+    "editorRemoveStep": "Retirer l'étape {number}",
+    "@editorRemoveStep": {
+        "description": "Button that removes a step",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "editorMoveStepUp": "Monter l'étape {number}",
+    "@editorMoveStepUp": {
+        "description": "Button that moves a step up",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "editorMoveStepDown": "Descendre l'étape {number}",
+    "@editorMoveStepDown": {
+        "description": "Button that moves a step down",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "editorNone": "Aucun",
+    "@editorNone": {
+        "description": "Empty choice of a field of a step"
+    },
+    "editorOtherField": "Modifier en JSON",
+    "@editorOtherField": {
+        "description": "Help of a field that only the JSON tab edits"
+    },
+    "editorChecking": "Vérification…",
+    "@editorChecking": {
+        "description": "Title of the check while the bot checks the pattern"
+    },
+    "editorProblems": "{count, plural, =0{Vérification : aucun problème} =1{Vérification : 1 problème} other{Vérification : {count} problèmes}}",
+    "@editorProblems": {
+        "description": "Title of the check of the pattern",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "editorSave": "Enregistrer",
+    "@editorSave": {
+        "description": "Button that saves the pattern"
     }
 }

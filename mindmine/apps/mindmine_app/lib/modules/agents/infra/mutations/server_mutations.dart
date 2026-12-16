@@ -5,7 +5,7 @@ import 'package:mindmine/modules/agents/infra/adapters/agent_reply_adapter.dart'
 import 'package:mindmine/modules/agents/infra/adapters/game_world_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/profile_adapter.dart';
 import 'package:mindmine/modules/agents/infra/adapters/setting_spec_adapter.dart';
-import 'package:mindmine/modules/agents/infra/mind_server_answer.dart';
+import 'package:mindmine/shared/services/mind_server/mind_server_answer.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 
 enum ServerCommand {

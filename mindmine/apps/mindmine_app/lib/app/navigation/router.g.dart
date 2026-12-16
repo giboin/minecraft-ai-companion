@@ -125,4 +125,4 @@ final class RoutingConfigProvider
   }
 }
 
-String _$routingConfigHash() => r'5b7c98a67c5b623a1d05ae66edc0574293da2bd9';
+String _$routingConfigHash() => r'8d0baac813a4c7f01fde8d7e81cb74937976ad2d';

@@ -10,7 +10,7 @@ import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart'
 Future<Object?> requestMindServerAnswer(
   MutationTransaction tsx,
   String event,
-  IList<Object> arguments,
+  IList<Object?> arguments,
 ) async {
   final service = tsx.get(mindServerServiceProvider);
   if (!service.isConnected) return null;
