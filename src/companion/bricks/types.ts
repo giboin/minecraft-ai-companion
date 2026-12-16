@@ -11,6 +11,7 @@
 //   senses.ts    14 wait      15  look        16  say    17  write
 //   row.ts       18 row a boat to a point on the water
 //   ride.ts      23 ride a creature the bot steers to a point on the ground
+//   fly.ts       24 fly on wings through points in the air, and come down on a block
 //   light.ts     15 continued: how lit a cell is, worked out from the blocks (the one reader of light)
 //
 // A brick does not walk to its target, choose a tool for a purpose or try again: that is the

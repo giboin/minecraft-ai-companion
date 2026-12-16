@@ -22,9 +22,6 @@ What is left to do, from play sessions.
 
 ## Gameplay coverage
 
-- Elytra flight (the bot takes the elytra of an End ship, `framed_elytra`): flown along a way planned for gliding, the
-  rockets carried as fuel. To start from: nether-pathfinder (babbaj, github.com/babbaj/nether-pathfinder: no licence
-  file, ask its author before taking code), the planner of Baritone's elytra process (`ElytraProcess`, LGPL-3.0, ideas only).
 - Xp farms: one the player showed (a `mark` of kind `xp_farm`) is used, none is built. The bot could make one itself from a
   spawner it found (a dark room the mobs are led out of to a drop that leaves them one blow from death) or in the End (a
   platform endermen spawn on, a drop or a gap they are struck through), and mark it.

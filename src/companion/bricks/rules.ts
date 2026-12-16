@@ -18,6 +18,7 @@ import { torchWall, whenPut } from './blocks.ts';
 import { type Act, addRule, hasPermit, type Movements, type Rule } from './hands.ts';
 import { DARK, lightAround, skyAround } from './light.ts';
 import { deepDarkNear, heardAt } from './sculk.ts';
+import { airborne, isPlainRocket } from './fly.ts';
 import { enchantmentsOf } from './items.ts';
 import { FRAMES, isYoung, runningWater } from './senses.ts';
 import { type CellView, cutsWayBack, MAX_DROP, stepBeside, TREE } from './wayback.ts';
@@ -621,6 +622,21 @@ export const hazard: Rule = {
 export const cursed: Rule = {
     name: 'cursed',
     before: (bot, act) => (act.kind === 'wear' && enchantmentsOf(bot.registry, act.item).some(on => on.name === 'binding_curse') ? `${act.item.name} bears the curse of binding: it would never come off` : null),
+};
+
+/**
+ * Gliding, the wings stay on: anything else put on the chest takes them off, and the body falls from wherever it flies. A rocket
+ * with stars is not lit up there either: it bursts on whoever holds it (the brick lights plain ones only, a hand may not).
+ */
+export const wings: Rule = {
+    name: 'wings',
+    before: (bot, act) => {
+        if (!airborne(bot)) return null;
+        if (act.kind === 'wear' && act.slot === 'torso' && act.item.name !== 'elytra') return `gliding: ${act.item.name} on the chest would take the wings off in the air`;
+        const held = bot.heldItem;
+        if (act.kind === 'use' && held?.name === 'firework_rocket' && !isPlainRocket(held)) return 'a rocket with stars bursts on whoever lights it';
+        return null;
+    },
 };
 
 /** What sets off a trap underfoot: a plate or a tripwire. A plate is a trap with TNT under it (the desert temple's). */
@@ -1252,7 +1268,7 @@ export const work: Rule = {
     },
 };
 
-export const CAUTION: readonly Rule[] = [reach, footing, chasm, flood, caveIn, settle, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, sweep, breeders, displays, hazard, elsewhere, wayBack, carefulWalk, portals, thrift, afloat, trample, wary, torch, replant, cursed, traps, hush, work];
+export const CAUTION: readonly Rule[] = [reach, footing, chasm, flood, caveIn, settle, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, sweep, breeders, displays, hazard, elsewhere, wayBack, carefulWalk, portals, thrift, afloat, trample, wary, torch, replant, cursed, traps, hush, work, wings];
 
 let enforced = false;
 

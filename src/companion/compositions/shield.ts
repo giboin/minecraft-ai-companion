@@ -1,3 +1,4 @@
+import { airborne } from '../bricks/fly.ts';
 import type { Entity } from 'prismarine-entity';
 import { trace } from '../bricks/trace.ts';
 import type { CompanionBot } from './shared.ts';
@@ -107,7 +108,8 @@ export function watchMissiles(bot: CompanionBot): void {
     let blast = false;
     bot.on('physicsTick', () => {
         tick++;
-        if (!hasShield(bot)) return;
+        // In flight the head steers the wings: turned to a creeper, it would turn the body off its way.
+        if (!hasShield(bot) || airborne(bot)) return;
         const eye = bot.entity.position.offset(0, 1.62, 0);
         let incoming: Entity | null = null;
         let creeper: Entity | null = null;

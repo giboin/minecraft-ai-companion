@@ -69,6 +69,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
     gestures.watchFireballs(bot);
     gestures.watchBreath(bot);
     gestures.watchFalls(bot);
+    gestures.watchGlide(bot);
     gestures.watchDives(bot);
     gestures.watchMissiles(bot);
     watchAnger(bot);

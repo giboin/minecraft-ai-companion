@@ -186,7 +186,7 @@ index bab0eef..c239431 100644
    bot._setSlot = (slotId, newItem, window = bot.inventory) => {
      // set slot
 diff --git a/node_modules/mineflayer/lib/plugins/physics.js b/node_modules/mineflayer/lib/plugins/physics.js
-index bd36f96..10fb822 100644
+index bd36f96..0fbcbe8 100644
 --- a/node_modules/mineflayer/lib/plugins/physics.js
 +++ b/node_modules/mineflayer/lib/plugins/physics.js
 @@ -166,10 +166,11 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
@@ -203,7 +203,18 @@ index bd36f96..10fb822 100644
  
      const yaw = Math.fround(conv.toNotchianYaw(lastSentYaw))
      const pitch = Math.fround(conv.toNotchianPitch(lastSentPitch))
-@@ -254,9 +255,9 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -239,7 +240,9 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+     }
+     bot._client.write('entity_action', {
+       entityId: bot.entity.id,
+-      actionId: bot.supportFeature('entityActionUsesStringMapper') ? 'start_elytra_flying' : 8,
++      // By its name, as the sprint below: no feature of minecraft-data is called 'entityActionUsesStringMapper', so 8 was sent,
++      // which 1.21.6 and after have no action for, and the server dropped the bot. The name is the one of every mapper.
++      actionId: 'start_fall_flying',
+       jumpBoost: 0
+     })
+   }
+@@ -254,9 +257,9 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
      } else if (control === 'sprint') {
        bot._client.write('entity_action', {
          entityId: bot.entity.id,
@@ -216,7 +227,7 @@ index bd36f96..10fb822 100644
          jumpBoost: 0
        })
      } else if (control === 'sneak') {
-@@ -304,9 +305,15 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -304,9 +307,15 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
    }
  
    let lookingTask = createDoneTask()
@@ -233,7 +244,7 @@ index bd36f96..10fb822 100644
        lookingTask.finish()
      }
    })
-@@ -333,6 +340,7 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -333,6 +342,7 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
        lookingTask.finish() // finish the previous one
      }
      lookingTask = createTask()
@@ -241,7 +252,7 @@ index bd36f96..10fb822 100644
  
      // this is done to bypass certain anticheat checks that detect the player's sensitivity
      // by calculating the gcd of how much they move the mouse each tick
-@@ -348,6 +356,19 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -348,6 +358,19 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
      bot.entity.pitch += pitchChange
  
      if (force) {
@@ -261,7 +272,7 @@ index bd36f96..10fb822 100644
        lastSentYaw = yaw
        lastSentPitch = pitch
        return
-@@ -364,6 +385,10 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
+@@ -364,6 +387,10 @@ function inject (bot, { physicsEnabled, maxCatchupTicks }) {
      await bot.look(yaw, pitch, force)
    }
  

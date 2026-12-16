@@ -28,6 +28,8 @@ export type Trace =
     | { readonly type: 'shield'; readonly missile: string; readonly distance: number }
     /** An End gateway crossed with a pearl thrown in, or why not. */
     | { readonly type: 'gateway'; readonly ok: boolean; readonly at?: string; readonly to?: string; readonly reason?: string }
+    /** A flight on wings, from where it took off (or went on) to where the brick let go of it: the rockets lit, and why it stopped short. */
+    | { readonly type: 'flight'; readonly ok: boolean; readonly from: string; readonly to: string; readonly rockets: number; readonly took: number; readonly reason?: string }
     /** A walk handed to the path-finder, by a brick or by anything else. */
     | { readonly type: 'path'; readonly goal: string; readonly ok: boolean; readonly took: number; readonly error?: string };
 

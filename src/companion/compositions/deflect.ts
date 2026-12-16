@@ -1,3 +1,4 @@
+import { airborne } from '../bricks/fly.ts';
 import type { Entity } from 'prismarine-entity';
 import { Vec3 } from 'vec3';
 import { trace } from '../bricks/trace.ts';
@@ -108,7 +109,8 @@ export function watchFireballs(bot: CompanionBot): void {
     };
     bot.on('physicsTick', () => {
         tick++;
-        if (!WORLDS.has(dimensionOf(bot))) return;
+        // In flight the head steers the wings: a blow struck from there would turn it off the way.
+        if (!WORLDS.has(dimensionOf(bot)) || airborne(bot)) return;
         // Read how each shooter drifts, from where it was a little while ago.
         for (const entity of Object.values(bot.entities)) {
             if (entity.name !== 'ghast' && entity.name !== 'shulker') continue;

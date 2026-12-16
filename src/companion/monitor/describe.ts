@@ -70,6 +70,8 @@ export function describeRecord(event: MonitorRecord): string | null {
             return `brick ${event.brick} ${event.target}: ${event.ok ? 'ok' : `FAILED ${event.why}${event.detail ? ` ${event.detail}` : ''}`} (${event.took} ms)`;
         case 'path':
             return `path ${event.goal}: ${event.ok ? 'ok' : `FAILED ${event.error ?? ''}`} (${event.took} ms)`;
+        case 'flight':
+            return `flew from ${event.from} to ${event.to}, ${event.rockets} rocket(s), ${(event.took / 1000).toFixed(0)} s${event.ok ? '' : `: STOPPED ${event.reason ?? ''}`}`;
         case 'gateway':
             return event.ok ? `through the gateway at ${event.at}, now at ${event.to}` : `gateway not crossed: ${event.reason ?? ''}`;
         case 'deflect':

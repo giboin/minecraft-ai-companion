@@ -152,6 +152,20 @@ export const acrossVoid = (a: { readonly x: number; readonly z: number }, b: { r
     Math.hypot(a.x, a.z) < END_VOID.island !== Math.hypot(b.x, b.z) < END_VOID.island;
 
 /**
+ * Flight on wings: the elytra worn on the chest, plain rockets lit from the hand as fuel. Measured in the game's physics (and in
+ * play): a rocket of one gunpowder drives the body a block and a half a tick for a second and a half, and the glide that follows
+ * keeps most of that pace, so a rocket is worth `perRocket` blocks on a long way; `spare` more are kept for the take-off and the
+ * landing, and over the End's void, where a glide that runs dry falls for ever, the way is counted `overVoid` times over. Under
+ * the nether's roof the way winds through caverns and climbs, a rocket at each bend: measured at thirteen blocks a rocket, it is
+ * counted `underRoof` times over. The wings wear a point a second of flight; the game will not open them with one left. A journey
+ * shorter than `from` is walked.
+ */
+export const FLIGHT = { wings: 'elytra', fuel: 'firework_rocket', perRocket: 64, spare: 3, overVoid: 1.5, underRoof: 4, from: 96, pace: 25 } as const;
+/** Rockets wanted for a flight of `distance` blocks, as `FLIGHT` counts them: over the End's void, or under the nether's roof. */
+export const rocketsFor = (distance: number, where: 'open' | 'over_void' | 'under_roof' = 'open'): number =>
+    Math.ceil((distance / FLIGHT.perRocket) * (where === 'over_void' ? FLIGHT.overVoid : where === 'under_roof' ? FLIGHT.underRoof : 1)) + FLIGHT.spare;
+
+/**
  * What bone meal brings up on grass, by biome: the first feature of the biome that the game lets bone meal spawn
  * (the tag `can_spawn_from_bone_meal`), and the flowers that feature places, read off the data of the game (26.1).
  * Where the flowers of a feature go by a noise over the land (the plains, a flower forest, a meadow), one spot may

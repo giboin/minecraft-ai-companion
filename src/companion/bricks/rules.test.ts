@@ -591,6 +591,19 @@ test('cursed: a piece of armor with the curse of binding is not put on; one with
     await bot.equip(helmet([{ name: 'binding_curse', lvl: 1 }]) as never, 'hand');
 });
 
+test('wings: gliding, nothing else goes on the chest and no rocket with stars is lit; on the ground both may', async () => {
+    const { bot, calls } = world();
+    const chestplate = { name: 'iron_chestplate', count: 1, enchants: [] };
+    (bot.entity as { elytraFlying?: boolean }).elytraFlying = true;
+    await assert.rejects(bot.equip(chestplate as never, 'torso'), /wings off/);
+    await bot.equip({ name: 'elytra', count: 1, enchants: [] } as never, 'torso');
+    bot.heldItem = { name: 'firework_rocket', components: [{ type: 'fireworks', data: { flight_duration: 1, explosions: [{ shape: 'star' }] } }] } as never;
+    bot.activateItem();
+    assert.deepEqual(calls, []);
+    (bot.entity as { elytraFlying?: boolean }).elytraFlying = false;
+    await bot.equip(chestplate as never, 'torso');
+});
+
 test('traps: the plate over TNT and a tripwire are not stepped on, a plate on plain ground is', () => {
     const { bot, at } = world({ '2,64,0': 'stone_pressure_plate', '2,63,0': 'cut_sandstone', '2,62,0': 'tnt', '4,64,0': 'stone_pressure_plate', '6,64,0': 'tripwire' });
     const movements = { blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>(), exclusionAreasStep: [] as ((block: unknown) => number)[], exclusionAreasPlace: [] };

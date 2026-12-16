@@ -6,6 +6,7 @@
 import * as blocks from './blocks.ts';
 import * as entities from './entities.ts';
 import * as items from './items.ts';
+import * as flying from './fly.ts';
 import * as move from './move.ts';
 import * as riding from './ride.ts';
 import * as rowing from './row.ts';
@@ -19,6 +20,7 @@ export { halt, movementsFor, DETERMINED, DROWNING, LIGHT_FOOTED, type Destinatio
 export { TOP } from './blocks.ts';
 export { boatOf } from './row.ts';
 export { bodyOf, footing, mountOf, steered, type Body, type Footing } from './ride.ts';
+export { airborne, flightLeft, isPlainRocket, piloted, rocketsInHand, rocketsOf, steer, wingsWorn, type Look } from './fly.ts';
 export { enchantmentsOf, isEnchanted, kindOf, wearOf, type Move, type Wear } from './items.ts';
 export { look, blockAt, creatures, framedIn, FRAMES, guardsYoung, inWater, isYoung, kindsOf, professionOf, raidOn, say, type Glance } from './senses.ts';
 export { airToSpare, bubblesToSurface, CAN_SPRINT_ABOVE, wayUp } from './breath.ts';
@@ -48,4 +50,5 @@ export const wait = traced('wait', senses.wait);
 export const write = traced('write', senses.write);
 export const row = traced('row', rowing.row);
 export const ride = traced('ride', riding.ride);
+export const fly = traced('fly', flying.fly);
 export { TREE } from './wayback.ts';

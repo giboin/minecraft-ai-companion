@@ -28,6 +28,7 @@ export { isSitting, orderPets, ownPets, shoulderParrots } from './compositions/p
 export { watchFireballs } from './compositions/deflect.ts';
 export { watchBreath } from './compositions/breath.ts';
 export { watchFalls } from './compositions/fall.ts';
+export { landingNear, soar, watchGlide } from './compositions/glide.ts';
 export { cross, fillFrame, reachDeep } from './compositions/portal.ts';
 export { topple } from './compositions/topple.ts';
 export { fish } from './compositions/fish.ts';

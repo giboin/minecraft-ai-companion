@@ -1,3 +1,4 @@
+import { airborne } from '../bricks/fly.ts';
 import type { Entity } from 'prismarine-entity';
 import type { Vec3 } from 'vec3';
 import { type CompanionBot, dimensionOf, metadataOf } from './shared.ts';
@@ -107,6 +108,8 @@ export function watchBreath(bot: CompanionBot): void {
     if (dodges.has(bot)) return;
     dodges.set(bot, 0);
     bot.on('physicsTick', () => {
+        // In flight the legs do nothing: the dragon's breath is flown out of, not run from.
+        if (airborne(bot)) return;
         if (dimensionOf(bot) === 'the_end') track(bot);
         const left = dodges.get(bot) ?? 0;
         if (left > 0) {

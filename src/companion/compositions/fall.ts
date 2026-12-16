@@ -1,3 +1,4 @@
+import { airborne } from '../bricks/fly.ts';
 import { Vec3 } from 'vec3';
 import { type CompanionBot, dimensionOf } from './shared.ts';
 
@@ -79,6 +80,12 @@ export function watchFalls(bot: CompanionBot): void {
     bot.on('physicsTick', () => {
         const body = bot.entity;
         if (!body) return;
+        // Gliding is no fall: the wings carry the body, and the flight is landed as a parachute (glide.ts).
+        if (airborne(bot)) {
+            state.top = null;
+            state.ready = false;
+            return;
+        }
         // Where the server has the bot: the position of the last tick, sent once its listeners were done. The bucket's reach is
         // judged from there, and it is still there now, even if this tick has already brought the feet down onto the ground: the
         // water then goes down before the landing is told, and the server, which looks for water round the feet before it counts

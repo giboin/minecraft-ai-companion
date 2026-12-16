@@ -6,6 +6,7 @@ import * as skills from '../../agent/library/skills.js';
 import * as bricks from '../bricks/index.ts';
 import type { Position } from '../types.ts';
 import { rideRails } from './rail.ts';
+import { soar } from './glide.ts';
 import { gallop } from './ride.ts';
 import { stairDown } from './skyway.ts';
 import { type CompanionBot, goals, wait } from './shared.ts';
@@ -395,12 +396,14 @@ export async function sail(bot: CompanionBot, goal: Position): Promise<boolean> 
 }
 
 /**
- * Before a long walk: in a cart along a line of rails that goes that way (rail.ts), or on the bot's own saddled horse when one is close by, over the ground as far as
+ * Before a long walk: flown on wings when the bot has them and the rockets (glide.ts); else in a cart along a line of rails that goes that way (rail.ts), or on the bot's own saddled horse when one is close by, over the ground as far as
  * it goes (ride.ts); then, where the way would swim a long stretch and a boat is in the pack, walk to
  * the shore, row across, and let the walk go on from the other side. Does nothing without a mount or
  * a boat, and nothing wrong when it cannot: the walk then goes on foot, or swims.
  */
 export async function ferry(bot: CompanionBot, to: { readonly x: number; readonly y?: number; readonly z: number }, within: number): Promise<void> {
+    // With wings and the rockets the way wants, flown: over land, water and the End's void alike. The walk goes on from where it landed.
+    if ((await soar(bot, to, within)) && Math.hypot(bot.entity.position.x - to.x, bot.entity.position.z - to.z) < JOURNEY) return;
     // In the End, from the main island to the outer ones or back: through a gateway, a pearl thrown in.
     await throughGateway(bot, to);
     // The gateway leaves whoever comes through it on its top, high over the ground: down a stair of blocks first. The path-finder
