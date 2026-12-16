@@ -1,4 +1,5 @@
 import { modelImage } from './item_image.ts';
+import { renderedImage } from './item_render.ts';
 import { Server } from 'socket.io';
 import express from 'express';
 import http from 'http';
@@ -117,6 +118,12 @@ export function createMindServer(host_public = false, port = 8080) {
                         res.setHeader('Content-Type', 'image/png');
                         return res.end(buf);
                     } catch { /* not an item image: the index below */ }
+                    // A block is drawn as the game draws it in the bags: its model, not one of its textures.
+                    const drawn = await renderedImage(assets, itemName);
+                    if (drawn) {
+                        res.setHeader('Content-Type', 'image/png');
+                        return res.end(drawn);
+                    }
                     // Prefer items path first, then blocks
                     const item = assets.items[itemName];
                     const block = assets.blocks[itemName];
