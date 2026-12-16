@@ -84,9 +84,7 @@ class ModelFilesService {
     // ignore: mindmine_lints/avoid_comments, a workaround
     // An isolate that dies sends no end message: its error closes the port,
     // and the await below throws it.
-    unawaited(
-      downloaded.then((_) {}, onError: (Object _) => progressPort.close()),
-    );
+    unawaited(_closeOnError(downloaded, progressPort));
     try {
       await for (final message in progressPort) {
         if (message == downloadEndMessage) break;
@@ -124,5 +122,13 @@ class ModelFilesService {
     } on FileSystemException {
       return null;
     }
+  }
+}
+
+Future<void> _closeOnError(Future<void> downloaded, ReceivePort port) async {
+  try {
+    await downloaded;
+  } on Object {
+    port.close();
   }
 }

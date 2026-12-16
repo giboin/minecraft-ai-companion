@@ -123,10 +123,12 @@ DialogThemeData dialogThemeOf(ThemeColorsData colors, ThemeSurfaces surfaces) =>
     DialogThemeData(
       backgroundColor: colors.secondary,
       surfaceTintColor: colors.transparent,
-      titleTextStyle: const ThemeTextStyles().title(color: colors.foreground),
-      contentTextStyle: const ThemeTextStyles().body(
-        color: colors.secondaryForeground,
-      ),
+      titleTextStyle: const ThemeTextStyles()
+          .title(color: colors.foreground)
+          .copyWith(fontFamily: _fontFamily),
+      contentTextStyle: const ThemeTextStyles()
+          .body(color: colors.secondaryForeground)
+          .copyWith(fontFamily: _fontFamily),
       shape: RoundedRectangleBorder(
         borderRadius: const .all(.circular(ThemeSurfaces.dialogRadius)),
         side: BorderSide(color: surfaces.hairline),

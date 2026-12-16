@@ -57,7 +57,10 @@ Future<ModelTest> _setModel(
 bool isModelFileBusy(
   MutationState<void> download,
   MutationState<void> import,
-) => download is MutationPending || import is MutationPending;
+) => switch ((download, import)) {
+  (MutationPending(), _) || (_, MutationPending()) => true,
+  _ => false,
+};
 
 Future<bool> runDownloadModel(
   MutationTarget target,

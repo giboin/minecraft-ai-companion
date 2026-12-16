@@ -22,8 +22,9 @@ void main() {
           .knownModels
           .firstOrNull
           ?.file;
+      if (file == null) fail('The sources have no file to download.');
 
-      final isDownloaded = await runDownloadModel(container, file!);
+      final isDownloaded = await runDownloadModel(container, file);
 
       expect(isDownloaded, isTrue);
       expect(container.read(modelDownloadProgressProvider), isNull);
@@ -46,8 +47,9 @@ void main() {
           .knownModels
           .firstOrNull
           ?.file;
+      if (file == null) fail('The sources have no file to download.');
 
-      final isDownloaded = await runDownloadModel(container, file!);
+      final isDownloaded = await runDownloadModel(container, file);
 
       expect(isDownloaded, isFalse);
       expect(container.read(modelDownloadProgressProvider), isNull);

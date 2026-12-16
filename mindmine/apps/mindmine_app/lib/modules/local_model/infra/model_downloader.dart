@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:mindmine/modules/local_model/domain/models/model_download.dart';
 
@@ -34,17 +35,34 @@ Future<void> downloadInIsolate(
   Uri uri,
   String modelPath,
 ) =>
-    Isolate.run(
-      () => _ModelDownloader(
-        createClient(),
-        progressPort,
-      ).download(uri, modelPath),
+    compute(
+      _downloadModel,
+      _DownloadOrder(createClient, progressPort, uri, modelPath),
     ).catchError(
       (Object error) => throw ModelDownloadStoppedException('$error'),
       // ignore: mindmine_lints/avoid_comments, a workaround
       // An isolate that dies throws an Error: the app shows an Exception.
       test: (error) => error is RemoteError,
     );
+
+Future<void> _downloadModel(_DownloadOrder order) => _ModelDownloader(
+  order.createClient(),
+  order.progressPort,
+).download(order.uri, order.modelPath);
+
+class _DownloadOrder {
+  const _DownloadOrder(
+    this.createClient,
+    this.progressPort,
+    this.uri,
+    this.modelPath,
+  );
+
+  final http.Client Function() createClient;
+  final SendPort progressPort;
+  final Uri uri;
+  final String modelPath;
+}
 
 class _ModelDownloader {
   const _ModelDownloader(this._client, this._progressPort);

@@ -87,12 +87,7 @@ Future<LocalModel?> selectedModel(Ref ref) async {
   final models = await modelsFuture;
   final choice = (await ref.watch(savedBotsModelProvider.future)).choice;
   if (choice is! AppModelChoice) return null;
-  final recommendedFile = await sourcesFuture.then(
-    (sources) => sources.recommendedModel?.file,
-    // ignore: mindmine_lints/avoid_comments, a workaround
-    // Without the list of the bot, the first model starts all the same.
-    onError: (Object _) => null,
-  );
+  final recommendedFile = await _recommendedFile(sourcesFuture);
 
   return models.firstWhereOrNull((model) => model.name == choice.modelName) ??
       models.firstWhereOrNull(
@@ -153,5 +148,17 @@ Stream<ModelServerState> modelServer(Ref ref) async* {
     yield ModelServerPortBusy(model);
   } on ModelServerException catch (exception) {
     yield ModelServerFailed(model, reason: exception.lastLogLine);
+  }
+}
+
+// ignore: mindmine_lints/avoid_comments, a workaround
+// Without the list of the bot, the first model starts all the same.
+Future<KnownModelFile?> _recommendedFile(
+  Future<ModelSources> sourcesFuture,
+) async {
+  try {
+    return (await sourcesFuture).recommendedModel?.file;
+  } on Object {
+    return null;
   }
 }

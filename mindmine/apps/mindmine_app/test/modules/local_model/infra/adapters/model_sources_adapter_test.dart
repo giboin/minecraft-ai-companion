@@ -56,7 +56,10 @@ void main() {
         '{"name": "b", "bytes": 5}]}',
       );
 
-      expect(sources.knownModels.map((known) => known.file), [null, null]);
+      expect(
+        sources.knownModels.map((known) => known.file),
+        equals([null, null]),
+      );
       expect(sources.knownModels.firstOrNull?.label, equals('a'));
     });
 
