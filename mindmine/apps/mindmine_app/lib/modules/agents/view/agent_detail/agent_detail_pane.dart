@@ -36,7 +36,7 @@ class AgentDetailPane extends StatelessWidget {
         crossAxisAlignment: .stretch,
         children: [
           Expanded(
-            child: SingleChildScrollView(
+            child: Padding(
               padding: horizontalPadding.copyWith(
                 top: theme.spacing.s4,
                 bottom: theme.spacing.s4,
@@ -46,35 +46,38 @@ class AgentDetailPane extends StatelessWidget {
                 spacing: theme.spacing.s4,
                 children: [
                   ?leading,
-                  if (agent == null)
-                    Padding(
-                      padding: theme.edgeInsets.p8,
-                      child: Column(
-                        spacing: theme.spacing.s3,
-                        children: [
-                          Text(
-                            l10n.agentsEmpty,
-                            textAlign: .center,
-                            style: theme.textStyles.title(),
-                          ),
-                          Text(
-                            l10n.agentsEmptyHint,
-                            textAlign: .center,
-                            style: theme.textStyles.body(
-                              color: theme.colors.mutedForeground,
+                  Expanded(
+                    child: agent == null
+                        ? SingleChildScrollView(
+                            child: Padding(
+                              padding: theme.edgeInsets.p8,
+                              child: Column(
+                                spacing: theme.spacing.s3,
+                                children: [
+                                  Text(
+                                    l10n.agentsEmpty,
+                                    textAlign: .center,
+                                    style: theme.textStyles.title(),
+                                  ),
+                                  Text(
+                                    l10n.agentsEmptyHint,
+                                    textAlign: .center,
+                                    style: theme.textStyles.body(
+                                      color: theme.colors.mutedForeground,
+                                    ),
+                                  ),
+                                  const JoinWorldButton(isProminent: true),
+                                ],
+                              ),
                             ),
+                          )
+                        : AgentDetail(
+                            key: ValueKey(agent.name),
+                            agent: agent,
+                            onRenamed: onAgentRenamed,
+                            agentPatterns: agentPatterns,
                           ),
-                          const JoinWorldButton(isProminent: true),
-                        ],
-                      ),
-                    )
-                  else
-                    AgentDetail(
-                      key: ValueKey(agent.name),
-                      agent: agent,
-                      onRenamed: onAgentRenamed,
-                      agentPatterns: agentPatterns,
-                    ),
+                  ),
                 ],
               ),
             ),

@@ -886,10 +886,6 @@
     "@patternColumnParameters": {
         "description": "Column of the table of the patterns of an agent"
     },
-    "patternEdit": "Modifier",
-    "@patternEdit": {
-        "description": "Button that opens the editor of a pattern"
-    },
     "patternDelete": "Supprimer…",
     "@patternDelete": {
         "description": "Button that deletes a pattern of the player"
@@ -987,29 +983,9 @@
     "@patternParameterName": {
         "description": "Column of the parameters of a pattern"
     },
-    "patternParameterDefault": "Par défaut",
-    "@patternParameterDefault": {
-        "description": "Column of the parameters of a pattern"
-    },
-    "patternParameterValues": "Valeurs",
-    "@patternParameterValues": {
-        "description": "Column of the parameters of a pattern"
-    },
     "patternParameterDoc": "Description",
     "@patternParameterDoc": {
         "description": "Field of the description of a parameter"
-    },
-    "patternParameterRange": "{minimum} à {maximum}",
-    "@patternParameterRange": {
-        "description": "Range of a number parameter",
-        "placeholders": {
-            "minimum": {
-                "type": "int"
-            },
-            "maximum": {
-                "type": "int"
-            }
-        }
     },
     "patternStepsTitle": "Étapes",
     "@patternStepsTitle": {
@@ -1091,15 +1067,6 @@
     "@importDroppedStates": {
         "description": "Block states that the import did not keep"
     },
-    "editorTitle": "Modifier {name}",
-    "@editorTitle": {
-        "description": "Title of the editor of a pattern",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
-    },
     "editorForm": "Formulaire",
     "@editorForm": {
         "description": "Tab of the form of the editor"
@@ -1180,10 +1147,6 @@
                 "type": "int"
             }
         }
-    },
-    "editorSave": "Enregistrer",
-    "@editorSave": {
-        "description": "Button that saves the pattern"
     },
     "nameSearchHint": "Chercher un bloc ou un item",
     "@nameSearchHint": {
@@ -1355,15 +1318,6 @@
     "structureBaseHint": "0 : posé sur le sol, -1 : remplace le sol",
     "@structureBaseHint": {
         "description": "Help of the base"
-    },
-    "structureDraftNote": "Les changements vont dans le brouillon du pattern : enregistre-le depuis « Modifier {name} ».",
-    "@structureDraftNote": {
-        "description": "Where the changes of a structure go",
-        "placeholders": {
-            "name": {
-                "type": "String"
-            }
-        }
     },
     "structureNoLayout": "Le bot ne peut pas dessiner cette structure : {reason}",
     "@structureNoLayout": {
@@ -1880,5 +1834,15 @@
     "structureNewNameRule": "Minuscules, chiffres et _, en commençant par une lettre.",
     "@structureNewNameRule": {
         "description": "Rule of a structure name"
+    },
+    "editorChecking": "Vérification…",
+    "editorUnsavedChecked": "Changements non enregistrés · vérifiés",
+    "editorSaveNamed": "Enregistrer {name}",
+    "@editorSaveNamed": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
     }
 }

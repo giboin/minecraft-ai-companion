@@ -386,7 +386,8 @@ String _$schematicFilePickerHash() =>
 final patternDraftsProvider = PatternDraftsProvider._();
 
 final class PatternDraftsProvider
-    extends $NotifierProvider<PatternDrafts, IMap<PatternEntry, PatternDraft>> {
+    extends
+        $NotifierProvider<PatternDrafts, IMap<PatternIdentity, PatternDraft>> {
   PatternDraftsProvider._()
     : super(
         from: null,
@@ -406,38 +407,38 @@ final class PatternDraftsProvider
   PatternDrafts create() => PatternDrafts();
 
   /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(IMap<PatternEntry, PatternDraft> value) {
+  Override overrideWithValue(IMap<PatternIdentity, PatternDraft> value) {
     return $ProviderOverride(
       origin: this,
-      providerOverride: $SyncValueProvider<IMap<PatternEntry, PatternDraft>>(
+      providerOverride: $SyncValueProvider<IMap<PatternIdentity, PatternDraft>>(
         value,
       ),
     );
   }
 }
 
-String _$patternDraftsHash() => r'ff7cc1d6899546a4e29214897883ca6edcf6bce5';
+String _$patternDraftsHash() => r'835fc6265e85cd8988729e420ca534f7233465ac';
 
 abstract class _$PatternDrafts
-    extends $Notifier<IMap<PatternEntry, PatternDraft>> {
-  IMap<PatternEntry, PatternDraft> build();
+    extends $Notifier<IMap<PatternIdentity, PatternDraft>> {
+  IMap<PatternIdentity, PatternDraft> build();
   @$mustCallSuper
   @override
   WhenComplete runBuild() {
     final ref =
         this.ref
             as $Ref<
-              IMap<PatternEntry, PatternDraft>,
-              IMap<PatternEntry, PatternDraft>
+              IMap<PatternIdentity, PatternDraft>,
+              IMap<PatternIdentity, PatternDraft>
             >;
     final element =
         ref.element
             as $ClassProviderElement<
               AnyNotifier<
-                IMap<PatternEntry, PatternDraft>,
-                IMap<PatternEntry, PatternDraft>
+                IMap<PatternIdentity, PatternDraft>,
+                IMap<PatternIdentity, PatternDraft>
               >,
-              IMap<PatternEntry, PatternDraft>,
+              IMap<PatternIdentity, PatternDraft>,
               Object?,
               Object?
             >;

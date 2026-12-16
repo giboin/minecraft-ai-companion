@@ -1,4 +1,3 @@
-import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mindmine/l10n/l10n.dart';
@@ -10,17 +9,11 @@ import 'package:mindmine_theme/mindmine_theme.dart';
 class PatternEditor extends ConsumerWidget {
   const PatternEditor({
     required this.entry,
-    required this.entries,
-    required this.agentNames,
-    required this.onClosed,
     required this.onStructureOpened,
     super.key,
   });
 
   final PatternEntry entry;
-  final IList<PatternEntry> entries;
-  final IList<String> agentNames;
-  final VoidCallback onClosed;
   final ValueChanged<String> onStructureOpened;
 
   @override
@@ -34,11 +27,8 @@ class PatternEditor extends ConsumerWidget {
       (AsyncData(value: final document?), AsyncData(value: final shapes)) =>
         PatternEditorBody(
           entry: entry,
-          entries: entries,
-          agentNames: agentNames,
-          document: document,
+          saved: document,
           shapes: shapes,
-          onSaved: onClosed,
           onStructureOpened: onStructureOpened,
         ),
       (AsyncLoading(), _) ||

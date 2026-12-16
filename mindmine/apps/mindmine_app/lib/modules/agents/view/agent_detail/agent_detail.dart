@@ -29,29 +29,50 @@ class _AgentDetailState extends State<AgentDetail> {
     final theme = Theme.of(context);
     final l10n = context.l10n;
 
-    return Column(
-      crossAxisAlignment: .stretch,
-      spacing: theme.spacing.s4,
-      children: [
-        AgentDetailHeader(agent: widget.agent, onRenamed: widget.onRenamed),
-        Align(
-          alignment: .centerLeft,
-          child: SegmentedButton<bool>(
-            segments: [
-              ButtonSegment(value: false, label: Text(l10n.agentTabActivity)),
-              ButtonSegment(value: true, label: Text(l10n.agentTabPatterns)),
-            ],
-            selected: {_isPatternsTab},
-            showSelectedIcon: false,
-            onSelectionChanged: (selection) =>
-                setState(() => _isPatternsTab = selection.firstOrNull ?? false),
+    // ignore: mindmine_lints/avoid_comments, a workaround
+    // The header scrolls away above a tab that scrolls by itself: with a
+    // large text, a fixed header leaves no room for the tab.
+    return NestedScrollView(
+      headerSliverBuilder: (_, _) => [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: .only(bottom: theme.spacing.s4),
+            child: Column(
+              crossAxisAlignment: .stretch,
+              spacing: theme.spacing.s4,
+              children: [
+                AgentDetailHeader(
+                  agent: widget.agent,
+                  onRenamed: widget.onRenamed,
+                ),
+                Align(
+                  alignment: .centerLeft,
+                  child: SegmentedButton<bool>(
+                    segments: [
+                      ButtonSegment(
+                        value: false,
+                        label: Text(l10n.agentTabActivity),
+                      ),
+                      ButtonSegment(
+                        value: true,
+                        label: Text(l10n.agentTabPatterns),
+                      ),
+                    ],
+                    selected: {_isPatternsTab},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (selection) => setState(
+                      () => _isPatternsTab = selection.firstOrNull ?? false,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-        if (_isPatternsTab)
-          widget.agentPatterns(widget.agent.name)
-        else
-          AgentActivityTab(agent: widget.agent),
       ],
+      body: _isPatternsTab
+          ? widget.agentPatterns(widget.agent.name)
+          : SingleChildScrollView(child: AgentActivityTab(agent: widget.agent)),
     );
   }
 }

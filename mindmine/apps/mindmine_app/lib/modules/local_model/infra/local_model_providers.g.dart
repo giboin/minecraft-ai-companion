@@ -386,7 +386,7 @@ final class SelectedModelProvider
   }
 }
 
-String _$selectedModelHash() => r'34bb366bf7aeffe84c3edf9075bb6a17b373b2dc';
+String _$selectedModelHash() => r'd41feede5f0cd31152b6fa3eb2343369843b7c15';
 
 @ProviderFor(recommendedModel)
 final recommendedModelProvider = RecommendedModelProvider._();

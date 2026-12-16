@@ -67,7 +67,7 @@ class StructurePreview extends ConsumerWidget {
     return Row(
       spacing: theme.spacing.s4,
       children: [
-        StructureThumbnail(layout: layout, agentName: agentName),
+        StructureThumbnail(name: name, layout: layout, agentName: agentName),
         Expanded(
           child: Column(
             crossAxisAlignment: .start,

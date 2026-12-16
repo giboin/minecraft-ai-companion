@@ -544,7 +544,6 @@
     "patternColumnInUse": "Version in use",
     "patternColumnReplaces": "Replaces",
     "patternColumnParameters": "Parameters, by default",
-    "patternEdit": "Edit",
     "patternDelete": "Delete…",
     "patternDeleteConfirm": "Delete",
     "patternDeleteSharedTitle": "Delete {name} for every bot?",
@@ -559,10 +558,7 @@
     "patternUsedByNobody": "Used by: no bot",
     "patternParametersTitle": "Parameters",
     "patternParameterName": "Name",
-    "patternParameterDefault": "Default",
-    "patternParameterValues": "Values",
     "patternParameterDoc": "Description",
-    "patternParameterRange": "{minimum} to {maximum}",
     "patternStepsTitle": "Steps",
     "patternStepOptional": "If possible",
     "patternDocLabel": "Description for the bot",
@@ -581,7 +577,6 @@
     "importLeftOut": "Left out",
     "importRenamed": "Renamed",
     "importDroppedStates": "State not kept",
-    "editorTitle": "Edit {name}",
     "editorForm": "Form",
     "editorJson": "JSON",
     "editorGeneral": "General",
@@ -596,7 +591,6 @@
     "editorNone": "None",
     "editorOtherField": "Edit in JSON",
     "editorProblems": "{count, plural, =1{1 problem} other{{count} problems}}",
-    "editorSave": "Save",
     "nameSearchHint": "Search for a block or an item",
     "nameGroupParameters": "Parameters of this pattern",
     "nameGroupMany": "Generic names",
@@ -625,7 +619,6 @@
     "structureTo": "To {axis}",
     "structureBase": "Base",
     "structureBaseHint": "0: on the ground, -1: replaces the ground",
-    "structureDraftNote": "The changes go into the draft of the pattern: save it from \"Edit {name}\".",
     "structureNoLayout": "The bot cannot draw this structure: {reason}",
     "structureNew": "Structure",
     "structureNewTitle": "New structure",
@@ -716,5 +709,15 @@
     "structureCardSummary": "{width} × {height} × {depth} · {zones, plural, =0{no zone} =1{1 zone} other{{zones} zones}} · {marks, plural, =0{no mark} =1{1 mark} other{{marks} marks}} · base {base}",
     "structureOpenEditor": "Open the editor",
     "structuresHint": "The picture shows the structure in 3D, with the default values of the parameters.",
-    "structureNewNameRule": "Lower case letters, digits and _, first a letter."
+    "structureNewNameRule": "Lower case letters, digits and _, first a letter.",
+    "editorChecking": "Checking…",
+    "editorUnsavedChecked": "Unsaved changes · checked",
+    "editorSaveNamed": "Save {name}",
+    "@editorSaveNamed": {
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    }
 }

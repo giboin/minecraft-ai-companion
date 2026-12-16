@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_document_edits.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/preview_args_bar.dart';
+import 'package:mindmine/modules/patterns/view/structure_editor/route_entrance.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/structure_editor_controller.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/structure_header.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/structure_panes.dart';
@@ -11,7 +12,8 @@ import 'package:mindmine_theme/mindmine_theme.dart';
 
 class StructureBody extends StatelessWidget {
   const StructureBody({
-    required this.entryName,
+    required this.backLabel,
+    required this.onClosed,
     required this.scene,
     required this.parameters,
     required this.args,
@@ -21,7 +23,8 @@ class StructureBody extends StatelessWidget {
     super.key,
   });
 
-  final String entryName;
+  final String backLabel;
+  final VoidCallback onClosed;
   final StructureScene scene;
   final IMap<String, ParameterDocument> parameters;
   final IMap<String, String> args;
@@ -38,6 +41,7 @@ class StructureBody extends StatelessWidget {
 
     return CallbackShortcuts(
       bindings: {
+        const SingleActivator(.escape): onClosed,
         const SingleActivator(.keyZ, meta: true): () =>
             controller.undo(scene.structure),
         const SingleActivator(.keyZ, meta: true, shift: true): () =>
@@ -48,18 +52,36 @@ class StructureBody extends StatelessWidget {
             controller.redo(scene.structure),
       },
       child: Focus(
+        autofocus: true,
         child: ListenableBuilder(
           listenable: controller,
           builder: (context, _) => Column(
             crossAxisAlignment: .stretch,
             spacing: theme.spacing.s4,
             children: [
-              StructureHeader(scene: scene, controller: controller),
-              PreviewArgsBar(
-                parameters: parameters,
-                args: args,
-                problems: scene.previewProblems,
-                onChanged: onArgsChanged,
+              RouteEntrance(
+                begin: 0.35,
+                child: Column(
+                  crossAxisAlignment: .start,
+                  spacing: theme.spacing.s2,
+                  children: [
+                    TextButton.icon(
+                      onPressed: onClosed,
+                      icon: const Icon(Icons.arrow_back),
+                      label: Text(backLabel),
+                    ),
+                    StructureHeader(scene: scene, controller: controller),
+                  ],
+                ),
+              ),
+              RouteEntrance(
+                begin: 0.45,
+                child: PreviewArgsBar(
+                  parameters: parameters,
+                  args: args,
+                  problems: scene.previewProblems,
+                  onChanged: onArgsChanged,
+                ),
               ),
               if (refusal != null)
                 Text(
@@ -69,15 +91,14 @@ class StructureBody extends StatelessWidget {
               if (layout == null && refusal == null)
                 const Center(child: CircularProgressIndicator())
               else if (layout != null)
-                StructurePanes(
-                  scene: scene,
-                  layout: layout,
-                  controller: controller,
+                RouteEntrance(
+                  begin: 0.55,
+                  child: StructurePanes(
+                    scene: scene,
+                    layout: layout,
+                    controller: controller,
+                  ),
                 ),
-              Text(
-                l10n.structureDraftNote(entryName),
-                style: theme.textStyles.hint(),
-              ),
             ],
           ),
         ),

@@ -159,6 +159,7 @@ class PlaneView extends StatelessWidget {
                   ),
                   if (plane == .top)
                     MiniSolid(
+                      name: scene.name,
                       layout: layout,
                       cut: depth,
                       agentName: scene.agentName,

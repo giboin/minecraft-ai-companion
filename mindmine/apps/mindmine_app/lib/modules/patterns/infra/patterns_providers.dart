@@ -106,12 +106,12 @@ typedef PatternDraft = ({PatternDocument document, String? agentName});
 @Riverpod(keepAlive: true)
 class PatternDrafts extends _$PatternDrafts {
   @override
-  IMap<PatternEntry, PatternDraft> build() => const IMap.empty();
+  IMap<PatternIdentity, PatternDraft> build() => const IMap.empty();
 
-  void keep(PatternEntry entry, PatternDraft draft) =>
-      state = state.add(entry, draft);
+  void keep(PatternIdentity identity, PatternDraft draft) =>
+      state = state.add(identity, draft);
 
-  void drop(PatternEntry entry) => state = state.remove(entry);
+  void drop(PatternIdentity identity) => state = state.remove(identity);
 }
 
 @riverpod

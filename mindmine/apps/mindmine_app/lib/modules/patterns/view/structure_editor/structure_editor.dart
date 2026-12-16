@@ -10,6 +10,7 @@ import 'package:mindmine/modules/patterns/domain/models/structure_layout.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_document_edits.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/structure_edits.dart';
 import 'package:mindmine/modules/patterns/infra/patterns_providers.dart';
+import 'package:mindmine/modules/patterns/view/pattern_pages/structure_heroes.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/structure_body.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/structure_editor_controller.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/structure_scene.dart';
@@ -19,10 +20,16 @@ const _noText = '';
 const _layoutDelay = Duration(milliseconds: 400);
 
 class StructureEditor extends ConsumerStatefulWidget {
-  const StructureEditor({required this.entry, required this.name, super.key});
+  const StructureEditor({
+    required this.identity,
+    required this.name,
+    required this.onClosed,
+    super.key,
+  });
 
-  final PatternEntry entry;
+  final PatternIdentity identity;
   final String name;
+  final VoidCallback onClosed;
 
   @override
   ConsumerState<StructureEditor> createState() => _StructureEditorState();
@@ -35,7 +42,7 @@ class _StructureEditorState extends ConsumerState<StructureEditor> {
   Timer? _layoutTimer;
   StructureLayout? _shown;
 
-  PatternDraft? get _draft => ref.read(patternDraftsProvider)[widget.entry];
+  PatternDraft? get _draft => ref.read(patternDraftsProvider)[widget.identity];
 
   String get _documentText => switch (_draft) {
     final draft? => documentText(draft.document),
@@ -53,7 +60,7 @@ class _StructureEditorState extends ConsumerState<StructureEditor> {
     final draft = _draft;
     if (draft == null) return;
     final document = withStructure(draft.document, widget.name, structure);
-    ref.read(patternDraftsProvider.notifier).keep(widget.entry, (
+    ref.read(patternDraftsProvider.notifier).keep(widget.identity, (
       document: document,
       agentName: draft.agentName,
     ));
@@ -67,7 +74,7 @@ class _StructureEditorState extends ConsumerState<StructureEditor> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = context.l10n;
-    final draft = ref.watch(patternDraftsProvider)[widget.entry];
+    final draft = ref.watch(patternDraftsProvider)[widget.identity];
     if (draft == null) {
       return Text(l10n.patternNoAnswer, style: theme.textStyles.body());
     }
@@ -85,8 +92,9 @@ class _StructureEditorState extends ConsumerState<StructureEditor> {
     // An impossible value typed keeps the last grid: its field says why.
     if (answer case StructureLaidOut(:final layout)) _shown = layout;
 
-    return StructureBody(
-      entryName: widget.entry.name,
+    final body = StructureBody(
+      backLabel: widget.identity.name,
+      onClosed: widget.onClosed,
       scene: StructureScene(
         name: widget.name,
         structure: structureOf(document, widget.name),
@@ -120,6 +128,15 @@ class _StructureEditorState extends ConsumerState<StructureEditor> {
       },
       controller: _controller,
       onArgsChanged: (args) => setState(() => _args = args),
+    );
+
+    return SingleChildScrollView(
+      child: Stack(
+        children: [
+          Positioned.fill(child: StructureBackground(name: widget.name)),
+          Padding(padding: theme.edgeInsets.p4, child: body),
+        ],
+      ),
     );
   }
 }

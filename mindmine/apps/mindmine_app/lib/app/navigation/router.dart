@@ -8,7 +8,7 @@ import 'package:mindmine/modules/bot_server/view/bot_server_gate.dart';
 import 'package:mindmine/modules/cheatcodes/view/cheatcodes_screen.dart';
 import 'package:mindmine/modules/hello_world/view/hello_world_screen.dart';
 import 'package:mindmine/modules/local_model/view/local_model_gate.dart';
-import 'package:mindmine/modules/patterns/view/pattern_pages.dart';
+import 'package:mindmine/modules/patterns/view/pattern_pages/pattern_pages.dart';
 import 'package:mindmine/modules/patterns/view/patterns_screen.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 

@@ -5,6 +5,12 @@ import 'package:mindmine/modules/patterns/domain/models/pattern_parameter.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_problem.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_step.dart';
 
+typedef PatternIdentity = ({
+  String name,
+  PatternOwner owner,
+  String? agentName,
+});
+
 class PatternEntry with EquatableMixin {
   const PatternEntry({
     required this.name,
@@ -29,6 +35,9 @@ class PatternEntry with EquatableMixin {
   bool get isBroken => problems.isNotEmpty;
 
   bool get isPlayerOwned => owner == .shared || owner == .agent;
+
+  PatternIdentity get identity =>
+      (name: name, owner: owner, agentName: agentName);
 
   @override
   List<Object?> get props => [

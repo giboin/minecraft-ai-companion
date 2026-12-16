@@ -7,6 +7,7 @@ import 'package:mindmine/modules/patterns/infra/adapters/pattern_document_edits.
 import 'package:mindmine/modules/patterns/infra/adapters/structure_edits.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/structures/new_structure_dialog.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/structures/structure_preview.dart';
+import 'package:mindmine/modules/patterns/view/pattern_pages/structure_heroes.dart';
 import 'package:mindmine/shared/view/route_opener.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
@@ -41,16 +42,21 @@ class StructuresSection extends StatelessWidget {
         Text(l10n.structuresTitle, style: theme.textStyles.subtitle()),
         Text(l10n.structuresHint, style: theme.textStyles.hint()),
         for (final name in names)
-          GlassPanel(
-            padding: theme.edgeInsets.p3,
-            child: StructurePreview(
-              name: name,
-              documentText: documentText(document),
-              zones: boxesOf(structureOf(document, name)).length,
-              agentName: agentName,
-              problems: problems,
-              onOpened: () => onOpened(name),
-            ),
+          Stack(
+            children: [
+              Positioned.fill(child: StructureBackground(name: name)),
+              Padding(
+                padding: theme.edgeInsets.p3,
+                child: StructurePreview(
+                  name: name,
+                  documentText: documentText(document),
+                  zones: boxesOf(structureOf(document, name)).length,
+                  agentName: agentName,
+                  problems: problems,
+                  onOpened: () => onOpened(name),
+                ),
+              ),
+            ],
           ),
         Align(
           alignment: .centerLeft,

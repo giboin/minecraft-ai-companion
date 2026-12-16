@@ -72,6 +72,8 @@ class _LayoutServer extends FakeMindServerService {
   }
 }
 
+void _stay() {}
+
 void main() {
   testWidgets('an impossible width typed is said under its field', (
     tester,
@@ -79,7 +81,7 @@ void main() {
     final container = ProviderContainer.test(
       overrides: [mindServerServiceProvider.overrideWithValue(_LayoutServer())],
     );
-    container.read(patternDraftsProvider.notifier).keep(_entry, (
+    container.read(patternDraftsProvider.notifier).keep(_entry.identity, (
       document: _document,
       agentName: null,
     ));
@@ -88,10 +90,12 @@ void main() {
         container: container,
         // ignore: mindmine_lints/avoid_comments, a workaround
         // The app's pages are painted on a colour of their own.
-        child: const ColoredBox(
+        child: ColoredBox(
           color: Colors.black,
-          child: SingleChildScrollView(
-            child: StructureEditor(entry: _entry, name: 'pen'),
+          child: StructureEditor(
+            identity: _entry.identity,
+            name: 'pen',
+            onClosed: _stay,
           ),
         ),
       ),
