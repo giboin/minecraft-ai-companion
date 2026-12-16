@@ -20,7 +20,6 @@ class EditorSaveBar extends ConsumerWidget {
     required this.agentName,
     required this.canSave,
     required this.onScopeChanged,
-    required this.onCancelled,
     required this.onSaved,
     super.key,
   });
@@ -31,7 +30,6 @@ class EditorSaveBar extends ConsumerWidget {
   final String? agentName;
   final bool canSave;
   final ValueChanged<String?> onScopeChanged;
-  final VoidCallback onCancelled;
   final VoidCallback onSaved;
 
   @override
@@ -68,15 +66,9 @@ class EditorSaveBar extends ConsumerWidget {
               changes.join('\n'),
               style: theme.textStyles.hint(color: theme.colors.mutedForeground),
             ),
-          Wrap(
-            spacing: theme.spacing.s2,
-            children: [
-              OutlinedButton(onPressed: onCancelled, child: Text(l10n.cancel)),
-              FilledButton(
-                onPressed: canSave && !isSaving ? onSaved : null,
-                child: Text(l10n.editorSave),
-              ),
-            ],
+          FilledButton(
+            onPressed: canSave && !isSaving ? onSaved : null,
+            child: Text(l10n.editorSave),
           ),
         ],
       ),

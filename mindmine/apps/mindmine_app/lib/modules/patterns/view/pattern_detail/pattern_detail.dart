@@ -16,7 +16,7 @@ class PatternDetail extends StatelessWidget {
     required this.entry,
     required this.entries,
     required this.agentNames,
-    required this.onBack,
+    required this.onDeleted,
     required this.onEdit,
     super.key,
   });
@@ -24,7 +24,7 @@ class PatternDetail extends StatelessWidget {
   final PatternEntry entry;
   final IList<PatternEntry> entries;
   final IList<String> agentNames;
-  final VoidCallback onBack;
+  final VoidCallback onDeleted;
   final VoidCallback onEdit;
 
   @override
@@ -37,29 +37,12 @@ class PatternDetail extends StatelessWidget {
           other.owner == entry.owner &&
           other.agentName == entry.agentName,
     );
-    if (current == null) {
-      return Align(
-        alignment: .centerLeft,
-        child: TextButton.icon(
-          onPressed: onBack,
-          icon: const Icon(Icons.arrow_back),
-          label: Text(l10n.patternsTitle),
-        ),
-      );
-    }
+    if (current == null) return const SizedBox.shrink();
 
     return Column(
       crossAxisAlignment: .stretch,
       spacing: theme.spacing.s5,
       children: [
-        Align(
-          alignment: .centerLeft,
-          child: TextButton.icon(
-            onPressed: onBack,
-            icon: const Icon(Icons.arrow_back),
-            label: Text(l10n.patternsTitle),
-          ),
-        ),
         Wrap(
           spacing: theme.spacing.s4,
           runSpacing: theme.spacing.s3,
@@ -98,7 +81,7 @@ class PatternDetail extends StatelessWidget {
                     entry: current,
                     entries: entries,
                     agentNames: agentNames,
-                    onDeleted: onBack,
+                    onDeleted: onDeleted,
                   ),
               ],
             ),

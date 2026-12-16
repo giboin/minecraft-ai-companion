@@ -67,7 +67,15 @@ class _PatternPagesState extends ConsumerState<PatternPages> {
     }
     final agentName = widget.agentName;
 
-    return switch (_page) {
+    final back = switch (_page) {
+      _ListPage() => null,
+      _DetailPage() => (label: l10n.patternsTitle, page: const _ListPage()),
+      _EditorPage(:final entry) => (
+        label: entry.name,
+        page: _DetailPage(entry),
+      ),
+    };
+    final page = switch (_page) {
       _ListPage() when agentName != null => AgentPatternTable(
         agentName: agentName,
         agentNames: widget.agentNames,
@@ -83,7 +91,7 @@ class _PatternPagesState extends ConsumerState<PatternPages> {
         entry: entry,
         entries: entries,
         agentNames: widget.agentNames,
-        onBack: () => _open(const _ListPage()),
+        onDeleted: () => _open(const _ListPage()),
         onEdit: () => _open(_EditorPage(entry)),
       ),
       _EditorPage(:final entry) => PatternEditor(
@@ -91,8 +99,24 @@ class _PatternPagesState extends ConsumerState<PatternPages> {
         entries: entries,
         agentNames: widget.agentNames,
         onClosed: () => _open(const _ListPage()),
-        onCancelled: () => _open(_DetailPage(entry)),
       ),
     };
+
+    return Column(
+      crossAxisAlignment: .stretch,
+      spacing: theme.spacing.s4,
+      children: [
+        if (back != null)
+          Align(
+            alignment: .centerLeft,
+            child: TextButton.icon(
+              onPressed: () => _open(back.page),
+              icon: const Icon(Icons.arrow_back),
+              label: Text(back.label),
+            ),
+          ),
+        page,
+      ],
+    );
   }
 }

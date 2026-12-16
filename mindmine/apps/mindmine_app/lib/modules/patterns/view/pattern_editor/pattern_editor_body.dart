@@ -26,7 +26,6 @@ class PatternEditorBody extends ConsumerStatefulWidget {
     required this.document,
     required this.shapes,
     required this.onSaved,
-    required this.onCancelled,
     super.key,
   });
 
@@ -36,7 +35,6 @@ class PatternEditorBody extends ConsumerStatefulWidget {
   final PatternDocument document;
   final IList<StepShape> shapes;
   final VoidCallback onSaved;
-  final VoidCallback onCancelled;
 
   @override
   ConsumerState<PatternEditorBody> createState() => _PatternEditorBodyState();
@@ -164,7 +162,6 @@ class _PatternEditorBodyState extends ConsumerState<PatternEditorBody> {
             _agentName = agentName;
             _refusal = null;
           }),
-          onCancelled: widget.onCancelled,
           onSaved: () => unawaited(_save()),
         ),
       ],
