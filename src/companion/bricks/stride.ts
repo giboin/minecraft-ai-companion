@@ -85,6 +85,8 @@ const FOLLOW_UP = 30;
 const JUMP_PRICE = 2;
 /** Time the search may take at one node, in ms: past it the path-finder walks on node by node. A physics tick is 50 ms. */
 const BUDGET_MS = 12;
+/** A cell off the path with no floor this far under it is a drop a stride does not cross. */
+const FLOOR_BELOW = 3;
 /** Half the width of a player. */
 const HALF_WIDTH = 0.3;
 
@@ -201,7 +203,7 @@ function strideWorld(bot: BrickBot, movements: Movements): StrideWorld {
     const { PlayerState } = require('prismarine-physics') as { PlayerState: new (bot: unknown, control: unknown) => SimBody };
     const blocks = { getBlock: (pos: Vec3) => bot.blockAt(pos, false) };
     const physics = (bot as unknown as { physics: { simulatePlayer(state: SimBody, world: unknown): void } }).physics;
-    type Weighed = { safe?: boolean; liquid?: boolean; type?: number };
+    type Weighed = { safe?: boolean; liquid?: boolean; physical?: boolean; type?: number };
     const at = (x: number, y: number, z: number) => movements.getBlock({ x, y, z } as Vec3, 0, 0, 0) as unknown as Weighed;
     return {
         body: () => new PlayerState(bot, { forward: false, back: false, left: false, right: false, jump: false, sprint: false, sneak: false }),
@@ -212,6 +214,11 @@ function strideWorld(bot: BrickBot, movements: Movements): StrideWorld {
             const floor = at(x, y - 1, z);
             if (!feet.safe || !head.safe || feet.liquid || head.liquid) return false;
             if (floor.type !== undefined && movements.blocksToAvoid.has(floor.type)) return false;
+            // Off the path over nothing (the void beside a bridge in the End, a ravine): a stride that cut that corner, a jump on a
+            // bridge a block wide, landed beside it in the simulation's reckoning and off it in the game's, a hundred blocks down.
+            let ground = false;
+            for (let depth = 1; depth <= FLOOR_BELOW && !ground; depth++) ground = at(x, y - depth, z).physical === true;
+            if (!ground) return false;
             return movements.exclusionStep(feet as never) === 0 && movements.exclusionStep(head as never) === 0;
         },
     };
