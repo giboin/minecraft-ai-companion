@@ -1,7 +1,7 @@
 {
     "format": 1,
     "name": "prepare_end",
-    "doc": "Get ready to go into the End and fight the dragon: a bow and arrows, food, blocks, a water bucket, torches, armor of iron or better, and if they can be had a carved pumpkin, a bed and a shield.",
+    "doc": "Get ready for the End and the dragon: a bow and arrows, food, blocks, a water bucket, torches, iron armor or better; if they can be had a carved pumpkin, a bed, a shield, rockets for wings.",
     "example": "get ready for the end",
     "params": {
         "meals": {
@@ -79,6 +79,13 @@
             "item": "shield",
             "count": 1,
             "optional": true
+        },
+        {
+            "type": "obtain",
+            "item": "firework_rocket",
+            "count": 64,
+            "optional": true,
+            "if_carried": "elytra"
         }
     ]
 }

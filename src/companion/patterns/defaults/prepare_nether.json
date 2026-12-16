@@ -1,7 +1,7 @@
 {
     "format": 1,
     "name": "prepare_nether",
-    "doc": "Get ready to go into the nether: food, blocks, armor of iron or better with golden boots for the piglins, and if they can be had a shield, a bow and fire resistance potions.",
+    "doc": "Get ready for the nether: food, blocks, iron armor or better with golden boots for the piglins; if they can be had a shield, a bow, fire resistance potions, rockets for wings.",
     "example": "get ready for the nether",
     "params": {
         "meals": {
@@ -66,6 +66,13 @@
             "item": "potion_of_fire_resistance",
             "count": 2,
             "optional": true
+        },
+        {
+            "type": "obtain",
+            "item": "firework_rocket",
+            "count": 48,
+            "optional": true,
+            "if_carried": "elytra"
         }
     ]
 }
