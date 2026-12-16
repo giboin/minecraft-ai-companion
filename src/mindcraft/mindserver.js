@@ -166,8 +166,26 @@ export function createMindServer(host_public = false, port = 8080) {
         }
     });
 
+    // A client's malformed call (an argument missing, or one too many, which leaves the reply in the wrong place)
+    // must not bring the server down for every other client: what a handler throws is logged, and answered when a
+    // reply is there to answer with.
+    function guardHandlers(socket) {
+        const on = socket.on.bind(socket);
+        socket.on = (event, handler) => on(event, async (...args) => {
+            try {
+                await handler(...args);
+            } catch (error) {
+                console.error(`MindServer: '${event}' failed:`, error);
+                const reply = args.findLast((arg) => typeof arg === 'function');
+                reply?.({ success: false, error: String(error?.message ?? error) });
+            }
+        });
+        return socket;
+    }
+
     // Socket.io connection handling
     io.on('connection', (socket) => {
+        guardHandlers(socket);
         let curAgentName = null;
         console.log('Client connected');
 
