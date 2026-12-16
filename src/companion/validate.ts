@@ -752,6 +752,7 @@ function resolvePattern(request: Extract<TaskRequest, { type: 'do' }>, context: 
         direction: request.direction,
         // Every step goes through the check a task of a turn goes through, dry run included.
         resolve: (step, places) => resolveTask(step, { ...context, knownPlaces: [...context.knownPlaces, ...places] }),
+        carried: item => (context.world.inventory()[item] ?? 0) > 0 || (context.world.worn()[item] ?? 0) > 0,
         ...(request.site === 'exact' ? { exact: true } : {}),
         ...(request.terrain ? { terrain: request.terrain } : {}),
     });

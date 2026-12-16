@@ -1,7 +1,7 @@
 {
     "format": 1,
     "name": "prepare_long_trip",
-    "doc": "Get ready for a long trip: food, torches, blocks, and if they can be had a bed, a boat and a shield.",
+    "doc": "Get ready for a long trip: food, torches, blocks, and if they can be had a bed, a boat, a shield, and rockets for the wings carried.",
     "example": "get ready for a long trip",
     "params": {
         "meals": {
@@ -44,6 +44,13 @@
             "item": "shield",
             "count": 1,
             "optional": true
+        },
+        {
+            "type": "obtain",
+            "item": "firework_rocket",
+            "count": 32,
+            "optional": true,
+            "if_carried": "elytra"
         }
     ]
 }

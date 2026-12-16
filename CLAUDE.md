@@ -201,7 +201,8 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   `bots/<name>/patterns/` (that bot's alone) (`patternFolders`). Nothing calls a
   `prepare_*` but the model or the player; what a composition cannot work without stays in the engine (`provisions` in
   `threats.ts`). A step marked `"optional": true` is left out when it cannot be done from here (a potion before blaze powder),
-  and the player is told; a step written wrong is still refused.
+  and the player is told; a step written wrong is still refused. A step with `"if_carried": "<item>"` is kept only when the bot
+  carries that item (worn included) as the pattern is asked for, and left out without a word otherwise (rockets for one who has an elytra).
 - **User patterns**: anything opinionated. They are written in JSON against the schema
   (`node scripts/check-pattern.ts --schema` prints it, ready to constrain a model that writes one)
   and checked with `node scripts/check-pattern.ts file.json`, which lists every problem with its JSON path. **You do not have the right to create user patterns yourself** unless the user explicitely asks himself.

@@ -84,6 +84,32 @@ test('the turn says which optional steps of a pattern are left out', () => {
     assert.deepEqual(validation.left.map(entry => entry.step), ['3 potion_of_water_breathing']);
 });
 
+test('a step kept only for what is carried: rockets for a long trip with wings, none and nothing said without', () => {
+    const trip = (game: FakeGame) => {
+        const validation = validateTurn(
+            { queue: 'replace', tasks: [{ type: 'do', pattern: 'prepare_long_trip', args: { meals: 8 }, at: null, direction: null, site: null, terrain: null }], stance: 'keep', remember: [], reply: '' },
+            { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, patterns: defaults.patterns },
+        );
+        assert.ok(validation.ok, validation.ok ? '' : validation.errors.join(' '));
+        return [...validation.tasks.flatMap(task => (task.type === 'obtain' ? task.items : [])), ...validation.left.map(entry => entry.step)].join(' ');
+    };
+    assert.doesNotMatch(trip(new FakeGame()), /firework_rocket/);
+    const winged = new FakeGame();
+    winged.wearing = { elytra: 1 };
+    assert.match(trip(winged), /firework_rocket/);
+    const carried = new FakeGame();
+    carried.inv = { elytra: 1 };
+    assert.match(trip(carried), /firework_rocket/);
+});
+
+test('"if_carried" names an item of the game, on a task or a "do" only', () => {
+    const steps = (step: Record<string, unknown>): Pattern => ({ format: 1, name: 'kit', doc: 'A kit.', structures: { spot: { boxes: [{ block: 'dirt', from: [0, 0, 0], to: [0, 0, 0] }] } }, steps: [{ type: 'structure', name: 'spot' }, step] as Pattern['steps'] });
+    const messages = (pattern: Pattern) => checkPattern(pattern, { data, library: new Map() }).map(problem => `${problem.path}: ${problem.message}`);
+    assert.deepEqual(messages(steps({ type: 'obtain', item: 'torch', count: 1, if_carried: 'elytra' })), []);
+    assert.match(messages(steps({ type: 'obtain', item: 'torch', count: 1, if_carried: 'wings' })).join(), /\/steps\/1\/if_carried: "wings" is no item/);
+    assert.match(messages(steps({ type: 'structure', name: 'spot', if_carried: 'elytra' })).join(), /only a task or a "do"/);
+});
+
 test('"meals" is anything eaten, as the engine counts a meal, where "food" is raw meat', () => {
     const items = (item: string) => {
         const task = resolveTask({ type: 'obtain', item, count: 4 }, { data, world: new FakeGame(), player: 'louis', knownPlaces: [], hasRoom: false });
@@ -107,9 +133,10 @@ test('every default pattern is promised by the validator, its dry run included, 
             { data, world: new FakeGame(), player: 'louis', knownPlaces: [], hasRoom: false, patterns: defaults.patterns },
         );
         assert.ok(validation.ok, `${name}: ${validation.ok ? '' : validation.errors.join(' ')}`);
-        // A task for every step but those left out, and only optional ones may be.
+        // A task for every step but those left out, and only optional ones may be; a step for what is not carried is not there at all.
         const optional = pattern.steps.filter(step => 'optional' in step && step.optional === true).length;
-        assert.equal(validation.tasks.length, pattern.steps.length - validation.left.length, name);
+        const absent = pattern.steps.filter(step => typeof step.if_carried === 'string').length;
+        assert.equal(validation.tasks.length, pattern.steps.length - absent - validation.left.length, name);
         assert.ok(validation.left.length <= optional, name);
         for (const left of validation.left) assert.ok(left.why.length > 0, `${name}: ${left.step}`);
     }

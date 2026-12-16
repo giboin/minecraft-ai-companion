@@ -30,6 +30,8 @@ export interface ExpandContext {
     readonly resolve: (request: PlainRequest, places: readonly string[]) => Task | string;
     /** Places made known before this pattern starts. */
     readonly places?: readonly string[];
+    /** Whether the bot carries an item, worn included, for the steps kept only then (`if_carried`). Left out (the checker), every such step is kept. */
+    readonly carried?: (item: string) => boolean;
 }
 
 /** An optional step left out because it cannot be done here and now: what it was, and why, as the check said it. */
@@ -125,9 +127,15 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
     pattern.steps.forEach((written, index) => {
         const path = `/steps/${index}`;
         // Whether it may be left out is the pattern's business, not a field of the task it stands for.
-        const { optional: optionalField, ...step } = written;
+        const { optional: optionalField, if_carried: ifCarried, ...step } = written;
         const optional = optionalField === true;
         const fail = (message: string, at = path) => void errors.push({ path: at, message });
+        if (ifCarried !== undefined) {
+            if (typeof ifCarried !== 'string' || !context.data.hasItem(ifCarried)) return fail(`"${String(ifCarried)}" is no item of the game: "if_carried" takes an item's exact name`, `${path}/if_carried`);
+            if (step.type === 'structure' || step.type === 'script') return fail(`only a task or a "do" step can depend on what is carried, not a "${step.type}"`, `${path}/if_carried`);
+            // Not carried: the step is not part of this call at all, and nothing is said of it.
+            if (context.carried && !context.carried(ifCarried)) return;
+        }
         const number = (expr: Expr | undefined, fallback: number, at: string): number => {
             if (expr === undefined) return fallback;
             const result = evaluate(expr, env);

@@ -108,8 +108,11 @@ export const ScriptStep = Type.Object(
  * `optional`: a task or a `do` that is done when it can be, and left out, with the reason said, when it cannot
  * (a potion before blaze powder can be had): the rest of the pattern goes ahead without it. A mistake in how the
  * step is written is still refused.
+ *
+ * `if_carried`: an item of the game, by its exact name; the step is kept only when the bot carries one (worn included) as the
+ * pattern is asked for, and silently left out otherwise: rockets are fuel for wings, taken along by one who has wings.
  */
-const Step = Type.Object({ type: Type.String(), optional: Type.Optional(Type.Boolean()) }, { additionalProperties: true });
+const Step = Type.Object({ type: Type.String(), optional: Type.Optional(Type.Boolean()), if_carried: Type.Optional(Type.String({ minLength: 1 })) }, { additionalProperties: true });
 
 export const PatternSchema = Type.Object(
     {
@@ -130,7 +133,7 @@ export const PatternSchema = Type.Object(
 );
 
 /** A step carries the fields of its kind, which the checker reads; the schema here only asks for a "type". */
-export type Step = { type: string; optional?: boolean } & Record<string, unknown>;
+export type Step = { type: string; optional?: boolean; if_carried?: string } & Record<string, unknown>;
 
 /** A script step whose fields have the right shape (the checker says what is wrong otherwise). */
 export const isScript = (step: Step): step is Step & ScriptStep => step.type === 'script' && Value.Check(ScriptStep, step);
