@@ -872,8 +872,11 @@ function resolveKill(request: Extract<PlainRequest, { type: 'kill' }>, context: 
     const luck = Object.keys(knowledgeOf(data).mobs[mob]?.looting ?? {})[0];
     if (luck !== undefined && context.searches && !context.searches.agreed(`kill:${mob}`)) {
         context.searches.offered(`kill:${mob}`);
-        // The count of the kill is not the count of the drop: a kill of 120 (the kills it takes, told to the player) became 120 skulls.
-        return `Send {"type":"obtain","item":"${luck}","count":<the number of ${luck} the player asked for, not of ${name}s>} instead of this "kill": it hunts ${name}s until that many ${luck} have dropped, where a "kill" stops at so many dead ${name}s, most often with no ${luck} (one kill in ${Math.round(1 / (knowledgeOf(data).mobs[mob]?.drops[luck] ?? 1))} drops one). Send the "kill" only if the player said they want the ${name}s dead and nothing else.`;
+        // A count of kills as many as a drop takes is the kills told to the player (120 for three skulls), not the drops wanted:
+        // copied as it was, it became an "obtain" of 120 skulls. A small model follows a task written out, not one to fill in.
+        const chance = knowledgeOf(data).mobs[mob]?.drops[luck] ?? 1;
+        const drops = count * chance >= 1 ? Math.round(count * chance) : count;
+        return `Send {"type":"obtain","item":"${luck}","count":${drops}} instead of this "kill": it hunts ${name}s until ${drops} ${luck} have dropped, where a "kill" stops at ${count} dead ${name}s, most often with no ${luck} (one kill in ${Math.round(1 / chance)} drops one). Send the "kill" only if the player said they want the ${name}s dead and nothing else.`;
     }
     const { result } = dryRun({ kind: 'slain', key: 'kill', mob, count, ...(asIs ? { asIs } : {}) }, world, data, false, context.containers, context.places, context.seed);
     if (result.ok) return { type: 'kill', mob, count, ...(asIs ? { asIs } : {}), ...(risky ? { risky } : {}) };
@@ -986,6 +989,13 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
                 return { type: 'store', items, count: request.count, into, player: player ?? null };
             }
             if (!player) return 'give needs a player to give to, and nobody is talking to me.';
+            // What only drops by luck is farmed by an "obtain", with the time it takes told first: a "give" of more than is carried
+            // would have farmed it on the way, the player never asked.
+            const lucky = items === 'all' ? undefined : items.find(item => Object.values(knowledgeOf(data).mobs).some(mob => mob.looting?.[item] !== undefined));
+            const carried = lucky === undefined ? 0 : (world.inventory()[lucky] ?? 0);
+            if (lucky !== undefined && carried < (request.count ?? 1)) {
+                return `I carry ${carried} ${lucky}. Send {"type":"obtain","item":"${lucky}","count":${(request.count ?? 1) - carried}} before the "give", alone in this turn: it says how long it takes.`;
+            }
             return { type: 'give', items, count: request.count, player };
         }
         case 'come':
@@ -1053,7 +1063,11 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             const named = request.what.trim().toLowerCase().replace(/[\s-]+/g, '_');
             const rare = SCARCE.find(entry => named.includes(entry.kind) || named.includes(entry.item));
             if (rare && !(seed?.kinds() ?? []).includes(named)) return `"locate" finds structures from the seed, not ${rare.mob ? 'creatures' : 'blocks'}. For ${rare.item}, send {"type":"obtain","item":"${rare.item}","count":...} instead: it goes looking for ${rare.where} by itself.`;
-            if (!seed) return 'The seed tools are off, so nothing can be found from the seed. Send no task; tell the player they can turn them on in the interface (seed_tools, and the seed of the world in world_seed).';
+            // A structure looked for for what lives in it (a fortress, for its wither skeletons): what lives there is had with "obtain",
+            // which heads for it, or looks round it when the bot is there already. Seen: a fortress located for skulls, the bot in it.
+            const dwellers = SCARCE.filter(entry => entry.habitat?.structure !== undefined && (entry.habitat.structure === named || entry.habitat.structure.endsWith(`_${named}`) || entry.habitat.structure.startsWith(`${named}_`)) && (entry.mob || !entry.habitat.builtOf?.includes(entry.kind)));
+            const forDwellers = dwellers.length > 0 ? ` If it is for what lives there (${dwellers.map(entry => entry.item).join(', ')}), send {"type":"obtain","item":...,"count":...} of it instead: it goes there and looks round it by itself.` : '';
+            if (!seed) return `The seed tools are off, so nothing can be found from the seed.${forDwellers} Otherwise send no task; tell the player they can turn them on in the interface (seed_tools, and the seed of the world in world_seed).`;
             const kinds = seed.kinds();
             const wanted = request.what.trim().toLowerCase().replace(/[\s-]+/g, '_');
             // "monument" is "ocean_monument": a word that ends or starts exactly one kind is that kind.

@@ -149,3 +149,11 @@ test('in the fortress itself, wither skeletons out of sight are looked for aroun
     assert.deepEqual(reports.map(report => report.outcome), ['done'], JSON.stringify(reports));
     assert.equal(game.inv[SKULL], 1);
 });
+
+test('two wither skeletons on a hunt in the nether: into a gap two high in the bricks, not a run they keep up with', () => {
+    const situation = { health: 20, armor: 15, weapon: 6, shield: true, world: 'the_nether', fireproof: true, portal: 20, hunting: ['wither_skeleton'] };
+    const two = [{ kind: 'wither_skeleton', distance: 3 }, { kind: 'wither_skeleton', distance: 5 }];
+    assert.deepEqual(respond({ ...situation, niche: true, threats: two }), { do: 'shelter', why: 'a wither_skeleton is 3 blocks away', tall: true });
+    // A blaze about: a hole is no cover from its fire, the portal is.
+    assert.equal(respond({ ...situation, niche: true, threats: [...two, { kind: 'blaze', distance: 10 }] }).do, 'withdraw');
+});

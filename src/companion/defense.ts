@@ -203,12 +203,20 @@ export function respond(situation: Situation): Response {
 
     // An angry enderman is three blocks tall: a gap two high in a wall, dug as any player would, is out of its reach
     // and not of the sword's. With no wall to hand it is struck first, before it strikes: it hits for seven.
+    // A wither skeleton is as tall and as hard to outrun, and always hostile.
     const tall = coming.find(threat => menaceOfThreat(threat).tall);
     if (tall) {
-        const why = `an angry ${tall.kind} is ${Math.round(tall.distance)} blocks away`;
-        if (situation.world === 'the_nether') return hide(situation, why);
+        const why = `${tall.angry ? 'an angry' : 'a'} ${tall.kind} is ${Math.round(tall.distance)} blocks away`;
+        // In the nether a hole is no cover from fire: the bot leaves or runs. Not from what it hunts there, with nothing that
+        // shoots fire about: leaving ends the hunt and its prey keeps up with a run, where a gap in the bricks of a fortress keeps
+        // its wither skeletons out (three bots in iron died running from them).
+        const hunts = (situation.hunting ?? []).includes(tall.kind) && !coming.some(threat => menaceOfThreat(threat).fiery || menaceOfThreat(threat).manner === 'deflect');
+        if (situation.world === 'the_nether' && !hunts) return hide(situation, why);
         if (situation.niche) return { do: 'shelter', why, tall: true };
-        if (situation.weapon >= ARMED && situation.health >= HURT) return { do: 'fight', within: Math.max(FIGHT_REACH, Math.ceil(tall.distance) + 1), why: `${why}, and no wall to dig into: strike first` };
+        // Struck first only when what is tall about is no more than the bot takes on: two wither skeletons are left to the rules below.
+        const towering = coming.filter(threat => menaceOfThreat(threat).tall);
+        const one = towering.length <= 1 || towering.reduce((sum, threat) => sum + menaceOfThreat(threat).weight, 0) <= capacityOf(situation);
+        if (situation.weapon >= ARMED && situation.health >= leavesAt(tall.kind, situation.armor) && one) return { do: 'fight', within: Math.max(FIGHT_REACH, Math.ceil(tall.distance) + 1), why: `${why}, and no wall to dig into: strike first` };
     }
 
     // Hurt, what shoots from afar counts from further off than what has to come up and hit.

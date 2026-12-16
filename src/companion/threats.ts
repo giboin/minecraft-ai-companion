@@ -22,7 +22,7 @@ export interface Menace {
      * from, as a player gives it a wide berth, and an enemy like any other once it has struck.
      */
     readonly guardsYoung?: true;
-    /** Too tall (three blocks) to follow into a gap two blocks high: once angry, the bot hides from it in one, whatever it carries. */
+    /** Too tall (more than two blocks) to follow into a gap two blocks high: once angry, the bot hides from it in one, whatever it carries. */
     readonly tall?: boolean;
     /** Not to be stood next to, but an arrow reaches it: one who carries a bow shoots it from afar rather than run from it. */
     readonly shot?: true;
@@ -89,8 +89,12 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     // three seconds. A raid's vindicators are gone for only by one who can take three of those blows.
     vindicator: { manner: 'melee', weight: 2.5, hits: 13, raider: true },
     // Its stone sword takes eight (four and a half through iron), and the wither that follows five more, which kills: a bot in
-    // iron hunting them stayed in the fight down to seven, and the wither finished it as it ran.
-    wither_skeleton: { manner: 'melee', weight: 2.5, hits: 8, lingers: 5 },
+    // iron hunting them stayed in the fight down to seven, and the wither finished it as it ran. Twenty health takes a blade three
+    // or four blows, about as long as it takes it to strike three times: one is a fight for iron and a shield, two at once are
+    // not (two of them took thirteen health from one in iron in a second). Weighed as a hoglin. Run from, it keeps up, and the
+    // fortress holds more of them: three bots in iron died fleeing. It stands two blocks and a half: a gap two high in a wall
+    // keeps it out, and it is struck from in there, as players farm them.
+    wither_skeleton: { manner: 'melee', weight: 4, hits: 8, lingers: 5, tall: true },
     skeleton: { manner: 'ranged', weight: 1.5 },
     stray: { manner: 'ranged', weight: 1.5 },
     bogged: { manner: 'ranged', weight: 1.5 },

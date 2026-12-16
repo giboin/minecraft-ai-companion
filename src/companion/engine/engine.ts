@@ -11,7 +11,7 @@ import { BUILD_LIMITS, darkFloors, type Frame, orderCells, type PlannedCell, sha
 import { PEN_REACH } from '../livestock.ts';
 import { CROPS, cropKind } from '../crops.ts';
 import { BROKEN_SPAWNERS, menaceOf, RAIDERS } from '../threats.ts';
-import { ALERT, ARMED, blowOf, CLOSE, HORIZON, respond, type Response, type Situation } from '../defense.ts';
+import { ALERT, ARMED, blowOf, HORIZON, respond, type Response, type Situation } from '../defense.ts';
 import { FAR_HOPS, habitatOf, inBiome } from '../scarce.ts';
 import { chooseSite, CLEAR_LIMIT, terrainCells } from '../site.ts';
 import { INSIDE, OUTSIDE } from '../types.ts';
@@ -502,7 +502,8 @@ export class Engine {
         // Only asked when there is something to run from: this is read several times a second.
         const portal = dimension !== 'overworld' && threats.length > 0 ? this.nearestPortal() : null;
         // Looking for a wall is not free: only when there is something that needs one.
-        const niche = threats.some(threat => threat.angry && menaceOf(threat.kind).tall) ? world.nicheNear() : undefined;
+        // What is tall and hostile anyway (a wither skeleton) needs no anger for it.
+        const niche = threats.some(threat => (threat.angry || menaceOf(threat.kind).manner !== 'leave_alone') && menaceOf(threat.kind).tall) ? world.nicheNear() : undefined;
         // Fire is the nether's: the effect, and a place to hide from the shooters of it, asked only with one in view.
         const fiery = dimension === 'the_nether' && threats.some(threat => menaceOf(threat.kind).fiery);
         const fireproof = fiery ? world.fireResistance() === 'active' : undefined;
@@ -517,7 +518,9 @@ export class Engine {
         // At an xp farm, what comes down it is what the bot came to strike, and it cannot get out to strike back.
         const farmed = this.grinding ? threats.filter(threat => threat.distance <= GRIND_OWNS).map(threat => threat.kind) : [];
         const owned = [...(lair ? [kill, ...(menaceOf(kill).escort ?? [])] : []), ...farmed];
-        const hunting = kill !== null && !lair && !this.hunting.includes(kill) ? [...this.hunting, kill] : this.hunting;
+        // What the plan hunts is its prey between two of its steps as well, as a kill's creature is: between two hunts of wither
+        // skeletons, one at the bot's side was a danger to run from in the nether, and the run was its death.
+        const hunting = [...new Set([...this.hunting, ...this.quarry, ...(kill !== null && !lair ? [kill] : [])])];
         const mounted = world.mounted?.() === true;
         // In the water, not only under it: swimming at its top with the head out, no hole is to be dug either (nor with the air
         // kept full by a potion of water breathing).
@@ -587,9 +590,9 @@ export class Engine {
         const state = this.perceive(VITALS, false);
         // A fight in its creature's lair eats when it can (the dragon's stands back for it): hunger cut short its walk back to heal,
         // and the bot sat down to eat beside the perched dragon, and died there. Breath is still the engine's.
-        // Nor is a meal taken with a monster at arm's length, short of starving: a bot hunting wither skeletons stopped to eat
+        // Nor is a meal taken with a monster near (it is there before the meal is over), short of starving: a bot hunting wither skeletons stopped to eat
         // with one beside it, and went from eleven health to two while it chewed.
-        const pressed = () => state.food > FAMISHED && this.deps.world.threats(CLOSE).length > 0;
+        const pressed = () => state.food > FAMISHED && this.deps.world.threats(ALERT).length > 0;
         const broken = VITALS.find(goal => !holds(goal, state, this.know) && (goal.kind === 'breath' || (!this.inLair() && !pressed())));
         if (broken) return broken.kind === 'breath' ? `breath ${state.air}/20` : `${broken.kind} ${state.food}/20`;
         const response = respond(this.situation());
@@ -726,8 +729,8 @@ export class Engine {
                 return this.defendVillage(run, raider);
             }
         }
-        // A monster at arm's length first (the fight, the hunt): the meal once it is dealt with, short of starving.
-        if (!holds(HUNGER, state, this.know) && state.food > FAMISHED && this.deps.world.threats(CLOSE).length > 0) return 'calm';
+        // A monster near first (the fight, the hunt): the meal once it is dealt with, short of starving.
+        if (!holds(HUNGER, state, this.know) && state.food > FAMISHED && this.deps.world.threats(ALERT).length > 0) return 'calm';
         // Hungry, the bot looks round for what it could eat (the bushes, the animals): only then, a look at every food there is
         // costs a sweep of the area.
         return this.mend(HUNGER, holds(HUNGER, state, this.know) ? state : this.perceive([HUNGER]), run, false);
@@ -1161,8 +1164,10 @@ export class Engine {
             const outcome = await this.gesture(run, () => skills.strike(STRIKE_FROM_COVER_DOWN_TO), true);
             return outcome ? 'acted' : 'cancelled';
         }
-        // Something got in before the hole was closed: armed, it is struck where it stands, in the shaft.
-        const inside = world.threats(INSIDE_REACH).length;
+        // Something got in before the hole was closed: armed, it is struck where it stands, in the shaft. Not in a gap two high:
+        // what is too tall to come in stands at its mouth, within the same reach, and is struck by the rule above while the bot
+        // is in health. Hurt, the strike refused at once, and the bot struck nothing in a loop until the process was killed.
+        const inside = dugIn.tall ? 0 : world.threats(INSIDE_REACH).length;
         if (inside > 0 && armed) {
             console.log('[defense] something got into the shelter: striking it');
             // From where it stands: a fight walks, and the way out of the hole leads to what is too tall to be reasoned with.
@@ -2140,6 +2145,7 @@ export class Engine {
         } finally {
             this.far = false;
             this.sowBack = false;
+            this.quarry = [];
         }
         if (verdict !== 'cancelled' && !(await this.packUp(run))) return 'cancelled';
         return verdict;

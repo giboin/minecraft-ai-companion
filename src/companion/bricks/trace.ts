@@ -73,6 +73,8 @@ function describeArg(value: unknown): string {
     if (typeof record.name === 'string' && 'position' in record) return `${record.name}@${cellOf(record) ?? '?'}`;
     const cell = cellOf(record);
     if (cell) return cell;
+    // A stack of the bags (the sword with looting, held as itself): its item and how many.
+    if (typeof record.name === 'string' && typeof record.count === 'number' && 'slot' in record) return `${record.name} x${record.count}`;
     // A destination of the go-to brick, or a move between slots: its parts, one level down.
     return Object.entries(record)
         .slice(0, 3)
