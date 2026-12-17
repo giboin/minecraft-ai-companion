@@ -34,7 +34,8 @@ export function spotsAside(at: CellView, feet: Position, toDig: ReadonlySet<stri
         .flatMap(dy => [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]].map(([dx, dz]) => ({ x: feet.x + dx!, y: feet.y + dy, z: feet.z + dz! })))
         // Diagonally, a step up or down would be a jump past a corner: only straight ones.
         .filter(spot => spot.y === feet.y || spot.x === feet.x || spot.z === feet.z)
-        .filter(spot => at({ ...spot, y: spot.y - 1 })?.boundingBox === 'block' && open(spot) && open({ ...spot, y: spot.y + 1 }));
+        // Water to the knees is stood in, as a player wades into the pool round its block: the head stays out of it.
+        .filter(spot => at({ ...spot, y: spot.y - 1 })?.boundingBox === 'block' && (open(spot) || at(spot)?.name === 'water') && open({ ...spot, y: spot.y + 1 }));
     const lasting = spots.filter(spot => !toDig.has(`${spot.x},${spot.y - 1},${spot.z}`));
     return [...lasting, ...spots.filter(spot => !lasting.includes(spot))];
 }

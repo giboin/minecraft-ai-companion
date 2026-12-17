@@ -59,3 +59,18 @@ test('water already in the space dug lets it be dug on, water or lava elsewhere 
     assert.deepEqual(floodingFrom(cell, at(-1, 'water'), room), { x: -1, y: 64, z: 0 });
     assert.deepEqual(floodingFrom(cell, at(1, 'lava'), room), { x: 1, y: 64, z: 0 });
 });
+
+test('in a pool a block deep, the way aside is the water beside, the head out of it', () => {
+    const game = new FakeGame();
+    game.here = { x: 100, y: 64, z: 100 };
+    // Rock below y 64, water on it at y 64, air above; the bot stands on a block of its own in the water.
+    const at = (cell: Position) => {
+        const name = cell.y < 64 ? 'stone' : cell.y === 64 && !(cell.x === 0 && cell.z === 0) ? 'water' : cell.y === 64 ? 'cobblestone' : 'air';
+        return { name, boundingBox: name === 'water' || name === 'air' ? 'empty' : 'block' };
+    };
+    const spots = spotsAside(at, { x: 0, y: 65, z: 0 }, new Set());
+    assert.ok(spots.some(spot => spot.y === 64), JSON.stringify(spots));
+    // Water over the head is no spot to stand in.
+    const deep = (cell: Position) => (cell.y < 64 ? { name: 'stone', boundingBox: 'block' } : cell.x === 0 && cell.z === 0 && cell.y === 64 ? { name: 'cobblestone', boundingBox: 'block' } : { name: 'water', boundingBox: 'empty' });
+    assert.ok(!spotsAside(deep, { x: 0, y: 65, z: 0 }, new Set()).some(spot => spot.y === 64));
+});
