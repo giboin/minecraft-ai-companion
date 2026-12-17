@@ -124,10 +124,7 @@ Future<AsyncValue<IList<PatternEntry>>> _checkedListOf(
       {'patterns': List<Object?>()} && final response => AsyncData(
         adaptPatterns(response),
       ),
-      _ => .error(
-        StateError('The bot did not check the patterns'),
-        .current,
-      ),
+      _ => .error(StateError('The bot did not check the patterns'), .current),
     };
   } on TimeoutException catch (error, stackTrace) {
     return .error(error, stackTrace);
