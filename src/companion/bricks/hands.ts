@@ -200,6 +200,9 @@ async function afterwards(bot: BrickBot, act: Act): Promise<void> {
 
 type Method = (...args: never[]) => unknown;
 
+/** What answers a click with something of its own (opens, turns, rings): a block is put against it crouched. */
+const CLICKED = /_door$|_trapdoor$|_fence_gate$|_button$|_bed$|_shulker_box$|^shulker_box$|_sign$|_hanging_sign$|^(chest|trapped_chest|ender_chest|barrel|crafting_table|crafter|furnace|blast_furnace|smoker|hopper|dispenser|dropper|brewing_stand|enchanting_table|anvil|chipped_anvil|damaged_anvil|grindstone|smithing_table|stonecutter|loom|cartography_table|fletching_table|lectern|beacon|bell|lever|repeater|comparator|daylight_detector|note_block|jukebox|cake|composter|respawn_anchor|cauldron|water_cauldron|lava_cauldron|decorated_pot|chiseled_bookshelf|beehive|bee_nest|campfire|soul_campfire|flower_pot|command_block|vault|trial_spawner)$/;
+
 /** What is put down as a seed: not worth a line in the log each. */
 const SOWN = /seeds$|^carrot$|^potato$|^sugar_cane$|^nether_wart$|^cocoa_beans$/;
 
@@ -336,6 +339,24 @@ export function installHands(bot: BrickBot): void {
             const first = settled(bot);
             const hold = () => (equip as (...all: unknown[]) => unknown).apply(bot, args);
             return first ? first.then(hold) : hold();
+        }) as Method;
+    }
+
+    // Put against what answers a click (a gate, a chest, a door), a block goes down crouched, as a player puts it: a plain
+    // click opens the thing instead. The lid of a shelter dug under the gate of an xp farm opened the gate, once per try.
+    for (const name of ['placeBlock', '_placeBlockWithOptions']) {
+        const inner = owner[name];
+        if (typeof inner !== 'function') continue;
+        owner[name] = (async (...args: unknown[]) => {
+            const against = block(args[0]);
+            const control = bot as unknown as { getControlState?: (key: string) => boolean; setControlState?: (key: string, state: boolean) => void };
+            if (!against || !CLICKED.test(against.name) || !control.setControlState || control.getControlState?.('sneak')) return (inner as (...all: unknown[]) => unknown).apply(bot, args);
+            control.setControlState('sneak', true);
+            try {
+                return await (inner as (...all: unknown[]) => unknown).apply(bot, args);
+            } finally {
+                control.setControlState('sneak', false);
+            }
         }) as Method;
     }
 

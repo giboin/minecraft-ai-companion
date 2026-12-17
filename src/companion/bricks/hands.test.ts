@@ -282,3 +282,21 @@ test('a stop the path-finder does not obey takes the goal away, and leaves a lat
     t.mock.timers.tick(2000);
     assert.equal(finder.goal, next);
 });
+
+test('a block is put against a gate, a chest or a door crouched, as a player does: a plain click opens it instead', async () => {
+    const { bot, calls, block } = stub();
+    let sneak = false;
+    Object.assign(bot, {
+        getControlState: () => sneak,
+        setControlState: (control: string, state: boolean) => {
+            if (control === 'sneak') sneak = state;
+        },
+        placeBlock: async (against: { name: string }) => void calls.push(`place on ${against.name}${sneak ? ' crouched' : ''}`),
+    });
+    installHands(bot);
+    await bot.placeBlock(block('oak_fence_gate'));
+    await bot.placeBlock(block('chest'));
+    await bot.placeBlock(block('stone'));
+    assert.deepEqual(calls, ['place on oak_fence_gate crouched', 'place on chest crouched', 'place on stone']);
+    assert.equal(sneak, false);
+});
