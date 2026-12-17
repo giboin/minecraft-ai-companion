@@ -81,3 +81,9 @@ test('what a click sets is counted in clicks, round and round; what follows from
     assert.deepEqual(unlike({ facing: 'north', delay: '3' }, { facing: 'north', delay: '1', powered: 'true' }, 'repeater'), ['delay 1, not 3']);
     assert.deepEqual(placedStates('repeater', [{ name: 'delay', values: ['1', '2', '3', '4'] }, { name: 'powered', values: ['false', 'true'] }]), { delay: ['1', '2', '3', '4'] });
 });
+
+test('a gate turned half round stands right, a stair turned round does not', () => {
+    assert.deepEqual(unlike({ facing: 'east' }, { facing: 'west', open: 'false' }, 'oak_fence_gate'), []);
+    assert.deepEqual(unlike({ facing: 'east' }, { facing: 'north' }, 'oak_fence_gate'), ['facing north, not east']);
+    assert.deepEqual(unlike({ facing: 'east' }, { facing: 'west' }, 'oak_stairs'), ['facing west, not east']);
+});

@@ -239,8 +239,13 @@ export function placements(block: string, want: BlockState): Placement[] {
 }
 
 /** The properties of `want` that the block standing does not have, as "key: had, not wanted"; empty when it is as wanted. */
+/** What stands the same turned half round. */
+const EITHER_WAY = /_fence_gate$/;
+
 export function unlike(want: BlockState, has: Readonly<Record<string, unknown>>, block?: string): string[] {
     return Object.entries(settable(want, block))
         .filter(([key, value]) => key in has && String(has[key]) !== value)
+        // A gate turned round stands in the same wall and shuts the same gap: no player breaks it to turn it.
+        .filter(([key, value]) => !(key === 'facing' && block !== undefined && EITHER_WAY.test(block) && (OPPOSITE as Readonly<Record<string, string>>)[value] === String(has[key])))
         .map(([key, value]) => `${key} ${String(has[key])}, not ${value}`);
 }
