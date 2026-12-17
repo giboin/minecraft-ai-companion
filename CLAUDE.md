@@ -191,6 +191,10 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   dressing), a spawner within 16 blocks is lit with carried torches until every cell it spawns in (four blocks round, one up or
   down) has a block light of `SPAWNER_QUIET` (`light.ts`), or broken when `BROKEN_SPAWNERS` (`threats.ts`) names its creature
   (silverfish). What it makes is read from its block entity (`WorldView.spawners`); one that could not be dealt with is left alone.
+  A trial spawner is no such thing: it is woken. A search for what only trial spawners make (a breeze, `scarce.ts`) walks up to
+  a ready one (`compositions/spawner.ts`, its state and creature read from the block), and ends waiting (`spent`) when every one
+  around was beaten and rests. Dug in among more than it takes on that never leave, the bot walks away and the task ends
+  `outnumbered`; with no hole to be had there, it fights in health and backs off hurt, counting every blow at its side (`defense.ts`).
 - **A potion is named by what it holds.** The game has one item `potion` told apart by a number in its components:
   `potions.ts` names each as its label reads (`water_bottle`, `awkward_potion`, `potion_of_fire_resistance`,
   `splash_potion_of_long_swiftness`), and above the hands only those names exist (`bricks.kindOf` finds the stack). Every

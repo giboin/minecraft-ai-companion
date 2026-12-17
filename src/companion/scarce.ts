@@ -135,6 +135,9 @@ const elsewhere = (blocks: typeof NETHER_BLOCKS, where: string, world: string, b
 const VILLAGE: Habitat = { structure: 'village' };
 const JUNGLE: Habitat = { biomes: ['jungle'] };
 const FORTRESS: Habitat = { structure: 'nether_fortress', builtOf: FORTRESS_BLOCKS.map(block => (typeof block === 'string' ? block : block[0])) };
+// Trial chambers lie between forty and twenty blocks under the sea's level, built of tuff bricks and copper; a trial spawner
+// or a vault in sight says the bot is in them.
+const TRIAL_CHAMBERS: Habitat = { structure: 'trial_chambers', below: -20, builtOf: ['trial_spawner', 'vault', 'tuff_bricks', 'chiseled_tuff_bricks', 'polished_tuff'] };
 
 export const SCARCE: readonly Scarce[] = [
     { kind: 'carrots:ripe', item: 'carrot', where: 'the fields of a village', habitat: VILLAGE },
@@ -155,6 +158,9 @@ export const SCARCE: readonly Scarce[] = [
     ...elsewhere(END_BLOCKS, 'the End', 'the_end'),
     // Flies about a fortress of the Nether and shoots fire: what brewing and eyes of ender start from.
     { kind: 'blaze', item: 'blaze_rod', mob: true, health: 20, where: 'a fortress in the Nether', world: 'the_nether', habitat: FORTRESS },
+    // Made by the trial spawners of trial chambers only, a few a waking: a spawner wakes as a player comes near, and once its
+    // breezes are beaten it rests for half an hour (compositions/explore.ts walks up to one that is ready).
+    { kind: 'breeze', item: 'breeze_rod', mob: true, health: 30, where: 'the trial spawners of trial chambers, deep underground', habitat: TRIAL_CHAMBERS },
     // Walks the halls of a fortress of the Nether, a stone sword in hand, and withers what it strikes. Its skull drops by
     // luck alone (RARE_DROPS, knowledge.ts): it is farmed a kill at a time, in the fortress.
     { kind: 'wither_skeleton', item: 'wither_skeleton_skull', mob: true, health: 20, where: 'a fortress in the Nether', world: 'the_nether', habitat: FORTRESS },

@@ -345,6 +345,10 @@ export type FailureCode =
     | 'unsafe'
     /** The animals would not breed: they did a few minutes ago, or are too young. Nothing to do for now. */
     | 'resting'
+    /** Waited out in a hole, the monsters about were still more than the bot takes on alone: it walked away from them. */
+    | 'outnumbered'
+    /** Every spawner around that makes what is sought (a trial spawner of trial chambers) was beaten, and rests before it wakes again. */
+    | 'spent'
     /** Explored around without finding the resource; or what was to be killed is not there (dead already). */
     | 'not_found'
     /** Going on meant a risk the bot only takes on the player's word (a column over a fall that kills): the player is asked. */

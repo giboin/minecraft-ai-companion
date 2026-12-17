@@ -89,6 +89,8 @@ const REASONS: Readonly<Record<TaskBlockReason, string>> = {
     beyond: 'there is no way for me to get {subject}',
     no_pair: 'breeding takes two grown {subject}, and there are not two around',
     resting: 'the {subject} would not breed: they did a few minutes ago, or are still too young; there is nothing I can do about it for now',
+    outnumbered: '{subject} monsters stayed around me, more than I can take on alone: I hid from them, then walked away. With the player beside me, or once they are dealt with, it can be tried again',
+    spent: 'the trial spawners around, where {subject} comes from, have all been beaten, and each rests for half an hour before it wakes again; there is nothing I can do about it until then',
     step_failed: 'getting {subject} kept failing',
     no_chest: 'there is no chest nearby',
     chest_full: 'the nearby chests are full',
@@ -367,7 +369,7 @@ export function describeReport(report: TaskReport, dropped: readonly Task[]): st
         return `TASK DONE: ${describeTask(task)}.`;
     }
     // Not a failure: there is simply nothing to do until it has grown.
-    if (report.reason === 'not_ready' || report.reason === 'resting') {
+    if (report.reason === 'not_ready' || report.reason === 'resting' || report.reason === 'spent') {
         const waiting = `TASK WAITING: ${describeTask(report.task)}. ${describeReason(report)}. Nothing went wrong: tell the player to ask again later.`;
         return dropped.length > 0 ? `${waiting} Left for later with it: ${dropped.map(describeTask).join('; ')}.` : waiting;
     }

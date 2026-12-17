@@ -385,3 +385,20 @@ test('a monster within arm\'s reach leaves no time to dig in: armed, the bot str
     assert.equal(decide({ armor: 15, health: 10, weapon: 1, threats: [at('vindicator', 1)] }).do, 'shelter');
     assert.equal(decide({ threats: [at('zombie', 2), at('zombie', 4), at('zombie', 5)] }).do, 'fight');
 });
+
+test('where digging in failed a moment ago, an armed bot fights what it would have dug in from, a bare-handed one runs', () => {
+    const crowd = [at('skeleton', 6), at('husk', 4), at('breeze', 8)];
+    assert.equal(decide({ threats: crowd }).do, 'shelter');
+    assert.equal(decide({ threats: crowd, undiggable: true }).do, 'fight');
+    assert.equal(decide({ weapon: 1, threats: crowd, undiggable: true }).do, 'retreat');
+    assert.equal(decide({ health: 7, threats: [at('husk', 2)], undiggable: true }).do, 'retreat');
+});
+
+test('hurt is counted against all that strike at once: a crowd at its side sends an armored bot away well before eight', () => {
+    const crowd = [at('husk', 1.5), at('husk', 2), at('husk', 2.5), at('slime', 2)];
+    assert.equal(decide({ health: 15, armor: 15, shield: true, threats: crowd }).do, 'fight');
+    const hurt = decide({ health: 10, armor: 15, shield: true, threats: crowd });
+    assert.equal(hurt.do, 'retreat');
+    // One alone at its side is still struck at ten.
+    assert.equal(decide({ health: 10, armor: 15, threats: [at('husk', 1.5)] }).do, 'fight');
+});

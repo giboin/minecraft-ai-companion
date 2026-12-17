@@ -1,8 +1,8 @@
 import { type Vec3, Vec3 as Vec3Class } from 'vec3';
 import * as bricks from '../bricks/index.ts';
 import * as skills from '../../agent/library/skills.js';
-import { BIOME_HEIGHTS, inBiome } from '../scarce.ts';
-import type { Position } from '../types.ts';
+import { BIOME_HEIGHTS, inBiome, scarceKind } from '../scarce.ts';
+import type { FailureCode, Position } from '../types.ts';
 import { type CompanionBot, dimensionOf, NEIGHBOURS, SCAN_RANGE, blockInRange, entrances, goals, isLiquid, isUnderground, workable } from './shared.ts';
 import { forgetNotable, forgetSeen, lastSeen, lookedOver, noteLookedOver, rememberedNear } from './sightings.ts';
 
@@ -10,6 +10,7 @@ import { forgetNotable, forgetSeen, lastSeen, lookedOver, noteLookedOver, rememb
 const ENTRANCE_REACH = 256;
 import { HUNT_RANGE, nearestMob } from './hunt.ts';
 import { ferry } from './sail.ts';
+import { wakeTrialSpawner } from './spawner.ts';
 
 // ---- explore ---------------------------------------------------------------------
 
@@ -185,33 +186,49 @@ async function backToWhereSeen(bot: CompanionBot, searchFor: readonly string[], 
     return sighted !== undefined;
 }
 
-/** One hop of an outward spiral, cut short as soon as one of the blocks or animals is in range. */
-export async function explore(bot: CompanionBot, searchFor: readonly string[], kind: 'blocks' | 'mobs'): Promise<void> {
+/**
+ * One hop of an outward spiral, cut short as soon as one of the blocks or animals is in range. 'spent' when what is sought
+ * only comes out of trial spawners and every one of them around was beaten: nothing comes of them for a while.
+ */
+export async function explore(bot: CompanionBot, searchFor: readonly string[], kind: 'blocks' | 'mobs'): Promise<FailureCode | undefined> {
     const found = () =>
         kind === 'mobs'
             ? nearestMob(bot, searchFor, HUNT_RANGE)?.name
             // A liquid counts at its source, as the engine sees it: stopping on running water sends it back out.
             : searchFor.find(block => blockInRange(bot, workable(block), SCAN_RANGE));
+    // What a trial spawner makes (a breeze) comes when a player walks up to it: the spawner is gone to before any hop.
+    if (kind === 'mobs') {
+        const woken = await wakeTrialSpawner(bot, searchFor, found);
+        if (woken === 'spent') {
+            skills.log(bot, `Every trial spawner around that makes ${searchFor.join(' or ')} was beaten, and rests.`);
+            return 'spent';
+        }
+        if (woken === 'went') return undefined;
+    }
     // The nether is all underground by the look of it, and the way is along its caves: nothing to climb out of (its
     // roof is bedrock, and a staircase dug up to it ends in the void above the world).
     const inNether = dimensionOf(bot) === 'the_nether';
-    if (!inNether && isUnderground(bot)) {
+    // Nor is the bot taken up out of where what it looks for lives, deep down (the slimes of a slime chunk, trial chambers):
+    // a breeze search that climbed to the surface left the chambers it had dug down to.
+    const lowest = Math.max(...searchFor.map(sought => scarceKind(sought)?.habitat?.below ?? -Infinity));
+    const down = kind === 'mobs' && bot.entity.position.y <= lowest;
+    if (!inNether && !down && isUnderground(bot)) {
         // Back up the staircase it came down by, when it knows where that began: a way all open.
         const entrance = entrances.get(bot);
         if (entrance && bot.entity.position.distanceTo(new Vec3Class(entrance.x, entrance.y, entrance.z)) <= ENTRANCE_REACH) {
             await bricks.goTo(bot, { cell: entrance, within: 1 });
-            if (bot.interrupt_code || found()) return;
+            if (bot.interrupt_code || found()) return undefined;
         }
     }
-    if (!inNether && isUnderground(bot)) {
+    if (!inNether && !down && isUnderground(bot)) {
         // With no pickaxe left the way up is dug by hand: slow, but it beats staying down there.
         if (bot.inventory.items().some(stack => stack.name.endsWith('_pickaxe'))) await skills.goToSurface(bot);
         else await climbOut(bot);
-        if (bot.interrupt_code || found()) return;
+        if (bot.interrupt_code || found()) return undefined;
     }
 
     // Back where one of them was used before, now out of sight from here: the river the last bucket was filled at.
-    if (kind === 'blocks' && (await backToWhereSeen(bot, searchFor, found))) return;
+    if (kind === 'blocks' && (await backToWhereSeen(bot, searchFor, found))) return undefined;
 
     const here = bot.entity.position;
     let spiral = spirals.get(bot);
@@ -242,7 +259,7 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
 
     // A lake in the way is rowed across when there is a boat: the hop goes on from the other shore.
     await ferry(bot, target, 0);
-    if (bot.interrupt_code) return;
+    if (bot.interrupt_code) return undefined;
 
     let sighted: string | undefined;
     const started = Date.now();
@@ -283,6 +300,7 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
     sighted ??= found();
     lookingOver();
     skills.log(bot, sighted ? `Explored and found ${sighted}.` : `Explored to x:${Math.round(bot.entity.position.x)} z:${Math.round(bot.entity.position.z)}, nothing found yet.`);
+    return undefined;
 }
 
 /** True when nothing solid stands between the bot's eyes and a point (a mob's feet, raised to its middle). */

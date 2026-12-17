@@ -56,6 +56,11 @@ export interface Situation {
     readonly submerged?: boolean;
     /** A raid is on in the village the bot is in: armed and not hurt, it stands and fights rather than dig in and leave the villagers. */
     readonly raid?: boolean;
+    /**
+     * Digging in failed here a moment ago (a floor over a hollow, the rooms of trial chambers): no hole is decided again, or the
+     * fight that stands in for it is broken off every second for a shelter that fails as often (a bot died so, in trial chambers).
+     */
+    readonly undiggable?: boolean;
 }
 
 type Threat = Situation['threats'][number];
@@ -115,6 +120,12 @@ function hide(situation: Situation, why: string, shooters: readonly Threat[] = [
         // handled, or hurt, the bot swims away beyond their reach. Seen in play: an iron sword against a monument's guardians,
         // struck at as they shot, died in ten seconds.
         if (situation.submerged) return { do: 'retreat', distance: Math.max(BLAST + 9, ...shooters.map(threat => (menaceOfThreat(threat).reach ?? 0) + 5)), why: `${why}, in the water, where no hole is a shelter` };
+        // No hole to be had here: an armed bot in health stands and fights, since what is on its heels is not shaken off by
+        // running; hurt, it runs and mends out of reach (a bot at seven health kept striking at the husks of a trial spawner, and died).
+        if (piercers.length === 0 && situation.undiggable) {
+            if (situation.weapon >= ARMED && situation.health >= HURT) return { do: 'fight', within: FIGHT_REACH, why: `${why}, and no hole to dig in here: strike` };
+            return { do: 'retreat', distance: BLAST + 9, why: `${why}, and no hole to dig in here`, ...(situation.health < HURT ? { mendTo: MENDED } : {}) };
+        }
         if (piercers.length === 0) return { do: 'shelter', why };
         // What goes through walls finds the bot in its hole. What can be struck (vexes) is, by one who is armed: they fly
         // faster than it runs. What cannot (a warden) is walked away from, beyond its reach; so is a horde that comes with them
@@ -150,12 +161,32 @@ export function blowOf(kind: string, armor: number): number {
 }
 const pierces = (threat: { readonly kind: string }): boolean => menaceOf(threat.kind).throughWalls === true;
 
+/** What an ordinary monster's blow takes before armor, on normal difficulty: a zombie's, a husk's. */
+const ORDINARY_HIT = 3;
+/** Within this, a monster is one of those striking the bot in the same moment. */
+const PRESSING = 3;
+
+/**
+ * Two rounds of the blows of all that strike the bot at once, as the armor worn leaves them: what a crowd takes in a second or
+ * two. Two blows of the hardest alone was the line, and with three husks and a slime at its side a bot went from eight to four
+ * in a second, then died digging its hole.
+ */
+function volleyOf(situation: Situation, threats: readonly Threat[]): number {
+    const pressing = threats.filter(threat => threat.distance <= PRESSING && menaceOfThreat(threat).manner !== 'keep_away' && menaceOfThreat(threat).manner !== 'deflect');
+    if (pressing.length < 2) return 0;
+    const blow = (kind: string) => {
+        const { hits, throughArmor } = menaceOf(kind);
+        return hits !== undefined ? blowOf(kind, situation.armor) : throughArmor ? ORDINARY_HIT : ORDINARY_HIT * (1 - Math.min(20, Math.max(situation.armor / 5, situation.armor - ORDINARY_HIT / 2)) / 25);
+    };
+    return 2 * pressing.reduce((sum, threat) => sum + blow(threat.kind), 0);
+}
+
 /**
  * How many ordinary monsters the bot takes on at once. Armed, two; a whole set of diamond (twenty armor points) is worth two
  * more, each point of a blade past stone a quarter (AltoClef weighs armor points and sword damage alike), a shield one (it
  * blocks what comes from the front, blows and arrows alike), a bow half (one of them is shot on its way in).
  */
-function capacityOf(situation: Situation): number {
+export function capacityOf(situation: Pick<Situation, 'weapon' | 'armor' | 'shield' | 'bow'>): number {
     if (situation.weapon < ARMED) return 0;
     const blade = Math.max(0, situation.weapon - SHARP) / 4;
     return 2 + situation.armor / 10 + blade + (situation.shield ? 1 : 0) + (situation.bow ? 0.5 : 0);
@@ -231,10 +262,14 @@ export function respond(situation: Situation): Response {
     // Hurt is counted against what is about: two blows of the hardest hitter are not stayed for.
     const blow = (threat: Threat) => blowOf(threat.kind, situation.armor);
     const hardest = [...near].sort((a, b) => blow(b) - blow(a))[0];
-    const hurtBelow = hardest ? leavesAt(hardest.kind, situation.armor) : HURT;
+    const hurtBelow = hardest ? Math.max(leavesAt(hardest.kind, situation.armor), Math.ceil(volleyOf(situation, near))) : HURT;
     if (situation.health < hurtBelow && hardest) {
-        const why = situation.health < HURT ? `health is down to ${situation.health} with a ${near[0]?.kind} around` : `health is ${situation.health}, two blows of the ${hardest.kind} ${Math.round(hardest.distance)} blocks away`;
-        const hidden = orStrike(hide(situation, why, near.filter(shoots), coming.filter(pierces)));
+        const volley = volleyOf(situation, near);
+        const crowded = volley > leavesAt(hardest.kind, situation.armor);
+        const why = situation.health < HURT ? `health is down to ${situation.health} with a ${near[0]?.kind} around` : crowded ? `health is ${situation.health}, and the monsters at my side take ${Math.round(volley)} in two rounds` : `health is ${situation.health}, two blows of the ${hardest.kind} ${Math.round(hardest.distance)} blocks away`;
+        // Hurt by a crowd at its side, the bot neither digs (they strike through the seconds it takes) nor strikes on (one down
+        // is a blow less of several): it gets away from them, as a player backs out of a room the spawners filled.
+        const hidden = crowded && beside && pierces(hardest) === false ? { do: 'retreat' as const, distance: BLAST + 9, why: `${why}: away from them` } : orStrike(hide(situation, why, near.filter(shoots), coming.filter(pierces)));
         return hidden.do === 'retreat' ? { ...hidden, mendTo: Math.min(FULL_HEALTH, Math.max(MENDED, hurtBelow + 4)) } : hidden;
     }
 

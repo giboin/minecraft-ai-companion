@@ -11,7 +11,7 @@ import { BUILD_LIMITS, darkFloors, type Frame, orderCells, type PlannedCell, sha
 import { PEN_REACH } from '../livestock.ts';
 import { CROPS, cropKind } from '../crops.ts';
 import { BROKEN_SPAWNERS, menaceOf, RAIDERS } from '../threats.ts';
-import { ALERT, ARMED, blowOf, HORIZON, respond, type Response, type Situation } from '../defense.ts';
+import { ALERT, ARMED, blowOf, capacityOf, HORIZON, respond, type Response, type Situation } from '../defense.ts';
 import { FAR_HOPS, habitatOf, inBiome } from '../scarce.ts';
 import { chooseSite, CLEAR_LIMIT, terrainCells } from '../site.ts';
 import { INSIDE, OUTSIDE } from '../types.ts';
@@ -125,6 +125,9 @@ const EYE_LYING_RANGE = 24;
 /** Throws made for one line when something cuts them short. */
 const EYE_TRIES = 3;
 const FRAME_LOOK_MS = 2000;
+/** After digging in failed, how long and how near no hole is tried again: the fight goes on in its place. */
+const UNDIGGABLE_MS = 30_000;
+const UNDIGGABLE_REACH = 8;
 /** How far round the bot a spawner is dealt with: one near where it works, that it can get to. */
 const SPAWNER_RANGE = 16;
 /** While at an xp farm, the mobs this close are the farm's, not threats. */
@@ -186,7 +189,7 @@ const RAID_FIT = 14;
 const RAID_CHASE = 24;
 const MENDS: Atom = { kind: 'fed', min: HEALING_FOOD };
 const ARMING_PAUSE_MS = 20_000;
-/** How many monsters an armed bot comes out of its hole to. */
+/** How many monsters an armed bot comes out of its hole to, at the least: more when its gear takes on more (capacityOf). */
 const TAKEN_ON = 2;
 /** How close a monster has to be to be inside the shelter with the bot. */
 const INSIDE_REACH = 3;
@@ -243,6 +246,10 @@ export class Engine {
     /** Set while the bot is dug in, waiting for the monsters to go. */
     private dugIn: { ticks: number; few: number; tall?: boolean } | null = null;
     private lastResponse = '';
+    /** How many monsters the bot left its hole to, too many to take on, while a task was under way: that task ends on it. */
+    private overrun: { readonly heard: number; readonly task: Task } | null = null;
+    /** Where digging in failed last, and until when no hole is tried again within a few blocks of it (Situation.undiggable). */
+    private undiggable: { at: Pos; until: number } | null = null;
     private nextArming = 0;
     private nextDressing = 0;
     private lastOutline = '';
@@ -383,6 +390,8 @@ export class Engine {
             const task = this.queue[0];
             if (task) {
                 announcedEmpty = false;
+                // Overrun under an earlier task is no verdict on this one.
+                if (this.overrun?.task !== task) this.overrun = null;
                 this.deps.emit({ type: 'task_started', task });
                 this.made = [];
                 const verdict = await this.runTask(task, run);
@@ -526,7 +535,8 @@ export class Engine {
         // kept full by a potion of water breathing).
         const submerged = threats.length > 0 && (world.vitals().air < 20 || world.inWater?.() === true);
         const raid = world.raid?.(RAID_REACH) != null;
-        return { health: world.vitals().health, ...(submerged ? { submerged } : {}), ...(raid ? { raid } : {}), armor, weapon, ...(mounted ? { mounted } : {}), ...(bow ? { bow } : {}), ...((worn.shield ?? 0) > 0 ? { shield: true } : {}), threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null, niche, ...(fireproof !== undefined ? { fireproof } : {}), ...(cover !== undefined ? { cover } : {}), ...(hunting.length > 0 ? { hunting } : {}), ...(owned.length > 0 ? { owned } : {}) };
+        const undiggable = this.undiggable !== null && Date.now() < this.undiggable.until && dist(this.undiggable.at, here) <= UNDIGGABLE_REACH;
+        return { ...(undiggable ? { undiggable } : {}), health: world.vitals().health, ...(submerged ? { submerged } : {}), ...(raid ? { raid } : {}), armor, weapon, ...(mounted ? { mounted } : {}), ...(bow ? { bow } : {}), ...((worn.shield ?? 0) > 0 ? { shield: true } : {}), threats, worn: Object.keys(worn), world: dimension, portal: portal ? dist(portal, here) : null, niche, ...(fireproof !== undefined ? { fireproof } : {}), ...(cover !== undefined ? { cover } : {}), ...(hunting.length > 0 ? { hunting } : {}), ...(owned.length > 0 ? { owned } : {}) };
     }
     /** The creatures the hunt under way goes after. */
     private hunting: readonly string[] = [];
@@ -845,12 +855,16 @@ export class Engine {
             if (outcome && !outcome.interrupted && !outcome.code) {
                 this.dugIn = { ticks: 0, few: 0, tall: response.tall === true };
             } else if (outcome && outcome.code) {
+                if (!response.tall) this.undiggable = { at: this.deps.world.position(), until: Date.now() + UNDIGGABLE_MS };
                 // No digging in here: an armed bot stands and fights, since what is on its heels is not shaken off by running; bare-handed, running is what is left.
                 // So is it from what no blade is a fight for (a ravager): striking at it only keeps the bot where it hits.
+                // Hurt, it runs and mends out of reach rather than strike on (Situation.undiggable, decided by `respond`).
                 const now = this.situation();
-                const armed = now.weapon >= ARMED && !now.threats.some(threat => threat.distance <= ALERT && menaceOf(threat.kind).manner === 'keep_away');
+                const instead = respond(now);
+                const armed = now.weapon >= ARMED && !now.threats.some(threat => threat.distance <= ALERT && menaceOf(threat.kind).manner === 'keep_away') && instead.do !== 'retreat';
                 console.log(`[defense] no shelter to be had here, ${armed ? 'fighting' : 'running'}`);
-                outcome = await this.gesture(run, () => (armed ? skills.fight(ALERT) : skills.flee(FLIGHT)), true);
+                outcome = await this.gesture(run, () => (armed ? skills.fight(ALERT) : skills.flee(instead.do === 'retreat' ? instead.distance : FLIGHT)), true);
+                if (instead.do === 'retreat' && instead.mendTo !== undefined) this.standingBack = { since: Date.now(), to: instead.mendTo };
             }
         }
         if (!outcome) return 'cancelled';
@@ -1123,6 +1137,8 @@ export class Engine {
     }
     /** The items the work under way names, in its goal or its plan: never dropped as junk. */
     private wanted: ReadonlySet<string> = new Set();
+    /** True while a pursuit is under way: one started inside it gives it back its state when it ends. */
+    private pursuing = false;
     /** Spawners that could not be dealt with, by "x,y,z". */
     private readonly leftAlone = new Set<string>();
 
@@ -1148,13 +1164,17 @@ export class Engine {
         const heard = world.hostiles(HEARING);
         const quiet = heard === 0;
         const day = !world.vitals().night;
-        const armed = this.situation().weapon >= ARMED;
+        const situation = this.situation();
+        const armed = situation.weapon >= ARMED;
+        // As many ordinary monsters as the bot takes on in the open: in iron with a shield, four. Held to two, one dug in among
+        // the skeletons of a trial spawner heard three for ever (they never leave, and night is nothing underground).
+        const takenOn = Math.max(TAKEN_ON, Math.floor(capacityOf(situation)));
         // Quiet is enough for one who can fight, or by day; bare-handed at night it only lasts until
         // the next monster, so the bot stays put till morning. Armed, it also comes out to no more
         // than it can take on. And nobody waits for ever: by day, after long enough, out it comes.
         // A count heard through the ground comes and goes: few enough has to last before it is believed.
         // An angry enderman is not one to take on, however few: it is waited out.
-        dugIn.few = armed && !dugIn.tall && heard <= TAKEN_ON ? dugIn.few + 1 : 0;
+        dugIn.few = armed && !dugIn.tall && heard <= takenOn ? dugIn.few + 1 : 0;
         const leave =
             dugIn.ticks >= MIN_SHELTER_TICKS &&
             ((quiet && (armed || day)) || dugIn.few >= STEADY_TICKS || (day && dugIn.ticks >= MAX_SHELTER_TICKS_BY_DAY));
@@ -1192,6 +1212,15 @@ export class Engine {
         const outcome = await this.gesture(run, () => (dugIn.tall ? skills.leaveNiche() : skills.unshelter()), true);
         if (!outcome) return 'cancelled';
         this.dugIn = null;
+        // Out because the wait was long, with more about than the bot takes on (the monsters of trial spawners never leave): it
+        // walks away from them, and the task that brought it there ends, told to the player. Back into the hunt, a bot at full
+        // health among eleven husks, slimes and a breeze was dead in twenty seconds.
+        if (heard > takenOn) {
+            console.log(`[defense] ${heard} monster(s) still about, more than I take on: walking away from them`);
+            const away = await this.gesture(run, () => skills.flee(FLIGHT * 2), true);
+            if (!away) return 'cancelled';
+            if (this.queue[0]) this.overrun = { heard, task: this.queue[0] };
+        }
         this.lastResponse = '';
         this.deps.emit({ type: 'resumed' });
         await this.sleep(STEP_PAUSE_MS);
@@ -1495,11 +1524,15 @@ export class Engine {
         }
         if (!found) return seed ? 'nowhere' : 'none';
         const away = Math.round(Math.hypot(found.x - here.x, found.z - here.z));
-        // Close enough to be walked to as part of the search itself: nothing to announce.
-        if (away <= HEADING_MIN) return 'none';
-        this.deps.emit({ type: 'heading', what: found.what, x: found.x, z: found.z, away, way: compass(found.x - here.x, found.z - here.z), source: found.source });
-        const arrived = await this.walkToColumn(found, subject, run);
-        if (arrived !== 'done') return arrived;
+        const deep = habitat.below !== undefined && found.what === habitat.structure && here.y > habitat.below;
+        // Close enough to be walked to as part of the search itself: nothing to announce. Unless what is sought lives deep under
+        // it: brought over trial chambers by a "locate", the search spiralled on the surface above them.
+        if (away <= HEADING_MIN && !deep) return 'none';
+        if (away > HEADING_MIN) {
+            this.deps.emit({ type: 'heading', what: found.what, x: found.x, z: found.z, away, way: compass(found.x - here.x, found.z - here.z), source: found.source });
+            const arrived = await this.walkToColumn(found, subject, run);
+            if (arrived !== 'done') return arrived;
+        }
         // What only lives underground (slimes of a slime chunk): the way down is dug from the column, as `locate` does when told a height.
         if (habitat.below !== undefined && found.what === habitat.structure && world.position().y > habitat.below) {
             const at = world.position();
@@ -2137,15 +2170,24 @@ export class Engine {
     /** Make a condition true, then take back the stations put down on the way. */
     private async pursue(goal: Condition, run: Run, options: { work?: CellWork; subject?: string; patience?: number; far?: boolean; sowBack?: boolean } = {}): Promise<Verdict> {
         this.clumsy = false;
+        // A pursuit inside another (the way down to a habitat, inside a far search) gives the outer one back as it was: reset
+        // to nothing, the search that had just gone down under a slime chunk was no longer far, and ended blocked as scarce.
+        // What the last one wanted is kept past the end of an outer one: the bags are sorted by it as the task ends.
+        const outer = this.pursuing ? { far: this.far, sowBack: this.sowBack, quarry: this.quarry, wanted: this.wanted, spared: this.spared } : null;
+        this.pursuing = true;
         this.far = options.far === true;
         this.sowBack = options.sowBack === true;
         let verdict: Verdict;
         try {
             verdict = await this.work(goal, run, options);
         } finally {
-            this.far = false;
-            this.sowBack = false;
-            this.quarry = [];
+            if (outer) ({ far: this.far, sowBack: this.sowBack, quarry: this.quarry, wanted: this.wanted, spared: this.spared } = outer);
+            else {
+                this.pursuing = false;
+                this.far = false;
+                this.sowBack = false;
+                this.quarry = [];
+            }
         }
         if (verdict !== 'cancelled' && !(await this.packUp(run))) return 'cancelled';
         return verdict;
@@ -2196,6 +2238,11 @@ export class Engine {
             const waited = Date.now() - waitStart;
             const urgent = await this.survive(run);
             if (urgent === 'cancelled') return 'cancelled';
+            if (this.overrun !== null) {
+                const { heard } = this.overrun;
+                this.overrun = null;
+                return blocked('outnumbered', String(heard));
+            }
             if (urgent === 'acted') continue;
 
             const thinkStart = Date.now();
@@ -2291,6 +2338,8 @@ export class Engine {
                     searchFor.level === null ? skills.explore(searchFor.kinds, searchFor.what) : skills.tunnel(searchFor.kinds, searchFor.level),
                 );
                 if (!outcome) return 'cancelled';
+                // What only trial spawners make, all of them beaten around: nothing comes of a search until they wake again.
+                if (outcome.code === 'spent') return blocked('spent', subject, outcome.log);
                 // A stretch that went nowhere (rock no pickaxe carried can break, water every way):
                 // counted, or the budget of stretches is spent in seconds digging nothing.
                 stuckStretches = outcome.code ? stuckStretches + 1 : 0;

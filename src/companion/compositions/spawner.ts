@@ -109,3 +109,59 @@ export async function quell(bot: CompanionBot, at: Position, destroy: boolean): 
     skills.log(bot, `${left} cell(s) round the spawner are still dark: no floor left to light them from.`);
     return 'unreachable';
 }
+
+// ---- trial spawners ----------------------------------------------------------------
+
+/** How far a trial spawner of what is sought is walked to: the loaded chunks of the chambers around. */
+const TRIAL_RANGE = 64;
+/** Where the bot stands to wake one: the game wakes it for a player within fourteen blocks that it sees; closer, nothing hides it. */
+const WAKE_REACH = 3;
+/** How long the bot waits by a spawner it woke for the first of its creatures: the game lets one or two seconds go between them. */
+const WAKE_WAIT_MS = 8_000;
+/** A spawner walked to that sent nothing out is not walked to again for this long: a way that does not get there, a spawner that does not wake. */
+const TRIED_MS = 10 * 60_000;
+/**
+ * The states of the game's trial spawner in which it has been beaten: it gives its reward, then rests (half an hour) before a
+ * player near wakes it again. In the others it is ready, or at it already.
+ */
+const BEATEN = new Set(['waiting_for_reward_ejection', 'ejecting_reward', 'cooldown']);
+
+const tried = new WeakMap<CompanionBot, Map<string, number>>();
+
+/** The trial spawners within range that make one of the creatures, nearest first, and whether each is beaten and resting. */
+export function trialSpawners(bot: CompanionBot, mobs: readonly string[], range = TRIAL_RANGE): { at: Position; mob: string; beaten: boolean }[] {
+    const id = bot.registry.blocksByName.trial_spawner?.id;
+    if (id === undefined) return [];
+    return bot.findBlocks({ matching: id, maxDistance: range, count: 32 }).flatMap(found => {
+        const block = bot.blockAt(found);
+        // What it makes is in its block entity, sent with the chunk so that the client shows it turning inside.
+        const named = (block?.blockEntity as { spawn_data?: { entity?: { id?: unknown } } } | undefined)?.spawn_data?.entity?.id;
+        const mob = typeof named === 'string' ? named.replace(/^minecraft:/, '') : '';
+        if (!block || !mobs.includes(mob)) return [];
+        return [{ at: { x: found.x, y: found.y, z: found.z }, mob, beaten: BEATEN.has(String(block.getProperties().trial_spawner_state)) }];
+    });
+}
+
+/**
+ * What a search for a creature made by trial spawners does first: walk up to the nearest one of them that is ready, as a player
+ * walks into its room to wake it, and wait there for what it sends. 'went' when it was walked to, 'spent' when every one of them
+ * around has been beaten and rests, null when there are none (or none worth walking to again).
+ */
+export async function wakeTrialSpawner(bot: CompanionBot, mobs: readonly string[], found: () => unknown): Promise<'went' | 'spent' | null> {
+    const spawners = trialSpawners(bot, mobs);
+    if (spawners.length === 0) return null;
+    const now = Date.now();
+    const recent = tried.get(bot) ?? new Map<string, number>();
+    tried.set(bot, recent);
+    const ready = spawners.filter(spawner => !spawner.beaten && now - (recent.get(keyOf(spawner.at)) ?? 0) > TRIED_MS);
+    if (ready.length === 0) return spawners.every(spawner => spawner.beaten) ? 'spent' : null;
+    const spawner = ready[0]!;
+    recent.set(keyOf(spawner.at), now);
+    skills.log(bot, `Going to wake the ${spawner.mob} trial spawner at x:${spawner.at.x} y:${spawner.at.y} z:${spawner.at.z}.`);
+    await bricks.goTo(bot, { cell: spawner.at, within: WAKE_REACH });
+    if (bot.interrupt_code) return 'went';
+    for (let waited = 0; waited < WAKE_WAIT_MS && !found() && !bot.interrupt_code; waited += 500) await bot.waitForTicks(10);
+    // It sent something: walked to again next time it is ready, whatever the walk cost.
+    if (found()) recent.delete(keyOf(spawner.at));
+    return 'went';
+}

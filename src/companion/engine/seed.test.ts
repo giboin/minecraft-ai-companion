@@ -222,7 +222,7 @@ test('with the seed, a search for a slime goes to the nearest slime chunk, and d
         assert.ok(Math.hypot(game.here.x - chunk.x, game.here.z - chunk.z) <= 20);
         assert.ok(game.here.y <= 30, `went down to the slimes' height, stands at ${game.here.y}`);
     }
-    assert.deepEqual(outcomes(), ['done']);
+    assert.deepEqual(outcomes(), ['done'], JSON.stringify(events.filter(event => event.type === 'task_finished')));
 });
 
 test('with the seed, a search for a carrot heads for the nearest village', async () => {
@@ -340,4 +340,17 @@ test('the nether has biomes of its own, read at its own coordinates, and a nethe
     assert.equal(seed.biome(['crimson'], { x: 0, z: 0 }, 500), null);
     const rare = SCARCE.find(entry => entry.kind === 'crimson_nylium')!;
     assert.deepEqual(rare.habitat?.biomes, ['crimson']);
+});
+
+test('already over the slime chunk (a "locate" brought it there), the search still goes down to where the slimes live', async () => {
+    const seed = seedOf();
+    const { game, executor, outcomes } = setup(seed);
+    game.inv = { wooden_sword: 1 };
+    game.hiddenMobs.set('slime', 3);
+    const chunk = seed.locate('slime_chunk', { x: 0, z: 0 }, 3000)!;
+    game.here = { x: chunk.x, y: 70, z: chunk.z };
+    await executor.submit('replace', [searchFor(['slime_ball']) as never]);
+    await executor.settled();
+    assert.ok(game.here.y <= 30, `went down to the slimes' height, stands at ${game.here.y}`);
+    assert.deepEqual(outcomes(), ['done']);
 });

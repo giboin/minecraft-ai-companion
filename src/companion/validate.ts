@@ -399,6 +399,9 @@ function standsInTheWay(item: ItemName, obstacle: Obstacle, context: ValidationC
         const what = item === rare.item ? rare.item : `${item} (it takes ${rare.item})`;
         if (obstacle.kind === 'beyond') return outOfReach(what, rare, obstacle.why, lootingNote(rare.item, count, context), context);
         context.searches?.offered(rare.item);
+        // What a far structure's creature gives (a breeze's rod) is a quest before it is a search: long and dangerous alone.
+        const quest = questFor(rare.item);
+        if (quest) return onAQuest(what, quest, context, count);
         return `Getting ${what} means a long search: ${rare.item} only comes from ${rare.where}, and none is in sight. I am not good at long searches yet: it can take a long time and find nothing.${lootingNote(rare.item, count, context)} Send no task. Tell the player so and ask whether to go looking anyway; only if they then say yes, send {"type":"search","item":"${rare.item}","count":...}.`;
     }
     const { block } = obstacle.crop;
@@ -748,13 +751,16 @@ function unobtainable(item: ItemName, lacking: ItemName, context: ValidationCont
  * and the steps the bot can start with, offered and sent only on the player's word. "It cannot be done" was all it said before,
  * of a quest a human player beside them would have laid out.
  */
-function onAQuest(item: ItemName, quest: Quest, context: ValidationContext): string {
+function onAQuest(item: ItemName, quest: Quest, context: ValidationContext, count = 1): string {
     const what = item === quest.item || item.includes(' ') ? item : `${item} (it takes ${quest.item})`;
+    // Told, the quest's steps wait for the player's word only: a "locate" of its structure sent after the yes was refused for a
+    // quest not offered yet, and the bot answered the yes with "it is a quest".
+    context.searches?.offered(`quest:${quest.item}`);
     // The steps the bot can do are marked in the list, and their tasks written apart, for the turn after the player's yes: written
     // as steps to send, a small model sent one at once, before the player had said a word (a shulker box answered with a walk to
     // the End, refused in turn, then "I cannot"); left out, the yes was answered with a structure of its own guessing.
     const located = context.seed?.kinds() ?? [];
-    const task = (step: QuestStep) => step.task ?? (step.structure && located.includes(step.structure) ? `{"type":"locate","what":"${step.structure}","go":true,"y":null}` : undefined);
+    const task = (step: QuestStep) => step.task?.replace('{count}', String(count)) ?? (step.structure && located.includes(step.structure) ? `{"type":"locate","what":"${step.structure}","go":true,"y":null}` : undefined);
     const steps = quest.steps.map((step, index) => `${index + 1}) ${step.says}${task(step) ? ' (I can do this step)' : ''}`).join('; ');
     const tasks = quest.steps.flatMap(step => task(step) ?? []);
     const later = tasks.length > 0 ? ` Offer to start with the steps I can do. Only in a later turn, once the player has answered yes, the tasks for them are: ${tasks.join(', ')}.` : '';

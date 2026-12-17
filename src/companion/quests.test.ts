@@ -64,3 +64,18 @@ test('a mansion located for a totem tells the quest first, and is located once t
     told.forEach(item => agreed.add(item));
     assert.ok(validateTurn(turn({ type: 'locate', what: 'woodland_mansion', go: true, y: null }), context).ok);
 });
+
+test("breeze rods are a quest to trial chambers, whose search is offered for the count asked, and sent once agreed to", () => {
+    const game = new FakeGame();
+    const told = new Set<string>();
+    const agreed = new Set<string>();
+    const context = { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches: { agreed: (item: string) => agreed.has(item), offered: (item: string) => void told.add(item) } };
+    const asked = validateTurn(turn({ type: 'obtain', item: 'breeze_rod', count: 4 }), context);
+    const said = asked.ok ? '' : asked.errors.join(' ');
+    assert.match(said, /quest.*breeze_rod comes from the breeze/);
+    assert.match(said, /long .* dangerous for me alone/);
+    assert.match(said, /"type":"search","item":"breeze_rod","count":4/);
+    told.forEach(item => agreed.add(item));
+    const seed = { kinds: () => ['trial_chambers'], locate: () => null } as never;
+    assert.ok(validateTurn(turn({ type: 'locate', what: 'trial_chambers', go: true, y: null }, { type: 'search', item: 'breeze_rod', count: 4 }), { ...context, seed }).ok);
+});

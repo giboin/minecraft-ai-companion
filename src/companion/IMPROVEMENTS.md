@@ -16,7 +16,6 @@ What is left to do, from play sessions.
 - Wither rose: a creature killed by the wither, once the wither can be fought.
 - Trident: hunt the drowned that hold one, in water (a couple of hundred kills, their thrown tridents).
 - Wet sponge: get into an ocean monument under water and fight its three elder guardians (mining fatigue, beams, breath).
-- Breeze rod: find trial chambers and fight the breezes of their trial spawners (wind charges).
 - Heavy core: ominous trial spawners (an ominous bottle drunk first) beaten for ominous trial keys, ominous vaults opened.
 - Dragon's breath: fill glass bottles in the dragon's breath clouds while it lives.
 - Xp farms: one the player showed (a `mark` of kind `xp_farm`) is used, none is built. The bot could make one itself from a

@@ -1267,3 +1267,20 @@ test('a raid on the village: an armed bot leaves its task for the raiders, says 
     await bare.executor.settled();
     assert.deepEqual(bare.game.calls, ['mine oak_log']);
 });
+
+test('dug in by day among more monsters than it takes on, and they never leave: the bot walks away and the task ends, told', async () => {
+    const { game, executor, reports } = setup();
+    game.visible.add('oak_log');
+    game.inv = { iron_sword: 1 };
+    game.monsters = [1, 2, 3, 4, 5, 6].map(id => ({ ...zombie(3 + id), id }));
+    game.monstersLeaveAfter = Infinity;
+    const flee = game.flee.bind(game);
+    game.flee = () => {
+        game.monsters = [];
+        return flee();
+    };
+    await executor.submit('replace', [obtain('oak_log', 1)]);
+    await executor.settled();
+    assert.deepEqual(game.calls.slice(0, 3), ['shelter', 'unshelter', 'flee']);
+    assert.deepEqual(reports().map(report => [report.outcome, report.outcome === 'blocked' ? report.reason : '']), [['blocked', 'outnumbered']]);
+});

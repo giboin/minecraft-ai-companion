@@ -11,7 +11,7 @@ import type { ItemName } from './types.ts';
 export interface QuestStep {
     /** The step, as said to the player. */
     readonly says: string;
-    /** The task that does it, as the model writes it, when the bot can do this step by itself. */
+    /** The task that does it, as the model writes it, when the bot can do this step by itself; `{count}` is the count asked for. */
     readonly task?: string;
     /** A structure the seed tools find, for a "locate" offered when they know it. */
     readonly structure?: string;
@@ -99,7 +99,8 @@ export const QUESTS: readonly Quest[] = [
         from: 'breeze',
         steps: [
             { says: 'find trial chambers, deep underground', structure: 'trial_chambers' },
-            { says: 'wake each trial_spawner that makes a breeze and kill them (each drops one or two breeze_rod)' },
+            // The search heads for the chambers by the seed, digs down to them, and walks up to each ready spawner of breezes.
+            { says: 'wake each trial_spawner that makes a breeze and kill them (each drops one or two breeze_rod)', task: '{"type":"search","item":"breeze_rod","count":{count}}' },
         ],
         long: 'the chambers are deep and hidden, a long dig or a long search',
         danger: "a trial spawner sends wave after wave, and a breeze's wind charges throw whoever they hit about",
