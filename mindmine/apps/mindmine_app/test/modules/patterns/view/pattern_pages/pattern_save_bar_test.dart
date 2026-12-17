@@ -100,7 +100,33 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(tester.l10n.editorProblems(1)), findsOneWidget);
+      expect(find.text('too short'), findsOneWidget);
       expect(find.widgetWithText(TextField, _changedDoc), findsOneWidget);
+    });
+
+    testAdaptiveWidgets('forgets the refusal once the change goes on', (
+      tester,
+      variant,
+    ) async {
+      final server = await tester.pumpChangedPen(variant);
+      server.respond('save-pattern', const {
+        'error': 'The pattern is not valid.',
+        'problems': [
+          {'path': '/doc', 'message': 'too short'},
+        ],
+      });
+      await tester.tap(tester.saveButton);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextField, _changedDoc),
+        'A pen for the sheep.',
+      );
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      expect(find.text('too short'), findsNothing);
+      expect(find.text(tester.l10n.editorUnsavedChecked), findsOneWidget);
     });
   });
 }

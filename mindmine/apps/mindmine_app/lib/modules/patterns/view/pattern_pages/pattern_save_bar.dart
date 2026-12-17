@@ -55,7 +55,11 @@ class _PatternSaveBarState extends ConsumerState<PatternSaveBar> {
     if (draft == null) return;
     final text = documentText(draft.document);
     _checkTimer = Timer(_checkDelay, () {
-      if (mounted) setState(() => _checkedText = text);
+      if (!mounted) return;
+      setState(() {
+        _checkedText = text;
+        _refused = null;
+      });
     });
   }
 
@@ -135,6 +139,11 @@ class _PatternSaveBarState extends ConsumerState<PatternSaveBar> {
               color: problems.isEmpty ? null : theme.colors.destructive,
             ),
           ),
+          if (_refused case final refused? when refused.isNotEmpty)
+            Text(
+              refused.map((problem) => problem.message).join('\n'),
+              style: theme.textStyles.hint(color: theme.colors.destructive),
+            ),
           if (changes.isNotEmpty)
             Text(
               changes.join('\n'),
