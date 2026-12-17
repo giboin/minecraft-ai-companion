@@ -139,6 +139,8 @@ test('flood: water is only kept out when it would pour down from above the feet'
     // Higher than the feet: it comes down on the bot.
     assert.equal(await world({ '3,65,0': 'stone', '4,65,0': 'water' }).dig(3, 65, 0), 'flood: there is water behind that stone, above me');
     assert.equal(await world({ '3,65,0': 'stone', '3,66,0': 'water' }).dig(3, 65, 0), 'flood: there is water behind that stone, above me');
+    // A torch holds no water back (what reaches it washes it away): taken back from a farm's wet room, it lets nothing in.
+    assert.equal(await world({ '3,65,0': 'torch', '4,65,0': 'water' }).dig(3, 65, 0), null);
     // Already swimming: water is not news.
     const wet = world({ '3,65,0': 'stone', '3,66,0': 'water' });
     wet.bot.entity.isInWater = true;

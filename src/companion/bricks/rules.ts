@@ -279,7 +279,9 @@ export function letsLiquidIn(bot: BrickBot, block: { readonly name: string; read
     // quenched, and how the obsidian it leaves is mined.
     if (around.includes('lava') && !quenched) return `there is lava behind that ${block.name}`;
     const swimming = bot.entity.isInWater === true;
-    if (!swimming && around.includes('water') && block.position.y > feetOf(bot).y) return `there is water behind that ${block.name}, above me`;
+    // What water washes away (a torch, a flower) holds none back: water that could reach it would already have.
+    const holds = bot.blockAt(block.position)?.boundingBox === 'block';
+    if (!swimming && holds && around.includes('water') && block.position.y > feetOf(bot).y) return `there is water behind that ${block.name}, above me`;
     return null;
 }
 
