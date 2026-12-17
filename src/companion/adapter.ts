@@ -237,6 +237,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
             return sight ? { ...outcome, sight } : outcome;
         },
         quell: (at, destroy) => act('quell', MINUTES.short, () => gestures.quell(bot, at, destroy)),
+        unlight: at => act('unlight', MINUTES.short, () => gestures.unlight(bot, at)),
         shelter: () => act('shelter', MINUTES.short, () => gestures.shelter(bot)),
         unshelter: () => act('unshelter', MINUTES.short, () => gestures.unshelter(bot)),
         niche: () => act('niche', MINUTES.short, () => gestures.niche(bot)),
@@ -545,7 +546,7 @@ export function createWorldView(agent: AgentHandle): WorldView {
                 const data = bot.blockAt(at)?.blockEntity as { SpawnData?: { entity?: { id?: unknown } } } | undefined;
                 const named = data?.SpawnData?.entity?.id;
                 const position = { x: at.x, y: at.y, z: at.z };
-                return { at: position, mob: typeof named === 'string' ? named.replace(/^minecraft:/, '') : null, dark: gestures.darkCells(bot, position).length };
+                return { at: position, mob: typeof named === 'string' ? named.replace(/^minecraft:/, '') : null, dark: gestures.darkCells(bot, position).length, lit: gestures.ownTorches(bot, position).length };
             });
         },
         creatures(mob, near, within) {

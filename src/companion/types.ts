@@ -634,6 +634,8 @@ export interface Skills {
     sleep?(beside: string | null): Promise<SkillOutcome>;
     /** Deal with a spawner: light the cells it spawns in until it is quiet, or break it (`destroy`). */
     quell(at: Position, destroy: boolean): Promise<SkillOutcome>;
+    /** Take back the torches the bot put round a spawner, once a farm is to make use of it again. */
+    unlight?(at: Position): Promise<SkillOutcome>;
     /**
      * Take cover from what cannot be fought: dig in where the bot stands and close the hole
      * over its head. Fails with `unsafe` when the ground will not do.
@@ -731,9 +733,10 @@ export interface WorldView {
     endFrames(range: number): readonly { readonly at: Position; readonly eye: boolean }[];
     /**
      * The spawners within `range` blocks, nearest first: the creature each makes (null when the game did not say), and
-     * how many of the cells it spawns in are dark enough for it (see compositions/spawner.ts).
+     * how many of the cells it spawns in are dark enough for it (see compositions/spawner.ts), and how many torches the bot
+     * put round it (`lit`).
      */
-    spawners(range: number): readonly { readonly at: Position; readonly mob: MobName | null; readonly dark: number }[];
+    spawners(range: number): readonly { readonly at: Position; readonly mob: MobName | null; readonly dark: number; readonly lit?: number }[];
     /** How many creatures of a kind stand within `within` blocks of a position (of the bot when null), grown and young. */
     creatures(mob: MobName, near: Position | null, within: number): { readonly adults: number; readonly young: number };
     /** The bot's own pets in sight, and whether each sits. */

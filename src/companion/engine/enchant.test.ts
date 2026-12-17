@@ -287,15 +287,21 @@ test('a spot the player calls an xp farm is remembered as one, and the spawner o
     assert.deepEqual(game.calls.filter(call => call.endsWith('spawner')), []);
 });
 
-test('a spawner a build of the queue is laid round is left as it is: the farm round it is still to come', async () => {
+test('a spawner is lit while a farm is built round it, and its torches taken back once the farm is marked', async () => {
     const game = new FakeGame();
     game.groundLevel = 64;
     game.inv = { torch: 10, dirt: 4 };
     game.spawnerList = [{ at: { x: 3, y: 63, z: 3 }, mob: 'zombie', dark: 14 }];
-    const engine = new Engine({ data, world: game, skills: game, places: new Map(), rooms: { last: () => undefined, save: () => {} }, containers: new FakeContainers(), emit: () => {}, persist: () => {}, sleep: () => new Promise(resolve => setImmediate(resolve)) });
+    const farms = new Map<string, Position>();
+    const places = { get: (name: string) => farms.get(name), set: (name: string, at: Position) => void farms.set(name, at), known: (kind: string) => (kind === 'xp_farm' ? [...farms.values()] : []) };
+    const engine = new Engine({ data, world: game, skills: game, places: places as never, rooms: { last: () => undefined, save: () => {} }, containers: new FakeContainers(), emit: () => {}, persist: () => {}, sleep: () => new Promise(resolve => setImmediate(resolve)) });
     await engine.submit('replace', [{ type: 'build', shape: { kind: 'single' }, block: 'dirt', where: { kind: 'spot', at: { x: 3, y: 64, z: 3 }, facing: 'north' }, direction: null, cells: null }]);
     await engine.settled();
-    assert.deepEqual(game.calls.filter(call => call.endsWith('spawner')), []);
+    assert.deepEqual(game.calls.filter(call => call.endsWith('spawner')), ['light spawner']);
+    await engine.submit('replace', [{ type: 'mark', place: 'xp farm', at: { x: 3, y: 57, z: 9 }, kind: 'xp_farm' }, { type: 'obtain', items: ['dirt'], count: 1 }]);
+    await engine.settled();
+    assert.deepEqual(game.calls.filter(call => call.endsWith('spawner')), ['light spawner', 'unlight spawner']);
+    assert.equal(game.spawnerList[0]?.lit, 0);
 });
 
 const combine = (game: FakeGame, request: { item: string; with: string | null; enchantments?: string[] }) =>

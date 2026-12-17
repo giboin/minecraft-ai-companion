@@ -41,9 +41,40 @@ function open(bot: CompanionBot, p: Position): boolean {
     return block !== null && block.boundingBox === 'empty' && !isLiquid(block);
 }
 
-/** The cells round a spawner where it could still make something: open, and darker than `SPAWNER_QUIET` by the light of the sources alone. */
+/**
+ * A cell what a spawner makes can appear in: its feet there and its head over it in the open, on a full block. A zombie or a
+ * skeleton is two blocks tall, and the game puts nothing where it would not stand: counted as dark, every cell of air round
+ * the spawner (under an overhang, over a drop) had a torch put in it.
+ */
+export function spawnsIn(bot: CompanionBot, p: Position): boolean {
+    return open(bot, p) && open(bot, { x: p.x, y: p.y + 1, z: p.z }) && bot.blockAt(new Vec3(p.x, p.y - 1, p.z))?.boundingBox === 'block';
+}
+
+/** The cells round a spawner where it could still make something: one it can appear in, darker than `SPAWNER_QUIET` by the light of the sources alone. */
 export function darkCells(bot: CompanionBot, at: Position): Position[] {
-    return around(at, SPAWN_RANGE, SPAWN_HEIGHT, p => open(bot, p) && (bricks.lightOf(bot, p)?.block ?? 0) < bricks.SPAWNER_QUIET);
+    return around(at, SPAWN_RANGE, SPAWN_HEIGHT, p => spawnsIn(bot, p) && (bricks.lightOf(bot, p)?.block ?? 0) < bricks.SPAWNER_QUIET);
+}
+
+/** The torches the bot itself put round a spawner: only those are its to take back. */
+export function ownTorches(bot: CompanionBot, at: Position): Position[] {
+    const own = bricks.ownBlocksOf(bot);
+    return around(at, TORCH_RANGE, TORCH_HEIGHT, p => own.has(keyOf(p)) && /torch$/.test(bot.blockAt(new Vec3(p.x, p.y, p.z))?.name ?? ''));
+}
+
+/**
+ * Take back the torches put round a spawner, as a player does once the farm built round it is done: lit, it would make
+ * nothing for the farm.
+ */
+export async function unlight(bot: CompanionBot, at: Position): Promise<FailureCode | undefined> {
+    let taken = 0;
+    for (const torch of ownTorches(bot, at)) {
+        if (bot.interrupt_code) return undefined;
+        if (await skills.breakBlockAt(bot, torch.x, torch.y, torch.z)) taken++;
+    }
+    if (bot.interrupt_code) return undefined;
+    const left = ownTorches(bot, at).length;
+    skills.log(bot, `Took back ${taken} torch(es) round the spawner${left > 0 ? `, ${left} out of reach` : ''}.`);
+    return left > 0 ? 'unreachable' : undefined;
 }
 
 /** Where a torch can stand near a spawner: an open cell over a full block (the spawner's top among them). */

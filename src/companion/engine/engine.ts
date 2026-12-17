@@ -141,8 +141,6 @@ const SPAWNER_RANGE = 16;
 const GRIND_OWNS = 6;
 /** A spawner this close to an xp farm is the farm's: neither lit nor broken. */
 const FARM_SPAWNER_RANGE = 24;
-/** A spawner this close to the spot, the frame or a cell of a build to come is what it is built round. */
-const BUILT_ROUND = 8;
 /** How often the spawners around are looked for: a search of the blocks around, between two steps. */
 const SPAWNER_PAUSE_MS = 3000;
 /** Out of bed again (morning, or the others got up): not back to bed at once. */
@@ -1119,26 +1117,36 @@ export class Engine {
     /**
      * With nothing pressing: a spawner near is dealt with, as a player does on coming upon one. Lit until nothing more
      * comes out of it, when torches are carried; broken, for the kinds `BROKEN_SPAWNERS` names. One that could not be
-     * dealt with is left alone from then on.
+     * dealt with is left alone from then on. The spawner of an xp farm is not lit, and the torches the bot put round it while
+     * the farm was being built are taken back: a player lights a spawner to build round it in peace, then makes it work.
      */
     private async quell(run: Run): Promise<'calm' | 'acted' | 'cancelled'> {
         if (Date.now() < this.nextSpawnerLook) return 'calm';
         const { world, skills } = this.deps;
         const torches = (world.inventory().torch ?? 0) > 0;
         const broken = (mob: string | null) => mob !== null && BROKEN_SPAWNERS.has(mob);
-        // The spawner of an xp farm is what the farm is built round: lit, it would make nothing more.
+        // The spawner of an xp farm is what the farm is built round: lit, it would make nothing more. While the farm is being
+        // built it is lit like any other (built round in the dark, its zombies killed the bot), and given back its dark after.
         const farms = this.deps.places.known?.(XP_FARM, world.whereabouts().dimension) ?? [];
-        // And a spawner a build of the queue is laid round (an xp farm still to come): its spot, its frame or its cells are by it.
-        const builds = this.queue.flatMap(task => (task.type === 'build' ? [task] : []));
-        const anchors = builds.flatMap(task => [...(task.where.kind === 'spot' ? [task.where.at] : []), ...(task.site?.frame ? [task.site.frame.origin] : []), ...(task.cells ?? [])]);
-        const farmed = (at: Pos) => farms.some(farm => dist(farm, at) <= FARM_SPAWNER_RANGE) || anchors.some(anchor => dist(anchor, at) <= BUILT_ROUND);
+        const farmed = (at: Pos) => farms.some(farm => dist(farm, at) <= FARM_SPAWNER_RANGE);
         // Nor the spawner of what the task is after: lit, the blaze spawner of a fortress gave no more rods (AltoClef waits by it).
         // The task at the head of the queue tells it before any plan: the reflex runs first thing, before the task is begun.
         const head = this.queue[0];
         const hunted = indexOf(this.know).hunted;
         const asked = head?.type === 'kill' ? [head.mob] : head?.type === 'obtain' ? head.items.flatMap(item => hunted.get(item) ?? []) : [];
         const sought = (mob: string | null) => mob !== null && (this.quarry.includes(mob) || asked.includes(mob));
-        const spawner = world.spawners(SPAWNER_RANGE).find(found => !this.leftAlone.has(key(found.at)) && !farmed(found.at) && !sought(found.mob) && (broken(found.mob) || (found.dark > 0 && torches)));
+        const around = world.spawners(SPAWNER_RANGE);
+        const unlit = skills.unlight ? around.find(found => !this.leftAlone.has(key(found.at)) && farmed(found.at) && (found.lit ?? 0) > 0) : undefined;
+        if (unlit && skills.unlight) {
+            console.log(`[spawner] taking back the ${unlit.lit} torch(es) round the farmed spawner at ${key(unlit.at)}`);
+            const unlight = skills.unlight.bind(skills);
+            const outcome = await this.gesture(run, () => unlight(unlit.at));
+            if (!outcome) return 'cancelled';
+            if (outcome.code) this.leftAlone.add(key(unlit.at));
+            await this.sleep(STEP_PAUSE_MS);
+            return 'acted';
+        }
+        const spawner = around.find(found => !this.leftAlone.has(key(found.at)) && !farmed(found.at) && !sought(found.mob) && (broken(found.mob) || (found.dark > 0 && torches)));
         // Nothing to do: not looked for again for a moment. Once one is dealt with, the next is looked for at once.
         if (!spawner) {
             this.nextSpawnerLook = Date.now() + SPAWNER_PAUSE_MS;
@@ -1449,6 +1457,8 @@ export class Engine {
                 const at = task.of !== undefined ? places.get(task.of) : (task.at ?? world.position());
                 if (!at) return Promise.resolve(blocked('unknown_place', task.of ?? task.place));
                 places.set(task.place, at, world.whereabouts(at), 'player', task.kind);
+                // A farm marked changes what is done with the spawner round it (its torches taken back): looked at again at once.
+                if (task.kind === XP_FARM) this.nextSpawnerLook = 0;
                 return Promise.resolve('done');
             }
             case 'reserve':

@@ -128,6 +128,8 @@ const isLog = (block: string): boolean => /^(?!stripped_).*_(log|stem)$/.test(bl
 function toolKit(s: State, tools: readonly string[], know: Knowledge): Condition[] {
     if (tools.length === 0) return [];
     const kit: Condition[] = held(s, tools) === 0 ? [has(tools, 1)] : [];
+    // One carried that is not remade from rock (iron, diamond) outlasts the work: nobody carries the makings of a stone one beside it.
+    if (tools.some(tool => count(s, tool) > 0 && !remadeFromRock(tool, know))) return kit;
     // Where there is no rock nor wood (the End), there is no remaking one either: nothing to carry for it.
     if (ROCK.some(rock => foundIn(s.dimension, rock)) && tools.some(tool => remadeFromRock(tool, know))) kit.push(has(['stick'], SPARE_STICKS), has(['crafting_table'], 1));
     return kit;

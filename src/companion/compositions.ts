@@ -37,7 +37,7 @@ export { omenOn, trial } from './compositions/trial.ts';
 export { fish } from './compositions/fish.ts';
 export { barter } from './compositions/barter.ts';
 export { sightEye } from './compositions/eye.ts';
-export { darkCells, quell } from './compositions/spawner.ts';
+export { darkCells, ownTorches, quell, unlight } from './compositions/spawner.ts';
 export { bedSpot, goToBed, sleepers } from './compositions/bed.ts';
 export { findCover, mendInCover, takeCover } from './compositions/cover.ts';
 export { watchMissiles } from './compositions/shield.ts';

@@ -280,6 +280,13 @@ test('digging rock asks for a pickaxe that lasts', () => {
     assert.deepEqual(steps({ kind: 'block', at: rock, blocks: [AIR] }, from), ['place crafting_table', 'craft stone_pickaxe x1', 'take back crafting_table', 'dig']);
 });
 
+test('digging rock with a diamond pickaxe asks for nothing more: no sticks nor table to remake one of stone', () => {
+    // Asked to dig a room round a spawner, deep down with a diamond pickaxe, the bot went up for wood to carry a table.
+    const rock = at(1, 0);
+    const from = state({ inventory: { diamond_pickaxe: 1 }, cells: { [cellKey(rock)]: 'stone' } });
+    assert.deepEqual(steps({ kind: 'block', at: rock, blocks: [AIR] }, from), ['dig']);
+});
+
 test('a monster close by is fought, a creeper is fled, and a weak bot gets away', () => {
     const zombie = state({ threats: [{ id: 1, kind: 'zombie', at: at(3, 0) }] });
     // Armed: fight. The makings of a sword at hand: make it, then fight. Bare hands: run.

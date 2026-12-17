@@ -472,6 +472,17 @@ test('torch: digging in the dark underground puts one down at the feet, and give
     assert.equal(dark.map.get('0,64,0'), 'torch');
     assert.equal(dark.bot.heldItem?.name, 'iron_pickaxe');
 
+    // A placement the game does not answer (a zombie in the cell): the dig still went through, and the tool comes back.
+    const crowded = world({ '2,64,0': 'stone' });
+    crowded.light.sky = 0;
+    crowded.items.push({ name: 'torch', count: 5 });
+    crowded.hold('iron_pickaxe');
+    crowded.bot.placeBlock = async () => {
+        throw new Error('Server did not answer the placement');
+    };
+    assert.equal(await crowded.dig(2, 64, 0), null);
+    assert.equal(crowded.bot.heldItem?.name, 'iron_pickaxe');
+
     // In a gallery, on its wall at head height rather than under the feet.
     const gallery = world({ '2,64,0': 'stone', '0,65,1': 'stone', '0,64,1': 'stone' });
     gallery.light.sky = 0;

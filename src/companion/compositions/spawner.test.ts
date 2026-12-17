@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Vec3 } from 'vec3';
 import type { CompanionBot } from './shared.ts';
-import { trialSpawners, wakeTrialSpawner } from './spawner.ts';
+import { spawnsIn, trialSpawners, wakeTrialSpawner } from './spawner.ts';
 
 /** Trial spawners as the game sends them: what each makes in its block entity, its state in its properties. */
 function chambers(spawners: readonly { at: [number, number, number]; mob: string; state: string }[]) {
@@ -40,4 +40,18 @@ test('every trial spawner of the creature beaten: the search says so instead of 
     ]);
     assert.equal(await wakeTrialSpawner(beaten, ['breeze'], () => undefined), 'spent');
     assert.equal(await wakeTrialSpawner(chambers([{ at: [0, -20, 0], mob: 'husk', state: 'cooldown' }]), ['breeze'], () => undefined), null);
+});
+
+test('a spawner makes something only where it stands: two cells of air over a full block', () => {
+    // A room one block high over stone, a cell of air over a drop, and a cell where a zombie fits.
+    const blocks: Record<string, string> = { '0,0,0': 'stone', '0,2,0': 'stone', '1,0,0': 'stone', '2,0,0': 'air', '2,-1,0': 'air' };
+    const bot = {
+        blockAt: (p: Vec3) => {
+            const name = blocks[`${p.x},${p.y},${p.z}`] ?? (p.y <= 0 ? 'stone' : 'air');
+            return { name, boundingBox: name === 'stone' ? 'block' : 'empty' };
+        },
+    } as unknown as CompanionBot;
+    assert.equal(spawnsIn(bot, { x: 0, y: 1, z: 0 }), false);
+    assert.equal(spawnsIn(bot, { x: 2, y: 1, z: 0 }), false);
+    assert.equal(spawnsIn(bot, { x: 1, y: 1, z: 0 }), true);
 });

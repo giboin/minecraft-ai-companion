@@ -845,7 +845,7 @@ export class FakeGame implements Skills, WorldView {
         });
     }
     /** Spawners around: what each makes, and how many of its cells are dark. */
-    spawnerList: { at: Position; mob: string | null; dark: number }[] = [];
+    spawnerList: { at: Position; mob: string | null; dark: number; lit?: number }[] = [];
     spawners(_range: number) {
         return this.spawnerList;
     }
@@ -856,9 +856,19 @@ export class FakeGame implements Skills, WorldView {
             if (!found) return;
             if (destroy) this.spawnerList.splice(index, 1);
             else if (this.inv.torch) {
-                this.add('torch', -Math.min(this.inv.torch, 2));
-                this.spawnerList[index] = { ...found, dark: 0 };
+                const put = Math.min(this.inv.torch, 2);
+                this.add('torch', -put);
+                this.spawnerList[index] = { ...found, dark: 0, lit: (found.lit ?? 0) + put };
             }
+        });
+    }
+    unlight(at: Position) {
+        return this.attempt('unlight spawner', () => {
+            const index = this.spawnerList.findIndex(found => found.at.x === at.x && found.at.y === at.y && found.at.z === at.z);
+            const found = this.spawnerList[index];
+            if (!found?.lit) return;
+            this.add('torch', found.lit);
+            this.spawnerList[index] = { ...found, lit: 0, dark: 14 };
         });
     }
     /** Players in sight lying in a bed; whether a bed is to be had, and the bot lies in one. */

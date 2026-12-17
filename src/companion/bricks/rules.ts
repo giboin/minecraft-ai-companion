@@ -1323,8 +1323,13 @@ export const torch: Rule = {
         const head = feet.offset(0, 1, 0);
         const spot = [head, feet].map(cell => ({ cell, wall: /^(air|cave_air)$/.test(bot.blockAt(cell)?.name ?? '') ? torchWall(bot, cell) : null })).find(at => at.wall);
         const wall = spot?.wall ? bot.blockAt(new Vec3(spot.wall.x, spot.wall.y, spot.wall.z)) : null;
-        if (spot && wall) await bot.placeBlock(wall, spot.cell.minus(wall.position));
-        else await bot.placeBlock(floor, UP);
+        try {
+            if (spot && wall) await bot.placeBlock(wall, spot.cell.minus(wall.position));
+            else await bot.placeBlock(floor, UP);
+        } catch {
+            // The game did not put it down (something stood in the cell, the bot was struck away): the dig itself went
+            // through, and the next one in the dark tries again.
+        }
         // Hand back what was held: whoever was digging goes on digging with it.
         if (before && before.name !== 'torch') await bot.equip(before, 'hand');
     },
