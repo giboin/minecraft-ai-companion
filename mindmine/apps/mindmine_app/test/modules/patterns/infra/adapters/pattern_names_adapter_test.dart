@@ -157,4 +157,42 @@ void main() {
       equals(PatternNames.empty),
     );
   });
+
+  test('reads the states of each block and the enchantments of each item', () {
+    final names = adaptPatternNames(
+      _namesWith({
+        'states': {
+          'oak_slab': {
+            'type': ['top', 'bottom'],
+          },
+          'stone': 'none',
+        },
+        'enchantable': {
+          'bow': ['power', 'flame'],
+          'stick': 3,
+        },
+      }),
+    );
+
+    expect(
+      names.states,
+      equals(
+        IMap({
+          'oak_slab': IMap({
+            'type': ['top', 'bottom'].lock,
+          }),
+          'stone': const IMap<String, IList<String>>.empty(),
+        }),
+      ),
+    );
+    expect(
+      names.enchantments,
+      equals(
+        IMap({
+          'bow': ['power', 'flame'].lock,
+          'stick': const IList<String>.empty(),
+        }),
+      ),
+    );
+  });
 }

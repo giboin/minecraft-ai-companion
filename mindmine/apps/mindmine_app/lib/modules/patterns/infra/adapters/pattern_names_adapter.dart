@@ -19,12 +19,14 @@ const _kindsByKey = IMapConst<String, NameKind>({
 
 PatternNames adaptPatternNames(Object? response) => switch (response) {
   {
-    'names': {
-      _itemsKey: final List<Object?> items,
-      'overlay': final String overlay,
-      'many': final List<Object?> many,
-      'fields': final Map<String, Object?> fields,
-    },
+    'names':
+        {
+          _itemsKey: final List<Object?> items,
+          'overlay': final String overlay,
+          'many': final List<Object?> many,
+          'fields': final Map<String, Object?> fields,
+        } &&
+        final Map<String, Object?> names,
   } =>
     PatternNames(
       items: items.map(_itemName).nonNulls.toIList(),
@@ -52,8 +54,33 @@ PatternNames adaptPatternNames(Object? response) => switch (response) {
         for (final MapEntry(:key, :value) in fields.entries)
           if (value case final String kindKey) key: ?_kindsByKey[kindKey],
       }.lock,
+      states: {
+        for (final MapEntry(:key, :value) in _mapOf(names['states']).entries)
+          key: {
+            for (final MapEntry(key: state, value: values) in _mapOf(
+              value,
+            ).entries)
+              state: _stringsOf(values),
+          }.lock,
+      }.lock,
+      enchantments: {
+        for (final MapEntry(:key, :value) in _mapOf(
+          names['enchantable'],
+        ).entries)
+          key: _stringsOf(value),
+      }.lock,
     ),
   _ => .empty,
+};
+
+Map<String, Object?> _mapOf(Object? json) => switch (json) {
+  final Map<String, Object?> map => map,
+  _ => const {},
+};
+
+IList<String> _stringsOf(Object? json) => switch (json) {
+  final List<Object?> list => list.whereType<String>().toIList(),
+  _ => const IList.empty(),
 };
 
 String? _itemName(Object? json) => switch (json) {

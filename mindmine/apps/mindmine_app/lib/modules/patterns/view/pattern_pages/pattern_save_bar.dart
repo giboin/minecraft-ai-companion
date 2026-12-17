@@ -11,6 +11,7 @@ import 'package:mindmine/modules/patterns/domain/models/pattern_problem.dart';
 import 'package:mindmine/modules/patterns/domain/usecases/entry_of.dart';
 import 'package:mindmine/modules/patterns/domain/usecases/pattern_changes.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_document_edits.dart';
+import 'package:mindmine/modules/patterns/infra/adapters/pattern_draft_names.dart';
 import 'package:mindmine/modules/patterns/infra/mutations/pattern_mutations.dart';
 import 'package:mindmine/modules/patterns/infra/patterns_providers.dart';
 import 'package:mindmine/modules/patterns/view/pattern_change_text.dart';
@@ -60,15 +61,17 @@ class _PatternSaveBarState extends ConsumerState<PatternSaveBar> {
 
   Future<void> _save(PatternDraft draft) async {
     final identity = widget.entry.identity;
+    final name = draftName(draft, widget.entry);
     final change = await runSavePattern(
       ref,
       document: draft.document,
       agentName: draft.agentName,
+      replaces: replacedName(draft, widget.entry),
     );
     if (!mounted) return;
     switch (change) {
       case PatternChangeDone():
-        final saved = savedIdentity(widget.entry.name, draft.agentName);
+        final saved = savedIdentity(name, draft.agentName);
         ref.read(patternDraftsProvider.notifier)
           ..drop(identity)
           ..keep(saved, draft);
@@ -105,9 +108,10 @@ class _PatternSaveBarState extends ConsumerState<PatternSaveBar> {
     final isChecked = _checkedText == text && problems$ is AsyncData;
     final problems = _refused ?? problems$.value ?? const IList.empty();
     final isSaving = ref.watch(savePatternMutation) is MutationPending;
+    final name = draftName(draft, widget.entry);
     final changes = changeTexts(
       changesOfSave(
-        draftPattern(widget.entry.name, draft.agentName),
+        draftPattern(name, draft.agentName),
         entries: widget.entries,
         agentNames: widget.agentNames,
       ),
@@ -161,7 +165,7 @@ class _PatternSaveBarState extends ConsumerState<PatternSaveBar> {
             onPressed: isChecked && problems.isEmpty && !isSaving
                 ? () => unawaited(_save(draft))
                 : null,
-            child: Text(l10n.editorSaveNamed(widget.entry.name)),
+            child: Text(l10n.editorSaveNamed(name)),
           ),
         ],
       ),

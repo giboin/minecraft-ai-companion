@@ -383,6 +383,30 @@ final _screenStates = <String, Future<void> Function(WidgetTester tester)>{
     await tester.tap(find.text(tester.l10n.structureNew));
     await tester.pumpAndSettle();
   },
+  'structure rename dialog': (tester) async {
+    await _openPattern(tester, 'pen');
+    final actions = find.byTooltip(tester.l10n.structureActions('pen'));
+    await tester.ensureVisible(actions);
+    await tester.tap(actions);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(tester.l10n.structureRename));
+    await tester.pumpAndSettle();
+  },
+  'pattern page with a step of choices selected': (tester) async {
+    await _openPattern(tester, 'pen');
+    final herd = find.text('herd').first;
+    await tester.ensureVisible(herd);
+    await tester.tap(herd);
+    await tester.pumpAndSettle();
+  },
+  'pattern page renamed': (tester) async {
+    await _openPattern(tester, 'pen');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'pen').first,
+      'paddock',
+    );
+    await tester.pumpAndSettle();
+  },
   'structure editor from the top': _openPenStructure,
   'structure editor from the front': (tester) =>
       _openPenStructure(tester, view: (l10n) => l10n.structureViewFront),

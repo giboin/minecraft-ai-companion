@@ -9,6 +9,7 @@ class DocumentTextField extends StatefulWidget {
     this.error,
     this.isWrong = false,
     this.maxLines = 1,
+    this.style,
     super.key,
   });
 
@@ -19,6 +20,7 @@ class DocumentTextField extends StatefulWidget {
   final String? error;
   final bool isWrong;
   final int maxLines;
+  final TextStyle? style;
 
   @override
   State<DocumentTextField> createState() => _DocumentTextFieldState();
@@ -46,6 +48,7 @@ class _DocumentTextFieldState extends State<DocumentTextField> {
       onChanged: widget.onChanged,
       minLines: 1,
       maxLines: widget.maxLines,
+      style: widget.style,
       decoration: InputDecoration(
         labelText: widget.label,
         helperText: widget.helper,

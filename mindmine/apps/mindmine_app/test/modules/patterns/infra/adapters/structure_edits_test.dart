@@ -233,4 +233,24 @@ void main() {
       );
     },
   );
+
+  test('renames a structure and the steps that build it', () {
+    final document = withStructureRenamed(_document, 'pen', 'paddock');
+
+    expect(structureNames(document), equals(['paddock', 'barn', 'well']));
+    expect(structureOf(document, 'paddock'), equals(_pen));
+    expect(
+      stepsOf(document),
+      equals([
+        IMap<String, Object?>(const {'type': 'structure', 'name': 'paddock'}),
+      ]),
+    );
+  });
+
+  test('removes a structure and the steps that build it', () {
+    final document = withoutStructure(_document, 'pen');
+
+    expect(structureNames(document), equals(['barn', 'well']));
+    expect(stepsOf(document), isEmpty);
+  });
 }

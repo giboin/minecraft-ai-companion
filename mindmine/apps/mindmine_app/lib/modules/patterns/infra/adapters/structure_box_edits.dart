@@ -116,3 +116,6 @@ String writtenBlock(StructureDocument structure, StructureCell cell) =>
       },
       null => cell.block,
     };
+
+BoxDocument withStateValue(BoxDocument box, String key, String value) =>
+    box.add(_stateKey, boxState(box).add(key, value).unlock);

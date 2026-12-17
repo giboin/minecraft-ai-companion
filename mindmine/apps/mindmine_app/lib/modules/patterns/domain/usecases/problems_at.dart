@@ -27,6 +27,9 @@ const _structures = 'structures';
 const _boxes = 'boxes';
 const _base = 'base';
 const _args = 'args';
+const _steps = 'steps';
+const _scriptLines = 'do';
+const _exampleArgs = 'exampleArgs';
 
 String _pathOf(Iterable<Object> parts) =>
     '$_separator${parts.join(_separator)}';
@@ -43,6 +46,13 @@ String basePath(String structure) => _pathOf([_structures, structure, _base]);
 String argPath(String name) => _pathOf([_args, name]);
 
 final argsPath = _pathOf([_args]);
+
+final exampleArgsPath = _pathOf([_exampleArgs]);
+
+String stepPath(int index) => _pathOf([_steps, index]);
+
+String scriptLinePath(int step, int line) =>
+    _pathOf([_steps, step, _scriptLines, line]);
 
 String below(String path, Object part) => '$path$_separator$part';
 

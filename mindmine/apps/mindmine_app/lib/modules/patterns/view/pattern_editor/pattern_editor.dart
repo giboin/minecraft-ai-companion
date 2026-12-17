@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_entry.dart';
 import 'package:mindmine/modules/patterns/infra/patterns_providers.dart';
+import 'package:mindmine/modules/patterns/infra/schema_providers.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/pattern_editor_body.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 

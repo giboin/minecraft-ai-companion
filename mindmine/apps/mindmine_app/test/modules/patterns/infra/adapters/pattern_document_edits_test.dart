@@ -249,20 +249,6 @@ void main() {
       );
     });
 
-    test('parameterKeys gives the keys of each kind of parameter', () {
-      final parameters = parametersOf(_pen);
-
-      expect(
-        parameterKeys(parameters.get('width') ?? const IMap.empty()),
-        equals([defaultKey, minimumKey, maximumKey]),
-      );
-      expect(
-        parameterKeys(parameters.get('wood') ?? const IMap.empty()),
-        equals([defaultKey, choicesKey]),
-      );
-      expect(parameterKeys(const IMap.empty()), equals([defaultKey]));
-    });
-
     test('parameterText writes a value, and the choices with commas', () {
       final wood = parametersOf(_pen).get('wood') ?? const IMap.empty();
 

@@ -1919,5 +1919,296 @@
                 "type": "int"
             }
         }
+    },
+    "parameterKindLabel": "Type",
+    "@parameterKindLabel": {
+        "description": "Label of the type of a parameter"
+    },
+    "parameterKindNumber": "Nombre",
+    "@parameterKindNumber": {
+        "description": "Type of a parameter: a number"
+    },
+    "parameterKindChoice": "Choix",
+    "@parameterKindChoice": {
+        "description": "Type of a parameter: a name from a list"
+    },
+    "parameterKindFlag": "Oui / non",
+    "@parameterKindFlag": {
+        "description": "Type of a parameter: yes or no"
+    },
+    "parameterDefault": "Par défaut",
+    "@parameterDefault": {
+        "description": "Label of the default value of a parameter"
+    },
+    "parameterMinimum": "Minimum",
+    "@parameterMinimum": {
+        "description": "Label of the minimum of a number parameter"
+    },
+    "parameterMaximum": "Maximum",
+    "@parameterMaximum": {
+        "description": "Label of the maximum of a number parameter"
+    },
+    "parameterAddChoice": "Ajouter un choix",
+    "@parameterAddChoice": {
+        "description": "Field that adds a choice to a parameter"
+    },
+    "parameterChoiceDefault": "Mettre {choice} par défaut",
+    "@parameterChoiceDefault": {
+        "description": "Label of a choice chip: a tap makes it the default",
+        "placeholders": {
+            "choice": {
+                "type": "String"
+            }
+        }
+    },
+    "parameterDescription": "Description de {name}",
+    "@parameterDescription": {
+        "description": "Button that shows the description of a parameter",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "flagYes": "Oui",
+    "@flagYes": {
+        "description": "Value yes of a parameter"
+    },
+    "flagNo": "Non",
+    "@flagNo": {
+        "description": "Value no of a parameter"
+    },
+    "flagAsk": "Demander",
+    "@flagAsk": {
+        "description": "No default: the bot asks the player"
+    },
+    "editorExampleValues": "Valeurs dans l'exemple",
+    "@editorExampleValues": {
+        "description": "Title of the values that the example request gives"
+    },
+    "editorAddExampleValue": "Ajouter une valeur à l'exemple",
+    "@editorAddExampleValue": {
+        "description": "Button that adds a parameter to the example"
+    },
+    "editorRemove": "Retirer {name}",
+    "@editorRemove": {
+        "description": "Button that removes a named element",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "patternNameLabel": "Nom du pattern",
+    "@patternNameLabel": {
+        "description": "Field of the name of a pattern"
+    },
+    "patternRenameCallers": "{names} suivront le nouveau nom.",
+    "@patternRenameCallers": {
+        "description": "Patterns that call this one and will call the new name",
+        "placeholders": {
+            "names": {
+                "type": "String"
+            }
+        }
+    },
+    "patternRenameCopy": "Copie sous un nouveau nom : {name} ne change pas.",
+    "@patternRenameCopy": {
+        "description": "Saving under a new name keeps the old pattern",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "stepFieldsTitle": "Champs",
+    "@stepFieldsTitle": {
+        "description": "Title of the fields of a step"
+    },
+    "stepArgumentsTitle": "Arguments de {name}",
+    "@stepArgumentsTitle": {
+        "description": "Title of the values given to a called pattern",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "stepConditionsTitle": "Conditions",
+    "@stepConditionsTitle": {
+        "description": "Title of the conditions of a step"
+    },
+    "stepIfCarried": "Seulement si le bot porte",
+    "@stepIfCarried": {
+        "description": "Switch: the step runs only when the bot carries an item"
+    },
+    "stepCarriedItem": "Item porté",
+    "@stepCarriedItem": {
+        "description": "Field of the item the bot must carry"
+    },
+    "stepLink": "Lier {field} à un paramètre",
+    "@stepLink": {
+        "description": "Button that links a field to a parameter",
+        "placeholders": {
+            "field": {
+                "type": "String"
+            }
+        }
+    },
+    "stepUnlink": "Donner une valeur fixe à {field}",
+    "@stepUnlink": {
+        "description": "Button that unlinks a field from its parameter",
+        "placeholders": {
+            "field": {
+                "type": "String"
+            }
+        }
+    },
+    "stepDefaultValue": "Par défaut ({value})",
+    "@stepDefaultValue": {
+        "description": "Value left empty: the default of the called pattern",
+        "placeholders": {
+            "value": {
+                "type": "String"
+            }
+        }
+    },
+    "stepValueToGive": "À donner",
+    "@stepValueToGive": {
+        "description": "Value with no default that the call must give"
+    },
+    "stepPickPattern": "Pattern",
+    "@stepPickPattern": {
+        "description": "Field of the pattern a step calls"
+    },
+    "stepAddEnchantment": "Enchantement",
+    "@stepAddEnchantment": {
+        "description": "Button that adds an enchantment"
+    },
+    "stepBuildZones": "{count, plural, =1{1 zone} other{{count} zones}}",
+    "@stepBuildZones": {
+        "description": "Number of zones of a build step",
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "scriptGoalTitle": "But",
+    "@scriptGoalTitle": {
+        "description": "Title of what a script must make true"
+    },
+    "scriptGoalItem": "Avoir un item",
+    "@scriptGoalItem": {
+        "description": "Kind of goal of a script"
+    },
+    "scriptGoalBlock": "Un bloc",
+    "@scriptGoalBlock": {
+        "description": "Kind of goal of a script"
+    },
+    "scriptGoalCreatures": "Des créatures",
+    "@scriptGoalCreatures": {
+        "description": "Kind of goal of a script"
+    },
+    "scriptCount": "Au moins",
+    "@scriptCount": {
+        "description": "Field of a count of a script goal"
+    },
+    "scriptItem": "Item",
+    "@scriptItem": {
+        "description": "Field of the item of a script goal"
+    },
+    "scriptCreature": "Créature",
+    "@scriptCreature": {
+        "description": "Field of the creature of a script goal"
+    },
+    "scriptWithin": "À moins de (blocs)",
+    "@scriptWithin": {
+        "description": "Field of the distance of a script goal"
+    },
+    "scriptMark": "Repère",
+    "@scriptMark": {
+        "description": "Field of the mark of a script goal"
+    },
+    "scriptBlocks": "Blocs attendus",
+    "@scriptBlocks": {
+        "description": "Blocks that the mark must hold"
+    },
+    "scriptLinesTitle": "Gestes",
+    "@scriptLinesTitle": {
+        "description": "Title of the lines of a script"
+    },
+    "scriptLinesText": "Texte",
+    "@scriptLinesText": {
+        "description": "Tab that shows the lines as text"
+    },
+    "scriptAddLine": "Geste",
+    "@scriptAddLine": {
+        "description": "Button that adds a line to a script"
+    },
+    "scriptRemoveLine": "Retirer le geste {number}",
+    "@scriptRemoveLine": {
+        "description": "Button that removes a line of a script",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "scriptBrick": "Geste {number}",
+    "@scriptBrick": {
+        "description": "Field of the brick of a line",
+        "placeholders": {
+            "number": {
+                "type": "int"
+            }
+        }
+    },
+    "structureActions": "Actions de la structure {name}",
+    "@structureActions": {
+        "description": "Menu of a structure",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "structureRename": "Renommer",
+    "@structureRename": {
+        "description": "Menu entry that renames a structure"
+    },
+    "structureRenameTitle": "Renommer {name}",
+    "@structureRenameTitle": {
+        "description": "Title of the dialog that renames a structure",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "structureDelete": "Supprimer",
+    "@structureDelete": {
+        "description": "Menu entry that deletes a structure and its steps"
+    },
+    "structureAddState": "État",
+    "@structureAddState": {
+        "description": "Button that adds a state to a block"
+    },
+    "stepHasProblems": "Cette étape a des problèmes",
+    "@stepHasProblems": {
+        "description": "Label of the problem icon of a step"
+    },
+    "stepIfCarriedValue": "Si le bot porte {item}",
+    "@stepIfCarriedValue": {
+        "description": "Label of the item that a step needs",
+        "placeholders": {
+            "item": {
+                "type": "String"
+            }
+        }
+    },
+    "scriptShowAs": "Afficher les gestes en",
+    "@scriptShowAs": {
+        "description": "Label of the switch between fields and text of the gestures"
     }
 }

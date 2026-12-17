@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_entry.dart';
+import 'package:mindmine/modules/patterns/infra/adapters/pattern_change_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_document_edits.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_entry_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/step_shape_adapter.dart';
+import 'package:mindmine/modules/patterns/infra/adapters/structure_edits.dart';
 import 'package:mindmine/modules/patterns/infra/patterns_providers.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/pattern_editor_body.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
@@ -44,6 +46,21 @@ extension on WidgetTester {
     await pumpAndSettle();
 
     return entry;
+  }
+
+  PatternDocument? draftOf(PatternEntry entry) =>
+      container().read(patternDraftsProvider)[entry.identity]?.document;
+
+  Future<void> tapAndSettle(Finder finder) async {
+    await ensureVisible(finder);
+    await pumpAndSettle();
+    await tap(finder);
+    await pumpAndSettle();
+  }
+
+  Future<void> tapMenuItem(String label) async {
+    await tap(find.widgetWithText(MenuItemButton, label));
+    await pumpAndSettle();
   }
 
   Future<void> showJson() async {
@@ -121,6 +138,73 @@ void main() {
         find.textContaining('"doc": "A pen for the cows."'),
         findsOneWidget,
       );
+    });
+
+    testAdaptiveWidgets('adds a parameter of the kind picked in the menu', (
+      tester,
+      variant,
+    ) async {
+      final entry = await tester.pumpBody(variant);
+
+      await tester.tapAndSettle(find.text(tester.l10n.editorAddParameter));
+      await tester.tapMenuItem(tester.l10n.parameterKindChoice);
+
+      expect(
+        parametersOf(tester.draftOf(entry) ?? _penDocument).values.lastOrNull,
+        equals(IMap<String, Object?>(const {'choices': <Object?>[]})),
+      );
+    });
+
+    testAdaptiveWidgets('adds a value of a parameter to the example', (
+      tester,
+      variant,
+    ) async {
+      final entry = await tester.pumpBody(variant);
+
+      await tester.tapAndSettle(
+        find.byTooltip(tester.l10n.editorAddExampleValue),
+      );
+      await tester.tapMenuItem('width');
+
+      expect(
+        (tester.draftOf(entry) ?? _penDocument)['exampleArgs'],
+        equals({'width': 5}),
+      );
+    });
+
+    testAdaptiveWidgets('renames a structure and the step that builds it', (
+      tester,
+      variant,
+    ) async {
+      final entry = await tester.pumpBody(variant);
+
+      await tester.tapAndSettle(
+        find.byTooltip(tester.l10n.structureActions('pen')),
+      );
+      await tester.tapMenuItem(tester.l10n.structureRename);
+      await tester.enterText(find.byType(TextField).last, 'paddock');
+      await tester.pumpAndSettle();
+      await tester.tapAndSettle(find.text(tester.l10n.structureRename).last);
+
+      final draft = tester.draftOf(entry) ?? _penDocument;
+      expect(structureNames(draft), equals(['paddock']));
+      expect(stepsOf(draft).getOrNull(1)?['name'], equals('paddock'));
+    });
+
+    testAdaptiveWidgets('deletes a structure and the step that builds it', (
+      tester,
+      variant,
+    ) async {
+      final entry = await tester.pumpBody(variant);
+
+      await tester.tapAndSettle(
+        find.byTooltip(tester.l10n.structureActions('pen')),
+      );
+      await tester.tapMenuItem(tester.l10n.structureDelete);
+
+      final draft = tester.draftOf(entry) ?? _penDocument;
+      expect(structureNames(draft), isEmpty);
+      expect(stepsOf(draft).length, equals(2));
     });
   });
 }

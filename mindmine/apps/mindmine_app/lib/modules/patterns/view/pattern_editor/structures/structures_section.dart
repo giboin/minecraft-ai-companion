@@ -5,7 +5,8 @@ import 'package:mindmine/modules/patterns/domain/models/pattern_problem.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_change_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_document_edits.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/structure_edits.dart';
-import 'package:mindmine/modules/patterns/view/pattern_editor/structures/new_structure_dialog.dart';
+import 'package:mindmine/modules/patterns/view/pattern_editor/structures/structure_actions_button.dart';
+import 'package:mindmine/modules/patterns/view/pattern_editor/structures/structure_name_dialog.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/structures/structure_preview.dart';
 import 'package:mindmine/modules/patterns/view/pattern_pages/structure_heroes.dart';
 import 'package:mindmine/shared/view/route_opener.dart';
@@ -19,6 +20,7 @@ class StructuresSection extends StatelessWidget {
     required this.isFree,
     required this.onOpened,
     required this.onCreated,
+    required this.onChanged,
     super.key,
   });
 
@@ -28,6 +30,7 @@ class StructuresSection extends StatelessWidget {
   final bool Function(String name) isFree;
   final ValueChanged<String> onOpened;
   final ValueChanged<String> onCreated;
+  final ValueChanged<PatternDocument> onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -46,7 +49,9 @@ class StructuresSection extends StatelessWidget {
             children: [
               Positioned.fill(child: StructureBackground(name: name)),
               Padding(
-                padding: theme.edgeInsets.p3,
+                padding: theme.edgeInsets.p3.copyWith(
+                  right: kMinInteractiveDimension + theme.spacing.s2,
+                ),
                 child: StructurePreview(
                   name: name,
                   documentText: documentText(document),
@@ -54,6 +59,17 @@ class StructuresSection extends StatelessWidget {
                   agentName: agentName,
                   problems: problems,
                   onOpened: () => onOpened(name),
+                ),
+              ),
+              Positioned(
+                top: theme.spacing.s2,
+                right: theme.spacing.s2,
+                child: StructureActionsButton(
+                  name: name,
+                  isFree: isFree,
+                  onRenamed: (renamed) =>
+                      onChanged(withStructureRenamed(document, name, renamed)),
+                  onDeleted: () => onChanged(withoutStructure(document, name)),
                 ),
               ),
             ],
@@ -64,7 +80,7 @@ class StructuresSection extends StatelessWidget {
             openRoute: (context) async {
               final name = await showDialog<String>(
                 context: context,
-                builder: (_) => NewStructureDialog(isFree: isFree),
+                builder: (_) => StructureNameDialog(isFree: isFree),
               );
               if (name != null) onCreated(name);
             },

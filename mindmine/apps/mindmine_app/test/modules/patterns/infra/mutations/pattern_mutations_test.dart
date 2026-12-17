@@ -42,32 +42,36 @@ Future<ProviderContainer> _listedContainerOf(
 
 void main() {
   group('runSavePattern', () {
-    test('sends the document and the agent, then lists the patterns', () async {
-      final server = _serverAnswering('save-pattern', const {
-        'success': true,
-        'restarted': ['andy'],
-      });
-      final container = await _listedContainerOf(server);
+    test(
+      'sends the document, the agent and the old name, then lists the patterns',
+      () async {
+        final server = _serverAnswering('save-pattern', const {
+          'success': true,
+          'restarted': ['andy'],
+        });
+        final container = await _listedContainerOf(server);
 
-      final change = await runSavePattern(
-        container,
-        document: IMap(_house),
-        agentName: 'andy',
-      );
-      await container.read(patternsProvider.future);
+        final change = await runSavePattern(
+          container,
+          document: IMap(_house),
+          agentName: 'andy',
+          replaces: 'hut',
+        );
+        await container.read(patternsProvider.future);
 
-      expect(
-        change,
-        equals(PatternChangeDone(restartedAgentNames: ['andy'].lock)),
-      );
-      expect(
-        server.emittedEvents,
-        equals([
-          ['save-pattern', _house, 'andy'],
-          _listEvent,
-        ]),
-      );
-    });
+        expect(
+          change,
+          equals(PatternChangeDone(restartedAgentNames: ['andy'].lock)),
+        );
+        expect(
+          server.emittedEvents,
+          equals([
+            ['save-pattern', _house, 'andy', 'hut'],
+            _listEvent,
+          ]),
+        );
+      },
+    );
 
     test('does not list the patterns again after a refusal', () async {
       final server = _serverAnswering('save-pattern', _refusal);
@@ -77,6 +81,7 @@ void main() {
         container,
         document: IMap(_house),
         agentName: null,
+        replaces: null,
       );
       await container.read(patternsProvider.future);
 
@@ -92,7 +97,7 @@ void main() {
       expect(
         server.emittedEvents,
         equals([
-          ['save-pattern', _house, null],
+          ['save-pattern', _house, null, null],
         ]),
       );
     });
@@ -106,6 +111,7 @@ void main() {
           buildContainerOf(server),
           document: IMap(_house),
           agentName: 'andy',
+          replaces: null,
         );
 
         expect(change, equals(_noRefusal));

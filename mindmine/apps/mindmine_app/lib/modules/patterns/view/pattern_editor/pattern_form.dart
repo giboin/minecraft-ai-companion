@@ -4,14 +4,19 @@ import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_problem.dart';
 import 'package:mindmine/modules/patterns/domain/models/step_shape.dart';
 import 'package:mindmine/modules/patterns/domain/usecases/problems_at.dart';
+import 'package:mindmine/modules/patterns/infra/adapters/parameter_edits.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_change_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_document_edits.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/structure_edits.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/document_text_field.dart';
-import 'package:mindmine/modules/patterns/view/pattern_editor/parameter_editor.dart';
+import 'package:mindmine/modules/patterns/view/pattern_editor/example_values_field.dart';
+import 'package:mindmine/modules/patterns/view/pattern_editor/parameters/parameter_editor.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/steps/step_editor.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/structures/structures_section.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
+
+const _generalFlex = 5;
+const _parametersFlex = 7;
 
 class PatternForm extends StatelessWidget {
   const PatternForm({
@@ -38,29 +43,59 @@ class PatternForm extends StatelessWidget {
 
     return Column(
       crossAxisAlignment: .stretch,
-      spacing: theme.spacing.s5,
+      spacing: theme.spacing.s6,
       children: [
-        Text(l10n.editorGeneral, style: theme.textStyles.subtitle()),
-        DocumentTextField(
-          value: textOf(document, docKey),
-          label: l10n.patternDocLabel,
-          helper: l10n.patternDocHint,
-          error: problemText(problems, '/$docKey'),
-          maxLines: 4,
-          onChanged: (text) => onChanged(withText(document, docKey, text)),
-        ),
-        DocumentTextField(
-          value: textOf(document, exampleKey),
-          label: l10n.editorExample,
-          helper: l10n.editorExampleHint,
-          error: problemText(problems, '/$exampleKey'),
-          onChanged: (text) => onChanged(withText(document, exampleKey, text)),
-        ),
-        ParameterEditor(
-          parameters: parametersOf(document),
-          problems: problems,
-          onChanged: (parameters) =>
-              onChanged(withParameters(document, parameters)),
+        Row(
+          crossAxisAlignment: .start,
+          spacing: theme.spacing.s6,
+          children: [
+            Expanded(
+              flex: _generalFlex,
+              child: GlassPanel(
+                padding: theme.edgeInsets.p4,
+                child: Column(
+                  crossAxisAlignment: .stretch,
+                  spacing: theme.spacing.s4,
+                  children: [
+                    Text(
+                      l10n.editorGeneral,
+                      style: theme.textStyles.subtitle(),
+                    ),
+                    DocumentTextField(
+                      value: textOf(document, docKey),
+                      label: l10n.patternDocLabel,
+                      error: problemText(problems, '/$docKey'),
+                      maxLines: 4,
+                      onChanged: (text) =>
+                          onChanged(withText(document, docKey, text)),
+                    ),
+                    DocumentTextField(
+                      value: textOf(document, exampleKey),
+                      label: l10n.editorExample,
+                      helper: l10n.editorExampleHint,
+                      error: problemText(problems, '/$exampleKey'),
+                      onChanged: (text) =>
+                          onChanged(withText(document, exampleKey, text)),
+                    ),
+                    ExampleValuesField(
+                      document: document,
+                      error: problemText(problems, exampleArgsPath),
+                      onChanged: onChanged,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              flex: _parametersFlex,
+              child: ParameterEditor(
+                parameters: parametersOf(document),
+                problems: problems,
+                onChanged: (parameters) =>
+                    onChanged(withParametersAndExamples(document, parameters)),
+              ),
+            ),
+          ],
         ),
         StructuresSection(
           document: document,
@@ -72,12 +107,12 @@ class PatternForm extends StatelessWidget {
             onChanged(withNewStructure(document, name));
             onStructureOpened(name);
           },
+          onChanged: onChanged,
         ),
         StepEditor(
-          steps: stepsOf(document),
+          document: document,
           shapes: shapes,
           problems: problems,
-          parameters: choiceParameters(document),
           agentName: agentName,
           onChanged: (steps) => onChanged(withSteps(document, steps)),
         ),

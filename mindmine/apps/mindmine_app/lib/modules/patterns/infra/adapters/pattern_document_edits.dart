@@ -8,6 +8,7 @@ import 'package:mindmine/modules/patterns/infra/adapters/pattern_change_adapter.
 typedef StepDocument = IMap<String, Object?>;
 typedef ParameterDocument = IMap<String, Object?>;
 
+const _patternNameKey = 'name';
 const docKey = 'doc';
 const choicesKey = 'choices';
 const minimumKey = 'min';
@@ -45,6 +46,12 @@ String textOf(PatternDocument document, String key) => switch (document[key]) {
   final String text => text,
   _ => _noText,
 };
+
+String patternNameOf(PatternDocument document) =>
+    textOf(document, _patternNameKey);
+
+PatternDocument withPatternName(PatternDocument document, String name) =>
+    document.add(_patternNameKey, name);
 
 PatternDocument withText(PatternDocument document, String key, String text) =>
     text.isEmpty && key == exampleKey
@@ -157,15 +164,6 @@ const newParameter = IMapConst<String, Object?>({
   'min': 1,
   'max': 64,
 });
-
-IList<String> parameterKeys(ParameterDocument parameter) => switch ((
-  parameter.containsKey(choicesKey),
-  parameter.containsKey(minimumKey),
-)) {
-  (true, _) => const IListConst([defaultKey, choicesKey]),
-  (false, true) => const IListConst([defaultKey, minimumKey, maximumKey]),
-  (false, false) => const IListConst([defaultKey]),
-};
 
 String parameterText(ParameterDocument parameter, String key) =>
     switch (parameter[key]) {

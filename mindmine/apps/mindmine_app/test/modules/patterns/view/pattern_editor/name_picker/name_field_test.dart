@@ -20,6 +20,8 @@ const _names = PatternNames(
     ),
   ]),
   fields: IMapConst({'item': NameKind.item}),
+  states: IMapConst({}),
+  enchantments: IMapConst({}),
 );
 
 extension on WidgetTester {

@@ -1,5 +1,6 @@
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:mindmine/modules/patterns/domain/models/structure_layout.dart';
+import 'package:mindmine/modules/patterns/infra/adapters/pattern_change_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/structure_edits.dart';
 
 const _marksKey = 'marks';
@@ -87,3 +88,8 @@ StructureDocument withMarkAxis(
 
   return _withMarks(structure, marksOf(structure).add(name, corner));
 }
+
+IList<String> markNamesOf(PatternDocument document) =>
+    structureNames(document)
+        .expand((name) => marksOf(structureOf(document, name)).keys)
+        .toIList();

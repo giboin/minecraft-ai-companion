@@ -85,13 +85,13 @@ IList<PatternProblem> adaptProblems(Object? json) => switch (json) {
 IList<PatternParameter> _adaptParameters(Object? json) => switch (json) {
   final Map<String, Object?> parameters =>
     parameters.entries
-        .map((parameter) => _adaptParameter(parameter.key, parameter.value))
+        .map((parameter) => adaptParameter(parameter.key, parameter.value))
         .nonNulls
         .toIList(),
   _ => const IList.empty(),
 };
 
-PatternParameter? _adaptParameter(String name, Object? json) {
+PatternParameter? adaptParameter(String name, Object? json) {
   final doc = switch (json) {
     {_docKey: final String parameterDoc} => parameterDoc,
     _ => _noDoc,

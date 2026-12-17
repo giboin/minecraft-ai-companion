@@ -2,6 +2,7 @@ import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/material.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/patterns/domain/models/structure_layout.dart';
+import 'package:mindmine/modules/patterns/domain/usecases/block_states.dart';
 import 'package:mindmine/modules/patterns/domain/usecases/problems_at.dart';
 import 'package:mindmine/modules/patterns/domain/usecases/structure_grid.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/parameter_preview.dart';
@@ -11,6 +12,7 @@ import 'package:mindmine/modules/patterns/view/pattern_editor/name_picker/name_f
 import 'package:mindmine/modules/patterns/view/structure_editor/inspector/box_problems.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/inspector/facing_compass.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/inspector/zone_corners.dart';
+import 'package:mindmine/modules/patterns/view/structure_editor/states/box_state_editor.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/structure_editor_controller.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/structure_scene.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
@@ -53,7 +55,7 @@ class ZoneInspector extends StatelessWidget {
     final boxes = boxesOf(scene.structure);
     final path = below(boxesPath(scene.name), index);
     final problems = problemsUnder(scene.problems, path);
-    final state = boxState(box);
+    final states = blockStates(scene.names, boxText(box, blockKey), scene.args);
 
     return Column(
       crossAxisAlignment: .stretch,
@@ -90,19 +92,8 @@ class ZoneInspector extends StatelessWidget {
           onChanged: (facing) =>
               _edit(withBoxText(box, facingKey, facing ?? _noFacing)),
         ),
-        if (state.isNotEmpty)
-          Wrap(
-            spacing: theme.spacing.s1,
-            runSpacing: theme.spacing.s1,
-            children: [
-              for (final MapEntry(:key, :value) in state.entries)
-                InputChip(
-                  label: Text('$key: $value'),
-                  deleteButtonTooltipMessage: l10n.structureRemoveState(key),
-                  onDeleted: () => _edit(withoutStateKey(box, key)),
-                ),
-            ],
-          ),
+        if (boxState(box).isNotEmpty || states.isNotEmpty)
+          BoxStateEditor(box: box, states: states, onChanged: _edit),
         BoxProblems(path: path, problems: problems),
         Wrap(
           spacing: theme.spacing.s2,

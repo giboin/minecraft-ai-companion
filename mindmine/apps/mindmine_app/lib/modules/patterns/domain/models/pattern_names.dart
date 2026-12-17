@@ -9,6 +9,8 @@ class PatternNames with EquatableMixin {
     required this.looks,
     required this.many,
     required this.fields,
+    required this.states,
+    required this.enchantments,
   });
 
   static const empty = PatternNames(
@@ -17,6 +19,8 @@ class PatternNames with EquatableMixin {
     looks: IMapConst({}),
     many: IListConst([]),
     fields: IMapConst({}),
+    states: IMapConst({}),
+    enchantments: IMapConst({}),
   );
 
   final IList<String> items;
@@ -24,7 +28,17 @@ class PatternNames with EquatableMixin {
   final IMap<String, ItemLook> looks;
   final IList<ManyNameOption> many;
   final IMap<String, NameKind> fields;
+  final IMap<String, IMap<String, IList<String>>> states;
+  final IMap<String, IList<String>> enchantments;
 
   @override
-  List<Object?> get props => [items, blocks, looks, many, fields];
+  List<Object?> get props => [
+    items,
+    blocks,
+    looks,
+    many,
+    fields,
+    states,
+    enchantments,
+  ];
 }

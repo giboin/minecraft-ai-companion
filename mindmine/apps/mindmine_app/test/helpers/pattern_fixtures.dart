@@ -190,6 +190,37 @@ const stepSchemaJson = {
         },
         'required': ['type', 'animal'],
       },
+      {
+        'properties': {
+          'type': {'const': 'do'},
+          'pattern': {'type': 'string'},
+          'args': {'type': 'object'},
+        },
+        'required': ['type', 'pattern'],
+      },
+      {
+        'properties': {
+          'type': {'const': 'script'},
+          'ensures': {'type': 'object'},
+          'do': {'type': 'array'},
+        },
+        'required': ['type', 'ensures', 'do'],
+      },
+    ],
+    'bricks': [
+      {
+        'name': 'place',
+        'args': [
+          {'name': 'block', 'kind': 'name', 'optional': false},
+          {'name': 'at', 'kind': 'place', 'optional': false},
+        ],
+      },
+      {
+        'name': 'say',
+        'args': [
+          {'name': 'text', 'kind': 'text', 'optional': false},
+        ],
+      },
     ],
   },
 };

@@ -32,6 +32,8 @@ const _names = PatternNames(
   looks: IMapConst({'potion_of_healing': _potionLook}),
   many: IListConst([_planks, _stones]),
   fields: IMapConst({}),
+  states: IMapConst({}),
+  enchantments: IMapConst({}),
 );
 const _wood = ParameterNameOption(name: '=wood', choices: 'oak, birch');
 

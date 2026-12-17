@@ -50,12 +50,13 @@ Future<PatternChange> runSavePattern(
   MutationTarget target, {
   required PatternDocument document,
   required String? agentName,
+  required String? replaces,
 }) => savePatternMutation.run(target, (tsx) async {
   final change = adaptPatternChange(
     await requestMindServerAnswer(
       tsx,
       'save-pattern',
-      [document.unlockView, agentName].lock,
+      [document.unlockView, agentName, replaces].lock,
     ),
   );
   if (change is PatternChangeDone) tsx.get(patternsProvider.notifier).refresh();

@@ -1,10 +1,12 @@
+import 'package:adaptive_test/adaptive_test.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mindmine/modules/patterns/infra/adapters/pattern_change_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_document_edits.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/step_shape_adapter.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/steps/step_editor.dart';
-import 'package:mindmine/modules/patterns/view/pattern_editor/steps/step_row.dart';
+import 'package:mindmine/modules/patterns/view/pattern_editor/steps/step_list.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
@@ -22,28 +24,28 @@ final _structure = IMap<String, Object?>(const {
   'name': 'pen',
 });
 
-class _StepsHost extends StatefulWidget {
-  const _StepsHost({required this.onChanged});
+class _DocumentHost extends StatefulWidget {
+  const _DocumentHost({required this.document, required this.onChanged});
 
+  final PatternDocument document;
   final ValueChanged<IList<StepDocument>> onChanged;
 
   @override
-  State<_StepsHost> createState() => _StepsHostState();
+  State<_DocumentHost> createState() => _DocumentHostState();
 }
 
-class _StepsHostState extends State<_StepsHost> {
-  IList<StepDocument> _steps = [_obtain, _structure].lock;
+class _DocumentHostState extends State<_DocumentHost> {
+  late var _document = widget.document;
 
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
     child: StepEditor(
-      steps: _steps,
+      document: _document,
       shapes: adaptStepShapes(stepSchemaJson),
       problems: const IList.empty(),
-      parameters: const IList.empty(),
       agentName: null,
       onChanged: (steps) {
-        setState(() => _steps = steps);
+        setState(() => _document = withSteps(_document, steps));
         widget.onChanged(steps);
       },
     ),
@@ -51,10 +53,14 @@ class _StepsHostState extends State<_StepsHost> {
 }
 
 extension on WidgetTester {
-  Future<List<IList<StepDocument>>> pumpSteps() async {
+  Future<List<IList<StepDocument>>> pumpDocument(
+    PatternDocument document, {
+    WindowConfigData? variant,
+  }) async {
     final changes = <IList<StepDocument>>[];
     await pumpApp(
-      _StepsHost(onChanged: changes.add),
+      _DocumentHost(document: document, onChanged: changes.add),
+      windowConfig: variant,
       overrides: [
         mindServerServiceProvider.overrideWithValue(PatternsMindServer()),
       ],
@@ -63,6 +69,9 @@ extension on WidgetTester {
 
     return changes;
   }
+
+  Future<List<IList<StepDocument>>> pumpSteps() =>
+      pumpDocument(withSteps(const IMap.empty(), [_obtain, _structure].lock));
 }
 
 const _flagSchemaJson = {
@@ -79,12 +88,12 @@ const _flagSchemaJson = {
   },
 };
 
-Finder _typeOfRow(int index) => find
-    .descendant(
-      of: find.byType(StepRow).at(index),
-      matching: find.byType(DropdownButtonFormField<String>),
-    )
-    .first;
+final _rowsOfList = find.descendant(
+  of: find.byType(StepList),
+  matching: find.byType(AppTap),
+);
+
+Finder _rowOf(int index) => _rowsOfList.at(index);
 
 void main() {
   group('StepEditor', () {
@@ -96,7 +105,7 @@ void main() {
 
       expect(changes.lastOrNull?.length, equals(3));
       expect(changes.lastOrNull?.lastOrNull?['type'], equals('obtain'));
-      expect(find.byType(StepRow), findsNWidgets(3));
+      expect(_rowsOfList, findsNWidgets(3));
     });
 
     testWidgets('moves a step down and shows the new order', (tester) async {
@@ -107,11 +116,11 @@ void main() {
 
       expect(changes.lastOrNull, equals([_structure, _obtain].lock));
       expect(
-        find.descendant(of: _typeOfRow(0), matching: find.text('structure')),
+        find.descendant(of: _rowOf(0), matching: find.text('structure')),
         findsOneWidget,
       );
       expect(
-        find.descendant(of: _typeOfRow(1), matching: find.text('obtain')),
+        find.descendant(of: _rowOf(1), matching: find.text('obtain')),
         findsOneWidget,
       );
     });
@@ -119,6 +128,8 @@ void main() {
     testWidgets('moves a step up', (tester) async {
       final changes = await tester.pumpSteps();
 
+      await tester.tap(_rowOf(1));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip(tester.l10n.editorMoveStepUp(2)));
       await tester.pumpAndSettle();
 
@@ -138,6 +149,8 @@ void main() {
             .onPressed,
         isNull,
       );
+      await tester.tap(_rowOf(1));
+      await tester.pumpAndSettle();
       expect(
         tester
             .widget<IconButton>(
@@ -155,9 +168,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(changes.lastOrNull, equals([_structure].lock));
-      expect(find.byType(StepRow), findsOneWidget);
+      expect(_rowsOfList, findsOneWidget);
       expect(
-        find.descendant(of: _typeOfRow(0), matching: find.text('structure')),
+        find.descendant(of: _rowOf(0), matching: find.text('structure')),
         findsOneWidget,
       );
     });
@@ -166,12 +179,14 @@ void main() {
       await tester.pumpApp(
         AppBackdrop(
           child: StepEditor(
-            steps: [
-              IMap<String, Object?>(const {'type': 'sleep', 'now': true}),
-            ].lock,
+            document: withSteps(
+              const IMap.empty(),
+              [
+                IMap<String, Object?>(const {'type': 'sleep', 'now': true}),
+              ].lock,
+            ),
             shapes: adaptStepShapes(_flagSchemaJson),
             problems: const IList.empty(),
-            parameters: const IList.empty(),
             agentName: null,
             onChanged: changes.add,
           ),
@@ -182,10 +197,83 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byType(Switch));
+      await tester.tap(find.byType(Switch).first);
       await tester.pumpAndSettle();
 
       expect(changes.lastOrNull?.firstOrNull?['now'], isFalse);
+    });
+
+    testWidgets('links a field to a parameter of the same kind', (
+      tester,
+    ) async {
+      final changes = await tester.pumpDocument(
+        IMap(penDocumentJson).add('steps', [_obtain.unlock]),
+      );
+
+      await tester.tap(find.byTooltip(tester.l10n.stepLink('count')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(MenuItemButton, '=width'));
+      await tester.pumpAndSettle();
+
+      expect(changes.lastOrNull?.firstOrNull?['count'], equals('=width'));
+      expect(find.byTooltip(tester.l10n.stepUnlink('count')), findsOneWidget);
+    });
+
+    testWidgets('gives an argument to the pattern that a step calls', (
+      tester,
+    ) async {
+      final changes = await tester.pumpDocument(
+        IMap(penDocumentJson).add('steps', [
+          {'type': 'do', 'pattern': 'field'},
+        ]),
+      );
+
+      await tester.tap(find.byType(DropdownButtonFormField<String>).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('carrot').last);
+      await tester.pumpAndSettle();
+
+      expect(
+        changes.lastOrNull?.firstOrNull?['args'],
+        equals({'crop': 'carrot'}),
+      );
+    });
+
+    testAdaptiveWidgets('renders a script step', (tester, variant) async {
+      await tester.pumpDocument(
+        IMap(penDocumentJson).add('steps', [
+          {
+            'type': 'script',
+            'ensures': {
+              'block': '@gate',
+              'is': ['oak_fence_gate'],
+            },
+            'do': ['place oak_fence_gate @gate', 'say The gate is in.'],
+          },
+        ]),
+        variant: variant,
+      );
+
+      await tester.expectGolden<StepEditor>(variant, suffix: 'script');
+    });
+
+    testAdaptiveWidgets('renders a step that calls a pattern', (
+      tester,
+      variant,
+    ) async {
+      await tester.pumpDocument(
+        IMap(penDocumentJson).add('steps', [
+          {
+            'type': 'do',
+            'pattern': 'field',
+            'args': {'crop': '=wood'},
+            'if_carried': 'wheat_seeds',
+          },
+        ]),
+        variant: variant,
+      );
+
+      await tester.expectGolden<StepEditor>(variant, suffix: 'call');
     });
   });
 }

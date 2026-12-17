@@ -138,3 +138,37 @@ PatternDocument withNewStructure(PatternDocument document, String name) =>
         {stepTypeKey: _structureStepType, _stepNameKey: name}.lock,
       ].lock,
     );
+
+PatternDocument withStructureRenamed(
+  PatternDocument document,
+  String from,
+  String to,
+) => withSteps(
+  document.add(_structuresKey, {
+    for (final name in structureNames(document))
+      name == from ? to : name: structureOf(document, name).unlock,
+  }),
+  stepsOf(document)
+      .map(
+        (step) =>
+            _buildsStructure(step, from) ? step.add(_stepNameKey, to) : step,
+      )
+      .toIList(),
+);
+
+PatternDocument withoutStructure(PatternDocument document, String name) {
+  final kept = {
+    for (final other in structureNames(document))
+      if (other != name) other: structureOf(document, other).unlock,
+  };
+
+  return withSteps(
+    kept.isEmpty
+        ? document.remove(_structuresKey)
+        : document.add(_structuresKey, kept),
+    stepsOf(document).where((step) => !_buildsStructure(step, name)).toIList(),
+  );
+}
+
+bool _buildsStructure(StepDocument step, String name) =>
+    step[stepTypeKey] == _structureStepType && step[_stepNameKey] == name;

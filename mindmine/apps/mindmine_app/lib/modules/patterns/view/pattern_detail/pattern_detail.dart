@@ -6,6 +6,7 @@ import 'package:mindmine/modules/patterns/domain/usecases/entry_of.dart';
 import 'package:mindmine/modules/patterns/view/delete_pattern_button.dart';
 import 'package:mindmine/modules/patterns/view/pattern_checking_chip.dart';
 import 'package:mindmine/modules/patterns/view/pattern_chip.dart';
+import 'package:mindmine/modules/patterns/view/pattern_detail/pattern_name_field.dart';
 import 'package:mindmine/modules/patterns/view/pattern_detail/pattern_versions_row.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/pattern_editor.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
@@ -58,7 +59,7 @@ class PatternDetail extends StatelessWidget {
                   spacing: theme.spacing.s2_5,
                   crossAxisAlignment: .center,
                   children: [
-                    Text(current.name, style: theme.textStyles.headline()),
+                    PatternNameField(entry: current, entries: entries),
                     if (!current.isChecked)
                       const PatternCheckingChip()
                     else

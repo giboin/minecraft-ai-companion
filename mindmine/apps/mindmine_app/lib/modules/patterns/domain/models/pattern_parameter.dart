@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
+import 'package:mindmine/modules/patterns/domain/models/parameter_kind.dart';
 
 sealed class PatternParameter with EquatableMixin {
   const PatternParameter({required this.name, required this.doc});
@@ -51,4 +52,12 @@ class FlagParameter extends PatternParameter {
 
   @override
   List<Object?> get props => [name, doc, defaultValue];
+}
+
+extension PatternParameterKind on PatternParameter {
+  ParameterKind get kind => switch (this) {
+    NumberParameter() => .number,
+    ChoiceParameter() => .choice,
+    FlagParameter() => .flag,
+  };
 }

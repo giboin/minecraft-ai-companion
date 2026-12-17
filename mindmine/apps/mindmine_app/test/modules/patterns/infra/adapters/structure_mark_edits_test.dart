@@ -194,4 +194,19 @@ void main() {
       );
     });
   });
+
+  test('markNamesOf gives the marks of every structure', () {
+    final document = IMap<String, Object?>({
+      'structures': {
+        'pen': _pen.unlock,
+        'well': const {
+          'marks': {
+            'bucket': [0, 0, 0],
+          },
+        },
+      },
+    });
+
+    expect(markNamesOf(document), equals(['gate', 'corner', 'well', 'bucket']));
+  });
 }

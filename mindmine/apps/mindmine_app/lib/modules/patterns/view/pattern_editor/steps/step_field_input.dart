@@ -44,6 +44,7 @@ class StepFieldInput extends ConsumerWidget {
         onChanged: (name) => onChanged(withFieldText(step, field, name)),
       ),
       (.choice, _) => DropdownButtonFormField<String>(
+        isExpanded: true,
         initialValue: field.choices.contains(value) ? value : null,
         decoration: InputDecoration(labelText: field.name),
         items: [

@@ -3,7 +3,7 @@ import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_entry.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_owner.dart';
 
-bool isReadBy(PatternEntry entry, String agentName) =>
+bool isReadBy(PatternEntry entry, String? agentName) =>
     entry.owner != .agent || entry.agentName == agentName;
 
 IList<PatternEntry> versionsOf(IList<PatternEntry> entries, String name) =>
@@ -12,7 +12,7 @@ IList<PatternEntry> versionsOf(IList<PatternEntry> entries, String name) =>
 PatternEntry? patternInUse(
   IList<PatternEntry> entries, {
   required String name,
-  required String agentName,
+  required String? agentName,
 }) => versionsOf(entries, name)
     .where((entry) => isReadBy(entry, agentName) && !entry.isBroken)
     .sortedBy<num>((entry) => entry.owner.index)

@@ -6,12 +6,10 @@ import 'package:flutter/painting.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_entry.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_names.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_problem.dart';
-import 'package:mindmine/modules/patterns/domain/models/step_shape.dart';
 import 'package:mindmine/modules/patterns/domain/models/structure_layout.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_change_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_entry_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_names_adapter.dart';
-import 'package:mindmine/modules/patterns/infra/adapters/step_shape_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/structure_layout_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/image_pixels.dart';
 import 'package:mindmine/modules/patterns/infra/schematic_file_picker.dart';
@@ -55,15 +53,6 @@ class Patterns extends _$Patterns {
   }
 
   void refresh() => ref.invalidateSelf();
-}
-
-@riverpod
-Future<IList<StepShape>> stepShapes(Ref ref) async {
-  final service = ref.watch(mindServerServiceProvider);
-
-  return adaptStepShapes(
-    await service.request('pattern-schema', const IList.empty()),
-  );
 }
 
 @riverpod

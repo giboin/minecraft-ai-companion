@@ -8,6 +8,7 @@ import 'package:mindmine/modules/patterns/domain/models/pattern_entry.dart';
 import 'package:mindmine/modules/patterns/domain/models/step_shape.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_change_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_document_edits.dart';
+import 'package:mindmine/modules/patterns/infra/adapters/pattern_draft_names.dart';
 import 'package:mindmine/modules/patterns/infra/patterns_providers.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/pattern_form.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/pattern_problems_panel.dart';
@@ -41,9 +42,11 @@ class _PatternEditorBodyState extends ConsumerState<PatternEditorBody> {
   bool _isJson = false;
   Timer? _checkTimer;
 
-  PatternDraft get _draft =>
-      ref.read(patternDraftsProvider)[widget.entry.identity] ??
-      (document: widget.saved, agentName: widget.entry.agentName);
+  PatternDraft get _draft => draftOrSaved(
+    ref.read(patternDraftsProvider)[widget.entry.identity],
+    widget.entry,
+    widget.saved,
+  );
 
   @override
   void dispose() {
@@ -92,13 +95,13 @@ class _PatternEditorBodyState extends ConsumerState<PatternEditorBody> {
       patternDraftsProvider.select((drafts) => drafts[widget.entry.identity]),
       (_, draft) => _follow(draft),
     );
-    final draft =
-        ref.watch(
-          patternDraftsProvider.select(
-            (drafts) => drafts[widget.entry.identity],
-          ),
-        ) ??
-        (document: widget.saved, agentName: widget.entry.agentName);
+    final draft = draftOrSaved(
+      ref.watch(
+        patternDraftsProvider.select((drafts) => drafts[widget.entry.identity]),
+      ),
+      widget.entry,
+      widget.saved,
+    );
     final problems =
         ref
             .watch(

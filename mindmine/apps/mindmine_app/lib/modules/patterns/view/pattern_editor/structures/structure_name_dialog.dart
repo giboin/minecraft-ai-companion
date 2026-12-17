@@ -3,17 +3,24 @@ import 'package:flutter/material.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/shared/view/settings_dialog_frame.dart';
 
-class NewStructureDialog extends StatefulWidget {
-  const NewStructureDialog({required this.isFree, super.key});
+const _noHint = '';
+
+class StructureNameDialog extends StatefulWidget {
+  const StructureNameDialog({
+    required this.isFree,
+    this.currentName,
+    super.key,
+  });
 
   final bool Function(String name) isFree;
+  final String? currentName;
 
   @override
-  State<NewStructureDialog> createState() => _NewStructureDialogState();
+  State<StructureNameDialog> createState() => _NewStructureDialogState();
 }
 
-class _NewStructureDialogState extends State<NewStructureDialog> {
-  final _controller = TextEditingController();
+class _NewStructureDialogState extends State<StructureNameDialog> {
+  late final _controller = TextEditingController(text: widget.currentName);
 
   @override
   void dispose() {
@@ -36,9 +43,13 @@ class _NewStructureDialogState extends State<NewStructureDialog> {
         final name = _controller.text.trim();
         final isFree = widget.isFree(name);
 
+        final currentName = widget.currentName;
+
         return SettingsDialogFrame(
-          title: l10n.structureNewTitle,
-          hint: l10n.structureNewHint,
+          title: currentName == null
+              ? l10n.structureNewTitle
+              : l10n.structureRenameTitle(currentName),
+          hint: currentName == null ? l10n.structureNewHint : _noHint,
           body: TextField(
             controller: _controller,
             autofocus: true,
@@ -58,7 +69,11 @@ class _NewStructureDialogState extends State<NewStructureDialog> {
             ),
             FilledButton(
               onPressed: isFree ? _create : null,
-              child: Text(l10n.structureNewCreate),
+              child: Text(
+                currentName == null
+                    ? l10n.structureNewCreate
+                    : l10n.structureRename,
+              ),
             ),
           ].lock,
         );

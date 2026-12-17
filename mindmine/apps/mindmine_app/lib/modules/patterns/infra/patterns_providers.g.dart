@@ -33,7 +33,7 @@ final class PatternsProvider
   Patterns create() => Patterns();
 }
 
-String _$patternsHash() => r'2c705376ad784b7610bb1a132b981f7b0e6c6446';
+String _$patternsHash() => r'b95d51cdac658908106c4dae6ad4497c8f7e0db3';
 
 abstract class _$Patterns extends $AsyncNotifier<IList<PatternEntry>> {
   FutureOr<IList<PatternEntry>> build();
@@ -53,45 +53,6 @@ abstract class _$Patterns extends $AsyncNotifier<IList<PatternEntry>> {
     return element.handleCreate(ref, build);
   }
 }
-
-@ProviderFor(stepShapes)
-final stepShapesProvider = StepShapesProvider._();
-
-final class StepShapesProvider
-    extends
-        $FunctionalProvider<
-          AsyncValue<IList<StepShape>>,
-          IList<StepShape>,
-          FutureOr<IList<StepShape>>
-        >
-    with $FutureModifier<IList<StepShape>>, $FutureProvider<IList<StepShape>> {
-  StepShapesProvider._()
-    : super(
-        from: null,
-        argument: null,
-        retry: null,
-        name: r'stepShapesProvider',
-        isAutoDispose: true,
-        dependencies: null,
-        $allTransitiveDependencies: null,
-      );
-
-  @override
-  String debugGetCreateSourceHash() => _$stepShapesHash();
-
-  @$internal
-  @override
-  $FutureProviderElement<IList<StepShape>> $createElement(
-    $ProviderPointer pointer,
-  ) => $FutureProviderElement(pointer);
-
-  @override
-  FutureOr<IList<StepShape>> create(Ref ref) {
-    return stepShapes(ref);
-  }
-}
-
-String _$stepShapesHash() => r'5dc5e0115ff34eb851100f91794f490b82a096ca';
 
 @ProviderFor(patternNames)
 final patternNamesProvider = PatternNamesFamily._();
