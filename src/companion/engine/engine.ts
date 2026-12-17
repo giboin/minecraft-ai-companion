@@ -40,7 +40,7 @@ import type {
     TaskReport,
     WorldView,
 } from '../types.ts';
-import { ENCHANTING, END_PORTAL, END_VOID, indexOf, knowledgeOf, POWER_SOURCES, RAID_REACH, shelvesFor, SIMULATION_DEFAULT } from './knowledge.ts';
+import { ENCHANTING, END_PORTAL, END_VOID, indexOf, knowledgeOf, wallBlocks, POWER_SOURCES, RAID_REACH, shelvesFor, SIMULATION_DEFAULT } from './knowledge.ts';
 import { machineView, readMachine, standFor } from './machine.ts';
 import { type Action, AIR, all, type Atom, type Wish, atoms, type Condition, count, HEALING_FOOD, dist, enchantedHeld, has, held, holds, key, type Knowledge, neighbours, type Pos, type State, unmet } from './model.ts';
 import { ANVIL_ASKED, ENCHANT_ASKED, operatorOf, tradeAsked } from './operators.ts';
@@ -2043,11 +2043,14 @@ export class Engine {
         const inside = task.shape.kind === 'frame' ? [AIR, 'nether_portal'] : [AIR];
         // A bed is a bed, whatever the colour of the wool that was at hand.
         const beds = this.deps.data.itemNames().filter(item => item.endsWith('_bed'));
+        // A torch is a torch, on the floor or on a wall: the hands put it where it holds, a wall beside before a floor.
+        const onWalls = new Map<string, string[]>();
+        for (const [standing, item] of Object.entries(wallBlocks(this.deps.data))) onWalls.set(item, [...(onWalls.get(item) ?? []), standing]);
         // A fire is a fire, but in a portal frame only the portal it turns into will do.
         const accepted = (planned: PlannedCell) => {
             const block = planned.block;
             if (block === 'fire') return insidePortalFrame(this.deps.world, planned) ? ['nether_portal'] : ['fire', 'nether_portal'];
-            return block === AIR ? inside : block.endsWith('_bed') ? beds : [block];
+            return block === AIR ? inside : block.endsWith('_bed') ? beds : [block, ...(onWalls.get(block) ?? [])];
         };
         // Ground that is fine as it is stays as it is: grass or sand under sugar cane.
         const goal = all(cells.map(planned => cell(planned, planned.accept ?? accepted(planned), (planned.state || planned.facing) && { ...(planned.facing ? { facing: planned.facing } : {}), ...planned.state })));

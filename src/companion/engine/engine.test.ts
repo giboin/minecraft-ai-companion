@@ -1087,6 +1087,17 @@ test('staying at an xp farm is striking what comes down it, staying anywhere els
     await executor.settled();
 });
 
+test('a torch on the wall stands for the torch the plan put on the floor', async () => {
+    const { game, executor, reports } = setup();
+    game.groundLevel = 64;
+    // Wall torches all round: wherever the frame puts the cell, one stands there, as the hands put one against a wall.
+    game.placed = new Map(Array.from({ length: 21 * 21 }, (_, i) => [`${(i % 21) - 10},64,${Math.floor(i / 21) - 10}`, 'wall_torch']));
+    await executor.submit('replace', [build({ kind: 'boxes', boxes: [{ block: 'torch', from: [3, 0, 3], to: [3, 0, 3] }] }, 'air')]);
+    await executor.settled();
+    assert.deepEqual(reports().map(r => r.outcome), ['done'], JSON.stringify(reports()));
+    assert.ok(![...game.placed.values()].includes('torch'), 'no torch put over the one on the wall');
+});
+
 test('a gate of any wood is the oak one standing there, a wood the player named is put up', async () => {
     const { game, executor, reports } = setup();
     game.groundLevel = 64;
