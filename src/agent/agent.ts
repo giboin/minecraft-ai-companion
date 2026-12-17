@@ -401,7 +401,8 @@ export class Agent {
             void this.actions.stop();
         });
         events.on('messagestr', (message: string, _position: unknown, jsonMsg: { translate?: string }) => {
-            if (!jsonMsg.translate?.startsWith('death') || !message.startsWith(this.name)) return;
+            // The name whole: "andy3 was slain" is another bot's death, not andy's (two bots of one game, a lane beside the other).
+            if (!jsonMsg.translate?.startsWith('death') || !message.startsWith(`${this.name} `)) return;
             console.log('Agent died: ', message);
             this.monitor?.warn('died', message);
             const { x, y, z } = bot.entity.position;

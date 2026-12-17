@@ -8,7 +8,7 @@ import { menaceOf } from '../threats.ts';
 import { BOTTLES_PER_BREW, BREWING_FUEL, BREWING_STAND } from '../potions.ts';
 import { own } from '../types.ts';
 import { OPPOSITE, placements, STEPS } from '../bricks/orientation.ts';
-import { ENCHANTING, WATCHERS, MOUNTS, MOUTHFULS_PER_PET, PETS, END_ARRIVAL, END_PORTAL, END_VOID, acrossVoid, FLIGHT, FISHING_ROD, rocketsFor, winged, indexOf, shelvesFor, soldBearing, sturdyTools, topOffer } from './knowledge.ts';
+import { ENCHANTING, WATCHERS, MOUNTS, MOUTHFULS_PER_PET, PETS, END_ARRIVAL, END_PORTAL, END_VOID, acrossVoid, FLIGHT, FISHING_ROD, rocketsFor, winged, indexOf, shelvesFor, soldBearing, sturdyTools, topOffer, RAID_OMEN } from './knowledge.ts';
 import {
     type Action,
     AIR,
@@ -748,6 +748,37 @@ const topple: Operator<Of<'topple'>> = {
     cost: () => 2,
     apply(action, s) {
         add(s, action.block, 1);
+    },
+};
+
+/** The least a raid is fought with: a stone blade. Bare-handed, the village's defense does not even send the bot (engine.ts). */
+const RAID_BLADE = 5;
+
+/**
+ * Raids on a village, for what their raiders drop (knowledge `raided`): an ominous bottle drunk among villagers starts one, and it
+ * is fought wave after wave to its end, where an evoker comes and drops a totem. One bottle a raid.
+ */
+const raid: Operator<Of<'raid'>> = {
+    propose(need, s, know) {
+        if (need.kind !== 'has') return [];
+        return need.items.flatMap(item => {
+            const per = know.raided[item];
+            if (per === undefined) return [];
+            const raids = Math.max(1, Math.ceil((need.count - count(s, item)) / per));
+            return [{ op: 'raid' as const, item, raids }];
+        });
+    },
+    needs(action, s, know) {
+        const blades = Object.keys(know.weapons).filter(weapon => know.weapons[weapon]! >= RAID_BLADE);
+        // The raid already on is the first of them: its bottle was drunk.
+        const bottles = action.raids - (s.raidOn ? 1 : 0);
+        const villagers: Condition[] = s.raidOn ? [] : [{ kind: 'sees', what: ['villager'] }];
+        return { requires: [...(bottles > 0 ? [has([RAID_OMEN], bottles)] : []), has(blades, 1), ...villagers], consumes: bottles > 0 ? { [RAID_OMEN]: bottles } : ({} as Record<string, number>) };
+    },
+    // A raid is five waves: long, whatever else a plan could do instead.
+    cost: action => 30 * action.raids,
+    apply(action, s, know) {
+        add(s, action.item, action.raids * (know.raided[action.item] ?? 1));
     },
 };
 
@@ -1575,6 +1606,7 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     fill,
     topple,
     summon,
+    raid,
     delve,
     fight,
     flee,

@@ -187,6 +187,10 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   never of what falls), run from when no hole can be dug, never fought. A monster within arm's reach is struck, not dug in from. Gone
   off for food with none carried, the bot says so once a trip (`foraging`). Perched where every way off is a longer drop than three
   blocks (a roof, a lamp post: `perched` in `rules.ts`, a tree's crown is none), the careful walk lets it jump down at a cost it can bear.
+  A raid is also called on purpose, for the totem its evoker drops (`raided` in `knowledge.ts`, the `raid` operator): an ominous bottle
+  drunk among villagers, then every wave fought to the bar's victory (`compositions/raid.ts`), its raiders that fight's and not the
+  defense's; a raid on already wants no bottle. Asked for, the totem is told as its quest first, the raid marked as the step to start
+  right here when the plan starts it where the bot stands, and sent on the player's yes.
 - **A spawner is dealt with by reflex.** Between two steps, with nothing pressing (`survive`, beside getting armed and
   dressing), a spawner within 16 blocks is lit with carried torches until every cell it spawns in (four blocks round, one up or
   down) has a block light of `SPAWNER_QUIET` (`light.ts`), or broken when `BROKEN_SPAWNERS` (`threats.ts`) names its creature

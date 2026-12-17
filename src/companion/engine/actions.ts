@@ -186,6 +186,8 @@ export function describeAction(action: Action, know: Knowledge): string {
             return `bring the ${action.block.replaceAll('_', ' ')} down onto a ${action.onto} and pick it up`;
         case 'summon':
             return `build the ${action.mob.replaceAll('_', ' ')} and wake it`;
+        case 'raid':
+            return `start a raid on the village and fight it to its end for ${action.item} (${action.raids} raid${action.raids > 1 ? 's' : ''})`;
         case 'delve':
             return 'go down into the stronghold';
         case 'give':
@@ -245,6 +247,8 @@ export function subjectOf(action: Action, fallback: string | undefined, know: Kn
             return action.block;
         case 'summon':
             return action.mob;
+        case 'raid':
+            return action.item;
         case 'enchant':
             return action.item;
         case 'grind':

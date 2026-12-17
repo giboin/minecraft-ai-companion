@@ -2,7 +2,7 @@
 // up: the cells they name, and the kinds of blocks and animals their items can come from.
 import { cropSeenAs, kindOf } from '../crops.ts';
 import { own, type Containers, type WorldView } from '../types.ts';
-import { ENCHANTING, END_PORTAL, END_VOID, FISHING_ROD, indexOf, PETS, soldBearing, sturdyTools } from './knowledge.ts';
+import { ENCHANTING, END_PORTAL, END_VOID, FISHING_ROD, indexOf, PETS, RAID_OMEN, RAID_REACH, soldBearing, sturdyTools } from './knowledge.ts';
 import { menaceOf } from '../threats.ts';
 import { scarceKind } from '../scarce.ts';
 import { endPortalOf } from './spots.ts';
@@ -136,6 +136,11 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
             if ((use.gives[item] ?? 0) === 0) continue;
             mobs.add(use.on);
             queue.push(...use.tools, ...Object.keys(use.takes));
+        }
+        // What a raid gives (the evoker's totem): the villagers it is called among, the bottle that calls it, a blade to fight it.
+        if (know.raided[item] !== undefined) {
+            mobs.add('villager');
+            queue.push(RAID_OMEN, ...Object.keys(know.weapons));
         }
         // What a rod reels in: the water it is cast into, and the rod.
         if (know.caught[item] !== undefined) {
@@ -389,7 +394,10 @@ export function perceive(conditions: readonly Condition[], deps: PerceptionDeps)
     }
 
     const biome = world.whereabouts().biome?.replace(/^minecraft:/, '') ?? null;
+    // A raid on already (the bottle drunk, a defense that cut its fight short): what it gives is fought for without another bottle.
+    const raidOn = kinds.items.some(item => deps.know.raided[item] !== undefined) && world.raid?.(RAID_REACH) != null;
     return {
+        ...(raidOn ? { raidOn: true as const } : {}),
         ...(enchants ? { xp: world.experience?.() ?? 0, enchanted: { ...world.enchanted?.() }, xpFarms, shelves: world.bookshelves?.() ?? 0 } : {}),
         lying,
         dimension,

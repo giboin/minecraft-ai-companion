@@ -221,6 +221,8 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         fillFrame: middle => act('fill', MINUTES.long, () => gestures.fillFrame(bot, middle)),
         topple: (block, onto) => act('topple', MINUTES.short, () => gestures.topple(bot, block, onto)),
         summon: (mob, shape) => act('summon', MINUTES.short, () => gestures.summon(bot, mob, shape)),
+        // Five waves, each walked to and fought: half an hour at the most.
+        callRaid: raids => act('raid', MINUTES.dig, () => gestures.raid(bot, raids)),
         // A night lasts ten minutes of the clock at most: the bed is the gesture's until morning.
         sleep: beside => act('sleep', MINUTES.long, () => gestures.goToBed(bot, beside)),
         sightEye: async () => {

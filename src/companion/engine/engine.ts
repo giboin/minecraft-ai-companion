@@ -40,7 +40,7 @@ import type {
     TaskReport,
     WorldView,
 } from '../types.ts';
-import { ENCHANTING, END_PORTAL, END_VOID, indexOf, knowledgeOf, POWER_SOURCES, shelvesFor, SIMULATION_DEFAULT } from './knowledge.ts';
+import { ENCHANTING, END_PORTAL, END_VOID, indexOf, knowledgeOf, POWER_SOURCES, RAID_REACH, shelvesFor, SIMULATION_DEFAULT } from './knowledge.ts';
 import { machineView, readMachine, standFor } from './machine.ts';
 import { type Action, AIR, all, type Atom, type Wish, atoms, type Condition, count, HEALING_FOOD, dist, enchantedHeld, has, held, holds, key, type Knowledge, neighbours, type Pos, type State, unmet } from './model.ts';
 import { ANVIL_ASKED, ENCHANT_ASKED, operatorOf, tradeAsked } from './operators.ts';
@@ -188,7 +188,6 @@ const STAND_BACK_MS = 120_000;
  * task or the stance, the bot armed and in health enough to take a blow (a vindicator's axe takes thirteen). As far as the
  * raid's bar is shown: a wave came at ninety-seven blocks and waited there, and the raid only ends once each raider is dead.
  */
-const RAID_REACH = 112;
 const RAID_FIT = 14;
 /** Beyond this, a raider is walked to before it is fought: the fight's own chase is for what is near. */
 const RAID_CHASE = 24;
@@ -533,7 +532,10 @@ export class Engine {
         const lair = kill !== null && (dimension === menaceOf(kill).lair || menaceOf(kill).ownFight === true);
         // At an xp farm, what comes down it is what the bot came to strike, and it cannot get out to strike back.
         const farmed = this.grinding ? threats.filter(threat => threat.distance <= GRIND_OWNS).map(threat => threat.kind) : [];
-        const owned = [...(lair ? [kill, ...(menaceOf(kill).escort ?? [])] : []), ...farmed];
+        // A raid the bot called is its fight's, raiders and all, as the wither is: the defense cut it short at its first pillager,
+        // its own fight there, and the bottle it was called with was gone.
+        const called = this.callingRaid ? RAIDERS : [];
+        const owned = [...(lair ? [kill, ...(menaceOf(kill).escort ?? [])] : []), ...farmed, ...called];
         // What the plan hunts is its prey between two of its steps as well, as a kill's creature is: between two hunts of wither
         // skeletons, one at the bot's side was a danger to run from in the nether, and the run was its death.
         const hunting = [...new Set([...this.hunting, ...this.quarry, ...(kill !== null && !lair ? [kill] : [])])];
@@ -549,6 +551,8 @@ export class Engine {
     private hunting: readonly string[] = [];
     /** The creatures the plan of the task under way hunts or kills: their spawners are where they come from, never lit. */
     private quarry: readonly string[] = [];
+    /** True while the bot fights a raid it called. */
+    private callingRaid = false;
     /** True while the bot strikes at an xp farm. */
     private grinding = false;
     /**
@@ -2643,6 +2647,24 @@ export class Engine {
                 });
             case 'topple':
                 return skills.topple(action.block, action.onto);
+            case 'raid': {
+                if (!skills.callRaid) return Promise.resolve({ interrupted: false, log: 'I cannot start a raid.' });
+                // The raid is the task: its raiders are its fight's (situation), and the village's own defense does not send the bot
+                // to the same raiders.
+                this.callingRaid = true;
+                this.raiding = true;
+                const done = () => {
+                    this.callingRaid = false;
+                    this.raiding = false;
+                };
+                return skills.callRaid(action.raids).then(
+                    outcome => (done(), outcome),
+                    (err: unknown) => {
+                        done();
+                        throw err;
+                    },
+                );
+            }
             case 'summon': {
                 const shape = this.know.summoned[action.mob];
                 if (!shape || !skills.summon) return Promise.resolve({ interrupted: false, log: `I cannot build a ${action.mob}.` });

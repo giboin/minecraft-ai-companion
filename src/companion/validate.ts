@@ -747,6 +747,9 @@ function unobtainable(item: ItemName, lacking: ItemName, context: ValidationCont
     return `${start}: it does not come from crafting, mining, hunting or smelting (it may come from trading, looting or another dimension). Asking for what it is made of will not work either: tell the player it cannot be done.`;
 }
 
+/** What a plan does away from where the bot stands: a step with one of them is no step to start right here. */
+const AFAR: ReadonlySet<string> = new Set(['explore', 'prospect', 'move', 'cross', 'delve', 'fill']);
+
 /**
  * What getting a boss's loot takes, said as a player would to a friend: the steps, why it is long and why it is dangerous alone,
  * and the steps the bot can start with, offered and sent only on the player's word. "It cannot be done" was all it said before,
@@ -772,7 +775,16 @@ function onAQuest(item: ItemName, quest: Quest, context: ValidationContext, coun
     // answered the yes with a portal.
     const left = quest.steps.filter(step => !done(step));
     const carried = quest.steps.filter(done).flatMap(step => /"item":"([a-z_]+)"/.exec(step.task ?? '')?.[1] ?? []);
-    const steps = left.map((step, index) => `${index + 1}) ${step.says}${task(step) ? ' (I can do this step)' : ''}`).join('; ') + (carried.length > 0 ? ` (I already carry the ${carried.join(' and the ')} it takes)` : '');
+    // The step that gets the thing itself, when the plan starts it right where the bot stands (a raid: villagers about, the bottle
+    // carried), says so: told only that it could do it, a small model answered the yes with a village to look for, in the village.
+    const here = (step: QuestStep) => {
+        const obtain = step.task ? /"type":"obtain","item":"([a-z_]+)"/.exec(step.task) : null;
+        if (obtain?.[1] !== quest.item) return false;
+        const { result } = dryRun(has([quest.item], count), context.world, context.data, false, context.containers);
+        return result.ok && !result.actions.some(action => AFAR.has(action.op));
+    };
+    const mark = (step: QuestStep) => (task(step) === undefined ? '' : here(step) ? ' (I can do this step right here, now)' : ' (I can do this step)');
+    const steps = left.map((step, index) => `${index + 1}) ${step.says}${mark(step)}`).join('; ') + (carried.length > 0 ? ` (I already carry the ${carried.join(' and the ')} it takes)` : '');
     const tasks = left.flatMap(step => task(step) ?? []);
     const later = tasks.length > 0 ? ` Offer to start with the steps I can do. Only in a later turn, once the player has answered yes, the tasks for them are: ${tasks.join(', ')}.` : '';
     return `Getting ${what} is a quest, not a gathering: ${quest.item} comes from the ${quest.from}. It takes: ${steps}. It is long (${quest.long}) and dangerous for me alone (${quest.danger}). Send no task at all in this turn: answer in words. Tell the player in a few words what the quest takes and that it is long and dangerous for me alone, and ask whether they come along or would rather get the ${quest.item} themselves and give it to me.${later}`;
@@ -1026,6 +1038,12 @@ function resolveRequest(request: PlainRequest, context: ValidationContext): Task
                 const here = world.whereabouts().dimension;
                 if (result.stuck.kind === 'sees' && result.stuck.what.every(kind => !foundIn(here, kind))) return notInThisWorld(first, result.stuck.what, here, context);
                 const lacking = result.stuck.kind === 'has' ? (result.stuck.items[0] ?? first) : first;
+                // A quest the player agreed to, whose step cannot start here: what it lacks is said, not the quest told again.
+                const agreed = questFor(first);
+                if (agreed && context.searches?.agreed(`quest:${agreed.item}`)) {
+                    const what = result.stuck.kind === 'sees' ? `${result.stuck.what.join(' or ')} in sight` : lacking;
+                    return `The player agreed to the quest for ${first}, but I cannot start it from here: it needs ${what}. Send no task: tell the player what it needs, and that they can give it to me or take me there.`;
+                }
                 return unobtainable(first, lacking, context);
             }
             // What only luck gives, slowly (a treasure fished for): the player is told how long first, and agrees.
@@ -1034,6 +1052,9 @@ function resolveRequest(request: PlainRequest, context: ValidationContext): Task
                 context.searches.offered(`long:${first}`);
                 return `The player has not agreed yet: ${count} ${first} takes a long time, about ${slow.minutes} minutes in all of ${slow.how} (${slow.item}), and luck may make it longer.${lootingNote(slow.item, count, context)} Send no task. Tell the player how long it takes and ask whether to go ahead; send the "obtain" again only once they have answered yes.`;
             }
+            // What only a fight called on purpose gives (a raid for its evoker's totem): told as its quest first, sent on the player's yes.
+            const quest = questFor(first);
+            if (quest && result.actions.some(action => action.op === 'raid') && !context.searches?.agreed(`quest:${quest.item}`)) return onAQuest(first, quest, context, count);
             return { type: 'obtain', items: resolved.items, count, ...(typeof request.trees === 'number' ? { trees: request.trees } : {}) };
         }
         case 'give':

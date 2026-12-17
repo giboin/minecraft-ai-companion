@@ -47,7 +47,7 @@ Every opinion has exactly one home, and it is never the engine's code.
 | The End and the dragon | `dragon.ts`, `breath.ts`, `fall.ts`, `provisions` of its lair | `prepare_end` (the player's kit; `provisions` stays the floor) |
 | Caves and the deep dark | `hush` (crouched, silent among sculk), a warden walked away from | `prepare_caving` |
 | The sea, an ocean monument | guardians swum away from beyond their beam, water breathing drunk at half breath | `prepare_underwater` |
-| A raid on a village | `raidCall`, `defendVillage`, a ravager dug in from | `prepare_raid` |
+| A raid on a village | `raidCall`, `defendVillage`, a ravager dug in from; one called for a totem: `compositions/raid.ts` | `prepare_raid` |
 | A long trip | wings and rockets (`glide.ts`), carts, horses, boats, a bed | `prepare_long_trip` |
 
 A new danger handled by the engine adds its line here, and its `prepare_*` when a player would pack for it.

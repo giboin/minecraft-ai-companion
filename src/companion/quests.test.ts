@@ -141,3 +141,48 @@ test("breeze rods are a quest to trial chambers, whose search is offered for the
     const seed = { kinds: () => ['trial_chambers'], locate: () => null } as never;
     assert.ok(validateTurn(turn({ type: 'locate', what: 'trial_chambers', go: true, y: null }, { type: 'search', item: 'breeze_rod', count: 4 }), { ...context, seed }).ok);
 });
+
+test('a totem asked for with an ominous bottle among villagers: the raid is told as its quest, then called and fought on the yes', async () => {
+    const game = new FakeGame();
+    game.inv = { ominous_bottle: 1, iron_sword: 1 };
+    game.mobs.add('villager');
+    const obtain = turn({ type: 'obtain', item: 'totem_of_undying', count: 1 });
+    const told = validateTurn(obtain, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
+    assert.ok(!told.ok && /quest.*raid it brings to its end[^.]*\(I can do this step right here, now\)/.test(told.errors.join(' ')));
+    assert.match(told.ok ? '' : told.errors.join(' '), /tasks for them are: \{"type":"obtain","item":"totem_of_undying","count":1\}\.$/);
+    const searches = { agreed: (item: string) => item === 'quest:totem_of_undying', offered: () => {} };
+    const result = validateTurn(obtain, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches });
+    assert.deepEqual(result.ok && result.tasks, [{ type: 'obtain', items: ['totem_of_undying'], count: 1 }]);
+    const places = Object.assign(new Map(), { note: () => {}, known: () => [] });
+    const executor = new Engine({ data, world: game, skills: game, places, rooms: { last: () => undefined, save: () => {} }, containers: new FakeContainers(), seed: null, emit: () => {}, persist: () => {}, sleep: () => new Promise(resolve => setImmediate(resolve)) });
+    await executor.submit('replace', [{ type: 'obtain', items: ['totem_of_undying'], count: 1 }]);
+    await executor.settled();
+    assert.deepEqual(game.calls.filter(call => /raid/.test(call)), ['raid'], game.calls.join(' / '));
+    assert.equal(game.inv.totem_of_undying, 1);
+});
+
+test('the quest for a totem agreed to, with no bottle or no village: what it lacks is said, not the quest again', () => {
+    const game = new FakeGame();
+    game.inv = { iron_sword: 1 };
+    game.mobs.add('villager');
+    const searches = { agreed: (item: string) => item === 'quest:totem_of_undying', offered: () => {} };
+    const result = validateTurn(turn({ type: 'obtain', item: 'totem_of_undying', count: 1 }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches });
+    assert.ok(!result.ok && /agreed to the quest for totem_of_undying, but I cannot start it from here: it needs ominous_bottle/.test(result.errors.join(' ')), result.ok ? '' : result.errors.join(' '));
+});
+
+test('a raid on already, its bottle drunk, is fought for the totem without another', () => {
+    const game = new FakeGame();
+    game.inv = { iron_sword: 1 };
+    game.raidOn = { raiders: [{ kind: 'pillager', distance: 30 }] };
+    const { result } = dryRun({ kind: 'has', items: ['totem_of_undying'], count: 1 }, game, data, false);
+    assert.deepEqual(result.ok && result.actions.map(action => action.op), ['raid']);
+});
+
+test('the mansion asked for, among villagers with a bottle: the raid is told as the step to start right here', () => {
+    const game = new FakeGame();
+    game.inv = { ominous_bottle: 1, iron_sword: 1 };
+    game.mobs.add('villager');
+    assert.match(refusal(game, { type: 'locate', what: 'woodland_mansion', go: true, y: null }), /raid it brings to its end[^.]*\(I can do this step right here, now\)/);
+    game.mobs.delete('villager');
+    assert.doesNotMatch(refusal(game, { type: 'locate', what: 'woodland_mansion', go: true, y: null }), /right here/);
+});

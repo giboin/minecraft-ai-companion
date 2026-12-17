@@ -787,6 +787,21 @@ export class FakeGame implements Skills, WorldView {
         const ring = [-1, 0, 1].flatMap(d => [{ x: 2, z: d }, { x: -2, z: d }, { x: d, z: 2 }, { x: d, z: -2 }]);
         this.frames = ring.map((offset, index) => ({ at: { x: middle.x + offset.x, y: middle.y, z: middle.z + offset.z }, eye: index < eyes }));
     }
+    /** A raid on in the village, with its raiders: none by default. */
+    raidOn: { readonly raiders: readonly { readonly kind: string; readonly distance: number }[] } | null = null;
+    raid(_range: number) {
+        return this.raidOn;
+    }
+    /** What a raid does: the bottle drunk among villagers, the totem its evoker drops. */
+    callRaid(raids: number) {
+        return this.attempt('raid', () => {
+            const drunk = raids - (this.raidOn ? 1 : 0);
+            if ((!this.raidOn && !this.mobs.has('villager')) || (this.inv.ominous_bottle ?? 0) < drunk) return;
+            if (drunk > 0) this.add('ominous_bottle', -drunk);
+            this.raidOn = null;
+            this.add('totem_of_undying', raids);
+        });
+    }
     /** What a summon does: the blocks of the shape are used up, and the creature is there to be seen. */
     summon(mob: string, shape: SummonShape) {
         return this.attempt(`summon ${mob}`, () => {

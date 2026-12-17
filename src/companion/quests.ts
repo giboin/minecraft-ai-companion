@@ -57,10 +57,14 @@ export const QUESTS: readonly Quest[] = [
         from: 'evoker',
         steps: [
             { says: 'find a woodland mansion, in a dark forest often thousands of blocks away', structure: 'woodland_mansion' },
-            { says: 'walk its rooms and kill an evoker (each drops one totem_of_undying); or else, start a raid on a village with an ominous_bottle, evokers come in its later waves' },
+            { says: 'walk its rooms and kill an evoker (each drops one totem_of_undying)' },
+            {
+                says: 'or else, in a village, drink an ominous_bottle (a pillager captain drops one) and fight the raid it brings to its end: an evoker comes in its last wave, on normal difficulty',
+                task: '{"type":"obtain","item":"totem_of_undying","count":{count}}',
+            },
         ],
-        long: 'a mansion lies very far, and its rooms are a maze',
-        danger: 'the vindicator of a mansion take an iron-clad player down in a few blows, and an evoker calls up fangs and vex that fly through walls',
+        long: 'a mansion lies very far, and its rooms are a maze; a raid is five waves',
+        danger: 'a vindicator takes an iron-clad player down in a few blows, an evoker calls up fangs and vex that fly through walls, and a ravager outruns and tramples whoever stands before it',
     },
     {
         item: 'nether_star',

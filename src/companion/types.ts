@@ -620,6 +620,8 @@ export interface Skills {
     topple(block: string, onto: string): Promise<SkillOutcome>;
     /** Build a creature out of the blocks of its shape (the wither), on a clear spot near, and stand back while it wakes. */
     summon?(mob: string, shape: SummonShape): Promise<SkillOutcome>;
+    /** Drink an ominous bottle among villagers (unless a raid is on already) and fight the raid it brings to its end, `raids` times. */
+    callRaid?(raids: number): Promise<SkillOutcome>;
     /**
      * Go to bed: a free one near, else one carried put down near `beside` (a player asleep) or the bot. Stays in it until
      * morning, or until nobody in sight sleeps when it went with `beside`. By day the bed is only clicked: the spawn is set.
