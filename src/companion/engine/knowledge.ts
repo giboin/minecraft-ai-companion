@@ -332,6 +332,8 @@ const SMITHING: readonly { readonly from: string; readonly to: string; readonly 
  */
 const LOOTED: Readonly<Record<string, string>> = {
     netherite_upgrade_smithing_template: 'the chests of a bastion remnant in the Nether (always in the treasure room)',
+    heart_of_the_sea: 'buried treasure, under the sand of a beach (the map in a shipwreck leads to it)',
+    echo_shard: 'the chests of an ancient city, deep under the mountains, in the dark where the warden wakes to any noise',
 };
 
 /**

@@ -7,6 +7,7 @@ import { type Obstacle, obstacleTo, scarceBehind } from './engine/obstacle.ts';
 import { all, type Atom, type Condition, has } from './engine/model.ts';
 import { foundIn } from './engine/operators.ts';
 import { type Scarce, SCARCE, whyBeyond } from './scarce.ts';
+import { type Quest, QUESTS, type QuestStep, questFor, questFrom } from './quests.ts';
 import { MENACES, menaceOf } from './threats.ts';
 import { expand, type LeftOut, missingParams, type PlainRequest } from './patterns/expand.ts';
 import { isChoice, isScript, type Pattern, rangeOf } from './patterns/schema.ts';
@@ -372,7 +373,10 @@ function noWayToTheEnd(stuck: Atom, context: ValidationContext): string {
 }
 
 /** What to say of a rarity that lies where the bot is not (a world it can be sent to) or cannot go at all. */
-function outOfReach(what: string, rare: Scarce, why: string, note = ''): string {
+function outOfReach(what: string, rare: Scarce, why: string, note = '', context?: ValidationContext): string {
+    // A rarity of the End is a quest seen from here (the dragon first): told as one, unless nothing can reach it at all.
+    const quest = rare.beyond || !context ? undefined : questFor(rare.item);
+    if (quest && context) return onAQuest(what, quest, context);
     const ending = rare.beyond ? 'it cannot be done yet' : `it has to be fetched there: say so, and that I go when they ask me to travel there, after which they can ask for it again`;
     return `There is no way to get ${what} ${rare.beyond ? 'for now' : 'from here'}: ${rare.item} only comes from ${rare.where}, and ${why}.${note} Send no task; tell the player ${ending}.`;
 }
@@ -385,7 +389,7 @@ function standsInTheWay(item: ItemName, obstacle: Obstacle, context: ValidationC
     if (obstacle.kind === 'scarce' || obstacle.kind === 'beyond') {
         const { rare } = obstacle;
         const what = item === rare.item ? rare.item : `${item} (it takes ${rare.item})`;
-        if (obstacle.kind === 'beyond') return outOfReach(what, rare, obstacle.why, lootingNote(rare.item, count, context));
+        if (obstacle.kind === 'beyond') return outOfReach(what, rare, obstacle.why, lootingNote(rare.item, count, context), context);
         context.searches?.offered(rare.item);
         return `Getting ${what} means a long search: ${rare.item} only comes from ${rare.where}, and none is in sight. I am not good at long searches yet: it can take a long time and find nothing.${lootingNote(rare.item, count, context)} Send no task. Tell the player so and ask whether to go looking anyway; only if they then say yes, send {"type":"search","item":"${rare.item}","count":...}.`;
     }
@@ -715,16 +719,38 @@ function unobtainable(item: ItemName, lacking: ItemName, context: ValidationCont
         const of = lacking === item ? 'it' : `"${lacking}", which it needs`;
         return `${start} here: a ${seller.on} villager sells ${of}, for about ${seller.takes.emerald ?? '?'} emeralds, and I see none around. Send no task: tell the player, who may take me to a village or bring me beside one.`;
     }
+    // What a boss or a creature of a far structure gives (a shulker's shell, the wither's star): a quest, told as one.
+    const quest = questFor(item) ?? questFor(lacking);
+    if (quest) return onAQuest(item, quest, context);
     // What lies in the chests of a structure: the player gives it, or shows the chest.
     const where = knowledgeOf(data).looted?.[lacking];
     if (where !== undefined) {
         const of = lacking === item ? 'it' : `"${lacking}", which it needs`;
-        return `${start} yet: ${of} is only found in ${where}, and I carry none. Send no task: tell the player so; once they give me one, or show me a chest that holds one, I can make it (and copy the template with diamonds).`;
+        const copied = lacking.endsWith('_smithing_template') ? ' (and copy the template with diamonds)' : '';
+        return `${start} yet: ${of} is only found in ${where}, and I carry none. Send no task: tell the player so; once they give me one, or show me a chest that holds one, I can make it${copied}.`;
     }
     if (lacking !== item) {
         return `${start}: it needs "${lacking}", which does not come from crafting, mining, hunting or smelting. Asking for "${lacking}" will not work either: tell the player it cannot be done.`;
     }
     return `${start}: it does not come from crafting, mining, hunting or smelting (it may come from trading, looting or another dimension). Asking for what it is made of will not work either: tell the player it cannot be done.`;
+}
+
+/**
+ * What getting a boss's loot takes, said as a player would to a friend: the steps, why it is long and why it is dangerous alone,
+ * and the steps the bot can start with, offered and sent only on the player's word. "It cannot be done" was all it said before,
+ * of a quest a human player beside them would have laid out.
+ */
+function onAQuest(item: ItemName, quest: Quest, context: ValidationContext): string {
+    const what = item === quest.item || item.includes(' ') ? item : `${item} (it takes ${quest.item})`;
+    // The steps the bot can do are marked in the list, and their tasks written apart, for the turn after the player's yes: written
+    // as steps to send, a small model sent one at once, before the player had said a word (a shulker box answered with a walk to
+    // the End, refused in turn, then "I cannot"); left out, the yes was answered with a structure of its own guessing.
+    const located = context.seed?.kinds() ?? [];
+    const task = (step: QuestStep) => step.task ?? (step.structure && located.includes(step.structure) ? `{"type":"locate","what":"${step.structure}","go":true,"y":null}` : undefined);
+    const steps = quest.steps.map((step, index) => `${index + 1}) ${step.says}${task(step) ? ' (I can do this step)' : ''}`).join('; ');
+    const tasks = quest.steps.flatMap(step => task(step) ?? []);
+    const later = tasks.length > 0 ? ` Offer to start with the steps I can do. Only in a later turn, once the player has answered yes, the tasks for them are: ${tasks.join(', ')}.` : '';
+    return `Getting ${what} is a quest, not a gathering: ${quest.item} comes from the ${quest.from}. It takes: ${steps}. It is long (${quest.long}) and dangerous for me alone (${quest.danger}). Send no task at all in this turn: answer in words. Tell the player in a few words what the quest takes and that it is long and dangerous for me alone, and ask whether they come along or would rather get the ${quest.item} themselves and give it to me.${later}`;
 }
 
 /**
@@ -881,6 +907,9 @@ function resolveKill(request: Extract<PlainRequest, { type: 'kill' }>, context: 
     const { result } = dryRun({ kind: 'slain', key: 'kill', mob, count, ...(asIs ? { asIs } : {}) }, world, data, false, context.containers, context.places, context.seed);
     if (result.ok) return { type: 'kill', mob, count, ...(asIs ? { asIs } : {}), ...(risky ? { risky } : {}) };
     const stuck = result.stuck;
+    // A boss the bot cannot get to the fight of (the wither, called up from skulls) is most often asked for its loot: its quest is told.
+    const quest = questFrom(mob);
+    if (quest) return onAQuest(quest.item, quest, context);
     if (stuck.kind === 'in' && lair === END_PORTAL.to) return `The ${name} lives in the End. ${noWayToTheEnd(stuck, context)}`;
     // No blade good enough, nor a way to one: the fight is not proposed at all (operators.ts, slay).
     if (stuck.kind === 'slain' || (stuck.kind === 'has' && stuck.items.some(item => item.endsWith('_sword')))) {
@@ -1066,6 +1095,14 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
             // A structure looked for for what lives in it (a fortress, for its wither skeletons): what lives there is had with "obtain",
             // which heads for it, or looks round it when the bot is there already. Seen: a fortress located for skulls, the bot in it.
             const dwellers = SCARCE.filter(entry => entry.habitat?.structure !== undefined && (entry.habitat.structure === named || entry.habitat.structure.endsWith(`_${named}`) || entry.habitat.structure.startsWith(`${named}_`)) && (entry.mob || !entry.habitat.builtOf?.includes(entry.kind)));
+            // A structure the way to a boss's loot goes through (a mansion, for its evokers): the quest is told first, then the walk
+            // to it waits for the player's word. Seen: a totem asked for, answered at once with a mansion located.
+            const quest = QUESTS.find(entry => entry.steps.some(step => step.structure === named || step.structure?.endsWith(`_${named}`) || step.structure?.startsWith(`${named}_`)));
+            if (quest && (!seed || (context.searches && !context.searches.agreed(`quest:${quest.item}`)))) {
+                context.searches?.offered(`quest:${quest.item}`);
+                const off = seed ? '' : ' The seed tools are off, so I cannot find it from the seed: they can turn them on in the interface (seed_tools, and the seed of the world in world_seed).';
+                return `${onAQuest(quest.item, quest, context)}${off}`;
+            }
             const forDwellers = dwellers.length > 0 ? ` If it is for what lives there (${dwellers.map(entry => entry.item).join(', ')}), send {"type":"obtain","item":...,"count":...} of it instead: it goes there and looks round it by itself.` : '';
             if (!seed) return `The seed tools are off, so nothing can be found from the seed.${forDwellers} Otherwise send no task; tell the player they can turn them on in the interface (seed_tools, and the seed of the world in world_seed).`;
             const kinds = seed.kinds();
@@ -1201,7 +1238,7 @@ export function resolveTask(request: PlainRequest, context: ValidationContext): 
                 return `"search" is only for what is not found around here and takes a long search far away. For "${first}", use {"type":"obtain","item":"${first}",...}.`;
             }
             const why = whyBeyond(rare, world.whereabouts().dimension);
-            if (why !== undefined) return outOfReach(first, rare, why, lootingNote(rare.item, request.count ?? 1, context));
+            if (why !== undefined) return outOfReach(first, rare, why, lootingNote(rare.item, request.count ?? 1, context), context);
             // Never on the bot's own initiative: the player has to have been told, and to have answered.
             if (context.searches && !context.searches.agreed(rare.item)) {
                 context.searches.offered(rare.item);

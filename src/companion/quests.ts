@@ -1,0 +1,151 @@
+// What only a boss or a creature of a far structure gives: a shulker's shell, an evoker's totem, the wither's star. None is
+// gathered: each is an adventure a player plans, often with friends, and a companion asked for one says what it takes,
+// as a friend beside them would, instead of "it cannot be done". One line per such thing: the creature it comes from,
+// the steps as said to the player, and why it is long and why it is dangerous alone.
+//
+// A step the bot can already do by itself carries the task that does it: the player is told the bot can start with it,
+// and the task is sent on their word, checked like any other then. A step with a structure is a "locate" of it, offered when the seed tools
+// know it. What a long search can find (an elytra, a blaze's rod) is not here: it is `SCARCE` (scarce.ts).
+import type { ItemName } from './types.ts';
+
+export interface QuestStep {
+    /** The step, as said to the player. */
+    readonly says: string;
+    /** The task that does it, as the model writes it, when the bot can do this step by itself. */
+    readonly task?: string;
+    /** A structure the seed tools find, for a "locate" offered when they know it. */
+    readonly structure?: string;
+}
+
+export interface Quest {
+    readonly item: ItemName;
+    /** What is made of it by smelting, which the planner does not walk back from (a sponge, a wet sponge dried). */
+    readonly also?: readonly ItemName[];
+    /** The creature (or the place) it comes from. */
+    readonly from: string;
+    readonly steps: readonly QuestStep[];
+    /** What makes it long. */
+    readonly long: string;
+    /** What makes it dangerous for one alone. */
+    readonly danger: string;
+}
+
+const TO_THE_END: QuestStep = { says: 'go to the End, through the portal of a stronghold (twelve ender_eye)', task: '{"type":"goto","place":"the end"}' };
+const DRAGON: QuestStep = { says: 'kill the ender_dragon', task: '{"type":"kill","mob":"ender_dragon","count":1,"as_is":false,"risky":false}' };
+const SKULLS: QuestStep = { says: 'farm three wither_skeleton_skull in a fortress of the Nether (one kill in forty drops one)', task: '{"type":"obtain","item":"wither_skeleton_skull","count":3}' };
+const SOUL_SAND: QuestStep = { says: 'gather four soul_sand', task: '{"type":"obtain","item":"soul_sand","count":4}' };
+const SUMMON: QuestStep = { says: 'build the wither out of them, a T of soul_sand with the skulls on top, and fight it: 300 health, it blows up as it wakes and flies' };
+
+export const QUESTS: readonly Quest[] = [
+    {
+        item: 'shulker_shell',
+        from: 'shulker',
+        steps: [
+            TO_THE_END,
+            DRAGON,
+            { says: 'throw an ender_pearl into an end_gateway that opens after it, to the outer islands' },
+            { says: 'find an End city out there and kill the shulker hidden in its walls (one in two drops a shulker_shell)' },
+        ],
+        long: 'the End is reached through a stronghold, the dragon first, then a search of the outer islands',
+        danger: "a shulker's bullet lifts whoever it strikes into the air, high over the void, where a fall loses everything carried",
+    },
+    {
+        item: 'totem_of_undying',
+        from: 'evoker',
+        steps: [
+            { says: 'find a woodland mansion, in a dark forest often thousands of blocks away', structure: 'woodland_mansion' },
+            { says: 'walk its rooms and kill an evoker (each drops one totem_of_undying); or else, start a raid on a village with an ominous_bottle, evokers come in its later waves' },
+        ],
+        long: 'a mansion lies very far, and its rooms are a maze',
+        danger: 'the vindicator of a mansion take an iron-clad player down in a few blows, and an evoker calls up fangs and vex that fly through walls',
+    },
+    {
+        item: 'nether_star',
+        from: 'wither',
+        steps: [SKULLS, SOUL_SAND, SUMMON],
+        long: 'the skulls are a long farm, a kill at a time',
+        danger: 'the wither breaks the blocks around it, withers whatever it strikes and shields itself from arrows below half health: it is fought prepared, underground or with friends',
+    },
+    {
+        item: 'wither_rose',
+        from: 'wither',
+        steps: [SKULLS, SOUL_SAND, SUMMON, { says: 'let a creature be killed by the wither: it drops a wither_rose where it falls' }],
+        long: 'the skulls are a long farm, a kill at a time',
+        danger: 'it means a wither awake: it breaks the blocks around it and withers whatever it strikes',
+    },
+    {
+        item: 'trident',
+        from: 'drowned',
+        steps: [
+            { says: 'find drowned holding a trident, in the oceans and rivers (about one drowned in sixteen holds one)' },
+            { says: 'kill them until one drops it (one in twelve does, a little more with looting)' },
+        ],
+        long: 'it takes a couple of hundred drowned killed, most of them in water',
+        danger: 'a drowned throws its trident from afar and it strikes hard, and the fight is under water, where breath runs out',
+    },
+    {
+        item: 'wet_sponge',
+        also: ['sponge'],
+        from: 'elder_guardian',
+        steps: [
+            { says: 'find an ocean monument, deep under the sea', structure: 'ocean_monument' },
+            { says: 'get in under water and kill its three elder_guardian (each drops one), or find its rooms of sponge' },
+        ],
+        long: 'the monument is a maze of flooded rooms, crossed holding one breath after another',
+        danger: 'an elder guardian makes whoever is near too weary to dig, and the guardians fire beams from afar, all under water',
+    },
+    {
+        item: 'breeze_rod',
+        from: 'breeze',
+        steps: [
+            { says: 'find trial chambers, deep underground', structure: 'trial_chambers' },
+            { says: 'wake each trial_spawner that makes a breeze and kill them (each drops one or two breeze_rod)' },
+        ],
+        long: 'the chambers are deep and hidden, a long dig or a long search',
+        danger: "a trial spawner sends wave after wave, and a breeze's wind charges throw whoever they hit about",
+    },
+    {
+        item: 'heavy_core',
+        from: 'ominous_vault',
+        steps: [
+            { says: 'find trial chambers, deep underground', structure: 'trial_chambers' },
+            { says: 'drink an ominous_bottle (a pillager captain drops one) to make their spawners ominous, and beat them for an ominous_trial_key each' },
+            { says: 'open an ominous vault with each key: one in a dozen or so holds a heavy_core' },
+        ],
+        long: 'it takes many ominous vaults opened, each a key earned from a hard spawner',
+        danger: 'the ominous spawners send stronger waves and throw potions and harm about',
+    },
+    // What the End holds is searched for once there (SCARCE): from another world, the way there is the quest.
+    {
+        item: 'elytra',
+        from: 'end_ship',
+        steps: [
+            TO_THE_END,
+            DRAGON,
+            { says: 'throw an ender_pearl into an end_gateway that opens after it, to the outer islands' },
+            { says: 'find an End city with a ship beside it, and take the elytra from the item_frame at its stern', task: '{"type":"obtain","item":"elytra","count":1}' },
+        ],
+        long: 'the End is reached through a stronghold, the dragon first, then a search of the outer islands, where few cities have a ship',
+        danger: "the cities are full of shulkers, whose bullets lift whoever they strike over the void, where a fall loses everything carried",
+    },
+    {
+        item: 'dragon_egg',
+        from: 'ender_dragon',
+        steps: [TO_THE_END, DRAGON, { says: 'make the egg fall from the top of the exit portal onto a torch', task: '{"type":"obtain","item":"dragon_egg","count":1}' }],
+        long: 'the End is reached through a stronghold, twelve ender_eye to make',
+        danger: 'the dragon is the hardest fight of the game: its breath hurts through any armor, and it knocks whoever it charges off its island',
+    },
+    {
+        item: 'dragon_breath',
+        from: 'ender_dragon',
+        steps: [TO_THE_END, { says: 'while the dragon lives, fill a glass_bottle in the purple clouds of its breath' }],
+        long: 'the End is reached through a stronghold, twelve ender_eye to make',
+        danger: "it means standing in the dragon's way while it lives, and its breath hurts through any armor",
+    },
+];
+
+export const questFor = (item: string): Quest | undefined => QUESTS.find(quest => quest.item === item || quest.also?.includes(item));
+
+/** The quest of a creature asked to be killed: the first that comes from it, unless killing it is a step the bot does itself (the dragon). */
+export const questFrom = (mob: string): Quest | undefined =>
+    QUESTS.some(quest => quest.steps.some(step => step.task?.includes(`"mob":"${mob}"`))) ? undefined : QUESTS.find(quest => quest.from === mob);

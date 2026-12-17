@@ -197,6 +197,12 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   brewing is a line of its tables (`BREWS`); the `brew` operator strings the steps from a bottle carried, on one blaze powder,
   at a stand made and put down like any station. A potion is drunk by a reflex of the body (`compositions/potion.ts`, `DRUNK_FOR`):
   fire resistance before what burns in the nether, water breathing under water at half the breath.
+- **A boss's loot is a quest, told before anything is tried.** What only a boss or a creature of a far structure gives (a shulker's
+  shell, an evoker's totem, the wither's star, a trident) is a line of `quests.ts`: the creature, the steps, why it is long and why
+  it is dangerous alone. Asked for it, for what is made of it (a shulker box, a beacon), for the boss's kill or for a `locate` of its
+  structure, `validate.ts` has the model lay the quest out and ask whether the player comes along; the steps with a task (the dragon,
+  the skulls) are offered, and sent only on the player's yes. A block the world never lays down loose (a dry sponge, a heavy core,
+  a wither rose) is no source to explore for (`EXCLUDED_SOURCE_BLOCKS` in `game_data.ts`).
 - **Caution is a rule, not a plan.** Planners should not ask for what a rule refuses. When they do, the
   refusal comes back as a failure naming the rule, never as a silent retry.
 

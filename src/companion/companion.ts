@@ -621,9 +621,11 @@ export class Companion {
      * model left to put "raw_iron" in French says "ce fer" or "une pique"; told "raw_iron = Fer brut", it says "du fer brut"
      * (andy-4.2, 2026-12-17: 9 replies in 16 named the thing as the game does without it, 15 with it). Nothing in English.
      */
-    private glossary(tasks: readonly Task[]): string[] {
+    private glossary(tasks: readonly Task[], said = ''): string[] {
         if (this.names === ENGLISH) return [];
-        const ids = new Set(tasks.flatMap(task => describeTask(task).match(/[a-z0-9]+(?:_[a-z0-9]+)*/g) ?? []));
+        // Of a sentence, only the ids written with an underscore, as `Names.text` reads them: "player" is English too, and given
+        // as "player = Joueur" beside a refusal it made the model greet the player as if it had just met them.
+        const ids = new Set([...tasks.flatMap(task => describeTask(task).match(/[a-z0-9]+(?:_[a-z0-9]+)*/g) ?? []), ...(said.match(/[a-z0-9]+(?:_[a-z0-9]+)+/g) ?? [])]);
         const named = [...ids].filter(id => this.names.of(id) !== readable(id)).slice(0, GLOSSARY_LENGTH);
         return named.length > 0 ? [`Names in the player's game: ${named.map(id => `${id} = ${this.names.of(id)}`).join('; ')}.`] : [];
     }
@@ -830,11 +832,14 @@ export class Companion {
             const last = trigger.retries >= 1;
             // What was fine is said too: a small model fixing one task tends to drop the others.
             const keep = validation.kept.length > 0 ? ` These tasks were fine: keep them, in this order, with what is missing added where it goes: ${JSON.stringify(validation.kept)}.` : '';
+            // A refusal is often what the reply is made of (a quest laid out, what a far search goes to): the names it holds are
+            // given as the player's game says them, or the model makes its own up ("une coquille" for a shulker's shell).
+            const names = this.glossary([], validation.errors.join(' ')).map(line => ` ${line}`).join('');
             await history.add(
                 'system',
                 last
-                    ? `REJECTED again, nothing was said or done: ${validation.errors.join(' ')}${keep} Answer one last time; if it still cannot be done, send no task and tell the player in "reply", in a few words of your own, what cannot be done and why.`
-                    : `REJECTED, nothing was said or done: ${validation.errors.join(' ')}${keep} Answer again; if it cannot be done, say so in "reply" with no tasks.`,
+                    ? `REJECTED again, nothing was said or done: ${validation.errors.join(' ')}${keep}${names} Answer one last time; if it still cannot be done, send no task and tell the player in "reply", in a few words of your own, what cannot be done and why.`
+                    : `REJECTED, nothing was said or done: ${validation.errors.join(' ')}${keep}${names} Answer again; if it cannot be done, say so in "reply" with no tasks.`,
             );
             this.request(trigger.kind, trigger.retries + 1, trigger.read, trigger.reference);
             return;

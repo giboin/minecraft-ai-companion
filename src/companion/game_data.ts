@@ -36,7 +36,9 @@ const MIN_DROP_CHANCE = 0.5;
 // Blocks whose drop is real but that must never be broken to get it:
 // they are placed by players or are not found lying around.
 // A wither skeleton's skull is never laid down by the world: one standing was put there by a player, and is no way to get one.
-const EXCLUDED_SOURCE_BLOCKS = new Set(['campfire', 'soul_campfire', 'ender_chest', 'redstone_wire', 'tripwire', 'farmland', 'dirt_path', 'wither_skeleton_skull', 'wither_skeleton_wall_skull']);
+// Nor are the sponges of a monument's rooms (an elder guardian's is the way to them), a heavy core (an ominous vault gives it) or a wither rose (the wither
+// leaves it where it kills): explored for, they were promised and never found.
+const EXCLUDED_SOURCE_BLOCKS = new Set(['sponge', 'wet_sponge', 'heavy_core', 'wither_rose', 'campfire', 'soul_campfire', 'ender_chest', 'redstone_wire', 'tripwire', 'farmland', 'dirt_path', 'wither_skeleton_skull', 'wither_skeleton_wall_skull']);
 const EXCLUDED_SOURCE_PREFIXES = ['potted_', 'wall_', 'infested_'];
 // A craftable block that the world lays down too, where it is found: the hay bales of a village, nine wheat each (AltoClef
 // fed itself on them). Without it, bread with no field ripe was "sow one first", a stack of hay in sight.
