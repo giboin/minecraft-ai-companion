@@ -94,12 +94,12 @@ function fallsInto(bot: CompanionBot, position: Vec3Class): boolean {
  * cells leave what stands whole (the rule `work`). What a walk put down to climb on, outside the cells, is pushed into
  * `props`: the engine takes it down once the build stands, with its own props.
  */
-export async function build(bot: CompanionBot, cells: readonly PlannedCell[], props?: Position[]): Promise<FailureCode | undefined> {
+export async function build(bot: CompanionBot, cells: readonly PlannedCell[], props?: Position[], space?: ReadonlySet<string>): Promise<FailureCode | undefined> {
     const before = new Set(bricks.ownBlocksOf(bot));
     const inCells = new Set(cells.map(cell => `${cell.x},${cell.y},${cell.z}`));
     bricks.building(bot, cells);
     try {
-        return await lay(bot, cells);
+        return await lay(bot, cells, space);
     } finally {
         bricks.building(bot, null);
         for (const key of bricks.ownBlocksOf(bot)) {
@@ -122,10 +122,11 @@ export function floodingFrom(cell: Position, liquid: (at: Position) => boolean, 
         .find(liquid);
 }
 
-async function lay(bot: CompanionBot, cells: readonly PlannedCell[]): Promise<FailureCode | undefined> {
+async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: ReadonlySet<string>): Promise<FailureCode | undefined> {
     let dug = 0;
     let placed = 0;
     const toDig = new Set(cells.filter(cell => cell.block === 'air').map(cell => `${cell.x},${cell.y},${cell.z}`));
+    const open = space ? new Set([...toDig, ...space]) : toDig;
     for (const cell of cells) {
         if (bot.interrupt_code) break;
         const position = new Vec3Class(cell.x, cell.y, cell.z);
@@ -135,7 +136,7 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[]): Promise<Fa
             // Running water that nothing feeds any more (the side that let it in was just filled) dries in a moment: waited out.
             const own = bricks.ownBlocksOf(bot).has(`${cell.x},${cell.y},${cell.z}`);
             const wet = () => {
-                const at = floodingFrom(cell, around => isLiquid(bot.blockAt(new Vec3Class(around.x, around.y, around.z))), toDig, own);
+                const at = floodingFrom(cell, around => isLiquid(bot.blockAt(new Vec3Class(around.x, around.y, around.z))), open, own);
                 return at ? bot.blockAt(new Vec3Class(at.x, at.y, at.z)) : undefined;
             };
             for (let waited = 0; waited < DRYING_MS && wet() && wet()!.name === 'water' && Number(wet()!.getProperties().level ?? 0) > 0; waited += 250) await bricks.wait(bot, 250);

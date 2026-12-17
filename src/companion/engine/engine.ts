@@ -2628,7 +2628,10 @@ export class Engine {
                     else if (next.op === 'dig') cells.push({ ...next.at, block: AIR });
                     else break;
                 }
-                return skills.build(cells).then(outcome => {
+                // The whole build's open space, what is open already included: the water a farm's room holds is no flood to stop at.
+                const building = this.queue[0];
+                const space = building?.type === 'build' && building.cells ? new Set(building.cells.filter(planned => planned.block === AIR).map(key)) : undefined;
+                return skills.build(cells, space).then(outcome => {
                     // Its own props, and what the walks put down to climb on: both taken down once the build stands.
                     const head = this.queue[0];
                     const standing = [...shored.filter(prop => this.deps.world.blockAt(prop.at) === prop.block).map(prop => prop.at), ...(outcome.props ?? [])];
