@@ -3,7 +3,7 @@
 // far enough from where they are made and near enough that they are made at all. Only game facts decide (`MOB_SPAWNING`,
 // the server's simulation distance): which kind of machine it is, the bot does not need to know.
 import type { GameData, Position, WorldView } from '../types.ts';
-import { HURTS_UNDERFOOT, MOB_SPAWNING, NO_SPAWN_ON, OUTPUTS, TERRAIN } from './knowledge.ts';
+import { HURTS_UNDERFOOT, MOB_SPAWNING, NO_SPAWN_ON, OUTPUTS, SPAWNER, TERRAIN } from './knowledge.ts';
 
 /** What a machine is read from: the blocks as they stand, their state, the light at a cell, sky and torches apart. */
 export interface MachineView {
@@ -40,6 +40,8 @@ export interface Machine {
     readonly spawns: readonly Position[];
     /** What its yield ends up in. */
     readonly outputs: readonly Position[];
+    /** The spawners it is built round: each works only with a player near. */
+    readonly spawners: readonly Position[];
 }
 
 /** How far from where it is shown a machine is looked for, and the most blocks it is read for. */
@@ -71,6 +73,16 @@ export function readMachine(view: MachineView, shown: Position, dimension: strin
         if (built(view.blockAt(p))) queue.push(p);
     };
     for (let dx = -SHOWN_WITHIN; dx <= SHOWN_WITHIN; dx++) for (let dy = -SHOWN_WITHIN; dy <= SHOWN_WITHIN; dy++) for (let dz = -SHOWN_WITHIN; dz <= SHOWN_WITHIN; dz++) visit({ x: shown.x + dx, y: shown.y + dy, z: shown.z + dz });
+    // A farm dug round a spawner is mostly rock taken away: the spawner it works by is part of it, from as far as it works.
+    const reach = SPAWNER.reach;
+    for (let dx = -reach; dx <= reach; dx++) {
+        for (let dy = -reach; dy <= reach; dy++) {
+            for (let dz = -reach; dz <= reach; dz++) {
+                const at = { x: shown.x + dx, y: shown.y + dy, z: shown.z + dz };
+                if (Math.hypot(dx, dy, dz) <= reach && view.blockAt(at) === 'spawner') visit(at);
+            }
+        }
+    }
     const cells: Position[] = [];
     while (queue.length > 0 && cells.length < MOST_BLOCKS) {
         const cell = queue.shift()!;
@@ -81,17 +93,20 @@ export function readMachine(view: MachineView, shown: Position, dimension: strin
     if (cells.length === 0) return null;
     const min = { x: Math.min(...cells.map(c => c.x)), y: Math.min(...cells.map(c => c.y)), z: Math.min(...cells.map(c => c.z)) };
     const max = { x: Math.max(...cells.map(c => c.x)), y: Math.max(...cells.map(c => c.y)), z: Math.max(...cells.map(c => c.z)) };
+    const spawners = cells.filter(cell => view.blockAt(cell) === 'spawner');
+    // Round a spawner, the dark is where it puts what it makes: no floor of the world's spawning, to stand away from.
+    const bySpawner = (at: Position) => spawners.some(s => Math.abs(at.x - s.x) <= SPAWNER.spread && Math.abs(at.z - s.z) <= SPAWNER.spread && Math.abs(at.y - s.y) <= SPAWNER.height + 1);
     const spawns: Position[] = [];
     for (let x = min.x; x <= max.x; x++) {
         for (let z = min.z; z <= max.z; z++) {
             for (let y = min.y + 1; y <= max.y + 1; y++) {
                 const at = { x, y, z };
-                if (spawnsAt(view, at, dimension)) spawns.push(at);
+                if (!bySpawner(at) && spawnsAt(view, at, dimension)) spawns.push(at);
             }
         }
     }
     const outputs = cells.filter(cell => OUTPUTS.test(view.blockAt(cell) ?? ''));
-    return { blocks: cells.length, min, max, spawns, outputs };
+    return { blocks: cells.length, min, max, spawns, outputs, spawners };
 }
 
 /** True when the game can make a monster in this cell: a whole block under it that lets no light through, room, and dark. */
@@ -118,9 +133,10 @@ export type Stand =
 /**
  * Where to wait for the machine to run: a spot one can stand on, in the dark of no farm floor, from which every chunk of it is
  * run (`simulation` chunks round, square) and the most of its monster floors are within reach and out of the ring where none is
- * made; among the best, the one nearest what its yield ends up in (else its middle).
+ * made, and within reach of the spawners it is built round; among the best, the one nearest what its yield ends up in, else the
+ * spot shown (a place the player gave, where they strike what comes down), else its middle.
  */
-export function standFor(view: MachineView, machine: Machine, simulation: number, dimension: string): Stand {
+export function standFor(view: MachineView, machine: Machine, simulation: number, dimension: string, shown?: Position): Stand {
     const chunk = (v: number) => Math.floor(v / 16);
     const across = Math.max(chunk(machine.max.x) - chunk(machine.min.x), chunk(machine.max.z) - chunk(machine.min.z)) + 1;
     if (across > 2 * simulation + 1) return { ok: false, why: 'too_wide', chunks: across, most: 2 * simulation + 1 };
@@ -141,7 +157,9 @@ export function standFor(view: MachineView, machine: Machine, simulation: number
         });
         return reached.length / spawns.length;
     };
-    const target = machine.outputs[0] ?? { x: (machine.min.x + machine.max.x) / 2, y: machine.min.y, z: (machine.min.z + machine.max.z) / 2 };
+    // From the player's head, as a spawner measures.
+    const woken = (at: Position) => machine.spawners.every(s => Math.hypot(s.x - at.x, s.y + 0.5 - (at.y + 1.62), s.z - at.z) <= SPAWNER.reach);
+    const target = machine.outputs[0] ?? shown ?? { x: (machine.min.x + machine.max.x) / 2, y: machine.min.y, z: (machine.min.z + machine.max.z) / 2 };
     const standable = (at: Position) => {
         const floor = view.blockAt({ ...at, y: at.y - 1 });
         if (floor === null || view.isWalkThrough(floor) || /^(water|lava)$/.test(floor) || HURTS_UNDERFOOT.test(floor)) return false;
@@ -149,24 +167,26 @@ export function standFor(view: MachineView, machine: Machine, simulation: number
         const head = view.blockAt({ ...at, y: at.y + 1 });
         return feet !== null && head !== null && view.isWalkThrough(feet) && view.isWalkThrough(head) && !/^(water|lava|fire|soul_fire|powder_snow)$/.test(feet) && !HURTS_UNDERFOOT.test(feet) && !spawnKeys.has(keyOf(at));
     };
-    // Beside the machine first, every cell; then off it, every other one.
+    // Beside the machine first, every cell; then off it, every other one. The spot shown is weighed in both.
     for (const [margin, stride] of [[BESIDE, 1], [OFF, 2]] as const) {
         let best: { at: Position; spawning: number | null; far: number } | null = null;
+        const weigh = (at: Position) => {
+            if (!runs(at) || !woken(at) || !standable(at)) return;
+            const spawning = share(at);
+            const far = Math.hypot(at.x - target.x, at.y - target.y, at.z - target.z);
+            // More of the floors in reach first, by tenths: past that, the nearer the yield the better.
+            const tenths = (value: number | null) => Math.round((value ?? 1) * 10);
+            if (!best || tenths(spawning) > tenths(best.spawning) || (tenths(spawning) === tenths(best.spawning) && far < best.far)) best = { at, spawning, far };
+        };
+        if (shown) weigh(shown);
         for (let x = machine.min.x - margin; x <= machine.max.x + margin; x += stride) {
             for (let z = machine.min.z - margin; z <= machine.max.z + margin; z += stride) {
-                for (let y = machine.min.y - margin; y <= machine.max.y + margin; y++) {
-                    const at = { x, y, z };
-                    if (!runs(at) || !standable(at)) continue;
-                    const spawning = share(at);
-                    const far = Math.hypot(at.x - target.x, at.y - target.y, at.z - target.z);
-                    // More of the floors in reach first, by tenths: past that, the nearer the yield the better.
-                    const better = !best || Math.round((spawning ?? 1) * 10) > Math.round((best.spawning ?? 1) * 10) || (Math.round((spawning ?? 1) * 10) === Math.round((best.spawning ?? 1) * 10) && far < best.far);
-                    if (better) best = { at, spawning, far };
-                }
+                for (let y = machine.min.y - margin; y <= machine.max.y + margin; y++) weigh({ x, y, z });
             }
         }
+        const found = best as { at: Position; spawning: number | null } | null;
         // A spot that leaves most of the floors idle is no spot: further off may do better.
-        if (best && (best.spawning === null || best.spawning >= 0.5)) return { ok: true, at: best.at, spawning: best.spawning };
+        if (found && (found.spawning === null || found.spawning >= 0.5)) return { ok: true, at: found.at, spawning: found.spawning };
     }
     return { ok: false, why: 'nowhere' };
 }

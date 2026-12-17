@@ -1120,8 +1120,10 @@ function resolveRequest(request: PlainRequest, context: ValidationContext): Task
                     const at = world.playerPosition(where.player);
                     return at ? { type: 'mark', place, at, ...kind } : `${where.player} is not in sight, so I cannot tell where they stand.`;
                 }
+                case 'place':
+                    return { type: 'mark', place, of: where.place, ...kind };
                 default:
-                    return '"at" of a mark is null (where I stand), "player" (where the player stands), "hit" (the block the player hit last) or coordinates "x y z".';
+                    return '"at" of a mark is null (where I stand), "player" (where the player stands), "hit" (the block the player hit last), coordinates "x y z" or a place I know.';
             }
         }
         case 'tend':
@@ -1375,7 +1377,7 @@ function resolveTend(place: string | null, context: ValidationContext): Task | s
     if (view.blockAt(at) === null) return { type: 'tend', at, place: null };
     const machine = readMachine(view, at, dimension);
     if (!machine) return `There is nothing built at ${at.x} ${at.y} ${at.z}, only the ground. Send no task: ask the player to stand in the machine, or hit a block of it, and ask again.`;
-    const stand = standFor(view, machine, context.world.simulationDistance?.() ?? SIMULATION_DEFAULT, dimension);
+    const stand = standFor(view, machine, context.world.simulationDistance?.() ?? SIMULATION_DEFAULT, dimension, at);
     if (!stand.ok && stand.why === 'too_wide') return `The machine there is ${stand.chunks} chunks across, and the server only keeps ${stand.most} running round one player (its simulation distance): from any one spot, a part of it would stand still. Send no task: tell the player.`;
     if (!stand.ok) return `There is nowhere round that machine to stand where it all runs: a farm of monsters wants a spot more than 24 blocks from its dark floors and within 128 of them, with ground to stand on. Send no task: tell the player, who may build a spot to wait on.`;
     return { type: 'tend', at, place: null };

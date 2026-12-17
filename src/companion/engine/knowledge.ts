@@ -183,6 +183,12 @@ export const WATCHERS: ReadonlySet<string> = new Set(['observer']);
  */
 export const MOB_SPAWNING = { near: 24, far: 128, chunk: 128, sky: 7, block: { overworld: 0, the_nether: 11, the_end: 0 } as Readonly<Record<string, number>> } as const;
 
+/**
+ * A spawner makes nothing unless a player stands within `reach` blocks of it (a sphere), and puts what it makes up to `spread`
+ * blocks away along x and z and `height` up or down: the dark there is its own, no floor of the world's spawning.
+ */
+export const SPAWNER = { reach: 16, spread: 4, height: 1 } as const;
+
 /** How many chunks round a player the server keeps running when it does not say: its own default. */
 export const SIMULATION_DEFAULT = 10;
 

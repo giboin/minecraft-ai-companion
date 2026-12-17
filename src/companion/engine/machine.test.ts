@@ -97,3 +97,35 @@ test('a machine asked to be kept running is read before anything is promised: no
     assert.ok(glass.ok, JSON.stringify(glass));
     assert.deepEqual(glass.tasks, [{ type: 'tend', at: { x: 30, y: 64, z: 30 }, place: null }]);
 });
+
+test('a farm dug round a spawner is waited for where its things are struck, within reach of the spawner', () => {
+    // Rock below y 64; a spawner at y 40, its room dug round it, a pit in front and a walkway below the gap, as the
+    // spawner_xp_farm pattern lays them out (frame facing south: forward is +z, right is -x).
+    const blocks = new Map<string, string>();
+    const at = (right: number, up: number, forward: number) => `${-right},${41 + up},${forward}`;
+    const dig = (from: [number, number, number], to: [number, number, number]) => {
+        for (let r = from[0]; r <= to[0]; r++) for (let u = from[1]; u <= to[1]; u++) for (let f = from[2]; f <= to[2]; f++) blocks.set(at(r, u, f), 'air');
+    };
+    dig([-4, -2, -3], [4, 1, 4]);
+    dig([-4, -6, -4], [4, -2, -4]);
+    dig([-4, -6, -5], [4, -6, -5]);
+    dig([-4, -7, -6], [4, -6, -6]);
+    blocks.set(at(0, -1, 0), 'spawner');
+    for (const right of [-4, -2, 0, 2, 4]) blocks.set(at(right, -2, 4), 'water');
+    const view: MachineView = {
+        blockAt: p => blocks.get(`${p.x},${p.y},${p.z}`) ?? (p.y < 64 ? 'stone' : 'air'),
+        isWalkThrough: block => /air|water/.test(block),
+        lightParts: () => ({ sky: 0, block: 0 }),
+    };
+    const kill = { x: 0, y: 41 - 7, z: -6 };
+    const machine = readMachine(view, kill, 'overworld');
+    assert.ok(machine);
+    assert.deepEqual(machine.spawners, [{ x: 0, y: 40, z: 0 }]);
+    // The dark of the room is the spawner's: no floor of the world's own spawning to keep 24 blocks from.
+    assert.deepEqual(machine.spawns, []);
+    const stand = standFor(view, machine, 10, 'overworld', kill);
+    assert.deepEqual(stand, { ok: true, at: kill, spawning: null });
+    // Shown a spot too far below, the bot comes up to where the spawner wakes.
+    const deep = standFor(view, machine, 10, 'overworld', { x: 0, y: 10, z: 0 });
+    assert.ok(deep.ok && Math.hypot(deep.at.x, deep.at.y + 1.62 - 40.5, deep.at.z) <= 16, JSON.stringify(deep));
+});

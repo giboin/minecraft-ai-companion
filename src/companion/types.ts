@@ -154,7 +154,8 @@ type Work =
     | { readonly type: 'travel'; readonly dimension: string; readonly far?: true }
     /** `at`: the spot named, when it is not where the bot stands at the time (the player's, a block they hit, coordinates). */
     /** `kind`: a landmark the player says the spot is, which the engine can use (an xp farm). */
-    | { readonly type: 'mark'; readonly place: string; readonly at?: Position; readonly kind?: string }
+    /** `of`: a place known by then whose spot it takes (a mark of a pattern, named as a landmark once it is built). */
+    | { readonly type: 'mark'; readonly place: string; readonly at?: Position; readonly of?: string; readonly kind?: string }
     /**
      * A rule on what may be taken out of chests (see chests.ts): an item anywhere, the chests around
      * a place, or both. `player` is whoever said it, for "this chest" (the one at their side).

@@ -182,7 +182,7 @@ export function describeTask(task: Task): string {
         case 'travel':
             return `go to ${task.dimension.replaceAll('_', ' ')} through a portal`;
         case 'mark':
-            return task.at ? `remember ${task.at.x} ${task.at.y} ${task.at.z} as ${task.place}` : `remember this place as ${task.place}`;
+            return task.of ? `remember ${task.of} as ${task.place}` : task.at ? `remember ${task.at.x} ${task.at.y} ${task.at.z} as ${task.place}` : `remember this place as ${task.place}`;
         case 'locate':
             return `find the nearest ${task.what.replaceAll('_', ' ')} from the seed${task.y !== null ? ` and go there, down to y ${task.y}` : task.go ? ' and go there' : ''}`;
         case 'take':

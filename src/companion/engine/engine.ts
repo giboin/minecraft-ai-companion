@@ -137,6 +137,8 @@ const SPAWNER_RANGE = 16;
 const GRIND_OWNS = 6;
 /** A spawner this close to an xp farm is the farm's: neither lit nor broken. */
 const FARM_SPAWNER_RANGE = 24;
+/** A spawner this close to the spot, the frame or a cell of a build to come is what it is built round. */
+const BUILT_ROUND = 8;
 /** How often the spawners around are looked for: a search of the blocks around, between two steps. */
 const SPAWNER_PAUSE_MS = 3000;
 /** Out of bed again (morning, or the others got up): not back to bed at once. */
@@ -1089,7 +1091,10 @@ export class Engine {
         const broken = (mob: string | null) => mob !== null && BROKEN_SPAWNERS.has(mob);
         // The spawner of an xp farm is what the farm is built round: lit, it would make nothing more.
         const farms = this.deps.places.known?.(XP_FARM, world.whereabouts().dimension) ?? [];
-        const farmed = (at: Pos) => farms.some(farm => dist(farm, at) <= FARM_SPAWNER_RANGE);
+        // And a spawner a build of the queue is laid round (an xp farm still to come): its spot, its frame or its cells are by it.
+        const builds = this.queue.flatMap(task => (task.type === 'build' ? [task] : []));
+        const anchors = builds.flatMap(task => [...(task.where.kind === 'spot' ? [task.where.at] : []), ...(task.site?.frame ? [task.site.frame.origin] : []), ...(task.cells ?? [])]);
+        const farmed = (at: Pos) => farms.some(farm => dist(farm, at) <= FARM_SPAWNER_RANGE) || anchors.some(anchor => dist(anchor, at) <= BUILT_ROUND);
         // Nor the spawner of what the task is after: lit, the blaze spawner of a fortress gave no more rods (AltoClef waits by it).
         // The task at the head of the queue tells it before any plan: the reflex runs first thing, before the task is begun.
         const head = this.queue[0];
@@ -1363,7 +1368,7 @@ export class Engine {
         const view = machineView(world, data);
         const machine = readMachine(view, shown, dimension);
         if (!machine) return blocked('no_machine', 'machine');
-        const stand = standFor(view, machine, world.simulationDistance?.() ?? SIMULATION_DEFAULT, dimension);
+        const stand = standFor(view, machine, world.simulationDistance?.() ?? SIMULATION_DEFAULT, dimension, shown);
         if (!stand.ok) return stand.why === 'too_wide' ? blocked('machine_too_wide', String(stand.chunks), `${stand.most} at most`) : blocked('no_stand', 'machine');
         console.log(`[tend] ${machine.blocks} blocks, ${machine.spawns.length} cells where monsters are made, waiting at ${stand.at.x} ${stand.at.y} ${stand.at.z}`);
         const arrived = await this.pursue({ kind: 'near', to: { pos: stand.at }, within: 1 }, run, { subject: 'machine' });
@@ -1403,9 +1408,12 @@ export class Engine {
             }
             case 'tend':
                 return this.tend(task, run);
-            case 'mark':
-                places.set(task.place, task.at ?? world.position(), world.whereabouts(task.at), 'player', task.kind);
+            case 'mark': {
+                const at = task.of !== undefined ? places.get(task.of) : (task.at ?? world.position());
+                if (!at) return Promise.resolve(blocked('unknown_place', task.of ?? task.place));
+                places.set(task.place, at, world.whereabouts(at), 'player', task.kind);
                 return Promise.resolve('done');
+            }
             case 'reserve':
                 return Promise.resolve(this.reserve(task));
             case 'sleep':

@@ -55,17 +55,21 @@ if (args.length === 0) {
     for (const pattern of library.patterns.values()) show(pattern, library.patterns);
     for (const { file, problems } of library.rejected) reject(file, problems);
 } else {
+    // The files given are read together: one may call another, as the player's own folder of patterns does.
+    const given: { file: string; raw: unknown }[] = [];
     for (const file of args) {
-        let raw: unknown;
         try {
-            raw = JSON.parse(readFileSync(file, 'utf8'));
+            given.push({ file, raw: JSON.parse(readFileSync(file, 'utf8')) });
         } catch (err) {
             reject(basename(file), [{ path: '/', message: `invalid JSON: ${err instanceof Error ? err.message : String(err)}` }]);
-            continue;
         }
-        const problems = checkPattern(raw, { data, library: library.patterns });
+    }
+    const named = (raw: unknown): raw is Pattern => typeof raw === 'object' && raw !== null && typeof (raw as Pattern).name === 'string';
+    const patterns = new Map([...library.patterns, ...given.flatMap(({ raw }) => (named(raw) ? [[raw.name, raw] as const] : []))]);
+    for (const { file, raw } of given) {
+        const problems = checkPattern(raw, { data, library: patterns });
         if (problems.length > 0) reject(basename(file), problems);
-        else show(raw as Pattern, new Map([...library.patterns, [(raw as Pattern).name, raw as Pattern]]));
+        else show(raw as Pattern, patterns);
     }
 }
 process.exit(refused > 0 ? 1 : 0);

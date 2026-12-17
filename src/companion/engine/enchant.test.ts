@@ -287,6 +287,17 @@ test('a spot the player calls an xp farm is remembered as one, and the spawner o
     assert.deepEqual(game.calls.filter(call => call.endsWith('spawner')), []);
 });
 
+test('a spawner a build of the queue is laid round is left as it is: the farm round it is still to come', async () => {
+    const game = new FakeGame();
+    game.groundLevel = 64;
+    game.inv = { torch: 10, dirt: 4 };
+    game.spawnerList = [{ at: { x: 3, y: 63, z: 3 }, mob: 'zombie', dark: 14 }];
+    const engine = new Engine({ data, world: game, skills: game, places: new Map(), rooms: { last: () => undefined, save: () => {} }, containers: new FakeContainers(), emit: () => {}, persist: () => {}, sleep: () => new Promise(resolve => setImmediate(resolve)) });
+    await engine.submit('replace', [{ type: 'build', shape: { kind: 'single' }, block: 'dirt', where: { kind: 'spot', at: { x: 3, y: 64, z: 3 }, facing: 'north' }, direction: null, cells: null }]);
+    await engine.settled();
+    assert.deepEqual(game.calls.filter(call => call.endsWith('spawner')), []);
+});
+
 const combine = (game: FakeGame, request: { item: string; with: string | null; enchantments?: string[] }) =>
     validateTurn(
         { queue: 'append', tasks: [{ type: 'combine', item: request.item, with: request.with, enchantments: request.enchantments ?? [] }], stance: 'keep', remember: [], reply: '' },
