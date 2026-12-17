@@ -31,8 +31,11 @@ export interface PatternEntry {
     /** What a player would say to have it done, shown to the model with the turn that answers it. */
     readonly example: string | null;
     readonly steps: readonly unknown[];
-    /** What is wrong with it, empty when it holds: a broken one is not used, and the one it would replace stays. */
-    readonly problems: readonly Diagnostic[];
+    /**
+     * What is wrong with it, empty when it holds: a broken one is not used, and the one it would replace stays. `null`
+     * while its check is under way: a client shows the list at once and has the check come after.
+     */
+    readonly problems: readonly Diagnostic[] | null;
 }
 
 /** The largest schematic a client may send, in bytes as the file is on disk. */
@@ -65,7 +68,7 @@ function filesOf(folder: string): { file: string; raw: unknown }[] {
 
 const nameOf = (raw: unknown): string | null => (typeof raw === 'object' && raw !== null && 'name' in raw && typeof raw.name === 'string' ? raw.name : null);
 
-function read(owner: Owner, bot: string | null, rejected: ReadonlyMap<string, readonly Diagnostic[]>): PatternEntry[] {
+function read(owner: Owner, bot: string | null, rejected: ReadonlyMap<string, readonly Diagnostic[]> | null): PatternEntry[] {
     const folder = folderOf(owner, bot);
     return filesOf(folder).flatMap(({ file, raw }) => {
         const name = nameOf(raw);
@@ -80,7 +83,7 @@ function read(owner: Owner, bot: string | null, rejected: ReadonlyMap<string, re
                 params: pattern.params ?? {},
                 example: typeof pattern.example === 'string' ? pattern.example : null,
                 steps: Array.isArray(pattern.steps) ? pattern.steps : [],
-                problems: rejected.get(path.join(folder, file)) ?? [],
+                problems: rejected === null ? null : (rejected.get(path.join(folder, file)) ?? []),
             },
         ];
     });
@@ -102,15 +105,26 @@ function stateOf(folders: readonly string[], version: string): string {
 }
 
 // A check of the library takes seconds (each step is planned): a client lists the patterns often, so the check of
-// each set of folders is kept while their files do not change.
-const checked = new Map<string, { state: string; rejected: Promise<ReadonlyMap<string, readonly Diagnostic[]>> }>();
+// each set of folders is kept while their files do not change, and what it found once it is over.
+interface Check {
+    readonly state: string;
+    readonly rejected: Promise<ReadonlyMap<string, readonly Diagnostic[]>>;
+    done: ReadonlyMap<string, readonly Diagnostic[]> | null;
+}
+const checked = new Map<string, Check>();
 
 type Rejected = readonly { readonly file: string; readonly problems: readonly Diagnostic[] }[];
 
 /** The check, on a thread of its own; on this one if the thread cannot be had: slow is better than none. */
 function check(folders: readonly string[], version: string): Promise<Rejected> {
-    return new Promise<Rejected>(resolve => {
-        const inPlace = () => resolve(loadLibrary(folders, createGameData(version)).rejected);
+    return new Promise<Rejected>((resolve, reject) => {
+        const inPlace = () => {
+            try {
+                resolve(loadLibrary(folders, createGameData(version)).rejected);
+            } catch (error) {
+                reject(error);
+            }
+        };
         try {
             const worker = new Worker(new URL('./patterns_check_worker.ts', import.meta.url), { workerData: { folders, version } });
             worker.once('message', (rejected: Rejected) => resolve(rejected));
@@ -121,39 +135,65 @@ function check(folders: readonly string[], version: string): Promise<Rejected> {
     });
 }
 
-/** What is wrong with each file read with these folders, by its path. */
-function rejectedOf(folders: readonly string[], version: string): Promise<ReadonlyMap<string, readonly Diagnostic[]>> {
+/** The check of the files read with these folders: what is wrong with each, by its path. */
+function checkOf(folders: readonly string[], version: string): Check {
     const key = folders.join('|');
     const state = stateOf(folders, version);
     const known = checked.get(key);
-    if (known?.state === state) return known.rejected;
+    if (known?.state === state) return known;
     const rejected = check(folders, version).then(list => {
         const byFile = new Map<string, Diagnostic[]>();
         for (const { file, problems } of list) byFile.set(file, [...(byFile.get(file) ?? []), ...problems]);
+        entry.done = byFile;
         return byFile;
     });
-    checked.set(key, { state, rejected });
-    return rejected;
+    // A check that failed is not kept: the next list tries again.
+    rejected.catch(() => {
+        if (checked.get(key) === entry) checked.delete(key);
+    });
+    const entry: Check = { state, rejected, done: null };
+    checked.set(key, entry);
+    return entry;
 }
 
 const hasOwn = (bot: string): boolean => existsSync(ownPatterns(bot)) && readdirSync(ownPatterns(bot)).some(file => file.endsWith('.json'));
 
-/** Every pattern of every folder: the same name may come twice, the bot's own over the shared one over the shipped one. */
-export async function listPatterns(bots: readonly string[], version: string): Promise<PatternEntry[]> {
+/** The checks a list needs: the one of the patterns every bot knows, and one for each bot with patterns of its own. */
+function checksFor(bots: readonly string[], version: string): { common: Check; own: { bot: string; check: Check }[] } {
     // Only a bot's own files are read from the check of its folders: a bot with none of its own needs no check of them.
     const named = bots.filter(bot => !nameRefusal(bot, []) && hasOwn(bot));
-    const [common, ...own] = await Promise.all([rejectedOf(scope(null), version), ...named.map(bot => rejectedOf(scope(bot), version))]);
-    return [
-        ...read('library', null, common!),
-        ...read('default', null, common!),
-        ...read('shared', null, common!),
-        ...named.flatMap((bot, i) => read('bot', bot, own[i]!)),
-    ];
+    return { common: checkOf(scope(null), version), own: named.map(bot => ({ bot, check: checkOf(scope(bot), version) })) };
+}
+
+function entriesOf(common: ReadonlyMap<string, readonly Diagnostic[]> | null, own: readonly { bot: string; rejected: ReadonlyMap<string, readonly Diagnostic[]> | null }[]): PatternEntry[] {
+    return [...read('library', null, common), ...read('default', null, common), ...read('shared', null, common), ...own.flatMap(({ bot, rejected }) => read('bot', bot, rejected))];
+}
+
+/**
+ * Every pattern of every folder, at once: the same name may come twice, the bot's own over the shared one over the
+ * shipped one. Those whose check is under way have no problems yet (`null`): `listCheckedPatterns` waits for it.
+ */
+export function listPatterns(bots: readonly string[], version: string): PatternEntry[] {
+    const { common, own } = checksFor(bots, version);
+    return entriesOf(
+        common.done,
+        own.map(({ bot, check }) => ({ bot, rejected: check.done })),
+    );
+}
+
+/** Every pattern of every folder, once each is checked. */
+export async function listCheckedPatterns(bots: readonly string[], version: string): Promise<PatternEntry[]> {
+    const { common, own } = checksFor(bots, version);
+    const [shared, ...mine] = await Promise.all([common.rejected, ...own.map(({ check }) => check.rejected)]);
+    return entriesOf(
+        shared!,
+        own.map(({ bot }, i) => ({ bot, rejected: mine[i]! })),
+    );
 }
 
 /** The check of the patterns every bot knows, begun before a client asks for the list. */
 export function warmPatterns(version: string): void {
-    void rejectedOf(scope(null), version);
+    checkOf(scope(null), version);
 }
 
 /**
