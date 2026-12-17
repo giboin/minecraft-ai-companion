@@ -116,6 +116,9 @@ const REASONS: Readonly<Record<TaskBlockReason, string>> = {
     unreachable: 'could not reach {subject}',
     nothing_to_give: 'no {subject} in the inventory',
     unknown_place: 'the place {subject} is not known',
+    no_machine: 'there is nothing built where the machine was to be: the player has to stand in it, or show a block of it, when they ask',
+    machine_too_wide: 'the machine is {subject} chunks across, more than the server keeps running round one player: from any one spot, a part of it stands still',
+    no_stand: 'there is nowhere round the machine to stand where it all runs: a farm of monsters needs a spot more than 24 blocks from where they are made, within 128, and somewhere to stand there',
 };
 
 export const readable = (name: string) => name.replaceAll('_', ' ');
@@ -172,6 +175,8 @@ export function describeTask(task: Task): string {
             return `come to ${task.player}`;
         case 'goto':
             return `go to ${task.place}`;
+        case 'tend':
+            return `keep the machine ${task.at ? `at ${task.at.x} ${task.at.y} ${task.at.z}` : task.place ? `at ${task.place}` : 'here'} running`;
         case 'travel':
             return `go to ${task.dimension.replaceAll('_', ' ')} through a portal`;
         case 'mark':
@@ -349,6 +354,7 @@ export function describeActivity(activity: Activity | null, task: Task, now: num
 }
 
 export function describeStance(stance: Stance): string {
+    if (stance.kind === 'stay' && stance.at) return `stay at ${stance.at.x} ${stance.at.y} ${stance.at.z}, where the machine there runs`;
     return stance.kind === 'follow' || stance.kind === 'guard' ? `${stance.kind} ${stance.player}` : stance.kind;
 }
 

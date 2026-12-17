@@ -2,7 +2,8 @@ import { armorPieces, type Family, familyNamed, resolveItem } from './items.ts';
 import { dryRun } from './engine/dry_run.ts';
 import { cropNamed, cropOfBlock, CROPS, grownAs } from './crops.ts';
 import { LIVESTOCK, type Livestock, livestockNamed, PEN_REACH, several } from './livestock.ts';
-import { dropChance, ENCHANTING, END_PORTAL, enchantmentsFor, knowledgeOf, MOUNTS, PETS } from './engine/knowledge.ts';
+import { dropChance, ENCHANTING, END_PORTAL, enchantmentsFor, knowledgeOf, MOUNTS, PETS, SIMULATION_DEFAULT } from './engine/knowledge.ts';
+import { machineView, readMachine, standFor } from './engine/machine.ts';
 import { type Obstacle, obstacleTo, scarceBehind } from './engine/obstacle.ts';
 import { all, type Atom, type Condition, has } from './engine/model.ts';
 import { foundIn } from './engine/operators.ts';
@@ -1094,6 +1095,8 @@ function resolveRequest(request: PlainRequest, context: ValidationContext): Task
                     return '"at" of a mark is null (where I stand), "player" (where the player stands), "hit" (the block the player hit last) or coordinates "x y z".';
             }
         }
+        case 'tend':
+            return resolveTend(request.place, context);
         case 'resume': {
             const numbered = context.numbered ?? [];
             const task = numbered.find(candidate => candidate.id === request.task);
@@ -1310,6 +1313,43 @@ function resolveStance(stance: Turn['stance'], player: string | null): Stance | 
         case 'guard':
             return player ? { kind: stance, player } : `stance "${stance}" needs a player, and nobody is talking to me.`;
     }
+}
+
+/**
+ * Where the machine to keep running is: the player's spot when nothing is said, a block they hit, coordinates or a place known.
+ * When it is in the loaded world, it is read at once, so that nothing is promised of a machine that is not there or cannot run.
+ */
+function resolveTend(place: string | null, context: ValidationContext): Task | string {
+    const where = place === null ? (context.player ? ({ kind: 'player', player: context.player } as const) : ({ kind: 'here' } as const)) : resolveDigLocation(place, context);
+    if (typeof where === 'string') return where;
+    let at: Position | null;
+    switch (where.kind) {
+        case 'here':
+            at = context.world.position();
+            break;
+        case 'spot':
+            at = where.at;
+            break;
+        case 'player':
+            at = context.world.playerPosition(where.player);
+            if (!at) return `${where.player} is not in sight, so I cannot tell which machine they stand in. Send no task: ask them to come to it, or to name a place you know.`;
+            break;
+        case 'block':
+            at = context.world.nearestBlock(where.blocks);
+            if (!at) return `I see no ${where.blocks[0]} here. Send no task: ask the player to stand in the machine, or to hit a block of it.`;
+            break;
+        case 'place':
+            return { type: 'tend', at: null, place: where.place };
+    }
+    const dimension = context.world.whereabouts().dimension;
+    const view = machineView(context.world, context.data);
+    if (view.blockAt(at) === null) return { type: 'tend', at, place: null };
+    const machine = readMachine(view, at, dimension);
+    if (!machine) return `There is nothing built at ${at.x} ${at.y} ${at.z}, only the ground. Send no task: ask the player to stand in the machine, or hit a block of it, and ask again.`;
+    const stand = standFor(view, machine, context.world.simulationDistance?.() ?? SIMULATION_DEFAULT, dimension);
+    if (!stand.ok && stand.why === 'too_wide') return `The machine there is ${stand.chunks} chunks across, and the server only keeps ${stand.most} running round one player (its simulation distance): from any one spot, a part of it would stand still. Send no task: tell the player.`;
+    if (!stand.ok) return `There is nowhere round that machine to stand where it all runs: a farm of monsters wants a spot more than 24 blocks from its dark floors and within 128 of them, with ground to stand on. Send no task: tell the player, who may build a spot to wait on.`;
+    return { type: 'tend', at, place: null };
 }
 
 /** Check a turn against the game before anything is said or done. No LLM involved. */

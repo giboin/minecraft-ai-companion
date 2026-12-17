@@ -1008,6 +1008,10 @@ export class Companion {
             case 'goto':
                 tasks.push({ type: command, place: first });
                 break;
+            case 'tend':
+                // !tend [place|hit|x y z]: the machine the player stands in when nothing is said.
+                tasks.push({ type: 'tend', place: args.join(' ') || null });
+                break;
             case 'mark':
                 // !mark <name> [player|hit|x y z] [xp_farm]
                 {
@@ -1157,7 +1161,7 @@ export class Companion {
                 if (first !== 'never' && first !== 'with_players') queue = 'replace';
                 break;
             default:
-                this.say('Commands: !obtain !search !kill !breed !herd !give !store !come !goto !mark !resume !explore !sleep !dig !build !do !stance !stop !plan !state !say !brick');
+                this.say('Commands: !obtain !search !kill !breed !herd !give !store !come !goto !tend !mark !resume !explore !sleep !dig !build !do !stance !stop !plan !state !say !brick');
                 return;
         }
 

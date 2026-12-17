@@ -621,6 +621,39 @@ test('a stance is held when idle, suspended by a task, then resumed', async () =
     assert.equal(game.inv.oak_log, 2);
 });
 
+test('a machine is kept running from where it all runs, as the stance, gone back to after a task', async () => {
+    const { game, executor, reports, saved } = setup();
+    game.groundLevel = 64;
+    game.ambient = 15;
+    game.visible.add('oak_log');
+    // A box of glass the player stands beside, and the chest its yield ends up in.
+    for (let x = 3; x <= 6; x++) for (let z = 3; z <= 6; z++) for (let y = 64; y <= 65; y++) game.placed.set(`${x},${y},${z}`, 'glass');
+    game.placed.set('7,64,4', 'chest');
+    await executor.submit('replace', [{ type: 'tend', at: { x: 4, y: 64, z: 2 }, place: null }]);
+    for (let i = 0; i < 50 && reports().length === 0; i++) await tick();
+    assert.deepEqual(reports().map(report => report.outcome), ['done']);
+    const stance = saved().stance;
+    assert.ok(stance.kind === 'stay' && stance.at, JSON.stringify(stance));
+    assert.ok(Math.hypot(stance.at.x - 7, stance.at.z - 4) <= 1.5 && stance.at.y === 64, JSON.stringify(stance.at));
+    await tick();
+    assert.equal(game.calls.at(-1), `stay ${stance.at.x} 64 ${stance.at.z}`);
+    // Sent away for logs, it comes back to the spot after.
+    await executor.submit('append', [obtain('oak_log', 1)]);
+    await tick();
+    assert.deepEqual(game.calls.slice(-2), ['mine oak_log', `stay ${stance.at.x} 64 ${stance.at.z}`]);
+    await executor.setStance({ kind: 'free' });
+    await executor.settled();
+
+    // Nothing built there: no machine, and the stance is left as it was.
+    const bare = setup();
+    bare.game.groundLevel = 64;
+    await bare.executor.submit('replace', [{ type: 'tend', at: { x: 20, y: 64, z: 20 }, place: null }]);
+    await bare.executor.settled();
+    const last = bare.reports().at(-1);
+    assert.ok(last?.outcome === 'blocked' && last.reason === 'no_machine', JSON.stringify(last));
+    assert.equal(bare.saved().stance.kind, 'free');
+});
+
 test('a stance set just before a replace does not swallow the stop request', async () => {
     const { game, executor } = setup();
     await executor.setStance({ kind: 'follow', player: 'louis' });

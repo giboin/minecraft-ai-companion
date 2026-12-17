@@ -96,10 +96,32 @@ index 9fcb6f9..a6a9f2b 100644
    })
  
 diff --git a/node_modules/mineflayer/lib/plugins/game.js b/node_modules/mineflayer/lib/plugins/game.js
-index d3291b0..7ff36e6 100644
+index d3291b0..cfcf1e1 100644
 --- a/node_modules/mineflayer/lib/plugins/game.js
 +++ b/node_modules/mineflayer/lib/plugins/game.js
-@@ -122,8 +122,10 @@ function inject (bot, options) {
+@@ -107,6 +107,10 @@ function inject (bot, options) {
+     if (packet.viewDistance) {
+       bot.game.serverViewDistance = packet.viewDistance
+     }
++    // How many chunks round a player the server runs (entities, redstone): what a machine left running needs to stand in.
++    if (packet.simulationDistance) {
++      bot.game.simulationDistance = packet.simulationDistance
++    }
+ 
+     bot.emit('login')
+     bot.emit('game')
+@@ -115,6 +119,10 @@ function inject (bot, options) {
+     bot._client.writeChannel(brandChannel, options.brand)
+   })
+ 
++  bot._client.on('simulation_distance', (packet) => {
++    bot.game.simulationDistance = packet.distance
++  })
++
+   bot._client.on('respawn', (packet) => {
+     // in 1.20.5+ protocol we move the shared spawn data into one SpawnInfo type under .worldState
+     handleRespawnPacketData(packet.worldState || packet)
+@@ -122,8 +130,10 @@ function inject (bot, options) {
    })
  
    bot._client.on('game_state_change', (packet) => {

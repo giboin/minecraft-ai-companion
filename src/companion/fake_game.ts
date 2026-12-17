@@ -513,8 +513,8 @@ export class FakeGame implements Skills, WorldView {
     guard() {
         return this.hold('guard');
     }
-    stay() {
-        return this.hold('stay');
+    stay(at?: Position) {
+        return this.hold(at ? `stay ${at.x} ${at.y} ${at.z}` : 'stay');
     }
 
     brick() {

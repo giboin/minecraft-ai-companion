@@ -313,7 +313,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
                 return undefined;
             }),
         guard: player => act('guard', MINUTES.endless, () => gestures.guard(bot, player)),
-        stay: () => act('stay', MINUTES.endless, () => gestures.stay(bot)),
+        stay: at => act('stay', MINUTES.endless, () => gestures.stay(bot, at)),
         brick: words =>
             act('brick', MINUTES.short, async () => {
                 skills.log(bot, await runBrick(bot, words));
@@ -602,6 +602,8 @@ export function createWorldView(agent: AgentHandle): WorldView {
         openSpace: (from, limit) => gestures.openSpace(bot, from, limit),
         solidCount: cells => cells.filter(cell => gestures.isDiggable(bot, cell)).length,
         lightAt: position => lightAround(bot, position),
+        lightParts: position => bricks.lightOf(bot, position),
+        simulationDistance: () => (bot.game as { simulationDistance?: number }).simulationDistance ?? null,
         whereabouts: position => {
             const at = position ? new Vec3(position.x, position.y, position.z) : bot.entity.position;
             const dimension = gestures.dimensionOf(bot);

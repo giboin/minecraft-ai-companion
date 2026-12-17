@@ -40,7 +40,8 @@ import type {
     TaskReport,
     WorldView,
 } from '../types.ts';
-import { ENCHANTING, END_PORTAL, END_VOID, indexOf, knowledgeOf, POWER_SOURCES, shelvesFor } from './knowledge.ts';
+import { ENCHANTING, END_PORTAL, END_VOID, indexOf, knowledgeOf, POWER_SOURCES, shelvesFor, SIMULATION_DEFAULT } from './knowledge.ts';
+import { machineView, readMachine, standFor } from './machine.ts';
 import { type Action, AIR, all, type Atom, type Wish, atoms, type Condition, count, HEALING_FOOD, dist, enchantedHeld, has, held, holds, key, type Knowledge, neighbours, type Pos, type State, unmet } from './model.ts';
 import { ANVIL_ASKED, ENCHANT_ASKED, operatorOf, tradeAsked } from './operators.ts';
 import { FREE_SLOTS, spareJunk } from '../junk.ts';
@@ -110,6 +111,8 @@ const MAX_TUNNEL_STRETCHES = 48;
 /** Stretches in a row that could not enter a single cell: one per way to turn, then the rock wins. */
 const MAX_STUCK_STRETCHES = 4;
 const ARRIVAL_DISTANCE = 4;
+/** How near a machine the bot goes before it reads it: within that, what it is made of is in the loaded chunks. */
+const MACHINE_SEEN = 48;
 /** Nearer than this, a habitat is just where the search spirals to: no walk of its own, nothing to announce. */
 const HEADING_MIN = 60;
 /** How many times a search heads for its habitat: a spot that is not quite in the biome is not walked to for ever. */
@@ -448,7 +451,8 @@ export class Engine {
             case 'guard':
                 return skills.guard(stance.player);
             case 'stay':
-                return skills.stay();
+                // A spot of another world is not walked to from this one: staying where one is will do until the way back.
+                return skills.stay(stance.at && stance.dimension === this.deps.world.whereabouts().dimension ? stance.at : undefined);
             case 'free':
                 return Promise.resolve();
         }
@@ -1330,6 +1334,43 @@ export class Engine {
         }
     }
 
+    /**
+     * Keep a machine running: go to it, read it as it stands now that its chunks are loaded, walk to where it all runs, and
+     * keep to that spot as the stance, gone back to after every task.
+     */
+    private async tend(task: Extract<Task, { type: 'tend' }>, run: Run): Promise<Verdict> {
+        const { world, places, data } = this.deps;
+        if (task.place) {
+            const target = places.get(task.place);
+            if (!target) return blocked('unknown_place', task.place);
+            const there = await this.pursue({ kind: 'near', to: { pos: target }, within: ARRIVAL_DISTANCE }, run, { subject: task.place });
+            if (there !== 'done') return there;
+        }
+        const shown = task.at ?? (task.place ? places.get(task.place) : null) ?? world.position();
+        // Far off, its chunks are not loaded, or not all: close enough first that the whole of it is seen.
+        if (Math.hypot(shown.x - world.position().x, shown.z - world.position().z) > MACHINE_SEEN) {
+            const near = await this.pursue({ kind: 'near', to: { pos: shown }, within: ARRIVAL_DISTANCE }, run, { subject: 'machine' });
+            if (near !== 'done') return near;
+        }
+        const dimension = world.whereabouts().dimension;
+        const view = machineView(world, data);
+        const machine = readMachine(view, shown, dimension);
+        if (!machine) return blocked('no_machine', 'machine');
+        const stand = standFor(view, machine, world.simulationDistance?.() ?? SIMULATION_DEFAULT, dimension);
+        if (!stand.ok) return stand.why === 'too_wide' ? blocked('machine_too_wide', String(stand.chunks), `${stand.most} at most`) : blocked('no_stand', 'machine');
+        console.log(`[tend] ${machine.blocks} blocks, ${machine.spawns.length} cells where monsters are made, waiting at ${stand.at.x} ${stand.at.y} ${stand.at.z}`);
+        const arrived = await this.pursue({ kind: 'near', to: { pos: stand.at }, within: 1 }, run, { subject: 'machine' });
+        if (arrived !== 'done') return arrived;
+        // The stance from now on: kept across restarts, and gone back to once whatever comes next is done.
+        this.stance = { kind: 'stay', at: stand.at, dimension };
+        this.deps.persist(this.state());
+        this.made.push(
+            `waiting at ${stand.at.x} ${stand.at.y} ${stand.at.z}, from where the server runs all of the machine` +
+                (stand.spawning === null ? '' : `, and monsters are made on ${Math.round(stand.spawning * 100)}% of its dark floors (none within 24 blocks of a player, nor beyond 128)`),
+        );
+        return 'done';
+    }
+
     private runTask(task: Task, run: Run): Promise<Verdict> {
         const { world, places } = this.deps;
         switch (task.type) {
@@ -1353,6 +1394,8 @@ export class Engine {
                 if (!target) return Promise.resolve(blocked('unknown_place', task.place));
                 return this.pursue({ kind: 'near', to: { pos: target }, within: ARRIVAL_DISTANCE }, run, { subject: task.place });
             }
+            case 'tend':
+                return this.tend(task, run);
             case 'mark':
                 places.set(task.place, task.at ?? world.position(), world.whereabouts(task.at), 'player', task.kind);
                 return Promise.resolve('done');

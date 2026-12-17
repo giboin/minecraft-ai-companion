@@ -5,6 +5,7 @@ import * as skills from '../../agent/library/skills.js';
 import * as world from '../../agent/library/world.js';
 import { isHostile } from '../../utils/mcdata.js';
 import { Vec3 } from 'vec3';
+import * as bricks from '../bricks/index.ts';
 import { CONTAINER_BLOCKS } from '../chests.ts';
 import { kindOfStack } from '../potions.ts';
 import type { ContainerSeen, FailureCode, ItemName, Position } from '../types.ts';
@@ -51,9 +52,19 @@ export async function guard(bot: CompanionBot, player: string): Promise<FailureC
     return undefined;
 }
 
-/** Hold position until interrupted. Reflexes stay on: a bot that stays still defends itself. */
-export async function stay(bot: CompanionBot): Promise<void> {
-    while (!bot.interrupt_code) await wait(500);
+/** How far from the spot it keeps to the bot may be pushed (a mob, water) before it walks back. */
+const STRAYED = 1.5;
+
+/**
+ * Hold position until interrupted, or keep to `at`: walked back to whenever the bot finds itself off it. Reflexes stay on: a bot
+ * that stays still defends itself.
+ */
+export async function stay(bot: CompanionBot, at?: Position): Promise<void> {
+    while (!bot.interrupt_code) {
+        const { x, y, z } = bot.entity.position;
+        if (at && Math.hypot(x - (at.x + 0.5), y - at.y, z - (at.z + 0.5)) > STRAYED) await bricks.goTo(bot, { cell: at, within: 0 });
+        await wait(500);
+    }
 }
 
 // ---- containers -------------------------------------------------------------------

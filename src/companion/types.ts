@@ -137,6 +137,12 @@ type Work =
     | { readonly type: 'store'; readonly items: readonly ItemName[] | 'all'; readonly count: number | null; readonly into: string | null; readonly player: string | null }
     | { readonly type: 'come'; readonly player: string }
     | { readonly type: 'goto'; readonly place: string }
+    /**
+     * Keep a machine the player built running (engine/machine.ts): stand where every part of it runs and stay there. `at`: a
+     * spot in it fixed when the turn was checked (where the player stood, a block they hit, coordinates), else `place`, one
+     * the bot knows, gone to first; neither, where the bot stands.
+     */
+    | { readonly type: 'tend'; readonly at: Position | null; readonly place: string | null }
     /** Go to another world (the nether, the overworld, the End) through a portal. */
     /** `far`: the player agreed to a long search for what the way there lacks (what the eyes of the End portal are made of). */
     | { readonly type: 'travel'; readonly dimension: string; readonly far?: true }
@@ -318,7 +324,8 @@ export type DigLocation =
 /** What the bot does when it has no task. */
 export type Stance =
     | { readonly kind: 'free' }
-    | { readonly kind: 'stay' }
+    /** `at`: a spot to keep to, gone back to after every task (where a machine runs), in that world. */
+    | { readonly kind: 'stay'; readonly at?: Position; readonly dimension?: string }
     | { readonly kind: 'follow'; readonly player: string }
     | { readonly kind: 'guard'; readonly player: string };
 
@@ -390,7 +397,13 @@ export type TaskBlockReason =
     | 'no_ground'
     /** The build has more blocks than the bot takes on at once. */
     | 'too_big'
-    | 'unknown_place';
+    | 'unknown_place'
+    /** Nothing built where the machine was to be. */
+    | 'no_machine'
+    /** The machine is wider than the chunks the server runs round one player. */
+    | 'machine_too_wide'
+    /** Nowhere round the machine to stand where it runs. */
+    | 'no_stand';
 
 export type TaskReport =
     | {
@@ -649,7 +662,8 @@ export interface Skills {
     /** The three stances run until interrupted. */
     follow(player: string): Promise<SkillOutcome>;
     guard(player: string): Promise<SkillOutcome>;
-    stay(): Promise<SkillOutcome>;
+    /** Stay where the bot is, or keep to `at`: walked back to whenever something took it away. */
+    stay(at?: Position): Promise<SkillOutcome>;
     /** One elementary brick called by hand, for trying it out (see bricks/console.ts). */
     brick(words: readonly string[]): Promise<SkillOutcome>;
     /** Interrupt the gesture in progress and wait for it to end. */
@@ -749,6 +763,10 @@ export interface WorldView {
     solidCount(cells: readonly Position[]): number;
     /** How lit a walk-through cell is, 0 to 15, from torches or from the sky. Null when the area is not loaded. */
     lightAt(position: Position): number | null;
+    /** The light of a cell from the sky and from the sources around, apart (a monster is made in the dark of both). */
+    lightParts?(position: Position): { readonly sky: number; readonly block: number } | null;
+    /** How many chunks round a player the server runs, as it said; null when it did not. */
+    simulationDistance?(): number | null;
     /** The dimension and the biome of a position (of the bot when left out). */
     whereabouts(position?: Position): Whereabouts;
     /**

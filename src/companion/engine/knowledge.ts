@@ -175,6 +175,36 @@ export const POWER_SOURCES: ReadonlySet<string> = new Set(['redstone_block', 're
  */
 export const WATCHERS: ReadonlySet<string> = new Set(['observer']);
 
+/**
+ * Where the game makes monsters around a player, as the wiki tells it (Java): not within `near` blocks of them, nor beyond `far`
+ * (spheres both; one further off is gone at once), in a chunk whose middle is within `chunk` blocks of them across; on a block
+ * that lets no light through from above (`sky` or less of the sky's) and none of a torch's (`block`, by world).
+ */
+export const MOB_SPAWNING = { near: 24, far: 128, chunk: 128, sky: 7, block: { overworld: 0, the_nether: 11, the_end: 0 } as Readonly<Record<string, number>> } as const;
+
+/** How many chunks round a player the server keeps running when it does not say: its own default. */
+export const SIMULATION_DEFAULT = 10;
+
+/**
+ * What the world lays down by itself: ground, rock, liquids, trees and wild plants. A machine is what is not this, as far as
+ * it holds together; what grows in a farm (cane, kelp, crops) is not here, and is part of the machine it stands in.
+ */
+export const TERRAIN =
+    /^(air|cave_air|void_air|water|lava|bubble_column|bedrock|stone|granite|diorite|andesite|deepslate|tuff|calcite|dripstone_block|pointed_dripstone|dirt|coarse_dirt|rooted_dirt|grass_block|podzol|mycelium|mud|clay|gravel|sand|red_sand|sandstone|red_sandstone|terracotta|snow|snow_block|powder_snow|ice|packed_ice|blue_ice|obsidian|amethyst_block|budding_amethyst|smooth_basalt|netherrack|basalt|blackstone|soul_sand|soul_soil|magma_block|crimson_nylium|warped_nylium|nether_wart_block|warped_wart_block|shroomlight|glowstone|end_stone|moss_block|moss_carpet|cobweb|seagrass|tall_seagrass|short_grass|tall_grass|fern|large_fern|dead_bush|vine|glow_lichen|hanging_roots|spore_blossom|lily_pad|sculk|sculk_vein|crimson_roots|warped_roots|nether_sprouts)$|_ore$|_terracotta$|_log$|_wood$|_leaves$|_mushroom(_block)?$|^(dandelion|poppy|blue_orchid|allium|azure_bluet|cornflower|lily_of_the_valley|oxeye_daisy|sunflower|lilac|rose_bush|peony)$|_tulip$|coral/;
+
+/**
+ * Blocks no monster is made on, though solid: what lets light through or is not a whole block on top (a bottom slab, glass,
+ * leaves, a hopper), and what burns them (magma). The rest of the solid ones are.
+ */
+export const NO_SPAWN_ON =
+    /glass|_leaves$|^hopper$|_trapdoor$|_pressure_plate$|_carpet$|_fence$|_wall$|_bed$|^(magma_block|barrier|farmland|dirt_path|soul_sand|honey_block|chest|trapped_chest|ender_chest|scaffolding|enchanting_table|anvil|chipped_anvil|damaged_anvil|lectern|stonecutter|grindstone|composter|cauldron|brewing_stand|bell)$/;
+
+/** What hurts whoever stands on it or in it: no spot to wait on. */
+export const HURTS_UNDERFOOT = /^(magma_block|campfire|soul_campfire|cactus|sweet_berry_bush|wither_rose|pointed_dripstone|lava|fire|soul_fire|powder_snow)$/;
+
+/** What a machine's yield ends up in: a player waits beside it. */
+export const OUTPUTS = /^(chest|trapped_chest|barrel)$|shulker_box$/;
+
 export const END_VOID = { island: 600, gateway: 'end_gateway', pearl: 'ender_pearl', bridge: { blocks: ['end_stone', 'cobblestone', 'dirt'], count: 128 } } as const;
 /** In the End, are two spots a void apart (one on the main island, the other on the outer islands)? */
 export const acrossVoid = (a: { readonly x: number; readonly z: number }, b: { readonly x: number; readonly z: number }): boolean =>
