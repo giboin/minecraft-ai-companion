@@ -131,6 +131,17 @@ function toolKit(s: State, tools: readonly string[], know: Knowledge): Condition
     return kit;
 }
 
+const STONE_PICKAXE = 'stone_pickaxe';
+
+/** True when a recipe of the item can be made from what is carried, at a table carried or standing near when it needs one. */
+function madeFromWhatIsCarried(item: string, s: State, know: Knowledge): boolean {
+    return (indexOf(know).recipes.get(item) ?? []).some(i => {
+        const recipe = know.recipes[i]!;
+        if (recipe.table && count(s, 'crafting_table') === 0 && !s.stations.includes('crafting_table')) return false;
+        return Object.entries(recipe.ingredients).every(([ingredient, n]) => count(s, ingredient) >= n);
+    });
+}
+
 /** The rock dug through on the way down: what a new tool head can be made of anywhere underground. */
 const ROCK: readonly string[] = ['stone', 'deepslate'];
 const rockMade = new WeakMap<Knowledge, Map<string, boolean>>();
@@ -477,7 +488,11 @@ const prospect: Operator<Of<'prospect'>> = {
         // iron one wears out in a single descent to the diamonds, and costs a trip for ore.
         const sturdy = action.what.includes('stone') ? [] : sturdyTools(indexOf(know).tools.get('stone') ?? []);
         // The nether has no rock to make a stone pickaxe of: one that is carried, or one of the others, is what serves.
-        const tools = s.dimension !== 'overworld' ? sturdy.filter(tool => !remadeFromRock(tool, know)) : sturdy.includes('stone_pickaxe') ? ['stone_pickaxe'] : sturdy;
+        // One is only made for it when its stone and sticks are in the bags: carrying a better one, a player does not go
+        // up for wood to spare it (the bot did, from deep under ground with a diamond pickaxe, and died on the way).
+        const carried = sturdy.filter(tool => count(s, tool) > 0);
+        const stoneAtHand = count(s, STONE_PICKAXE) > 0 || carried.length === 0 || madeFromWhatIsCarried(STONE_PICKAXE, s, know);
+        const tools = s.dimension !== 'overworld' ? sturdy.filter(tool => !remadeFromRock(tool, know)) : sturdy.includes(STONE_PICKAXE) && stoneAtHand ? [STONE_PICKAXE] : carried.length > 0 ? carried : sturdy;
         requires.push(...toolKit(s, tools, know));
         // Nothing to eat down there either: a few meals go along.
         if (tools.length > 0) requires.push(has(know.meals, PROVISIONS));

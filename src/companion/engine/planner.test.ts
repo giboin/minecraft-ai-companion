@@ -127,6 +127,13 @@ test('going down for ore takes a pickaxe that lasts, made before the first step'
     assert.deepEqual(steps(has(['raw_iron'], 1), short), ['craft stick x1', 'craft crafting_table x1', 'dig for iron_ore', 'mine raw_iron x1']);
     // Rock itself is reached with whatever pickaxe there is.
     assert.deepEqual(steps(has(['cobblestone'], 2), state({ inventory: { wooden_pickaxe: 1, stick: 2, crafting_table: 1 } })), ['dig for stone', 'mine cobblestone x2']);
+    // A better pickaxe carried, and no stone and sticks for a stone one: it is the one that goes down. Deep under ground
+    // with a diamond pickaxe, the bot went looking for wood to make one of stone, and died on the way.
+    const better = state({ inventory: { diamond_pickaxe: 1, cobblestone: 40, bread: 3 }, visible: { stone: 1 } });
+    assert.deepEqual(steps(has(['raw_gold'], 1), better), ['dig for gold_ore', 'mine raw_gold x1']);
+    // Stone, sticks and a table at hand: the stone one is made all the same, the better one spared.
+    const kit = state({ inventory: { diamond_pickaxe: 1, cobblestone: 40, stick: 4, crafting_table: 1, bread: 3 }, visible: { stone: 1 } });
+    assert.ok(steps(has(['raw_gold'], 1), kit).includes('craft stone_pickaxe x1'));
     // From nothing, the stone under the grass is preferred to anything fancier.
     assert.ok(steps(has(['stone_pickaxe'], 1), state({ visible: { oak_log: 3 } })).includes('mine cobblestone x3'));
 });
