@@ -124,6 +124,14 @@ export const SOURCE = 'source';
  */
 export const workable = (kind: BlockName): BlockName => (kind === 'water' || kind === 'lava' ? `${kind}:${SOURCE}` : kind);
 
+/**
+ * A source is worked from above, a bucket looking down into it: under a lid of stone it cannot be, nor deep in its pool (the
+ * one on top is the one filled from). Water in a pocket of the rock had a bucket tried at each of its cells in turn.
+ */
+export function liddedSource(kind: string, over: { readonly name: string; readonly boundingBox: string } | null): boolean {
+    return kind.endsWith(`:${SOURCE}`) && (over?.boundingBox === 'block' || over?.name === kind.split(':')[0]);
+}
+
 export function nearestInSight(bot: CompanionBot, block: BlockName, range: number): Vec3 | undefined {
     return nearestOfEach(bot, [block], range).get(block);
 }
@@ -220,8 +228,7 @@ export function nearestOfEach(bot: CompanionBot, kinds: readonly BlockName[], ra
             held.tried++;
             // A liquid is not mined: what flows around it is no reason to pass it over.
             const liquid = kind === 'water' || kind === 'lava' || kind.endsWith(`:${SOURCE}`);
-            // Lava is worked by pouring onto it: under a lid of stone it cannot be.
-            const lidded = kind === `lava:${SOURCE}` && bot.blockAt(position.offset(0, 1, 0))?.boundingBox === 'block';
+            const lidded = liddedSource(kind, bot.blockAt(position.offset(0, 1, 0)));
             // What drops nothing is never mined: it is sought to be seen or used (a trial spawner, a vault), and the rules that
             // keep it from being broken are no reason to pass it over. Judged on how it is mined, a trial spawner beside the bot
             // was never in sight, and neither were the chambers.
