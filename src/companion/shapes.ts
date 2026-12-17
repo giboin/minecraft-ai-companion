@@ -23,7 +23,8 @@ export interface PlannedCell extends Position {
      */
     readonly state?: Readonly<Record<string, string>>;
     /** Put only where the cell is open (air, a liquid, what is walked through): what stands there solid is left as it is. */
-    readonly only?: 'open';
+    readonly only?: 'open';    /** Named as a family (any wood, any colour): another of its members standing there will do. */
+    readonly any?: true;
 }
 
 /** Where a shape is laid out: a starting block and the way "forward" points. */
@@ -42,7 +43,8 @@ export interface Box {
     /** The state the blocks stand in, as the game names it, written as if forward were north: turned with the frame (`stateToWorld`). */
     readonly state?: Readonly<Record<string, string>>;
     /** Put only where the cell is open (air, a liquid, what is walked through): what stands there solid is left as it is. */
-    readonly only?: 'open';
+    readonly only?: 'open';    /** Named as a family (any wood, any colour): another of its members standing there will do. */
+    readonly any?: true;
 }
 
 export type Heading = 'forward' | 'back' | 'left' | 'right';
@@ -247,7 +249,7 @@ function boxCells(frame: Frame, box: Box): PlannedCell[] {
     const state = box.state && stateToWorld(frame, box.state);
     for (let up = u0; up <= u1; up++) {
         for (let forward = f0; forward <= f1; forward++) {
-            for (let right = r0; right <= r1; right++) cells.push({ ...toWorld(frame, right, up, forward), block: box.block, ...(box.facing ? { facing: headingToWorld(frame, box.facing) } : {}), ...(state ? { state } : {}), ...(box.only ? { only: box.only } : {}) });
+            for (let right = r0; right <= r1; right++) cells.push({ ...toWorld(frame, right, up, forward), block: box.block, ...(box.facing ? { facing: headingToWorld(frame, box.facing) } : {}), ...(state ? { state } : {}), ...(box.only ? { only: box.only } : {}), ...(box.any ? { any: true as const } : {}) });
         }
     }
     return cells;

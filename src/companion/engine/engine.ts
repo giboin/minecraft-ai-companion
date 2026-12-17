@@ -45,6 +45,7 @@ import { machineView, readMachine, standFor } from './machine.ts';
 import { type Action, AIR, all, type Atom, type Wish, atoms, type Condition, count, HEALING_FOOD, dist, enchantedHeld, has, held, holds, key, type Knowledge, neighbours, type Pos, type State, unmet } from './model.ts';
 import { ANVIL_ASKED, ENCHANT_ASKED, operatorOf, tradeAsked } from './operators.ts';
 import { FREE_SLOTS, spareJunk } from '../junk.ts';
+import { families } from '../items.ts';
 /** A pack that could not be loaded (none near, or full) is not tried again for this long. */
 const PACK_PAUSE_MS = 60_000;
 import { crossRays, STRONGHOLD_MARK, strongholdNear } from './stronghold.ts';
@@ -232,6 +233,17 @@ const cell = (at: Position, blocks: readonly string[], state?: Readonly<Record<s
  * Runs a queue of tasks with no LLM in the loop. Every turn it plans again from what it
  * perceives, so a task that was interrupted, restarted or half done simply continues.
  */
+/** Each block of a family (any wood, any colour) by its family's name: what one of them stands for, the others do too. */
+const kinCache = new WeakMap<object, ReadonlyMap<string, string>>();
+function kinOf(data: GameData): ReadonlyMap<string, string> {
+    let kin = kinCache.get(data);
+    if (!kin) {
+        kin = new Map([...families(data).values()].flatMap(family => [...family.members.values()].map(member => [member, family.name] as const)));
+        kinCache.set(data, kin);
+    }
+    return kin;
+}
+
 export class Engine {
     private readonly deps: EngineDeps;
     private readonly know: Knowledge;
@@ -1981,6 +1993,13 @@ export class Engine {
             // What goes only where the cell is open (the wall of something dug, where a cave opens into it) leaves the rock in place.
             const open = (name: string) => /^(air|cave_air|void_air|water|lava)$/.test(name) || data.isWalkThrough(name);
             cells = shapeCells(task.shape, frame, block, passable).filter(planned => planned.only !== 'open' || open(world.blockAt(planned) ?? 'air'));
+            // A gate of another wood where any gate goes is the gate: what any wood would do is not broken to put another up. A farm
+            // asked for again sent the bot out for cherry logs, its oak gate standing there. A wood or a colour the player named stays.
+            const kin = kinOf(data);
+            cells = cells.map(planned => {
+                const standing = world.blockAt(planned);
+                return planned.any && standing && standing !== planned.block && kin.get(standing) !== undefined && kin.get(standing) === kin.get(planned.block) ? { ...planned, block: standing } : planned;
+            });
             // One thing to put down goes where there is room for it: next to what is already there.
             if (task.shape.kind === 'single' && block === 'fire') cells = [{ ...hearth(this.deps.world, frame), block }];
             else if (task.shape.kind === 'single' && !passable) cells = [{ ...freeSpot(this.deps.world, frame, block.endsWith('_bed')), block }];

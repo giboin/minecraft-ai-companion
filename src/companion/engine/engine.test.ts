@@ -1087,6 +1087,26 @@ test('staying at an xp farm is striking what comes down it, staying anywhere els
     await executor.settled();
 });
 
+test('a gate of any wood is the oak one standing there, a wood the player named is put up', async () => {
+    const { game, executor, reports } = setup();
+    game.groundLevel = 64;
+    // Oak gates all round: wherever the frame puts the cell, one stands there.
+    const gates = () => new Map(Array.from({ length: 21 * 21 }, (_, i) => [`${(i % 21) - 10},64,${Math.floor(i / 21) - 10}`, 'oak_fence_gate']));
+    game.placed = gates();
+    await executor.submit('replace', [build({ kind: 'boxes', boxes: [{ block: 'cherry_fence_gate', from: [3, 0, 3], to: [3, 0, 3], any: true }] }, 'air')]);
+    await executor.settled();
+    assert.deepEqual(reports().map(r => r.outcome), ['done'], JSON.stringify(reports()));
+    assert.ok(!game.calls.some(call => /cherry/.test(call)), game.calls.join(', '));
+    // Named, the wood is the player's choice: the cherry gate is wanted, and it takes cherry wood.
+    const named = setup();
+    named.game.groundLevel = 64;
+    named.game.placed = gates();
+    await named.executor.submit('replace', [build({ kind: 'boxes', boxes: [{ block: 'cherry_fence_gate', from: [3, 0, 3], to: [3, 0, 3] }] }, 'air')]);
+    await named.executor.settled();
+    const last = named.reports().at(-1);
+    assert.ok(last?.outcome === 'blocked' && last.subject === 'cherry_log', JSON.stringify(last));
+});
+
 test('a wall put only where the cell is open leaves the rock in place: what a cave opens into a room is shut, nothing else', async () => {
     const { game, executor, reports } = setup();
     game.groundLevel = 64;
