@@ -848,3 +848,11 @@ test('a problem says what is wrong as data, the contract a client words it from'
         { path: '/steps/0', code: 'unknown_name', name: 'stone_axee', expected: 'item', known: ['stone_axe', 'stone', 'stone_hoe'] },
     ]);
 });
+
+test('a pattern laid on the block the player hits checks out: the checker cannot know the block, a player can always show one', () => {
+    const round = { format: 1, name: 'round_it', doc: 'A room dug round the block the player hits.', structures: { room: { boxes: [{ block: 'air', from: [-1, 0, -1], to: [1, 1, 1] }] } }, anchor: [0, 0, 0], steps: [{ type: 'structure', name: 'room' }] };
+    const caller = { format: 1, name: 'round_hit', doc: 'The room round what is hit.', steps: [{ type: 'do', pattern: 'round_it', args: {}, at: 'hit', site: 'exact', terrain: 'none' }] };
+    const library = new Map(patterns);
+    library.set('round_it', round as unknown as Pattern);
+    assert.deepEqual(checkPattern(caller, { data, library }).map(problem => problem.message), []);
+});

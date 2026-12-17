@@ -16,7 +16,8 @@ export const BLANK_WORLD: WorldView = {
     position: () => ({ x: 0, y: 64, z: 0 }),
     distanceToPlayer: () => null,
     playerPosition: () => null,
-    struck: () => null,
+    // "Is there any way at all": the player can always show a block; one struck just now, in front.
+    struck: () => ({ at: { x: 0, y: 63, z: 3 }, facing: 'north', ago: 0 }),
     nearestBlock: () => null,
     endFrames: () => [],
     spawners: () => [],
