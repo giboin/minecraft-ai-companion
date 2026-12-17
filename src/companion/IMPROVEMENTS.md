@@ -5,8 +5,6 @@ What is left to do, from play sessions.
 ## Known faults
 - Drops of creatures that only live in a structure (a shulker's shell, an evoker's totem, a trident from a drowned) are
   refused: those creatures are not among the huntable ones, so a shulker box cannot be had.
-- Walks under a jungle tree often stop for 12 s standing in a vine ("stood still in vine"): the path-finder climbs vines,
-  and the body stays put on one. Cause not found; the walk is given up and the next log tried, so the felling goes on.
 
 ## Gameplay coverage
 
