@@ -318,6 +318,9 @@ export class Companion {
             });
         } else {
             this.options.memory.startAfresh();
+            // What is left of it is a post kept (a machine minded): taken up again at once.
+            const kept = this.options.memory.executorState();
+            if (kept.stance.kind !== 'free') this.executor.restore(kept);
         }
         void this.useLanguage(this.languageSet() ? this.options.language! : (this.options.memory.language() ?? ''));
         // Read from the world, not remembered: a process that starts with full bags and dies before

@@ -923,3 +923,17 @@ test('a report the model will not let go of does not hold the next message', asy
     await companion.onPlayerMessage('louis', 'are you there?');
     await until(() => said.includes('Still here.'), 'the answer to the next message');
 });
+
+test('started again the next day, the bot goes back to the post it was told to mind', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'companion-')), 'companion.json');
+    new Memory(path).saveExecutorState({ queue: [{ type: 'come', player: 'louis' } as never], stance: { kind: 'stay', at: { x: 30, y: 64, z: 30 }, dimension: 'overworld' } });
+    const { game, memory, companion } = setup(10_000, [], undefined, undefined, { path });
+    await until(() => game.calls.includes('stay 30 64 30'), 'the post held', () => game.calls.join(', '));
+    // The queue of the day before is gone all the same.
+    assert.deepEqual(memory.executorState().queue, []);
+    // Let go of the post, or the stance keeps the test running.
+    const { executor } = companion as unknown as { executor: { setStance(stance: { kind: 'free' }): Promise<void>; settled(): Promise<void> } };
+    await executor.setStance({ kind: 'free' });
+    (game as unknown as { releaseStance?: () => void }).releaseStance?.();
+    await executor.settled();
+});

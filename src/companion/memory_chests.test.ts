@@ -92,3 +92,15 @@ test('a spot the player called an xp farm is known as one after a restart', () =
     assert.deepEqual(memory.known('xp_farm', 'overworld'), []);
     assert.deepEqual(memory.get('ferme'), at);
 });
+
+test('a normal launch keeps a post the bot was told to mind, and lets go of a player it followed', () => {
+    const path = file();
+    const post = { kind: 'stay' as const, at: { x: 6100, y: 35, z: 146 }, dimension: 'overworld' };
+    const memory = new Memory(path);
+    memory.saveExecutorState({ queue: [], stance: post });
+    memory.startAfresh();
+    assert.deepEqual(new Memory(path).executorState().stance, post);
+    memory.saveExecutorState({ queue: [], stance: { kind: 'follow', player: 'louis' } });
+    memory.startAfresh();
+    assert.deepEqual(new Memory(path).executorState().stance, { kind: 'free' });
+});

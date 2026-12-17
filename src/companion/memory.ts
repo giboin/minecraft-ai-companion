@@ -435,7 +435,10 @@ export class Memory implements Places, Rooms, Containers {
      * they count by the clock.
      */
     startAfresh(): void {
-        this.data.executor = { queue: [], stance: { kind: 'free' } };
+        // A post kept is a standing order (a machine kept running): the player finds the bot at it the next day, as they would a
+        // friend told to mind the farm. Following or guarding someone ends with the session.
+        const { stance } = this.data.executor;
+        this.data.executor = { queue: [], stance: stance.kind === 'stay' && stance.at ? stance : { kind: 'free' } };
         this.data.searches = [];
         this.data.unreported = [];
         this.data.aside = [];
