@@ -191,6 +191,18 @@ export const SCARCE: readonly Scarce[] = [
         world: 'the_end',
         habitat: { structure: 'end_city', beyondVoid: true },
     },
+    // Sits in the walls and on the towers of an End city, a block in a purple shell: its bullets lift whoever they strike. One
+    // kill in two drops a shell (RARE_DROPS, knowledge.ts). Some of the city's purpur in sight says the bot is in one, and the
+    // shulkers are looked for around, tower by tower, with no long search to agree to.
+    {
+        kind: 'shulker',
+        item: 'shulker_shell',
+        mob: true,
+        health: 30,
+        where: 'the walls and towers of an End city, on the outer islands of the End (through a gateway, which opens once the dragon is dead, by throwing an ender pearl into it)',
+        world: 'the_end',
+        habitat: { structure: 'end_city', beyondVoid: true, builtOf: ['purpur_block', 'purpur_pillar', 'purpur_stairs', 'end_stone_bricks', 'end_rod'] },
+    },
 ];
 
 /**

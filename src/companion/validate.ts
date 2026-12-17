@@ -2,7 +2,7 @@ import { armorPieces, type Family, familyNamed, resolveItem } from './items.ts';
 import { dryRun } from './engine/dry_run.ts';
 import { cropNamed, cropOfBlock, CROPS, grownAs } from './crops.ts';
 import { LIVESTOCK, type Livestock, livestockNamed, PEN_REACH, several } from './livestock.ts';
-import { dropChance, ENCHANTING, END_PORTAL, enchantmentsFor, knowledgeOf, MOUNTS, PETS, SIMULATION_DEFAULT } from './engine/knowledge.ts';
+import { dropChance, ENCHANTING, END_PORTAL, END_VOID, enchantmentsFor, knowledgeOf, MOUNTS, PETS, SIMULATION_DEFAULT } from './engine/knowledge.ts';
 import { machineView, readMachine, standFor } from './engine/machine.ts';
 import { type Obstacle, obstacleTo, scarceBehind } from './engine/obstacle.ts';
 import { all, type Atom, type Condition, has } from './engine/model.ts';
@@ -766,7 +766,12 @@ function onAQuest(item: ItemName, quest: Quest, context: ValidationContext, coun
     const located = context.seed?.kinds() ?? [];
     // A step of gathering that what the bot carries already covers (the skulls handed over) is said done, and not offered again.
     const inventory = context.world.inventory();
+    const { dimension } = context.world.whereabouts();
+    const at = context.world.position();
+    const outer = dimension === END_PORTAL.to && Math.hypot(at.x, at.z) >= END_VOID.island;
     const done = (step: QuestStep) => {
+        if (step.behind === 'the_end' && dimension === END_PORTAL.to) return true;
+        if (step.behind === 'outer_end' && outer) return true;
         const obtain = step.task ? /"type":"obtain","item":"([a-z_]+)","count":(\d+)/.exec(step.task) : null;
         return obtain !== null && (inventory[obtain[1]!] ?? 0) >= Number(obtain[2]);
     };

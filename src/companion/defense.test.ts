@@ -421,3 +421,10 @@ test('hurt is counted against all that strike at once: a crowd at its side sends
     // One alone at its side is still struck at ten.
     assert.equal(decide({ health: 10, armor: 15, threats: [at('husk', 1.5)] }).do, 'fight');
 });
+
+test("the shulkers of an End city are no horde to hide from: the one in reach is fought, the towers' others left alone", () => {
+    const city = [at('shulker', 9), ...[16, 20, 22, 25, 28, 30, 33, 35].map(distance => at('shulker', distance))];
+    const answer = decide({ armor: 20, weapon: 7, shield: true, bow: true, threats: city });
+    assert.equal(answer.do, 'fight', JSON.stringify(answer));
+    assert.equal(decide({ armor: 20, weapon: 7, threats: [at('shulker', 25), at('shulker', 30)] }).do, 'nothing');
+});

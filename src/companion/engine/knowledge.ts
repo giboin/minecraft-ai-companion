@@ -47,6 +47,8 @@ export const RARE_DROPS: Readonly<Record<string, Readonly<Record<string, { reado
     wither_skeleton: { wither_skeleton_skull: { chance: 0.025, perLooting: 0.01 } },
     // The trident a drowned holds (the game's drop chance of what is held): one kill in twelve, one in nine with looting III.
     drowned_with_trident: { trident: { chance: 0.085, perLooting: 0.01 } },
+    // A shulker's shell: one kill in two, a sixteenth more for each level of looting.
+    shulker: { shulker_shell: { chance: 0.5, perLooting: 0.0625 } },
 };
 
 /** The chance that one kill drops `item`, with a blade of that level of looting; undefined for what every kill drops. */

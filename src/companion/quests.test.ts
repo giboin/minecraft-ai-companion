@@ -254,3 +254,33 @@ test('the yes to a quest answered with an obtain of what its step uses, carried 
     const result = validateTurn(turn({ type: 'obtain', item: 'ominous_bottle', count: 1 }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches });
     assert.match(result.ok ? '' : result.errors.join(' '), /already carry 1 ominous_bottle.*\{"type":"obtain","item":"heavy_core","count":1\}/);
 });
+
+test('shulker shells: from the main island the quest offers the search beyond the void, sent on the yes; in a city, the shulkers are fought at once', () => {
+    const game = new FakeGame();
+    game.dimension = 'the_end';
+    game.here = { x: 20, y: 64, z: 0 };
+    game.inv = { iron_sword: 1, iron_pickaxe: 1, cooked_beef: 8, ender_pearl: 2 };
+    game.mobs = new Set(['enderman']);
+    game.visible = new Set(['end_stone']);
+    const told = new Set<string>();
+    const agreed = new Set<string>();
+    const context = { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches: { agreed: (item: string) => agreed.has(item), offered: (item: string) => void told.add(item) } };
+    const asked = validateTurn(turn({ type: 'obtain', item: 'shulker_shell', count: 2 }), context);
+    const said = asked.ok ? '' : asked.errors.join(' ');
+    assert.match(said, /quest.*shulker_shell comes from the shulker/);
+    assert.doesNotMatch(said, /go to the End/, 'the bot is in the End already');
+    assert.match(said, /kill the ender_dragon/);
+    assert.match(said, /"type":"search","item":"shulker_shell","count":2/);
+    told.forEach(item => agreed.add(item));
+    assert.ok(validateTurn(turn({ type: 'search', item: 'shulker_shell', count: 2 }), context).ok);
+    // In a city, its purpur in sight and a shulker on a tower: no quest to tell, the fight is the task.
+    const city = new FakeGame();
+    city.dimension = 'the_end';
+    city.here = { x: 1200, y: 64, z: 0 };
+    city.inv = { iron_sword: 1, bow: 1, arrow: 32 };
+    city.mobs = new Set(['shulker']);
+    city.visible = new Set(['end_stone', 'purpur_block']);
+    const plan = dryRun({ kind: 'has', items: ['shulker_shell'], count: 2 }, city, data, false).result;
+    assert.deepEqual(plan.ok && plan.actions.map(action => action.op), ['hunt']);
+    assert.ok(validateTurn(turn({ type: 'obtain', item: 'shulker_shell', count: 2 }), { ...context, world: city }).ok);
+});

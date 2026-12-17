@@ -208,7 +208,7 @@ export function respond(situation: Situation): Response {
     // in two seconds, before it was hurt enough to count them (AltoClef leaves a spawner with more than five blazes around).
     const prey = situation.threats.filter(threat => threat.distance <= HORIZON && (situation.hunting ?? []).includes(threat.kind));
     // One is what a hunt is: it is taken on, however strong.
-    const outnumbered = prey.length > 1 && prey.reduce((sum, threat) => sum + menaceOfThreat(threat).weight, 0) > capacityOf(situation);
+    const outnumbered = prey.length > 1 && prey.filter(threat => !menaceOfThreat(threat).fixed).reduce((sum, threat) => sum + menaceOfThreat(threat).weight, 0) > capacityOf(situation);
     // Hunted, a creature is still left once it could take the bot down: two blows of it and what lingers after.
     const hunted = (kind: string) => situation.health >= leavesAt(kind, situation.armor) && !outnumbered && (situation.hunting ?? []).includes(kind);
     const owned = (kind: string) => (situation.owned ?? []).includes(kind);
@@ -286,7 +286,8 @@ export function respond(situation: Situation): Response {
     // With a bow, a creeper at a safe distance is no weight on a fight: it is shot before it gets near, and when it does
     // the retreat above takes over, the bow again after.
     const shot = (threat: { readonly kind: string; readonly distance: number }) => situation.bow === true && menaceOfThreat(threat).shot === true && threat.distance > BLAST;
-    const load = fightable.filter(threat => !shot(threat)).reduce((sum, threat) => sum + menaceOfThreat(threat).weight, 0);
+    // What never leaves its place (a shulker) adds nothing to the load: it is fought when within reach, below, and never hidden from.
+    const load = fightable.filter(threat => !shot(threat) && !menaceOfThreat(threat).fixed).reduce((sum, threat) => sum + menaceOfThreat(threat).weight, 0);
     const capacity = capacityOf(situation);
     // More than can be handled is hidden from as soon as it is on its way: digging in takes a few
     // seconds, which are not there once they have arrived.

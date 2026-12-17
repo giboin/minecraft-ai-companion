@@ -15,6 +15,11 @@ export interface QuestStep {
     readonly task?: string;
     /** A structure the seed tools find, for a "locate" offered when they know it. */
     readonly structure?: string;
+    /**
+     * Where a bot is once the step is behind it: in the End (`the_end`), or out on its outer islands (`outer_end`), the dragon
+     * dead and a gateway crossed. A bot in the End offered to go to the End.
+     */
+    readonly behind?: 'the_end' | 'outer_end';
 }
 
 export interface Quest {
@@ -30,8 +35,9 @@ export interface Quest {
     readonly danger: string;
 }
 
-const TO_THE_END: QuestStep = { says: 'go to the End, through the portal of a stronghold (twelve ender_eye)', task: '{"type":"goto","place":"the end"}' };
-const DRAGON: QuestStep = { says: 'kill the ender_dragon', task: '{"type":"kill","mob":"ender_dragon","count":1,"as_is":false,"risky":false}' };
+const TO_THE_END: QuestStep = { says: 'go to the End, through the portal of a stronghold (twelve ender_eye)', task: '{"type":"goto","place":"the end"}', behind: 'the_end' };
+const DRAGON: QuestStep = { says: 'kill the ender_dragon', task: '{"type":"kill","mob":"ender_dragon","count":1,"as_is":false,"risky":false}', behind: 'outer_end' };
+const THROUGH_GATEWAY: QuestStep = { says: 'throw an ender_pearl into an end_gateway that opens after it, to the outer islands', behind: 'outer_end' };
 const SKULLS: QuestStep = { says: 'farm three wither_skeleton_skull in a fortress of the Nether (one kill in forty drops one)', task: '{"type":"obtain","item":"wither_skeleton_skull","count":3}' };
 const SOUL_SAND: QuestStep = { says: 'gather four soul_sand', task: '{"type":"obtain","item":"soul_sand","count":4}' };
 const SUMMON: QuestStep = {
@@ -46,8 +52,9 @@ export const QUESTS: readonly Quest[] = [
         steps: [
             TO_THE_END,
             DRAGON,
-            { says: 'throw an ender_pearl into an end_gateway that opens after it, to the outer islands' },
-            { says: 'find an End city out there and kill the shulker hidden in its walls (one in two drops a shulker_shell)' },
+            THROUGH_GATEWAY,
+            // Once out there the search heads for a city by the seed, or spirals; in the city it fights its shulkers tower by tower.
+            { says: 'find an End city out there and kill the shulker hidden in its walls (one in two drops a shulker_shell)', task: '{"type":"search","item":"shulker_shell","count":{count}}' },
         ],
         long: 'the End is reached through a stronghold, the dragon first, then a search of the outer islands',
         danger: "a shulker's bullet lifts whoever it strikes into the air, high over the void, where a fall loses everything carried",
@@ -137,8 +144,8 @@ export const QUESTS: readonly Quest[] = [
         steps: [
             TO_THE_END,
             DRAGON,
-            { says: 'throw an ender_pearl into an end_gateway that opens after it, to the outer islands' },
-            { says: 'find an End city with a ship beside it, and take the elytra from the item_frame at its stern', task: '{"type":"obtain","item":"elytra","count":1}' },
+            THROUGH_GATEWAY,
+            { says: 'find an End city with a ship beside it, and take the elytra from the item_frame at its stern', task: '{"type":"search","item":"elytra","count":1}' },
         ],
         long: 'the End is reached through a stronghold, the dragon first, then a search of the outer islands, where few cities have a ship',
         danger: "the cities are full of shulkers, whose bullets lift whoever they strike over the void, where a fall loses everything carried",

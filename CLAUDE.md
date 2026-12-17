@@ -166,7 +166,9 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   among them, `EXTRA_SCAFFOLD` of the walk). The elytra is `framed_elytra` in `scarce.ts`: `bricks.kindsOf` names an item frame by what it
   holds, the frame is hunted like a creature (struck, its drop picked up), seen from far off and climbed to with the blocks dug for it
   first (`hunt.ts`, `frame.ts`); a frame outside the End is a player's (the rule `displays`). A shulker's bullet is struck by the reflex that deflects
-  fireballs (`deflect.ts`). Without the seed, the search goes through the gateway that faces out and spirals on from the other side.
+  fireballs (`deflect.ts`, a homing ball struck where it is); its lift is ended with milk when the fall it ends in would not be broken,
+  else steered back over ground (`levitation.ts`). A shulker is `shelled` (shot and struck while open) and `fixed` (no horde to hide from,
+  fought within reach); its shell is a `search` of a city (`shulker` in `scarce.ts`), each shot from a stand found around it (`fight.ts`). Without the seed, the search goes through the gateway that faces out and spirals on from the other side.
   High over the void the bot walks as a player does (`compositions/skyway.ts`): a bridge of its own blocks walked crouched, from a column
   to a ship's frame and back, and a stair put down step by step off the top of a gateway, where the way through leaves it.
 - **Wings are flown, not walked with.** Before a long walk, an elytra that holds out and the rockets `rocketsFor` counts (more over

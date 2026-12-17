@@ -1,10 +1,10 @@
 import type { Item } from 'prismarine-item';
 import type { Entity } from 'prismarine-entity';
-import type { Vec3 } from 'vec3';
+import { Vec3 } from 'vec3';
 import * as skills from '../../agent/library/skills.js';
 import * as bricks from '../bricks/index.ts';
 import { menaceKind, menaceOf } from '../threats.ts';
-import { canShoot, inSight, shoot } from './archery.ts';
+import { canShoot, flightClear, inSight, shoot } from './archery.ts';
 import { dodging } from './breath.ts';
 import { reachTo, STRIKE_REACH } from './shelter.ts';
 import { handsFree, lowerShield, raiseShield } from './shield.ts';
@@ -39,6 +39,10 @@ const LOOT_SPREAD = 4;
 const LOOT_DROP = 24;
 const MAX_LOOT = 8;
 const LOOT_SETTLE_MS = 600;
+/** Climbs up to a shell: one, the path-finder knows no way up the spiral of slabs of a tower, and each try is a dozen seconds. */
+const CLIMBS = 1;
+/** How long a shut shell is waited on to open before the bot shoots or strikes it anyway. */
+const LID_WAIT_MS = 3000;
 
 /** How long a blade takes to swing back to a full blow: the game's attack speed of each kind. */
 function swingMs(blade: string | null): number {
@@ -70,6 +74,80 @@ function nearestEnemy(bot: CompanionBot, range: number, isEnemy: (entity: Entity
     );
 }
 
+/** Shut in its shell (a shulker whose `peek` is 0): an arrow glances off it, a blow does a fifth of its harm. */
+const shut = (bot: CompanionBot, enemy: Entity): boolean => menaceOf(enemy.name ?? '').shelled === true && (metadataOf(bot, enemy, 'peek') ?? 0) === 0;
+
+/** Wait, up to `ms`, for a shell to open, the shield up: false when it stayed shut, or the one waited on is gone. */
+async function lidOpen(bot: CompanionBot, enemy: Entity, ms: number): Promise<boolean> {
+    const until = Date.now() + ms;
+    raiseShield(bot, 'fight');
+    try {
+        while (alive(bot, enemy) && shut(bot, enemy) && Date.now() < until && !bot.interrupt_code) await wait(TICK_MS);
+    } finally {
+        lowerShield(bot, 'fight');
+    }
+    return alive(bot, enemy) && !shut(bot, enemy);
+}
+
+/** Where a stand to shoot a shell from is looked for: this far across from it, every other column, and this far below it. */
+const STAND_ACROSS = 18;
+const STAND_BELOW = 32;
+/** Stands whose arrow's flight is followed, nearest the bot first: each is a few dozen rays, and the thread is the bot's. */
+const STAND_TRIES = 120;
+
+/**
+ * Somewhere to stand and shoot a shell from, found on the floors around it: the nearest to the bot from which an arrow's flight
+ * reaches it. A player in an End city shoots the shulkers of a tower from the roofs and balconies around it: the spiral of slabs
+ * up a tower's shaft is no way for the path-finder (it went back and forth at the top of its ladder for minutes).
+ */
+function standFor(bot: CompanionBot, enemy: Entity): Vec3 | null {
+    const at = enemy.position.floored();
+    const here = bot.entity.position;
+    const stands: Vec3[] = [];
+    const solidAt = (x: number, y: number, z: number) => bot.blockAt(new Vec3(x, y, z))?.boundingBox === 'block';
+    const openAt = (x: number, y: number, z: number) => bot.blockAt(new Vec3(x, y, z))?.boundingBox === 'empty';
+    for (let dx = -STAND_ACROSS; dx <= STAND_ACROSS; dx += 2) {
+        for (let dz = -STAND_ACROSS; dz <= STAND_ACROSS; dz += 2) {
+            if (Math.hypot(dx, dz) > STAND_ACROSS || Math.hypot(dx, dz) < 2) continue;
+            const x = at.x + dx;
+            const z = at.z + dz;
+            // Every floor of the column, from the shell's height down: a balcony as well as the ground.
+            for (let y = at.y + 1; y > at.y - STAND_BELOW; y--) {
+                if (solidAt(x, y - 1, z) && openAt(x, y, z) && openAt(x, y + 1, z)) stands.push(new Vec3(x + 0.5, y, z + 0.5));
+            }
+        }
+    }
+    stands.sort((a, b) => a.distanceTo(here) - b.distanceTo(here));
+    return stands.slice(0, STAND_TRIES).find(stand => flightClear(bot, enemy, false, undefined, stand)) ?? null;
+}
+
+/** Go to a stand to shoot a shell from, when a bow is carried and none is in sight from here: true once there. */
+async function standToShoot(bot: CompanionBot, enemy: Entity): Promise<boolean> {
+    if (menaceOf(enemy.name ?? '').shelled !== true || !canShoot(bot) || inSight(bot, enemy)) return false;
+    const stand = standFor(bot, enemy);
+    if (!stand) return false;
+    console.log(`[fight] a stand to shoot the ${enemy.name} at ${enemy.position.floored()} from: ${stand.floored()}`);
+    const went = await bricks.goTo(bot, { cell: { x: Math.floor(stand.x), y: Math.floor(stand.y), z: Math.floor(stand.z) }, within: 1 }, bricks.DETERMINED);
+    return went.ok && alive(bot, enemy) && inSight(bot, enemy);
+}
+
+/**
+ * A shell stays where it sits, in a wall or up a tower, out of reach of a walk on foot: it is climbed to the way the path-finder
+ * climbs anything, blocks put down and broken, before the blade's chase on foot. Struck from the floor below, a shulker up a
+ * tower of an End city was given up on every time, and the hunt went back to it for minutes.
+ */
+async function climbToShell(bot: CompanionBot, enemy: Entity): Promise<void> {
+    if (menaceOf(enemy.name ?? '').shelled !== true) return;
+    // To where it sits, not after it: a walk after a creature never ends by itself, and one up a ladder stood there for seven
+    // minutes. A bullet's lift and the fall after it cut a climb short (fall.ts takes the legs): it is taken up again.
+    for (let tries = 0; tries < CLIMBS && alive(bot, enemy) && reachTo(eyes(bot), enemy) > STRIKE_REACH && !bot.interrupt_code; tries++) {
+        const at = enemy.position.floored();
+        const climbed = await bricks.goTo(bot, { cell: { x: at.x, y: at.y, z: at.z }, within: 2.5 }, bricks.DETERMINED);
+        if (climbed.ok) break;
+        await wait(1000);
+    }
+}
+
 /** What shoots at the bot with something a shield stops: not a beam, which is magic. */
 const thrower = (bot: CompanionBot, enemy: Entity): boolean => {
     const menace = menaceOf(menaceKind(bricks.kindsOf(bot, enemy)));
@@ -96,11 +174,13 @@ function pressed(bot: CompanionBot, isEnemy: (entity: Entity) => boolean): boole
  * Walk up to one creature and strike it until it is dead, the shield up between blows. Ends early when a
  * bow would do better (it backed off), or when it cannot be got near: false then.
  */
-async function strike(bot: CompanionBot, enemy: Entity, isEnemy: (entity: Entity) => boolean, looting: Item | null = null): Promise<{ blows: number; reached: boolean }> {
+async function strike(bot: CompanionBot, enemy: Entity, isEnemy: (entity: Entity) => boolean, looting: Item | null = null, seek = false): Promise<{ blows: number; reached: boolean }> {
     const blade = looting?.name ?? bestBlade(bot);
     // In hand: the blade with looting itself, not another of its name.
     const inHand = () => (looting ? bot.heldItem?.name === looting.name && lootingOf(bot, bot.heldItem) === lootingOf(bot, looting) : bot.heldItem?.name === blade);
     // A blade just taken in hand has its swing to make before its first blow is a full one.
+    // Gone after only by a hunt: a fight of the defense keeps to what comes, and does not take the bot up a tower from the player.
+    if (seek) await climbToShell(bot, enemy);
     const drawn = blade !== null && !inHand();
     if (looting) await bricks.hold(bot, looting);
     else if (blade) await bricks.hold(bot, blade);
@@ -109,6 +189,7 @@ async function strike(bot: CompanionBot, enemy: Entity, isEnemy: (entity: Entity
     let lastBlow = drawn ? Date.now() : 0;
     let closest = Infinity;
     let progress = Date.now();
+    let closedSince: number | null = null;
     // On foot: a path-finder that bridges or digs its way after the enemy takes a block or a pick in hand for it, and every change
     // of hand leaves the blade's next blow without its strength (measured: eleven blows did not kill an enderman the bot chased
     // across the End with cobblestone in its bags; eight kill it standing).
@@ -137,7 +218,11 @@ async function strike(bot: CompanionBot, enemy: Entity, isEnemy: (entity: Entity
                 const again = looting ? bot.inventory.items().find(stack => stack.name === looting.name && lootingOf(bot, stack) === lootingOf(bot, looting)) : undefined;
                 if ((await bricks.hold(bot, again ?? blade)).ok) lastBlow = Date.now();
             }
-            if (reach <= STRIKE_REACH && Date.now() - lastBlow >= swing) {
+            // A shut shell takes four fifths of a blow: the blade waits for the lid, a while, the shield up.
+            if (shut(bot, enemy)) closedSince ??= Date.now();
+            else closedSince = null;
+            const lidded = closedSince !== null && Date.now() - closedSince < LID_WAIT_MS;
+            if (reach <= STRIKE_REACH && Date.now() - lastBlow >= swing && !lidded) {
                 // A calm one beside it (an enderman by the dragon): struck from a jump, where the sword does not sweep.
                 const struck = sweepsWrongly(bot, enemy, blade) ? await handsFree(bot, () => leap(bot, () => bricks.attack(bot, enemy))) : await handsFree(bot, () => bricks.attack(bot, enemy));
                 lastBlow = Date.now();
@@ -197,6 +282,7 @@ export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: 
     const looting = options.loot ? lootingBlade(bot) : null;
     const skipped = new Set<number>();
     const misses = new Map<number, number>();
+    const stood = new Set<number>();
     // Every one taken on, and where those that died fell: an arrow in flight kills after the bot has turned to the next.
     const engaged = new Set<number>();
     const fallen: Vec3[] = [];
@@ -212,10 +298,23 @@ export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: 
             // Every turn gives the rest of the bot a moment: a turn that does nothing (the bow and the blade each leaving the
             // creature to the other) must not spin without one, or the game drops the bot for not answering.
             await wait(0);
+            // A shell out of sight is shot from a stand found around it, once each, before it is climbed to.
+            if (options.loot === true && !stood.has(enemy.id) && !pressed(bot, isEnemy)) {
+                stood.add(enemy.id);
+                if (await standToShoot(bot, enemy)) continue;
+            }
             // What comes to the blade by itself waits for it, when the blade loots.
             const forBlade = looting !== null && menaceOf(enemy.name ?? '').manner === 'melee';
             if (!forBlade && toShoot(bot, enemy) && !pressed(bot, isEnemy)) {
                 bot.pathfinder.setGoal(null);
+                // An arrow glances off a shut shell: the lid is waited on, and a shell that stays shut is gone up to.
+                if (shut(bot, enemy) && !(await lidOpen(bot, enemy, LID_WAIT_MS))) {
+                    if (!alive(bot, enemy) || bot.interrupt_code) continue;
+                    const { blows: dealt, reached } = await strike(bot, enemy, isEnemy, looting, options.loot === true);
+                    blows += dealt;
+                    if (!reached) skipped.add(enemy.id);
+                    continue;
+                }
                 const health = healthOf(bot, enemy);
                 const shot = await shoot(bot, enemy, { danger: () => pressed(bot, isEnemy) });
                 // Let go because something came close: the blade, at once, for the nearest.
@@ -231,7 +330,7 @@ export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: 
                 if (!shot.ok || missed >= MISSES) {
                     if (keptOff(enemy)) skipped.add(enemy.id);
                     else {
-                        const { blows: dealt, reached } = await strike(bot, enemy, isEnemy, looting);
+                        const { blows: dealt, reached } = await strike(bot, enemy, isEnemy, looting, options.loot === true);
                         blows += dealt;
                         if (!reached) skipped.add(enemy.id);
                     }
@@ -243,7 +342,7 @@ export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: 
                 skipped.add(enemy.id);
                 continue;
             }
-            const { blows: dealt, reached } = await strike(bot, enemy, isEnemy, looting);
+            const { blows: dealt, reached } = await strike(bot, enemy, isEnemy, looting, options.loot === true);
             blows += dealt;
             if (!reached) skipped.add(enemy.id);
         }

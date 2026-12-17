@@ -97,6 +97,8 @@ export async function hunt(bot: CompanionBot, mobs: readonly MobName[], item: It
             } else if (Object.hasOwn(MENACES, prey.name ?? '')) {
                 await fight(bot, HUNT_RANGE, entity => entity.id === prey.id, { loot: true });
                 killed = !isAlive(bot, prey);
+                // Neither shot nor struck: out of reach for a while, or the plan sends the hunt back to it at once.
+                if (!killed && !bot.interrupt_code) markOutOfReach(bot, prey);
             } else if (bricks.FRAMES.includes(prey.name ?? '')) {
                 // A frame is climbed to, struck and emptied (frame.ts): what it held is taken, the frame left.
                 killed = await takeFramed(bot, prey);

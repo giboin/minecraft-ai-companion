@@ -24,6 +24,8 @@ const AIM_FROM = 16;
  * it hits into the air for seconds, a fall that kills in the End: struck once, it bursts, as players do with a blade.
  */
 const SHOOTERS: Readonly<Record<string, string>> = { fireball: 'ghast', shulker_bullet: 'shulker' };
+/** What follows its target: struck when it comes near, whichever way it heads. */
+const HOMING: ReadonlySet<string> = new Set(['shulker_bullet']);
 /** The worlds those shooters live in: the reflex costs nothing elsewhere. */
 const WORLDS: ReadonlySet<string> = new Set(['the_nether', 'the_end']);
 /** The furthest a shooter is looked for. */
@@ -132,10 +134,14 @@ export function watchFireballs(bot: CompanionBot): void {
             flight.seen = tick;
             if (!flight.from.equals(ball.position)) [flight.from, flight.updated] = [ball.position.clone(), tick];
             const heading = ball.velocity;
-            const now = flight.from.plus(heading.scaled(tick - flight.updated)).offset(0, (ball.height ?? 1) / 2, 0);
+            // A shulker's bullet homes in, slowly and a block at a time: no velocity worth reading (the server sends it none), and
+            // whatever way it goes it comes for the bot. Read as a fireball, none was ever struck, and the bot was lifted off every
+            // ladder of an End city.
+            const homing = HOMING.has(ball.name);
+            const now = (homing ? ball.position : flight.from.plus(heading.scaled(tick - flight.updated))).offset(0, (ball.height ?? 1) / 2, 0);
             const away = now.minus(eye);
             // Flying at the bot: it gets closer.
-            if (heading.dot(away) >= 0) continue;
+            if (!homing && heading.dot(away) >= 0) continue;
             const distance = away.norm();
             flight.closest = Math.min(flight.closest, distance);
             if (distance > AIM_FROM) continue;
@@ -148,6 +154,8 @@ export function watchFireballs(bot: CompanionBot): void {
                 void bot.lookAtNow(eye.plus(target.minus(now)));
             }
             if (distance > STRIKE) continue;
+            // A bullet is struck where it is: it bursts, it is sent nowhere.
+            if (homing) void bot.lookAtNow(now);
             bot.attack(ball);
             flight.blows++;
             if (shooter) aimedAt = { id: shooter.id, name: shooter.name ?? '', tick };

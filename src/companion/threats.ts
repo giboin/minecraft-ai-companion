@@ -29,6 +29,17 @@ export interface Menace {
     /** An arrow does not touch it (it slips away, or turns it aside): a bow is no use against it. */
     readonly arrowproof?: true;
     /**
+     * It shuts itself in a shell (its `peek` reads 0): an arrow glances off and a blow loses four fifths of itself to the shell's
+     * armor. It opens to shoot: shot and struck while it is open, as players wait for the lid.
+     */
+    readonly shelled?: true;
+    /**
+     * It never leaves where it sits: it comes to nobody, and a crowd of them is no horde to hide from. Weighed only once within
+     * reach, one at a time, as a player clears the turrets of an End city: ten shulkers on the towers around sent a bot into a
+     * hole over and over, in the middle of its hunt.
+     */
+    readonly fixed?: true;
+    /**
      * A wall is no cover from it (it flies through blocks, or its blast goes through them): a hole dug is a trap, it is
      * fought or run from instead.
      */
@@ -146,7 +157,9 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     illusioner: { manner: 'ranged', weight: 2.5, raider: true },
     breeze: { manner: 'ranged', weight: 2.5, arrowproof: true },
     endermite: { manner: 'melee', weight: 0.5 },
-    shulker: { manner: 'ranged', weight: 2 },
+    // Its bullets follow their target round corners and lift whoever they strike for ten seconds (struck back by a reflex,
+    // compositions/deflect.ts; the lift itself, compositions/levitation.ts). Thirty health.
+    shulker: { manner: 'ranged', weight: 2, shelled: true, fixed: true },
     // Three hundred health, skulls that blow up and wither, a blast as it wakes, and arrows turned aside below half: met by chance,
     // it is kept away from; asked to kill it, its own fight takes it on (compositions/wither.ts). Hurt, it breaks every block around
     // it, and its skulls blow up whatever they land on: a hole dug from it is a grave (a bot dug in beside one died there).
