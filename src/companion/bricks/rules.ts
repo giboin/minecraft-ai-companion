@@ -473,6 +473,30 @@ export const belongings: Rule = {
     },
 };
 
+/** Breaking a spawner on purpose: the reflex that does it for the kinds `BROKEN_SPAWNERS` names. */
+export const SPAWNER = 'spawner';
+/** Blocks the world lays down once and nobody can put back: a spawner is the start of a farm, a trial spawner and a vault are a chamber's. */
+const IRREPLACEABLE = /^(spawner|trial_spawner|vault)$/;
+
+/**
+ * A player never breaks a spawner by the way: dug into for cover beside it, the bot broke the one the player meant to build a farm round.
+ * Only a dig meant for it (`SPAWNER`) goes through, and no way of the path-finder goes through one.
+ */
+export const spawners: Rule = {
+    name: 'spawners',
+    before(bot, act) {
+        const block = dig(act);
+        if (!block || !IRREPLACEABLE.test(block.name) || hasPermit(bot, SPAWNER)) return null;
+        return `that ${block.name} cannot be put back once broken`;
+    },
+    movements(bot, movements) {
+        for (const name of ['spawner', 'trial_spawner', 'vault']) {
+            const id = bot.registry.blocksByName[name]?.id;
+            if (id !== undefined) movements.blocksCantBreak.add(id);
+        }
+    },
+};
+
 /** Never put a solid block where one's own body is: that is how one suffocates. A torch or a rail at the feet is fine. */
 export const body: Rule = {
     name: 'body',
@@ -1341,7 +1365,7 @@ export const work: Rule = {
     },
 };
 
-export const CAUTION: readonly Rule[] = [reach, footing, chasm, flood, caveIn, settle, belongings, enclosure, village, shutBehind, body, kindling, unripe, field, allies, sweep, breeders, displays, hazard, elsewhere, wayBack, carefulWalk, portals, thrift, afloat, trample, wary, torch, replant, cursed, traps, hush, work, wings];
+export const CAUTION: readonly Rule[] = [reach, footing, chasm, flood, caveIn, settle, belongings, spawners, enclosure, village, shutBehind, body, kindling, unripe, field, allies, sweep, breeders, displays, hazard, elsewhere, wayBack, carefulWalk, portals, thrift, afloat, trample, wary, torch, replant, cursed, traps, hush, work, wings];
 
 let enforced = false;
 

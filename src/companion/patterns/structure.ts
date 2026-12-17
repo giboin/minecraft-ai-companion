@@ -119,7 +119,8 @@ function layOne(root: string, structure: Structure, env: Env, problems: Diagnost
     return { cells, seen, base };
 }
 
-export function layOut(structures: Readonly<Record<string, Structure>>, env: Env): LaidOut {
+/** `anchor`: the cell of the coordinates as written that goes on the frame's origin (see the pattern's `anchor`). */
+export function layOut(structures: Readonly<Record<string, Structure>>, env: Env, anchor?: readonly [number, number, number]): LaidOut {
     const problems: Diagnostic[] = [];
     const raw: Record<string, Raw[]> = {};
     const marks: Record<string, [number, number, number]> = {};
@@ -150,12 +151,13 @@ export function layOut(structures: Readonly<Record<string, Structure>>, env: Env
         raw[name] = [...cells.values()];
     }
 
-    // Into the frame of the build: centred across and one block ahead, all structures together.
+    // Into the frame of the build: the anchor on the origin when there is one, else centred across and one block ahead, all structures together.
     const all = Object.values(raw).flat();
     const [minX, maxX, minZ] = all.reduce(([low, high, near], cell) => [Math.min(low, cell.x), Math.max(high, cell.x), Math.min(near, cell.z)], [Infinity, -Infinity, Infinity]);
-    const shift = all.length > 0 ? -minX - Math.floor((maxX - minX) / 2) : 0;
-    const ahead = all.length > 0 ? 1 - minZ : 1;
-    const framed = (x: number, y: number, z: number): Triple => [x + shift, y, z + ahead];
+    const shift = anchor ? -anchor[0] : all.length > 0 ? -minX - Math.floor((maxX - minX) / 2) : 0;
+    const rise = anchor ? -anchor[1] : 0;
+    const ahead = anchor ? -anchor[2] : all.length > 0 ? 1 - minZ : 1;
+    const framed = (x: number, y: number, z: number): Triple => [x + shift, y + rise, z + ahead];
 
     return {
         structures: Object.fromEntries(Object.entries(raw).map(([name, cells]) => [name, cells.map(cell => ({ at: framed(cell.x, cell.y, cell.z), block: cell.block, ...(cell.facing ? { facing: cell.facing } : {}), ...(cell.state ? { state: cell.state } : {}), ...(cell.box === null ? {} : { box: cell.box }) }))])),

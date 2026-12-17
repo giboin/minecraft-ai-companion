@@ -237,6 +237,20 @@ test('layers: first row is the far side, the structure is centred and starts one
     assert.deepEqual(laid.marks, { top: [0, 4, 2] });
 });
 
+test('an anchor puts its cell on the spot asked at: what is built round something stays round it', () => {
+    const structures = { room: { boxes: [{ block: 'air', from: [-4, -2, -3], to: [4, 1, 4] }, { block: 'keep', from: [0, -1, 0], to: [0, -1, 0] }], marks: { kill: [0, -7, -6] } } } as never;
+    const laid = layOut(structures, {}, [0, 0, 0]);
+    const cells = laid.structures.room ?? [];
+    assert.deepEqual(laid.problems, []);
+    // The kept cell (the spawner) is the one left out, right under the spot.
+    assert.equal(cells.some(cell => cell.at.join() === '0,-1,0'), false);
+    assert.deepEqual([Math.min(...cells.map(cell => cell.at[0])), Math.max(...cells.map(cell => cell.at[0]))], [-4, 4]);
+    assert.deepEqual([Math.min(...cells.map(cell => cell.at[2])), Math.max(...cells.map(cell => cell.at[2]))], [-3, 4]);
+    assert.deepEqual(laid.marks, { kill: [0, -7, -6] });
+    // Anchored on another cell, everything moves by it.
+    assert.equal(layOut(structures, {}, [0, -1, 0]).structures.room?.some(cell => cell.at.join() === '0,0,0'), false);
+});
+
 test('boxes follow the parameters, a later box overrides an earlier one', () => {
     const pen = known('pen').structures!;
     assert.deepEqual(materialsOf(layOut(pen, { width: 5, length: 5 }).structures.pen ?? []), { fence: 15, fence_gate: 1 });

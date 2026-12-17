@@ -464,7 +464,7 @@ export function layoutStructure(raw: unknown, name: string, args: Readonly<Recor
     if (errors.length > 0) return refused(errors.map(problem => problem.message).join(' '));
     const laid = structureCells(name, structure, env);
     // What the bot will not take on with these values, as the checker says it: on the structure, or the box too far.
-    const cells = layOut(pattern.structures ?? {}, env).structures[name] ?? [];
+    const cells = layOut(pattern.structures ?? {}, env, pattern.anchor).structures[name] ?? [];
     const tooBig = sizeProblems(name, cells, env).map(toldSize);
     return { success: true, ...laid, problems: [...laid.problems, ...tooBig], args: env };
 }

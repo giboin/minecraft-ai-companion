@@ -127,6 +127,11 @@ export const PatternSchema = Type.Object(
         params: Type.Optional(Type.Record(Name, Param)),
         /** What it builds, by name. All the structures of a pattern are laid out in the same frame, so they line up. */
         structures: Type.Optional(Type.Record(Name, Structure)),
+        /**
+         * The cell of the structures' coordinates that goes on the spot the pattern is asked at, for what is built round
+         * something already there (a spawner): without it, the structures are centred across and laid one block ahead.
+         */
+        anchor: Type.Optional(Type.Tuple([Type.Integer(), Type.Integer(), Type.Integer()], { description: 'right, up, forward: the cell put on the spot the pattern is asked at; without it the build is centred one block ahead' })),
         steps: Type.Array(Step, { minItems: 1, maxItems: 32 }),
     },
     strict,

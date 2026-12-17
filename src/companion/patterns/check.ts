@@ -178,13 +178,13 @@ export function checkPattern(raw: unknown, context: CheckContext): Diagnostic[] 
         });
     }
     for (const env of envs) {
-        for (const problem of layOut(structures, env).problems) report(problem);
+        for (const problem of layOut(structures, env, pattern.anchor).problems) report(problem);
     }
     // A structure too big is said where it is made so: with the usual values, on the structure or the box that reaches too
     // far; else on the bound or the choice of the one parameter that makes it so; else, for the values together, on the
     // structure.
     const usual = envs[0] ?? {};
-    const tooBig = (env: Env) => Object.entries(layOut(structures, env).structures).flatMap(([name, cells]) => sizeProblems(name, cells, env));
+    const tooBig = (env: Env) => Object.entries(layOut(structures, env, pattern.anchor).structures).flatMap(([name, cells]) => sizeProblems(name, cells, env));
     // What is already said of a structure, by kind of excess: the same excess is not said again with other values.
     const said = new Set<string>();
     for (const problem of tooBig(usual)) {

@@ -33,7 +33,7 @@ const resolve = (request: PlainRequest, places: readonly string[]) => resolveTas
 
 function show(pattern: Pattern, patterns: ReadonlyMap<string, Pattern>): void {
     console.log(`OK  ${pattern.name}: ${pattern.doc}`);
-    const laid = layOut(pattern.structures ?? {}, bind(pattern, {}).env);
+    const laid = layOut(pattern.structures ?? {}, bind(pattern, {}).env, pattern.anchor);
     for (const [name, cells] of Object.entries(laid.structures)) {
         console.log(`    ${name}: ${Object.entries(materialsOf(cells)).map(([block, count]) => `${count} ${block}`).join(', ') || 'digging only'}`);
     }

@@ -74,7 +74,7 @@ export function torchSpot(at: Position, dark: readonly Position[], floor: readon
 export async function quell(bot: CompanionBot, at: Position, destroy: boolean): Promise<FailureCode | undefined> {
     const cell = new Vec3(at.x, at.y, at.z);
     if (destroy) {
-        await skills.breakBlockAt(bot, at.x, at.y, at.z);
+        await bricks.permitted(bot, bricks.SPAWNER, () => skills.breakBlockAt(bot, at.x, at.y, at.z));
         if (bot.blockAt(cell)?.name === 'spawner') {
             if (!bot.interrupt_code) skills.log(bot, 'Could not break the spawner.');
             return bot.interrupt_code ? undefined : 'unreachable';

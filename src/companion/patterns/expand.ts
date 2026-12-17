@@ -110,7 +110,7 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
     if (depth > MAX_DEPTH) errors.push(invalid('/steps', `"${pattern.name}" calls too many patterns inside one another.`));
     if (errors.length > 0) return { ok: false, errors };
 
-    const laid = layOut(pattern.structures ?? {}, env);
+    const laid = layOut(pattern.structures ?? {}, env, pattern.anchor);
     const markNames = new Set(Object.values(pattern.structures ?? {}).flatMap(structure => Object.keys(structure.marks ?? {})));
     const place = (mark: string) => markPlace(pattern.name, mark);
     // All the structures of this call share one frame, fixed by the first one built.

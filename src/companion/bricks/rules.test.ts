@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import minecraftData from 'minecraft-data';
 import { Vec3 } from 'vec3';
 import { installHands, permitted, Refused, refusals } from './hands.ts';
-import { breakingOut, BURROW, CLEARING, DESCENT, enforceCaution, HAZARD, keepOwnBlocks, PORTAL } from './rules.ts';
+import { breakingOut, BURROW, CLEARING, DESCENT, enforceCaution, HAZARD, keepOwnBlocks, PORTAL, SPAWNER } from './rules.ts';
 import type { BrickBot } from './types.ts';
 
 enforceCaution();
@@ -196,6 +196,13 @@ test("belongings: a chest, a bed, a door are left alone, except the bot's own", 
     // A crafting table the bot puts down is taken back freely; once taken back, the spot is nobody's.
     assert.equal(await place('crafting_table', [2, 63, 2], [0, 1, 0]), null);
     assert.equal(await dig(2, 64, 2), null);
+});
+
+test('spawners: a spawner is broken only by a dig meant for it', async () => {
+    const { dig, bot } = world({ '3,64,0': 'spawner', '4,64,0': 'trial_spawner' });
+    assert.equal(await dig(3, 64, 0), 'spawners: that spawner cannot be put back once broken');
+    assert.equal(await dig(4, 64, 0), 'spawners: that trial_spawner cannot be put back once broken');
+    assert.equal(await permitted(bot, SPAWNER, () => dig(3, 64, 0)), null);
 });
 
 test('belongings: what the bot put down stays its own after a restart', async () => {
