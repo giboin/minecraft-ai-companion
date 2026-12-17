@@ -27,12 +27,13 @@ void _stayOn(String _) {}
 extension on WidgetTester {
   Future<void> pumpDetail(
     WindowConfigData variant,
-    PatternIdentity identity,
-  ) async {
+    PatternIdentity identity, {
+    Object patterns = patternsJson,
+  }) async {
     await pumpApp(
       PatternDetail(
         identity: identity,
-        entries: adaptPatterns(patternsJson),
+        entries: adaptPatterns(patterns),
         agentNames: testAgentNames,
         onClosed: _stay,
         onStructureOpened: _stayOn,
@@ -49,6 +50,19 @@ extension on WidgetTester {
 
 void main() {
   group('PatternDetail', () {
+    testAdaptiveWidgets('renders a pattern that the bot checks now', (
+      tester,
+      variant,
+    ) async {
+      await tester.pumpDetail(
+        variant,
+        _sharedPen,
+        patterns: uncheckedPatternsJson,
+      );
+
+      await tester.expectGolden<PatternDetail>(variant, suffix: 'checking');
+    });
+
     testAdaptiveWidgets('renders the steps of a pattern', (
       tester,
       variant,

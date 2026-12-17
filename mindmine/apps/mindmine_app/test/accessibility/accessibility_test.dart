@@ -332,6 +332,19 @@ final _screenStates = <String, Future<void> Function(WidgetTester tester)>{
     );
     await tester.pumpAndSettle();
   },
+  'patterns screen under check': (tester) async {
+    await tester.pumpApp(
+      const PatternsScreen(agentNames: testAgentNames, leading: null),
+      overrides: [
+        mindServerServiceProvider.overrideWithValue(
+          FakeMindServerService(
+            responses: IMap({'list-patterns': uncheckedPatternsJson}),
+          ),
+        ),
+      ],
+    );
+    await tester.pumpAndSettle();
+  },
   'patterns screen with no pattern': (tester) async {
     await tester.pumpApp(
       const PatternsScreen(agentNames: testAgentNames, leading: null),

@@ -33,7 +33,7 @@ final class PatternsProvider
   Patterns create() => Patterns();
 }
 
-String _$patternsHash() => r'eefeedfc72679148d4e5b35eaf4acf8801cbf562';
+String _$patternsHash() => r'2c705376ad784b7610bb1a132b981f7b0e6c6446';
 
 abstract class _$Patterns extends $AsyncNotifier<IList<PatternEntry>> {
   FutureOr<IList<PatternEntry>> build();
@@ -305,7 +305,7 @@ final class PatternProblemsProvider
   }
 }
 
-String _$patternProblemsHash() => r'2014419e060ab4699724ebcf39f39b9da073a96b';
+String _$patternProblemsHash() => r'2c6bb019025c1330fdc78cb30c31201533015b85';
 
 final class PatternProblemsFamily extends $Family
     with

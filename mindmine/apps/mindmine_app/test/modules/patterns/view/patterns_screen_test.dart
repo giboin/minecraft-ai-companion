@@ -33,6 +33,17 @@ void main() {
       await tester.expectGolden<PatternsScreen>(variant, suffix: 'patterns');
     });
 
+    testAdaptiveWidgets('renders the patterns that the bot checks now', (
+      tester,
+      variant,
+    ) async {
+      final server = FakeMindServerService()
+        ..respond('list-patterns', uncheckedPatternsJson);
+      await tester.pumpPatternsScreen(variant, server);
+
+      await tester.expectGolden<PatternsScreen>(variant, suffix: 'checking');
+    });
+
     testAdaptiveWidgets('renders no pattern', (tester, variant) async {
       final server = FakeMindServerService()
         ..respond('list-patterns', const {'patterns': <Object?>[]});

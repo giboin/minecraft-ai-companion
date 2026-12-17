@@ -50,6 +50,17 @@ void main() {
       );
     });
 
+    test('reads a pattern under check, and one with no problem', () {
+      expect(
+        adaptPatternEntry(_houseWith({'problems': null}))?.isChecked,
+        isFalse,
+      );
+      expect(
+        adaptPatternEntry(_houseWith({'problems': <Object?>[]}))?.isChecked,
+        isTrue,
+      );
+    });
+
     test('reads the agent, the example and the problems', () {
       final entry = adaptPatternEntry(
         _houseWith({

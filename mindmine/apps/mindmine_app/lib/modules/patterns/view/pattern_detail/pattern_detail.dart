@@ -4,6 +4,7 @@ import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_entry.dart';
 import 'package:mindmine/modules/patterns/domain/usecases/entry_of.dart';
 import 'package:mindmine/modules/patterns/view/delete_pattern_button.dart';
+import 'package:mindmine/modules/patterns/view/pattern_checking_chip.dart';
 import 'package:mindmine/modules/patterns/view/pattern_chip.dart';
 import 'package:mindmine/modules/patterns/view/pattern_detail/pattern_versions_row.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/pattern_editor.dart';
@@ -58,18 +59,21 @@ class PatternDetail extends StatelessWidget {
                   crossAxisAlignment: .center,
                   children: [
                     Text(current.name, style: theme.textStyles.headline()),
-                    PatternChip(
-                      label: current.isBroken
-                          ? l10n.patternBroken
-                          : l10n.patternChecked,
-                      foreground: current.isBroken
-                          ? theme.colors.destructive
-                          : theme.colors.success,
-                      background: theme.colors.transparent,
-                      border: current.isBroken
-                          ? theme.colors.destructive
-                          : theme.colors.success,
-                    ),
+                    if (!current.isChecked)
+                      const PatternCheckingChip()
+                    else
+                      PatternChip(
+                        label: current.isBroken
+                            ? l10n.patternBroken
+                            : l10n.patternChecked,
+                        foreground: current.isBroken
+                            ? theme.colors.destructive
+                            : theme.colors.success,
+                        background: theme.colors.transparent,
+                        border: current.isBroken
+                            ? theme.colors.destructive
+                            : theme.colors.success,
+                      ),
                   ],
                 ),
                 if (current.isPlayerOwned)

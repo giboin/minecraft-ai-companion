@@ -153,6 +153,12 @@ const patternsJson = {
   ],
 };
 
+final uncheckedPatternsJson = {
+  'patterns': [
+    for (final entry in patternsJson['patterns']!) {...entry, 'problems': null},
+  ],
+};
+
 const stepSchemaJson = {
   'schema': {
     'steps': [

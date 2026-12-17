@@ -52,7 +52,10 @@ PatternEntry? adaptPatternEntry(Object? json) {
                 steps.map(_adaptStep).nonNulls.toIList(),
               _ => const IList.empty(),
             },
-            problems: adaptProblems(json['problems']),
+            problems: switch (json) {
+              {'problems': null} => null,
+              _ => adaptProblems(json['problems']),
+            },
           );
   }
 

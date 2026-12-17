@@ -874,6 +874,10 @@
     "@patternBroken": {
         "description": "Chip of a pattern that does not pass the check of the bot"
     },
+    "patternChecking": "Vérification…",
+    "@patternChecking": {
+        "description": "Chip of a pattern that the bot checks now"
+    },
     "patternChecked": "Vérifié",
     "@patternChecked": {
         "description": "Chip of a pattern that passes the check of the bot"

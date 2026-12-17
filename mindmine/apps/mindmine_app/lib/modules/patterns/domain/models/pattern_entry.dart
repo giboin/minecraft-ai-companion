@@ -30,9 +30,11 @@ class PatternEntry with EquatableMixin {
   final IList<PatternParameter> parameters;
   final String? example;
   final IList<PatternStep> steps;
-  final IList<PatternProblem> problems;
+  final IList<PatternProblem>? problems;
 
-  bool get isBroken => problems.isNotEmpty;
+  bool get isChecked => problems != null;
+
+  bool get isBroken => problems?.isNotEmpty ?? false;
 
   bool get isPlayerOwned => owner == .shared || owner == .agent;
 

@@ -16,28 +16,42 @@ import 'package:mindmine/modules/patterns/infra/adapters/structure_layout_adapte
 import 'package:mindmine/modules/patterns/infra/image_pixels.dart';
 import 'package:mindmine/modules/patterns/infra/schematic_file_picker.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
+import 'package:mindmine/shared/services/mind_server/mind_server_service.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'patterns_providers.g.dart';
 
 // ignore: mindmine_lints/avoid_comments, a workaround
-// The first list makes the bot check every pattern: it takes a few seconds.
-const _listTimeout = Duration(seconds: 30);
+// The check of every pattern takes a few seconds on the bot.
+const _checkTimeout = Duration(seconds: 30);
 
 @riverpod
 class Patterns extends _$Patterns {
+  var _buildCount = 0;
+
   @override
   Future<IList<PatternEntry>> build() async {
     ref.watch(mindServerConnectionProvider);
     final service = ref.watch(mindServerServiceProvider);
+    final buildNumber = ++_buildCount;
 
-    return adaptPatterns(
-      await service.request(
-        'list-patterns',
-        const IList.empty(),
-        timeout: _listTimeout,
-      ),
+    final entries = adaptPatterns(
+      await service.request('list-patterns', const IList.empty()),
     );
+    if (entries.any((entry) => !entry.isChecked)) {
+      unawaited(_replaceWithCheckedList(service, buildNumber));
+    }
+
+    return entries;
+  }
+
+  Future<void> _replaceWithCheckedList(
+    MindServerService service,
+    int buildNumber,
+  ) async {
+    if (!service.isConnected) return;
+    final checked$ = await _checkedListOf(service);
+    if (ref.mounted && buildNumber == _buildCount) state = checked$;
   }
 
   void refresh() => ref.invalidateSelf();
@@ -89,13 +103,35 @@ Future<IList<PatternProblem>> patternProblems(
   final response = await service.request(
     'check-pattern',
     [document, agentName].lock,
-    timeout: _listTimeout,
+    timeout: _checkTimeout,
   );
 
   return switch (response) {
     {'problems': final problems} => adaptProblems(problems),
     _ => const IList.empty(),
   };
+}
+
+Future<AsyncValue<IList<PatternEntry>>> _checkedListOf(
+  MindServerService service,
+) async {
+  try {
+    return switch (await service.request(
+      'check-patterns',
+      const IList.empty(),
+      timeout: _checkTimeout,
+    )) {
+      {'patterns': List<Object?>()} && final response => AsyncData(
+        adaptPatterns(response),
+      ),
+      _ => .error(
+        StateError('The bot did not check the patterns'),
+        .current,
+      ),
+    };
+  } on TimeoutException catch (error, stackTrace) {
+    return .error(error, stackTrace);
+  }
 }
 
 @riverpod

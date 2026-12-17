@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_entry.dart';
 import 'package:mindmine/modules/patterns/domain/usecases/pattern_versions.dart';
+import 'package:mindmine/modules/patterns/view/pattern_checking_chip.dart';
 import 'package:mindmine/modules/patterns/view/pattern_chip.dart';
 import 'package:mindmine/modules/patterns/view/pattern_owner_chip.dart';
 import 'package:mindmine/modules/patterns/view/pattern_owner_label.dart';
@@ -28,7 +29,7 @@ class PatternListTile extends StatelessWidget {
     final replaced = entry.isPlayerOwned
         ? replacedBy(entry, entries).firstOrNull
         : null;
-    final firstProblem = entry.problems.firstOrNull;
+    final firstProblem = entry.problems?.firstOrNull;
     final parameterCount = entry.parameters.length;
 
     return AppTap(
@@ -60,7 +61,9 @@ class PatternListTile extends StatelessWidget {
                         ),
                       ),
                       PatternOwnerChip(entry: entry),
-                      if (entry.isBroken)
+                      if (!entry.isChecked)
+                        const PatternCheckingChip()
+                      else if (entry.isBroken)
                         PatternChip(
                           label: l10n.patternBroken,
                           foreground: theme.colors.destructive,

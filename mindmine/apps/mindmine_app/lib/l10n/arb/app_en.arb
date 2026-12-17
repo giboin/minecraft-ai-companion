@@ -541,6 +541,7 @@
     "patternOwnerShared": "For every bot",
     "patternOwnerAgent": "Only {name}",
     "patternBroken": "Broken",
+    "patternChecking": "Checking…",
     "patternChecked": "Checked",
     "patternReplaces": "Replaces: {owner}",
     "patternParameterCount": "{count, plural, =1{1 parameter} other{{count} parameters}}",
