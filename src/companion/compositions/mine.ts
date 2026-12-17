@@ -6,7 +6,7 @@ import { mustCollectManually } from '../../utils/mcdata.js';
 import { type Crop, CROPS, leavesOf } from '../crops.ts';
 import type { BlockName, ItemName, Stump } from '../types.ts';
 import { type CompanionBot, SCAN_RANGE, held, inSight, isExposed, isUnreachable, markUnreachable, movementsForMining, safeToMine, wayBackStep } from './shared.ts';
-import { climbDown, SCAFFOLD } from './pillar.ts';
+import { climbDown, SCAFFOLD, scaffoldCarried, towerUp } from './pillar.ts';
 import { walk } from './sail.ts';
 import { droppedItem } from './gather.ts';
 
@@ -35,8 +35,16 @@ const UNDER_FEET_PENALTY = 60;
 /** What a block under water counts for, in blocks of distance: it is dived for, dug slowly and breath held, so one on dry land a little further is taken first. */
 const SUBMERGED_PENALTY = 24;
 
-/** A tree with more logs than this is a giant: it is not seen through to the end. A dark oak, two by two and nine high with its branches, stays under it. */
+/**
+ * A tree with more logs than this is a giant (a jungle or spruce two by two). A dark oak, two by two and nine high with its
+ * branches, stays under it. A giant is only begun when no other tree is at hand, and is then felled whole like any other:
+ * its two bottom layers cut and the rest left hanging in the air, later walks for wood went up to it for minutes.
+ */
 const TREE_LOGS = 64;
+/** The most logs a giant is followed for: past it, it is a forest grown together, taken a log at a time. */
+const GIANT_LOGS = 512;
+/** What a log of a giant counts for, in blocks of distance: any other tree in reach comes first. */
+const GIANT_PENALTY = 200;
 
 /**
  * The logs of the tree a log belongs to: those that touch it, corners included (the branches of an
@@ -169,11 +177,11 @@ const REACH_UP = 5;
  * Earth to climb with, when there is too little in the bags: what a player grabs at the foot of a
  * tree too tall to fell from the ground. The pillars it makes are taken down by `takeDown`.
  */
-async function scaffold(bot: CompanionBot): Promise<void> {
+async function scaffold(bot: CompanionBot, blocks = SCAFFOLD_BLOCKS): Promise<void> {
     const carried = SCAFFOLD.reduce((sum, item) => sum + held(bot, item), 0);
-    if (carried >= SCAFFOLD_BLOCKS || bot.interrupt_code) return;
+    if (carried >= blocks || bot.interrupt_code) return;
     skills.log(bot, 'Getting some earth to climb with.');
-    await mine(bot, ['dirt', 'grass_block'], 'dirt', SCAFFOLD_BLOCKS - carried);
+    await mine(bot, ['dirt', 'grass_block'], 'dirt', blocks - carried);
 }
 
 /**
@@ -201,6 +209,72 @@ async function takeDown(bot: CompanionBot, before: ReadonlySet<string>): Promise
         await bricks.breakBlock(bot, cell);
     }
 }
+
+/** How far from the eyes a log is cut from the top of a column. */
+const REACH = 4.5;
+/** How many blocks a column beside a trunk is raised at a time, before what came within reach is cut. */
+const COLUMN_STEP = 3;
+const AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+
+/**
+ * The top of a tree out of reach from the ground (a jungle tree cut from the bottom, a giant): what a player does, a column of
+ * earth beside the trunk, climbed a few blocks at a time, what comes within reach cut at each stop. The column is taken down
+ * with the rest of the scaffolding once the tree is down (`takeDown`).
+ */
+async function fellFromColumn(bot: CompanionBot, tree: Felling): Promise<void> {
+    const left = () => tree.logs.filter(log => bot.blockAt(log)?.name === tree.wood).sort((a, b) => a.y - b.y);
+    const lowest = left()[0];
+    if (!lowest) return;
+    // Beside the lowest log left, on the ground: a cell that is no log, with open air or leaves up to that log.
+    let foot: Vec3 | null = null;
+    for (const [dx, dz] of AROUND) {
+        const side = lowest.offset(dx, 0, dz);
+        if (TREE_WOOD.test(bot.blockAt(side)?.name ?? 'log')) continue;
+        let y = side.y;
+        while (y > side.y - 32 && bot.blockAt(new Vec3Class(side.x, y - 1, side.z))?.boundingBox === 'empty') y--;
+        if (bot.blockAt(new Vec3Class(side.x, y - 1, side.z))?.name.endsWith('leaves')) continue;
+        foot = new Vec3Class(side.x, y, side.z);
+        break;
+    }
+    if (!foot) return;
+    const reached = await walk(bot, { cell: { x: foot.x, y: foot.y, z: foot.z }, within: 0 }, bricks.LIGHT_FOOTED);
+    if (!reached.ok) return;
+    for (let stops = 0; stops < 16 && !bot.interrupt_code; stops++) {
+        const eyes = bot.entity.position.offset(0, 1.62, 0);
+        for (const log of left()) {
+            if (bot.interrupt_code || log.offset(0.5, 0.5, 0.5).distanceTo(eyes) > REACH) continue;
+            await bricks.breakBlock(bot, { x: log.x, y: log.y, z: log.z });
+        }
+        const rest = left();
+        if (rest.length === 0 || scaffoldCarried(bot) === 0) return;
+        // Up towards the lowest log left, leaves over the head cleared first: the tower stops under a ceiling.
+        const feet = bot.entity.position.floored();
+        const rise = Math.max(1, Math.min(COLUMN_STEP, rest[0]!.y - 1 - feet.y));
+        for (let up = 2; up <= rise + 1; up++) {
+            const above = bot.blockAt(feet.offset(0, up, 0));
+            if (!above || (above.boundingBox === 'empty' && above.name !== 'vine')) continue;
+            if (!above.name.endsWith('leaves') && above.name !== 'vine') break;
+            await bricks.breakBlock(bot, { x: feet.x, y: feet.y + up, z: feet.z });
+        }
+        if ((await towerUp(bot, rise)) === 0) return;
+    }
+}
+
+const TREE_WOOD = /_(log|wood|stem|hyphae)$/;
+
+/** The height the feet stand at on the ground under the lowest of these logs: what is solid under it, past leaves and air. */
+function groundUnder(bot: CompanionBot, logs: readonly Vec3[]): number {
+    const lowest = [...logs].sort((a, b) => a.y - b.y)[0];
+    if (!lowest) return 0;
+    let y = lowest.y;
+    for (; y > lowest.y - 64; y--) {
+        const below = bot.blockAt(new Vec3Class(lowest.x, y - 1, lowest.z));
+        if (below && below.boundingBox === 'block' && !below.name.endsWith('leaves')) break;
+    }
+    return y;
+}
+/** Rounds of picking up what fell from a column (four drops a round). */
+const LOGS_PICKED_ROUNDS = 6;
 
 /**
  * Down to the foot of a tree before it is felled: perched on its crown (set down there, or come
@@ -333,6 +407,16 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
     // for the next log, and the sapling then had nothing to stand on.
     const sownOn = (at: { x: number; y: number; z: number }) => felling?.feet.some(foot => foot.x === at.x && foot.y - 1 === at.y && foot.z === at.z) ?? false;
     (movements.exclusionAreasBreak as unknown as ((block: Block | null) => number)[]).push(block => (block && sownOn(block.position) ? SOWN_GROUND : 0));
+    // Which logs belong to a giant, by the log first looked at: worked out once for each.
+    const giants = new Map<string, boolean>();
+    const nameAt = (x: number, y: number, z: number) => bot.blockAt(new Vec3Class(x, y, z))?.name ?? null;
+    const ofGiant = (block: Block): boolean => {
+        if (!CROPS.some(crop => crop.becomes?.includes(block.name))) return false;
+        const key = block.position.toString();
+        let giant = giants.get(key);
+        if (giant === undefined) giants.set(key, (giant = treeFrom(nameAt, block.position) === null));
+        return giant;
+    };
     // What the bot had put down before this: anything more is this gesture's scaffolding.
     const ownBefore = new Set(bricks.ownBlocksOf(bot));
     while ((held(bot, item) - start < count || felling) && !bot.interrupt_code) {
@@ -343,6 +427,12 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
             // The rest of the tree first, from the bottom up.
             const tree: Felling = felling;
             tree.left = tree.left.filter(position => !skipped.has(position.toString()) && bot.blockAt(position)?.name === tree.wood);
+            // Out of reach from the ground: not walked for (the path-finder's own towers failed under a jungle tree's top, half a
+            // minute a log), but put aside for the column beside the trunk, below. From the ground under the tree: the top of
+            // one cut from the bottom hangs in the air.
+            const ground = groundUnder(bot, tree.logs);
+            for (const position of tree.left) if (position.y - ground > REACH_UP) skipped.add(position.toString());
+            tree.left = tree.left.filter(position => !skipped.has(position.toString()));
             const next = [...tree.left].sort((a, b) => a.y - b.y || a.distanceTo(here) - b.distanceTo(here))[0];
             const block = next ? bot.blockAt(next) : null;
             // A log that could not be had while the rest stood (out of reach, or under the feet) is
@@ -351,8 +441,10 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
             const standing = tree.logs.filter(position => skipped.has(position.toString()) && bot.blockAt(position)?.name === tree.wood);
             if (!block && standing.length > 0 && standing.length < (tree.standing ?? Infinity)) {
                 tree.standing = standing.length;
-                // Out of reach from the ground: with earth in the bags the walk can pillar up to them.
-                await scaffold(bot);
+                // Out of reach from the ground: earth to climb with, as high as the top asks, and up a column beside the trunk.
+                const top = Math.max(...standing.map(position => position.y));
+                await scaffold(bot, Math.max(SCAFFOLD_BLOCKS, top - groundUnder(bot, tree.logs) - REACH_UP + 2));
+                await fellFromColumn(bot, tree);
                 for (const position of standing) skipped.delete(position.toString());
                 tree.left = standing;
                 continue;
@@ -361,6 +453,8 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
                 if (felled) await shakeDown(bot, tree);
                 // Earth put back under its foot is the ground the sapling goes on, not a pillar.
                 await takeDown(bot, new Set([...ownBefore, ...tree.feet.map(foot => `${foot.x},${foot.y - 1},${foot.z}`)]));
+                // What was cut from up there fell round the trunk.
+                for (let round = 0; round < LOGS_PICKED_ROUNDS && !bot.interrupt_code; round++) await gatherDropped(bot, item);
                 await clearFeet(bot, tree);
                 await replant(bot, tree);
                 felling = null;
@@ -381,8 +475,11 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
             best = { block, score: 0 };
         }
         let considered = 0;
+        const own = bricks.ownBlocksOf(bot);
         for (const position of felling ? [] : bot.findBlocks({ matching: ids, maxDistance: SCAN_RANGE, count: MINE_SCANNED })) {
             if (skipped.has(position.toString()) || isUnreachable(bot, position)) continue;
+            // What the bot put down is not mined for: the earth to climb a tree with came out of the column it stood on.
+            if (own.has(`${position.x},${position.y},${position.z}`)) continue;
             // No boring a shaft towards something far below: what is out of sight is looked for properly.
             if (!inSight(bot, position, here)) continue;
             if (++considered > MINE_CANDIDATES) break;
@@ -405,7 +502,8 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
                 Math.abs(position.y - here.y) * HEIGHT_PENALTY +
                 (isExposed(bot, position) ? 0 : BURIED_PENALTY) +
                 (bot.blockAt(position.offset(0, 1, 0))?.name === 'water' ? SUBMERGED_PENALTY : 0) +
-                (underFeet ? UNDER_FEET_PENALTY : 0);
+                (underFeet ? UNDER_FEET_PENALTY : 0) +
+                (ofGiant(block) ? GIANT_PENALTY : 0);
             if (!best || score < best.score) best = { block, score, stepFor: step ? position : undefined };
         }
         // Standing on the only one: a step aside, and it is in front of the feet instead. Seen from
@@ -422,8 +520,7 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
         // The first log of a tree: the whole of it is what is being taken from now on.
         const sapling = CROPS.find(crop => crop.becomes?.includes(best.block.name));
         if (!felling && sapling) {
-            const nameAt = (x: number, y: number, z: number) => bot.blockAt(new Vec3Class(x, y, z))?.name ?? null;
-            const logs = treeFrom(nameAt, best.block.position);
+            const logs = treeFrom(nameAt, best.block.position) ?? treeFrom(nameAt, best.block.position, GIANT_LOGS);
             if (logs) {
                 const cells = logs.map(log => new Vec3Class(log.x, log.y, log.z));
                 const feet = feetOf(cells, sapling, nameAt);

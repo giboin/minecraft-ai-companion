@@ -3,7 +3,7 @@
 import type { Entity } from 'prismarine-entity';
 import * as bricks from '../bricks/index.ts';
 import type { FailureCode, ItemName } from '../types.ts';
-import { type CompanionBot, held } from './shared.ts';
+import { type CompanionBot, held, isUnreachable, markUnreachable } from './shared.ts';
 import { walk } from './sail.ts';
 
 /** How far round the bot what lies on the ground is counted and fetched. */
@@ -28,7 +28,7 @@ export function droppedItem(entity: Entity): { readonly name: string; readonly c
 export function lyingAround(bot: CompanionBot, items: readonly ItemName[], range = LYING_RANGE): Entity[] {
     const here = bot.entity.position;
     return Object.values(bot.entities)
-        .filter(entity => entity.position.distanceTo(here) <= range && items.includes(droppedItem(entity)?.name ?? ''))
+        .filter(entity => entity.position.distanceTo(here) <= range && items.includes(droppedItem(entity)?.name ?? '') && !isUnreachable(bot, entity.position))
         .sort((a, b) => a.position.distanceTo(here) - b.position.distanceTo(here));
 }
 
@@ -44,6 +44,9 @@ export async function gather(bot: CompanionBot, item: ItemName, count: number): 
         const onFoot = await walk(bot, { entity: stack, within: 0.5 }, bricks.LIGHT_FOOTED);
         if (!onFoot.ok && !bot.interrupt_code && bot.entities[stack.id]) await walk(bot, { entity: stack, within: 0.5 });
         await bricks.wait(bot, 300);
+        // Still lying there (caught in leaves high up, over a drop): no longer counted as at hand, and the plan goes another way.
+        if (bot.entities[stack.id] && !bot.interrupt_code) markUnreachable(bot, stack.position);
     }
-    return held(bot, item) > start ? undefined : 'not_found';
+    // Nothing picked up is no dead end: the stacks out of reach are set aside, and the next plan gets the item otherwise.
+    return undefined;
 }

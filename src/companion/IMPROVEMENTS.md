@@ -3,13 +3,10 @@
 What is left to do, from play sessions.
 
 ## Known faults
-- A giant tree (a jungle or spruce two by two, past 64 logs) is not felled whole: its two bottom layers are cut and the
-  rest of the trunk is left hanging in the air, which later requests for wood go up to on foot.
 - Drops of creatures that only live in a structure (a shulker's shell, an evoker's totem, a trident from a drowned) are
   refused: those creatures are not among the huntable ones, so a shulker box cannot be had.
-- Taking logs from the houses of a village: seen in a play session, nothing forbids it. A rule of
-  caution, or expected?
-
+- Walks under a jungle tree often stop for 12 s standing in a vine ("stood still in vine"): the path-finder climbs vines,
+  and the body stays put on one. Cause not found; the walk is given up and the next log tried, so the felling goes on.
 
 ## Gameplay coverage
 
