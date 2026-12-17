@@ -2,9 +2,10 @@ import type { Entity } from 'prismarine-entity';
 import * as skills from '../../agent/library/skills.js';
 import * as bricks from '../bricks/index.ts';
 import type { ItemName, MobName } from '../types.ts';
-import { MENACES } from '../threats.ts';
+import { MENACES, menaceKind, menaceOf } from '../threats.ts';
 import { fight } from './fight.ts';
 import { takeFramed } from './frame.ts';
+import { inTheDeep, lure } from './wade.ts';
 import { type CompanionBot, goals, held, wait } from './shared.ts';
 
 // ---- hunt ------------------------------------------------------------------------
@@ -89,7 +90,11 @@ export async function hunt(bot: CompanionBot, mobs: readonly MobName[], item: It
         let killed = false;
         try {
             // A monster (a blaze, an enderman) is fought as the bot defends itself: shot from afar, struck with the shield up.
-            if (Object.hasOwn(MENACES, prey.name ?? '')) {
+            // What keeps to the water is drawn up to the shallows, not dived after (wade.ts): it did not come, it is let be a while.
+            const kind = menaceKind(bricks.kindsOf(bot, prey));
+            if (menaceOf(kind).waterbound && inTheDeep(bot, prey) && !(await lure(bot, prey))) {
+                if (!bot.interrupt_code) markOutOfReach(bot, prey);
+            } else if (Object.hasOwn(MENACES, prey.name ?? '')) {
                 await fight(bot, HUNT_RANGE, entity => entity.id === prey.id, { loot: true });
                 killed = !isAlive(bot, prey);
             } else if (bricks.FRAMES.includes(prey.name ?? '')) {

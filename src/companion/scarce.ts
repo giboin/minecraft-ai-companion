@@ -164,6 +164,10 @@ export const SCARCE: readonly Scarce[] = [
     // Walks the halls of a fortress of the Nether, a stone sword in hand, and withers what it strikes. Its skull drops by
     // luck alone (RARE_DROPS, knowledge.ts): it is farmed a kill at a time, in the fortress.
     { kind: 'wither_skeleton', item: 'wither_skeleton_skull', mob: true, health: 20, where: 'a fortress in the Nether', world: 'the_nether', habitat: FORTRESS },
+    // A drowned keeps to the water of the seas and rivers, one in sixteen with a trident in hand (bricks.kindsOf names it by
+    // it); only that one can drop it, by luck alone (RARE_DROPS, knowledge.ts). By day it stays down and leaves alone whoever
+    // is not in the water; at night it comes up to the shore after anyone.
+    { kind: 'drowned_with_trident', item: 'trident', mob: true, health: 20, where: 'the seas and rivers, held by about one drowned in sixteen', habitat: { biomes: ['ocean', 'river'] } },
     // Out in the dark anywhere, never many at once; struck, it turns and teleports about. What eyes of ender are made of.
     // The warped forests of the Nether are full of them, day and night: only striders and they spawn there (AltoClef's way).
     {

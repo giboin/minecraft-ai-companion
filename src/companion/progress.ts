@@ -91,7 +91,7 @@ const REASONS: Readonly<Record<TaskBlockReason, string>> = {
     beyond: 'there is no way for me to get {subject}',
     no_pair: 'breeding takes two grown {subject}, and there are not two around',
     resting: 'the {subject} would not breed: they did a few minutes ago, or are still too young; there is nothing I can do about it for now',
-    outnumbered: '{subject} monsters stayed around me, more than I can take on alone: I hid from them, then walked away. With the player beside me, or once they are dealt with, it can be tried again',
+    outnumbered: '{subject} monsters stayed around me, more than I can take on alone: I got out of their reach. With the player beside me, or once they are dealt with, it can be tried again',
     spent: 'the trial spawners around, where {subject} comes from, have all been beaten, and each rests for half an hour before it wakes again; there is nothing I can do about it until then',
     step_failed: 'getting {subject} kept failing',
     no_chest: 'there is no chest nearby',

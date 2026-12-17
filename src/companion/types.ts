@@ -663,6 +663,8 @@ export interface Skills {
     fight(range: number, only?: readonly string[]): Promise<SkillOutcome>;
     /** Get this far away from where the bot stands. */
     flee(distance: number): Promise<SkillOutcome>;
+    /** Out of the water onto the nearest dry land, where what keeps to the water does not follow by day. */
+    ashore?(): Promise<SkillOutcome>;
     give(player: string, item: ItemName, count: number): Promise<SkillOutcome>;
     /** Put the item in the containers around, or in the one at `at` when given (the bot walks there first), and in no other when `only`. */
     store(item: ItemName, count: number, at: Position | null, only?: boolean): Promise<SkillOutcome>;

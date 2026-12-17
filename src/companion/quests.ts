@@ -84,10 +84,13 @@ export const QUESTS: readonly Quest[] = [
         item: 'trident',
         from: 'drowned',
         steps: [
-            { says: 'find drowned holding a trident, in the oceans and rivers (about one drowned in sixteen holds one)' },
-            { says: 'kill them until one drops it (one in twelve does, a little more with looting)' },
+            // The search heads for the water, and fights each drowned holding one where it is: in the water, or on the shore at night.
+            {
+                says: 'find drowned holding a trident, in the oceans and rivers (about one drowned in sixteen holds one), and kill them until one drops it (one in twelve does, a little more with looting)',
+                task: '{"type":"search","item":"trident","count":{count}}',
+            },
         ],
-        long: 'it takes a couple of hundred drowned killed, most of them in water',
+        long: 'about a dozen drowned holding a trident killed, a couple of hundred drowned looked over to find them, most of them in water',
         danger: 'a drowned throws its trident from afar and it strikes hard, and the fight is under water, where breath runs out',
     },
     {

@@ -35,6 +35,12 @@ export interface Menace {
     readonly throughWalls?: true;
     /** How far one not to be stood next to is kept from, when that is further than a creeper's blast. */
     readonly keepAt?: number;
+    /**
+     * It lives in the water and, by day, goes only after whoever is in it: the shore is out of its reach. Hurt in the water, the
+     * bot gets out onto dry land (no hole is a shelter there, and a swim away gives it a back to throw at); hunted, it is drawn to
+     * the shallows, where the bot stands, rather than dived after.
+     */
+    readonly waterbound?: true;
     /** It runs faster than the bot: not run from on foot but dug in from, where it cannot reach. */
     readonly outruns?: true;
     /** It comes with a raid on a village: while one is on, the bot goes for it wherever it is in the village, as a player does. */
@@ -84,7 +90,10 @@ const BED_COLORS = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime'
 export const MENACES: Readonly<Record<string, Menace>> = {
     zombie: ORDINARY,
     husk: ORDINARY,
-    drowned: ORDINARY,
+    drowned: { manner: 'melee', weight: 1, waterbound: true },
+    // One with a trident (bricks.kindsOf) throws it from ten blocks off every two seconds, eight a throw: two of them took a bot
+    // that dived after them from nineteen health to its death in six seconds. A shield takes the throw.
+    drowned_with_trident: { manner: 'ranged', weight: 2, reach: 10, hits: 8, waterbound: true },
     zombie_villager: ORDINARY,
     spider: ORDINARY,
     slime: ORDINARY,
@@ -124,7 +133,7 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     // Blind, it goes by what it hears and smells. Its sonic boom reaches fifteen blocks across through any wall, armor and
     // shield aside, and a hole dug is heard: kept beyond that reach, never fought.
     warden: { manner: 'keep_away', weight: 10, throughWalls: true, keepAt: 16 },
-    // Water: a guardian's beam reaches from afar and a drowned has no such reach, so the fight is to be had close or not at all.
+    // Water: a guardian's beam reaches from afar and a drowned without a trident has no such reach, so the fight is to be had close or not at all.
     // The beam reaches fifteen blocks (an elder's fourteen) and a guardian come up to swims off while it charges: several are
     // swum away from, beyond that reach, not chased.
     // A beam took six to seven health in one go through iron armor: what it takes is counted whatever is worn.
@@ -197,6 +206,12 @@ export const BROKEN_SPAWNERS: ReadonlySet<string> = new Set(['silverfish']);
 
 /** The game data files these under animals, but they attack on sight: they count as hostile mobs all the same. */
 export const HOSTILE_ANYWAY: ReadonlySet<string> = new Set(['hoglin']);
+
+/**
+ * The kind a creature is weighed as, of those it answers to (bricks.kindsOf): the most precise one listed here, a drowned with
+ * a trident before a drowned.
+ */
+export const menaceKind = (kinds: readonly string[]): string => [...kinds].reverse().find(kind => Object.hasOwn(MENACES, kind)) ?? kinds[0] ?? '';
 
 export const menaceOf = (kind: string): Menace => (Object.hasOwn(MENACES, kind) ? (MENACES[kind] ?? ORDINARY) : ORDINARY);
 

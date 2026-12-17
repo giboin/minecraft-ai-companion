@@ -179,6 +179,14 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   that turn the head keep still in the air, and the rule `wings` never takes the wings off there (the chestplate goes back on, landed).
 - **No walk falls off a bridge.** In every world, a body about to step over a drop that hurts (more than three blocks, the void, lava)
   crouches by reflex (`guardEdges`, `fall.ts`), unless the path-finder's way goes down there; a stride never cuts across a cell with no floor.
+- **What keeps to the water is fought from its edge.** A drowned is `waterbound` in `threats.ts`: by day it goes only after
+  whoever is in the water. One holding a trident is a kind of its own (`bricks.kindsOf` names a creature by what it holds:
+  `drowned_with_trident`, ranged, its throw in `MENACES`; only it drops the trident, `RARE_DROPS`). Hunted, it is drawn up to
+  the shallows where the bot stands, shield up (`compositions/wade.ts`), and swum at behind the shield only when no other
+  thrower flanks; hurt or outnumbered, the bot goes up the bank out of their throw, not into a hole nor a swim away, and a task
+  among more than it takes on ends `outnumbered`. A search for it walks the shore facing the hops at sea (`explore.ts`).
+  Measured: two drowned with tridents killed a bot that dived after them; drawn to the shallows, one was killed and its trident
+  picked up with no health lost, and a shield breaks after about forty throws.
 - **A raid on the village is fought, by one fit for it.** A raid is read from its boss bar (`bricks.raidOn`); its raiders are `raider` in
   `threats.ts`. Armed, fed and in health, the bot leaves its task for them (`defending` event, said once), armor carried put on first, one
   far off walked to before the fight; what would take it down in fewer than three blows as the armor worn leaves them (`blowOf` in

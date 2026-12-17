@@ -342,6 +342,20 @@ test('in the water no hole is a shelter: more guardians than can be handled are 
     assert.equal(decide({ submerged: true, threats: [at('guardian', 8)] }).do, 'fight');
 });
 
+test('hurt in the water among drowned, the bot gets out onto the bank, where they do not follow by day', () => {
+    const tridents = [at('drowned_with_trident', 6), at('drowned_with_trident', 9)];
+    const out = decide({ submerged: true, health: 7, threats: tridents });
+    assert.equal(out.do, 'retreat');
+    assert.equal(out.do === 'retreat' && out.ashore, true);
+    // On the bank too: no hole dug in the sand under their throws.
+    assert.equal((d => d.do === 'retreat' && d.ashore)(decide({ health: 7, threats: tridents })), true);
+    // A guardian among them does not keep to the water's edge the same way: swum away from, as before.
+    const mixed = decide({ submerged: true, health: 7, threats: [...tridents, at('guardian', 8)] });
+    assert.equal(mixed.do === 'retreat' && mixed.ashore, undefined);
+    // Healthy, one drowned with a trident is fought; its two throws are what the bot leaves at.
+    assert.equal(decide({ submerged: true, threats: [at('drowned_with_trident', 6)] }).do, 'fight');
+});
+
 test('hurt, what shoots counts as far as it shoots: a guardian thirteen blocks off is swum away from', () => {
     assert.equal(decide({ health: 5, submerged: true, threats: [at('guardian', 13)] }).do, 'retreat');
     // A zombie that far off is not yet a danger, hurt or not.

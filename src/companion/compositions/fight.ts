@@ -3,7 +3,7 @@ import type { Entity } from 'prismarine-entity';
 import type { Vec3 } from 'vec3';
 import * as skills from '../../agent/library/skills.js';
 import * as bricks from '../bricks/index.ts';
-import { menaceOf } from '../threats.ts';
+import { menaceKind, menaceOf } from '../threats.ts';
 import { canShoot, inSight, shoot } from './archery.ts';
 import { dodging } from './breath.ts';
 import { reachTo, STRIKE_REACH } from './shelter.ts';
@@ -70,6 +70,12 @@ function nearestEnemy(bot: CompanionBot, range: number, isEnemy: (entity: Entity
     );
 }
 
+/** What shoots at the bot with something a shield stops: not a beam, which is magic. */
+const thrower = (bot: CompanionBot, enemy: Entity): boolean => {
+    const menace = menaceOf(menaceKind(bricks.kindsOf(bot, enemy)));
+    return menace.manner === 'ranged' && menace.throughArmor !== true;
+};
+
 /** Never walked up to: what is not to be stood next to (a creeper), and what the reflexes of the body deal with (a ghast, the dragon). */
 const keptOff = (enemy: Entity): boolean => ['keep_away', 'deflect'].includes(menaceOf(enemy.name ?? '').manner);
 
@@ -108,6 +114,10 @@ async function strike(bot: CompanionBot, enemy: Entity, isEnemy: (entity: Entity
     // across the End with cobblestone in its bags; eight kill it standing).
     bot.pathfinder.setMovements(bricks.movementsFor(bot, bricks.LIGHT_FOOTED));
     const follow = () => bot.pathfinder.setGoal(new goals.GoalFollow(enemy, 1.5), true);
+    // What throws at the bot (a drowned's trident) is come up to behind the shield, from as far as it throws: raised once the
+    // trident is seen coming, it comes up too late (measured: seven throws met in the shallows with the shield up took nothing,
+    // the three that came as the bot swam at it with the shield down took ten).
+    const throwsFrom = thrower(bot, enemy) ? (menaceOf(menaceKind(bricks.kindsOf(bot, enemy))).reach ?? 0) + 2 : 0;
     follow();
     try {
         // One that stops being an enemy on the way (calmed, or where the fight may not follow it) is let go.
@@ -120,7 +130,7 @@ async function strike(bot: CompanionBot, enemy: Entity, isEnemy: (entity: Entity
             if (reach > STRIKE_REACH && Date.now() - progress > STALL_MS) return { blows, reached: false };
             // Back to the bow on the same terms as the fight took it up: not while something presses close.
             if (toShoot(bot, enemy, BACK_TO_BOW) && !pressed(bot, isEnemy)) break;
-            if (reach <= GUARD_FROM) raiseShield(bot, 'fight');
+            if (reach <= GUARD_FROM || reach <= throwsFrom) raiseShield(bot, 'fight');
             else lowerShield(bot, 'fight');
             // Anything else taken in hand meanwhile (a reflex: the bucket of a fall) and the blade back: its swing starts over.
             if (blade && !inHand()) {

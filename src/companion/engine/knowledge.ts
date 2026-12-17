@@ -45,6 +45,8 @@ const DIG_LEVELS: Readonly<Record<string, number>> = { stone: 40, deepslate: -10
 export const RARE_DROPS: Readonly<Record<string, Readonly<Record<string, { readonly chance: number; readonly perLooting: number }>>>> = {
     // The skull of a wither skeleton, three of which call up the wither: one kill in forty, one in eighteen with looting III.
     wither_skeleton: { wither_skeleton_skull: { chance: 0.025, perLooting: 0.01 } },
+    // The trident a drowned holds (the game's drop chance of what is held): one kill in twelve, one in nine with looting III.
+    drowned_with_trident: { trident: { chance: 0.085, perLooting: 0.01 } },
 };
 
 /** The chance that one kill drops `item`, with a blade of that level of looting; undefined for what every kill drops. */

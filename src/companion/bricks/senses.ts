@@ -96,14 +96,25 @@ export function framedIn(bot: Registry, entity: { name?: string; metadata?: unkn
 }
 
 /**
- * The kinds a creature answers to when looked for: its name, for a villager its trade (a cleric is looked for as such), and for
- * an item frame what it holds (`framed_elytra`: the elytra hung on an End ship, struck down from its frame).
+ * What a creature holds in its main hand, by name: the game sends it with the creature, so that the client draws it. Undefined
+ * for an empty hand.
  */
-export function kindsOf(bot: Registry, entity: { name?: string; metadata?: unknown[] }): readonly string[] {
+export function wieldedBy(entity: { type?: string; equipment?: readonly ({ name?: string } | null | undefined)[] }): string | undefined {
+    if (entity.type === 'player') return undefined;
+    return entity.equipment?.[0]?.name ?? undefined;
+}
+
+/**
+ * The kinds a creature answers to when looked for: its name, for a villager its trade (a cleric is looked for as such), for
+ * an item frame what it holds (`framed_elytra`: the elytra hung on an End ship, struck down from its frame), and for a creature
+ * with something in hand, that too (`drowned_with_trident`: only one that holds a trident can drop it).
+ */
+export function kindsOf(bot: Registry, entity: { name?: string; type?: string; metadata?: unknown[]; equipment?: readonly ({ name?: string } | null | undefined)[] }): readonly string[] {
     if (entity.name === undefined) return [];
     const profession = professionOf(bot, entity);
     const framed = framedIn(bot, entity);
-    return [entity.name, ...(profession !== undefined ? [profession] : []), ...(framed !== undefined ? [`framed_${framed}`] : [])];
+    const wielded = wieldedBy(entity);
+    return [entity.name, ...(profession !== undefined ? [profession] : []), ...(framed !== undefined ? [`framed_${framed}`] : []), ...(wielded !== undefined ? [`${entity.name}_with_${wielded}`] : [])];
 }
 
 export function say(bot: BrickBot, text: string): Done {

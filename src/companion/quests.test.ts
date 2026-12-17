@@ -142,6 +142,25 @@ test("breeze rods are a quest to trial chambers, whose search is offered for the
     assert.ok(validateTurn(turn({ type: 'locate', what: 'trial_chambers', go: true, y: null }, { type: 'search', item: 'breeze_rod', count: 4 }), { ...context, seed }).ok);
 });
 
+test('a trident is a quest to the water, its search offered and sent once agreed; a drowned holding one in sight is farmed', () => {
+    const game = new FakeGame();
+    game.inv = { iron_sword: 1 };
+    const told = new Set<string>();
+    const agreed = new Set<string>();
+    const context = { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches: { agreed: (item: string) => agreed.has(item), offered: (item: string) => void told.add(item) } };
+    const asked = validateTurn(turn({ type: 'obtain', item: 'trident', count: 1 }), context);
+    const said = asked.ok ? '' : asked.errors.join(' ');
+    assert.match(said, /quest.*trident comes from the drowned/);
+    assert.match(said, /"type":"search","item":"trident","count":1/);
+    told.forEach(item => agreed.add(item));
+    assert.ok(validateTurn(turn({ type: 'search', item: 'trident', count: 1 }), context).ok);
+    // One in sight: killed for it there, a kill at a time, as the skulls are.
+    game.mobs.add('drowned_with_trident');
+    const { result } = dryRun({ kind: 'has', items: ['trident'], count: 1 }, game, data);
+    assert.ok(result.ok, JSON.stringify(result));
+    assert.ok(result.actions.some(action => action.op === 'hunt' && JSON.stringify(action).includes('drowned_with_trident')), JSON.stringify(result.actions));
+});
+
 test('a totem asked for with an ominous bottle among villagers: the raid is told as its quest, then called and fought on the yes', async () => {
     const game = new FakeGame();
     game.inv = { ominous_bottle: 1, iron_sword: 1 };

@@ -14,9 +14,9 @@ const RAISE_FROM = 14;
 const OWN_ARROW = 2;
 /** Ticks after the last ball before the shield comes down. */
 const HOLD_TICKS = 10;
-/** What flies at the bot and a shield stops: a blaze's ball, an arrow, a ghast's fireball, a wither's skull and its blast. */
-export const MISSILES: ReadonlySet<string> = new Set(['small_fireball', 'arrow', 'fireball', 'wither_skull']);
-const SHOOTERS = new Set(['blaze', 'skeleton', 'wither_skeleton', 'stray', 'bogged', 'pillager', 'ghast', 'wither']);
+/** What flies at the bot and a shield stops: a blaze's ball, an arrow, a ghast's fireball, a wither's skull and its blast, a drowned's trident. */
+export const MISSILES: ReadonlySet<string> = new Set(['small_fireball', 'arrow', 'fireball', 'wither_skull', 'trident']);
+const SHOOTERS = new Set(['blaze', 'skeleton', 'wither_skeleton', 'stray', 'bogged', 'pillager', 'ghast', 'wither', 'drowned']);
 /**
  * A creeper this close that has started to swell blows up before it can be outrun: a shield turned to it
  * takes the whole blast. Further off, the engine's retreat is the answer (defense.ts).

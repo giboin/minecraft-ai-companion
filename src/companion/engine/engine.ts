@@ -903,6 +903,25 @@ export class Engine {
         else if (response.do === 'fight') outcome = await this.watchedFight(run, response.within);
         else if (response.do === 'retreat') {
             // Hurt among shooters: behind a wall to eat, rather than a run with the back to them; with no wall near, the run.
+            // Out of the water first, when what is about keeps to it: on the bank it does not follow, nor throw, by day.
+            if (response.ashore && skills.ashore) {
+                const landed = await this.gesture(run, () => skills.ashore!(), true);
+                if (!landed) return 'cancelled';
+                if (!landed.code) {
+                    if (response.mendTo !== undefined) this.standingBack = { since: Date.now(), to: response.mendTo };
+                    // More of them than the bot takes on, they stay in their water: back down to it, a bot mended on the bank went
+                    // for the same four drowned with tridents again and again, and died at the third try. The task ends, told.
+                    const now = this.situation();
+                    const kept = now.threats.filter(threat => menaceOf(threat.kind).waterbound);
+                    const load = kept.reduce((sum, threat) => sum + menaceOf(threat.kind).weight, 0);
+                    if (load > capacityOf(now) && this.queue[0]) {
+                        console.log(`[defense] ${kept.length} in the water, more than I take on: leaving them be`);
+                        this.overrun = { heard: kept.length, task: this.queue[0] };
+                    }
+                    await this.sleep(STEP_PAUSE_MS);
+                    return 'acted';
+                }
+            }
             const shot = response.mendTo !== undefined && skills.mendInCover !== undefined && this.deps.world.threats(HORIZON).some(threat => menaceOf(threat.kind).manner === 'ranged');
             const covered = shot ? await this.gesture(run, () => skills.mendInCover!(), true) : null;
             if (shot && !covered) return 'cancelled';

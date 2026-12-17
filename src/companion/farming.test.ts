@@ -264,8 +264,8 @@ test('the turn: what is far to seek is said before anything is promised, and sea
     assert.match(check({ type: 'obtain', item: 'netherite_ingot', count: 1 })[0] ?? '', /\(it takes ancient_debris\) from here: ancient_debris only comes from the Nether, and I am in the overworld, not the Nether/);
     // A Nether ore gives gold nuggets too: those of this world are still made.
     assert.deepEqual(check({ type: 'obtain', item: 'gold_nugget', count: 1 }), ['obtain']);
-    // What "obtain" would refuse as well is not sent there: the one refusal is obtain's (a trident's quest).
-    assert.match(check({ type: 'search', item: 'trident', count: 1 })[0] ?? '', /^Getting trident is a quest, not a gathering/);
+    // What "obtain" would refuse as well is not sent there: the one refusal is obtain's (a dragon egg's quest).
+    assert.match(check({ type: 'search', item: 'dragon_egg', count: 1 })[0] ?? '', /^Getting dragon_egg is a quest, not a gathering/);
     // What a villager sells, none of its trade in sight: who sells it is said.
     assert.match(check({ type: 'obtain', item: 'experience_bottle', count: 1 })[0] ?? '', /^I have no way to obtain "experience_bottle" here: a cleric villager sells it, for about 3 emeralds/);
     // A word of a longer name is that name before anything spelt alike.

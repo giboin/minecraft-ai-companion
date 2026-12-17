@@ -9,7 +9,7 @@ import { runBrick } from './bricks/console.ts';
 import * as bricks from './bricks/index.ts';
 import { airToSpare, CLEARING, enforceCaution, HAZARD, installHands, lightAround, permitted } from './bricks/index.ts';
 import { cropKind } from './crops.ts';
-import { menaceOf } from './threats.ts';
+import { menaceKind, menaceOf } from './threats.ts';
 import { pointsAt } from './engine/model.ts';
 import { acrossVoid, END_VOID } from './engine/knowledge.ts';
 import * as gestures from './compositions.ts';
@@ -264,6 +264,15 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
                 const cell = here.floored();
                 await bricks.goTo(bot, around.length > 0 ? { awayFromEntities: around, distance } : { awayFrom: { x: cell.x, y: cell.y, z: cell.z }, distance });
             }),
+        ashore: () =>
+            act('ashore', MINUTES.short, async () => {
+                // Out of reach of every one of them that keeps to the water, not only of the nearest.
+                const here = bot.entity.position;
+                const from = Object.values(bot.entities)
+                    .filter(entity => entity !== bot.entity && isHostile(entity) && menaceOf(menaceKind(bricks.kindsOf(bot, entity))).waterbound === true && entity.position.distanceTo(here) <= ASHORE_SIGHT)
+                    .map(entity => entity.position);
+                return (await gestures.ashore(bot, from)) || bot.interrupt_code ? undefined : 'unreachable';
+            }),
         give: (player, item, count) =>
             act('give', MINUTES.short, async () => {
                 if (playerMissing(player)) return 'player_not_found';
@@ -331,6 +340,8 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
 }
 
 /** The frames of two End portals at most: one stronghold has one. */
+/** How far round the bot what keeps to the water is counted, for the bank to get out of its reach. */
+const ASHORE_SIGHT = 24;
 const END_FRAMES = 24;
 /** Spawners told of at once: a dungeon has one, a mineshaft a few. */
 const SPAWNERS = 8;
@@ -587,7 +598,7 @@ export function createWorldView(agent: AgentHandle): WorldView {
                 .filter(entity => gestures.inLineOfSight(bot, entity.position, entity.height || 2) || bricks.guardsYoung(bot, entity) || menaceOf(entity.name ?? '').throughWalls === true)
                 .map(entity => {
                     const { x, y, z } = entity.position;
-                    return { id: entity.id, kind: entity.name ?? "", angry: isAngry(entity) || undefined, guarding: bricks.guardsYoung(bot, entity) || undefined, position: { x: Math.floor(x), y: Math.floor(y + 0.5), z: Math.floor(z) } };
+                    return { id: entity.id, kind: menaceKind(bricks.kindsOf(bot, entity)), angry: isAngry(entity) || undefined, guarding: bricks.guardsYoung(bot, entity) || undefined, position: { x: Math.floor(x), y: Math.floor(y + 0.5), z: Math.floor(z) } };
                 });
         },
         nicheNear: () => gestures.findNiche(bot) !== null,

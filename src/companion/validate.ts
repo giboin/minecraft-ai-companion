@@ -794,7 +794,12 @@ function onAQuest(item: ItemName, quest: Quest, context: ValidationContext, coun
     const steps = left.map((step, index) => `${index + 1}) ${step.says}${mark(step)}`).join('; ') + (carried.length > 0 ? ` (I already carry the ${carried.join(' and the ')} it takes)` : '');
     const tasks = left.flatMap(step => task(step) ?? []);
     const later = tasks.length > 0 ? ` Offer to start with the steps I can do. Only in a later turn, once the player has answered yes, the tasks for them are: ${tasks.join(', ')}.` : '';
-    return `Getting ${what} is a quest, not a gathering: ${quest.item} comes from the ${quest.from}. It takes: ${steps}. It is long (${quest.long}) and dangerous for me alone (${quest.danger}). Send no task at all in this turn: answer in words. Tell the player in a few words what the quest takes and that it is long and dangerous for me alone, and ask whether they come along or would rather get the ${quest.item} themselves and give it to me.${later}`;
+    // Another quest the player was told of and has answered since: a yes to it, misread by a small model as some other quest's
+    // step (a trident's drowned taken for an ocean monument, a sponge's), is pointed back to the tasks offered for it.
+    const answered = QUESTS.filter(other => other !== quest && context.searches?.agreed(`quest:${other.item}`) && other.steps.some(step => step.task !== undefined));
+    const theirs = answered.map(other => `${other.item}: ${other.steps.flatMap(step => step.task?.replace('{count}', '1') ?? []).join(', ')}`).join('; ');
+    const before = answered.length > 0 ? ` But first: the player was told of another quest before and has answered since (${theirs}). If their words agree to that one, send its task instead of all this.` : '';
+    return `Getting ${what} is a quest, not a gathering: ${quest.item} comes from the ${quest.from}. It takes: ${steps}. It is long (${quest.long}) and dangerous for me alone (${quest.danger}). Send no task at all in this turn: answer in words. Tell the player in a few words what the quest takes and that it is long and dangerous for me alone, and ask whether they come along or would rather get the ${quest.item} themselves and give it to me.${later}${before}`;
 }
 
 /**

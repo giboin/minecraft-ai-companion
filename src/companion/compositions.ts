@@ -35,6 +35,7 @@ export { summon } from './compositions/summon.ts';
 export { raid } from './compositions/raid.ts';
 export { omenOn, trial } from './compositions/trial.ts';
 export { fish } from './compositions/fish.ts';
+export { ashore } from './compositions/wade.ts';
 export { barter } from './compositions/barter.ts';
 export { sightEye } from './compositions/eye.ts';
 export { darkCells, ownTorches, quell, unlight } from './compositions/spawner.ts';

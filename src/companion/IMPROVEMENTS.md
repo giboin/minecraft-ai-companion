@@ -12,7 +12,6 @@ What is left to do, from play sessions.
 - Totem of undying, from a woodland mansion: walk its rooms and fight its evokers (fangs, vexes through walls) and vindicators
   (the raid called with an ominous bottle is done).
 - Wither rose: a creature killed by the wither, once the wither can be fought.
-- Trident: hunt the drowned that hold one, in water (a couple of hundred kills, their thrown tridents).
 - Wet sponge: get into an ocean monument under water and fight its three elder guardians (mining fatigue, beams, breath).
 - Heavy core: the trial chambers are walked to only from the seed's locate, and a vault out of reach (behind a door, up a shaft) is left: the bot could find its way there as the player does.
 - Dragon's breath: fill glass bottles in the dragon's breath clouds while it lives.

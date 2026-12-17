@@ -11,6 +11,7 @@ const ENTRANCE_REACH = 256;
 import { HUNT_RANGE, nearestMob } from './hunt.ts';
 import { ferry } from './sail.ts';
 import { wakeTrialSpawner } from './spawner.ts';
+import { menaceKind, menaceOf } from '../threats.ts';
 
 // ---- explore ---------------------------------------------------------------------
 
@@ -76,6 +77,28 @@ function isWater(bot: CompanionBot, spot: { x: number; z: number }): boolean {
         if (block.boundingBox === 'block' && !block.name.endsWith('_leaves')) return false;
     }
     return false;
+}
+
+/** The step the way back from a spot at sea is walked in, to its shore. */
+const SHORE_STEP = 4;
+
+/**
+ * The land nearest a spot at sea, within a hop of it: the shore facing that piece of sea. Along a straight coast, the hops out
+ * to sea come back to points along it, and the search walks the coast. Null when there is none loaded.
+ */
+function shoreToward(bot: CompanionBot, spot: { x: number; z: number }): { x: number; z: number } | null {
+    for (let ring = SHORE_STEP; ring <= HOP; ring += SHORE_STEP) {
+        let best: { x: number; z: number; far: number } | null = null;
+        for (let step = 0; step < 8 * (ring / SHORE_STEP); step++) {
+            const angle = (step / (8 * (ring / SHORE_STEP))) * 2 * Math.PI;
+            const at = { x: spot.x + ring * Math.cos(angle), z: spot.z + ring * Math.sin(angle) };
+            if (bot.blockAt(new Vec3Class(Math.floor(at.x), Math.floor(bot.entity.position.y), Math.floor(at.z))) === null || isWater(bot, at)) continue;
+            const far = Math.hypot(at.x - spot.x, at.z - spot.z);
+            if (!best || far < best.far) best = { ...at, far };
+        }
+        if (best) return { x: best.x, z: best.z };
+    }
+    return null;
 }
 
 const CLIMB_STEPS = 8;
@@ -243,6 +266,7 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
     // before, this one or one before a restart (Baritone's ExploreProcess): what is wanted is where the bot has not looked.
     let target = { x: here.x, z: here.z };
     let looked = 0;
+    const wet = kind === 'mobs' && searchFor.some(sought => menaceOf(menaceKind([sought])).waterbound === true);
     for (let water = 0; water < MAX_WATER_SKIPS; ) {
         const cell = spiralCell(spiral.hop++);
         target = { x: spiral.origin.x + cell.x * HOP, z: spiral.origin.z + cell.z * HOP };
@@ -251,6 +275,13 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
             continue;
         }
         if (!isWater(bot, target)) break;
+        // What keeps to the water (a drowned) is looked for from the shore facing that piece of sea: from there the eyes reach
+        // out over it, and it is drawn up to the shallows. Skipped, the hops of a search for drowned walked it inland.
+        const shore = wet ? shoreToward(bot, target) : null;
+        if (shore && Math.hypot(shore.x - here.x, shore.z - here.z) >= HOP / 2) {
+            target = shore;
+            break;
+        }
         water++;
         console.log(`[explore] x:${Math.round(target.x)} z:${Math.round(target.z)} is water, skipped`);
     }
@@ -300,6 +331,9 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
     sighted ??= found();
     lookingOver();
     skills.log(bot, sighted ? `Explored and found ${sighted}.` : `Explored to x:${Math.round(bot.entity.position.x)} z:${Math.round(bot.entity.position.z)}, nothing found yet.`);
+    // A hop that did not move the bot at all says so: the engine gives the search up after a few of them. Said nothing, a bot
+    // respawned on a platform it had no way down from went through a hop every second, each failing at once, for minutes.
+    if (!sighted && !bot.interrupt_code && bot.entity.position.distanceTo(from) < STUCK_DISTANCE) return 'unreachable';
     return undefined;
 }
 

@@ -74,6 +74,8 @@ export type Response =
           readonly why: string;
           /** Run from hurt: the health to mend to, out of reach, before going back to what the bot was doing. */
           readonly mendTo?: number;
+          /** Out of the water onto dry land, rather than away: what is about keeps to the water (`waterbound`). */
+          readonly ashore?: true;
       }
     | { readonly do: 'shelter'; readonly why: string; /** Hiding from something too tall to follow into a gap two blocks high, not from a crowd. */ readonly tall?: true }
     | { readonly do: 'withdraw'; readonly why: string }
@@ -119,6 +121,10 @@ function hide(situation: Situation, why: string, shooters: readonly Threat[] = [
         // In the water there is no hole to dig, and what shoots there (guardians) swims off from a blade: more than can be
         // handled, or hurt, the bot swims away beyond their reach. Seen in play: an iron sword against a monument's guardians,
         // struck at as they shot, died in ten seconds.
+        // What keeps to the water does not follow onto the bank: up it, out of their throw, is the way out. A swim away gave two
+        // drowned a back to throw their tridents at until the bot died; a hole dug in the sand of the bank, under their throws, too.
+        const about = situation.threats.filter(threat => threat.distance <= HORIZON && menaceOfThreat(threat).manner !== 'leave_alone');
+        if (about.length > 0 && about.every(threat => menaceOfThreat(threat).waterbound)) return { do: 'retreat', distance: BLAST + 9, ashore: true, why: `${why}: up the bank, out of their reach` };
         if (situation.submerged) return { do: 'retreat', distance: Math.max(BLAST + 9, ...shooters.map(threat => (menaceOfThreat(threat).reach ?? 0) + 5)), why: `${why}, in the water, where no hole is a shelter` };
         // No hole to be had here: an armed bot in health stands and fights, since what is on its heels is not shaken off by
         // running; hurt, it runs and mends out of reach (a bot at seven health kept striking at the husks of a trial spawner, and died).
