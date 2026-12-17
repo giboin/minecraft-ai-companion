@@ -97,7 +97,9 @@ export function readMachine(view: MachineView, shown: Position, dimension: strin
     // Round a spawner, the dark is where it puts what it makes: no floor of the world's spawning, to stand away from.
     const bySpawner = (at: Position) => spawners.some(s => Math.abs(at.x - s.x) <= SPAWNER.spread && Math.abs(at.z - s.z) <= SPAWNER.spread && Math.abs(at.y - s.y) <= SPAWNER.height + 1);
     const spawns: Position[] = [];
-    for (let x = min.x; x <= max.x; x++) {
+    // A farm built round a spawner yields what the spawner makes: a pocket of the cave beside it, dark on a block of its walls, is
+    // no floor of its own to stand far from (walled where caves opened, a farm had pockets on its roof, and nowhere to wait).
+    for (let x = min.x; x <= max.x && spawners.length === 0; x++) {
         for (let z = min.z; z <= max.z; z++) {
             for (let y = min.y + 1; y <= max.y + 1; y++) {
                 const at = { x, y, z };

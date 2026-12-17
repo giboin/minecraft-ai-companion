@@ -125,6 +125,18 @@ test('a farm dug round a spawner is waited for where its things are struck, with
     assert.deepEqual(machine.spawns, []);
     const stand = standFor(view, machine, 10, 'overworld', kill);
     assert.deepEqual(stand, { ok: true, at: kill, spawning: null });
+    // Its room walled where a cave opened into it: the cave's dark floor of rock beyond the wall is the world's, not the farm's.
+    // The walls hold together from the walkway's floor up to the roof, as the farm's shell does.
+    for (let right = -4; right <= 4; right++) blocks.set(at(right, -8, -6), 'cobblestone');
+    for (let up = -8; up <= 2; up++) for (let forward = -6; forward <= 4; forward++) blocks.set(at(-5, up, forward), 'cobblestone');
+    dig([-8, -2, -3], [-6, -1, 4]);
+    // And a pocket of the cave on its roof, dark on blocks of the wall that shut it.
+    for (let right = -5; right <= 0; right++) blocks.set(at(right, 2, 2), 'cobblestone');
+    dig([-3, 3, 1], [0, 4, 3]);
+    const walled = readMachine(view, kill, 'overworld');
+    assert.ok(walled);
+    assert.deepEqual(walled.spawns, []);
+    assert.deepEqual(standFor(view, walled, 10, 'overworld', kill), { ok: true, at: kill, spawning: null });
     // Shown a spot too far below, the bot comes up to where the spawner wakes.
     const deep = standFor(view, machine, 10, 'overworld', { x: 0, y: 10, z: 0 });
     assert.ok(deep.ok && Math.hypot(deep.at.x, deep.at.y + 1.62 - 40.5, deep.at.z) <= 16, JSON.stringify(deep));
