@@ -3,11 +3,14 @@
 // away. What a pattern is and whether it holds is the companion's business (src/companion/patterns/): this file only
 // reads and writes the folders it names, for the MindServer's events.
 import { Value } from '@sinclair/typebox/value';
+import minecraftData from 'minecraft-data';
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'fs';
 import path from 'path';
 import { Worker } from 'node:worker_threads';
 import { createGameData } from '../companion/game_data.ts';
-import { checkPattern, sizeProblems } from '../companion/patterns/check.ts';
+import { BRICK_USAGE } from '../companion/bricks/console.ts';
+import { placedStates } from '../companion/bricks/orientation.ts';
+import { BRICKS, checkPattern, sizeProblems } from '../companion/patterns/check.ts';
 import { bind, STEP_TASKS } from '../companion/patterns/expand.ts';
 import { knowledgeOf } from '../companion/engine/knowledge.ts';
 import { itemVocabulary } from '../companion/items.ts';
@@ -156,6 +159,9 @@ function checkOf(folders: readonly string[], version: string): Check {
     return entry;
 }
 
+/** The bots that have patterns of their own. */
+const botsWithOwn = (): string[] => (existsSync('bots') ? readdirSync('bots').filter(name => !name.startsWith('_') && !nameRefusal(name, []) && hasOwn(name)) : []);
+
 const hasOwn = (bot: string): boolean => existsSync(ownPatterns(bot)) && readdirSync(ownPatterns(bot)).some(file => file.endsWith('.json'));
 
 /** The checks a list needs: the one of the patterns every bot knows, and one for each bot with patterns of its own. */
@@ -201,7 +207,36 @@ export function warmPatterns(version: string): void {
  * of step: the pattern's own schema only asks a step for a type, the checker reads the rest. A step may also be marked
  * `optional`, and a field of it may be "=param" in place of its value.
  */
-export const patternSchema = (): unknown => JSON.parse(JSON.stringify({ pattern: PatternSchema, steps: [...STEP_TASKS, StructureStep, ScriptStep] }));
+export const patternSchema = (): unknown => JSON.parse(JSON.stringify({ pattern: PatternSchema, steps: [...STEP_TASKS, StructureStep, ScriptStep], bricks: scriptBricks() }));
+
+/** What a word of a brick's usage stands for, for an editor's field: three words make a place, `text` takes the rest of the line. */
+type BrickArgKind = 'place' | 'name' | 'number' | 'text' | 'word';
+const NAMED_ARGS: ReadonlySet<string> = new Set(['item', 'kind', 'give', 'get', 'ingredient']);
+const NUMBER_ARGS: ReadonlySet<string> = new Set(['within', 'distance', 'count', 'times', 'ms', 'range', 'bottles']);
+
+/**
+ * The bricks a script line may start with, each with the words that follow it, read from the usage the brick console
+ * prints: an editor lays a line out from them. A word in brackets may be left out; `x y z` is one place, a mark or three numbers.
+ */
+function scriptBricks(): { name: string; args: { name: string; kind: BrickArgKind; optional: boolean }[] }[] {
+    const usages = new Map(BRICK_USAGE.split(' | ').map(usage => { const [name = '', ...words] = usage.trim().split(/\s+/); return [name, words] as const; }));
+    return BRICKS.map(name => {
+        const words = usages.get(name) ?? [];
+        const args: { name: string; kind: BrickArgKind; optional: boolean }[] = [];
+        for (let at = 0; at < words.length; at++) {
+            const optional = words[at]!.startsWith('[');
+            const word = words[at]!.replace(/[[\]]/g, '');
+            if (word === 'x' && words[at + 2]?.replace(/[[\]]/g, '') === 'z') {
+                args.push({ name: 'place', kind: 'place', optional });
+                at += 2;
+                continue;
+            }
+            const kind: BrickArgKind = word === 'text' ? 'text' : NAMED_ARGS.has(word) || word.includes('|') ? 'name' : NUMBER_ARGS.has(word) ? 'number' : 'word';
+            args.push({ name: word, kind, optional });
+        }
+        return { name, args };
+    });
+}
 
 /**
  * The names an item may be written with in a step, for an editor to offer: the game's items of this version (`block`
@@ -217,7 +252,40 @@ export function patternNames(version: string): unknown {
         overlay,
         many: meals === undefined ? many : [{ name: meals, kind: 'meals', items: knowledgeOf(data).meals }, ...many],
         fields: { item: 'item', with: 'item', block: 'block' },
+        states: statesOf(version),
+        ...enchantmentsOf(data),
     };
+}
+
+const placedByVersion = new Map<string, Record<string, Record<string, string[]>>>();
+
+/** For each block that has some, the properties putting it down sets and the values each may take. */
+function statesOf(version: string): Record<string, Record<string, string[]>> {
+    const known = placedByVersion.get(version);
+    if (known) return known;
+    const blocks = minecraftData(version)?.blocksArray ?? [];
+    const found: Record<string, Record<string, string[]>> = {};
+    for (const block of blocks) {
+        const properties = ((block as { states?: { name: string; type: string; values?: string[] }[] }).states ?? []).map(state => ({ name: state.name, values: state.values ?? (state.type === 'bool' ? ['true', 'false'] : []) }));
+        const placed = placedStates(block.name, properties);
+        if (Object.keys(placed).length > 0) found[block.name] = placed;
+    }
+    placedByVersion.set(version, found);
+    return found;
+}
+
+/** The enchantments of the game with their highest level, and for each item that takes some, which go on it. */
+function enchantmentsOf(data: ReturnType<typeof createGameData>): { enchantments: Record<string, number>; enchantable: Record<string, string[]> } {
+    const everyone = data.enchantments?.() ?? [];
+    const enchantable: Record<string, string[]> = {};
+    for (const item of data.itemNames()) {
+        const kinds = data.enchantCategories?.(item) ?? [];
+        const fits = everyone.filter(entry => kinds.includes(entry.category)).map(entry => entry.name);
+        if (fits.length > 0) enchantable[item] = fits;
+    }
+    // A book takes any of them.
+    enchantable.book = everyone.map(entry => entry.name);
+    return { enchantments: Object.fromEntries(everyone.map(entry => [entry.name, entry.max ?? 1])), enchantable };
 }
 
 type Refusal = { readonly success: false; readonly error: string; readonly problems: readonly Diagnostic[] };
@@ -242,18 +310,49 @@ export function checkPatternFor(raw: unknown, bot: string | null, version: strin
     return checkPattern(raw, { data, library: loadLibrary(scope(bot), data).patterns });
 }
 
-/** Writes a pattern of the player's when it holds, in place of any of theirs of the same name there. */
-export function writePattern(raw: unknown, bot: string | null, version: string): { readonly success: true; readonly error: null } | Refusal {
+/**
+ * Writes a pattern of the player's when it holds, in place of any of theirs of the same name there. Given the name it
+ * had (`replaces`), it is renamed: the one of the old name there goes, and the player's patterns that call it, for the
+ * same bots, call the new name; `updated` names them.
+ */
+export function writePattern(raw: unknown, bot: string | null, version: string, replaces: string | null = null): { readonly success: true; readonly error: null; readonly updated: readonly string[] } | Refusal {
     const refusal = botRefusal(bot);
     if (refusal) return refused(refusal);
+    const pattern = raw as Pattern;
+    const renamed = typeof replaces === 'string' && PATTERN_NAME.test(replaces) && replaces !== pattern?.name ? replaces : null;
+    const folder = ownPatterns(bot);
+    if (renamed !== null && filesOf(folder).some(({ raw: other }) => nameOf(other) === pattern.name)) {
+        // A problem at the name, not a bare error: an editor shows it beside the field that is wrong.
+        const message = `there is already a pattern "${pattern.name}" ${bot === null ? 'shared by every bot' : `of ${bot}`}`;
+        return { success: false, error: message, problems: [{ path: '/name', message }] };
+    }
     const problems = checkPatternFor(raw, bot, version);
     if (problems.length > 0) return { success: false, error: 'the pattern does not hold', problems };
-    const pattern = raw as Pattern;
-    const folder = ownPatterns(bot);
     // Two files of one name in a folder would both be refused: the one written takes the place of the other.
-    for (const { file, raw: other } of filesOf(folder)) if (nameOf(other) === pattern.name && file !== `${pattern.name}.json`) rmSync(path.join(folder, file));
+    for (const { file, raw: other } of filesOf(folder)) if ((nameOf(other) === pattern.name || nameOf(other) === renamed) && file !== `${pattern.name}.json`) rmSync(path.join(folder, file));
     savePattern(pattern, bot);
-    return { success: true, error: null };
+    return { success: true, error: null, updated: renamed === null ? [] : callersRenamed(renamed, pattern.name, bot) };
+}
+
+/** The player's patterns that call `from`, made to call `to`: a shared one is called from every bot's folder, a bot's own from its folder. */
+function callersRenamed(from: string, to: string, bot: string | null): string[] {
+    const owners = bot === null ? [null, ...botsWithOwn()] : [bot];
+    const updated: string[] = [];
+    for (const owner of owners) {
+        const folder = ownPatterns(owner);
+        const files = filesOf(folder);
+        // A bot with its own pattern of the old name calls that one, not the shared one renamed.
+        if (owner !== bot && files.some(({ raw }) => nameOf(raw) === from)) continue;
+        for (const { file, raw } of files) {
+            const pattern = raw as Pattern | null;
+            if (pattern === null || !Array.isArray(pattern.steps)) continue;
+            if (!pattern.steps.some(step => step.type === 'do' && step.pattern === from)) continue;
+            savePattern({ ...pattern, steps: pattern.steps.map(step => (step.type === 'do' && step.pattern === from ? { ...step, pattern: to } : step)) }, owner);
+            if (file !== `${pattern.name}.json`) rmSync(path.join(folder, file));
+            updated.push(pattern.name);
+        }
+    }
+    return updated;
 }
 
 export interface ImportRequest {

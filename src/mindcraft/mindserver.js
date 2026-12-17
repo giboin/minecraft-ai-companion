@@ -518,8 +518,10 @@ export function createMindServer(host_public = false, port = 8080) {
             callback({ problems: checkPatternFor(pattern, bot ?? null, versionOf(bot ?? null)) });
         });
 
-        socket.on('save-pattern', (pattern, bot, callback) => {
-            const reply = writePattern(pattern, bot ?? null, versionOf(bot ?? null));
+        // A pattern saved under a new name says the name it had (`replaces`): the old one goes, and its callers follow.
+        socket.on('save-pattern', (pattern, bot, replaces, callback) => {
+            if (typeof replaces === 'function') [replaces, callback] = [null, replaces];
+            const reply = writePattern(pattern, bot ?? null, versionOf(bot ?? null), replaces ?? null);
             callback({ ...reply, restarted: reply.success ? restartPatternReaders(bot ?? null) : [] });
         });
 

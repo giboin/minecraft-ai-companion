@@ -59,7 +59,7 @@ test('an editor reads a pattern whole, has it checked, and writes it for one bot
         assert.ok(shipped.success);
         const mine = { ...(shipped.pattern as object), doc: 'Get ready for the nether, without a bow.' };
         assert.deepEqual(checkPatternFor(mine, null, '1.21.1'), []);
-        assert.deepEqual(writePattern(mine, null, '1.21.1'), { success: true, error: null });
+        assert.deepEqual(writePattern(mine, null, '1.21.1'), { success: true, error: null, updated: [] });
         const listed = (await listCheckedPatterns([], '1.21.1')).filter(entry => entry.name === 'prepare_nether');
         assert.deepEqual(listed.map(entry => entry.owner), ['default', 'shared'], 'the player\'s own over the shipped one');
         assert.ok(listed[1]!.steps.length > 0);
@@ -114,4 +114,40 @@ test('a structure is laid out cell by cell for an editor, with the box that put 
     const wide = layoutStructure({ ...pen, params: { ...pen.params, width: { ...pen.params.width, max: 64 } } }, 'pen', { width: 64, length: 15 });
     assert.ok(wide.success);
     assert.deepEqual(wide.problems, [{ path: '/structures/pen', message: 'has 960 cells: the bot takes on 600 at most with {"width":64,"length":15}' }]);
+});
+
+test('a pattern renamed takes its callers along, but not those of a bot whose own pattern has the old name', () => {
+    const home = process.cwd();
+    const root = mkdtempSync(join(tmpdir(), 'patterns-rename-'));
+    process.chdir(root);
+    const write = (folder: string, file: string, pattern: object) => {
+        mkdirSync(folder, { recursive: true });
+        writeFileSync(join(folder, file), JSON.stringify(pattern));
+    };
+    const read = (folder: string, file: string) => JSON.parse(readFileSync(join(folder, file), 'utf8')) as { steps: { pattern?: string }[] };
+    const shared = join('bots', '_patterns');
+    const andy = join('bots', 'andy', 'patterns');
+    const bob = join('bots', 'bob', 'patterns');
+    try {
+        const farm = { format: 1, name: 'farm', doc: 'A farm.', steps: [{ type: 'obtain', item: 'wheat_seeds', count: 1 }] };
+        const caller = (name: string) => ({ format: 1, name, doc: 'A base.', steps: [{ type: 'do', pattern: 'farm' }] });
+        write(shared, 'farm.json', farm);
+        write(shared, 'old.json', caller('base'));
+        write(andy, 'farm.json', farm);
+        write(andy, 'base.json', caller('base'));
+        write(bob, 'base.json', caller('base'));
+
+        const clash = writePattern({ ...farm, name: 'base' }, null, '1.21.1', 'farm');
+        assert.ok(!clash.success && clash.problems.some(problem => problem.path === '/name'), 'a name taken is told at the name');
+
+        const done = writePattern({ ...farm, name: 'farm2' }, null, '1.21.1', 'farm');
+        assert.ok(done.success, JSON.stringify(done));
+        assert.equal(read(shared, 'base.json').steps[0]!.pattern, 'farm2');
+        assert.throws(() => readFileSync(join(shared, 'old.json')), 'the caller kept under another file name is written once');
+        assert.equal(read(bob, 'base.json').steps[0]!.pattern, 'farm2');
+        assert.equal(read(andy, 'base.json').steps[0]!.pattern, 'farm', 'andy calls its own farm');
+    } finally {
+        process.chdir(home);
+        rmSync(root, { recursive: true, force: true });
+    }
 });

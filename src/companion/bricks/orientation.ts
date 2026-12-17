@@ -99,6 +99,20 @@ const SET_BY_PLACING: ReadonlySet<string> = new Set(['facing', 'half', 'type', '
 /** What of `want` a placement can be asked for: the rest is the game's own business. */
 export const settable = (want: BlockState): BlockState => Object.fromEntries(Object.entries(want).filter(([key]) => SET_BY_PLACING.has(key)));
 
+/**
+ * Of the properties a block has in the game, those a placement can be asked for, each with the values a way to put it
+ * down gives: what an editor offers for the state of a block. `facing` is left out: a box has a field of its own for it.
+ */
+export function placedStates(block: string, properties: readonly { readonly name: string; readonly values: readonly string[] }[]): Record<string, string[]> {
+    const found: Record<string, string[]> = {};
+    for (const { name, values } of properties) {
+        if (name === 'facing' || !SET_BY_PLACING.has(name)) continue;
+        const placed = values.filter(value => placements(block, { [name]: value }).length > 0);
+        if (placed.length > 1) found[name] = placed;
+    }
+    return found;
+}
+
 /** A look that has one of the six directions nearest: straight up or down, else level that way. */
 function lookAlong(direction: Direction): { yaw: number | null; pitch: number } {
     if (direction === 'up') return { yaw: null, pitch: Math.PI / 2 };
