@@ -514,6 +514,29 @@ test('the same act refused three times in a row calls off the walk that keeps as
     assert.equal(bot.pathfinder.goal, null);
 });
 
+test('village: near villagers, what their houses are built of is not taken, the log of a frame neither; a tree, a ruin and its own blocks are', async () => {
+    const blocks = { '3,64,0': 'oak_planks', '4,64,0': 'oak_log', '4,65,0': 'oak_planks', '6,64,0': 'oak_log', '6,65,0': 'oak_log', '6,66,0': 'oak_leaves', '2,63,2': 'stone' };
+    const near = world(blocks);
+    (near.bot as unknown as { entities: object }).entities = { 1: { name: 'villager', position: new Vec3(10, 64, 10) } };
+    assert.equal(await near.dig(3, 64, 0), 'village: that oak_planks is part of a village');
+    assert.equal(await near.dig(4, 64, 0), 'village: that oak_log is part of a village');
+    // A tree standing in the village is no house.
+    assert.equal(await near.dig(6, 64, 0), null);
+    // What the bot put down itself is its own to take back.
+    assert.equal(await near.place('oak_planks', [2, 63, 2], [0, 1, 0]), null);
+    assert.equal(await near.dig(2, 64, 2), null);
+    // A build the player asked for clears its ground.
+    let refused: string | null = 'not run';
+    await permitted(near.bot, CLEARING, async () => {
+        refused = await near.dig(3, 64, 0);
+    });
+    assert.equal(refused, null);
+    // Nobody lives there: a ruin is fair game.
+    const ruin = world(blocks);
+    (ruin.bot as unknown as { entities: object }).entities = {};
+    assert.equal(await ruin.dig(3, 64, 0), null);
+});
+
 test("enclosure: a fence, a wall or a gate is not broken on the way, even the bot's own; a build clearing its ground does", async () => {
     const { dig, place, bot } = world({ '3,64,0': 'oak_fence', '4,64,0': 'cobblestone_wall', '5,64,0': 'spruce_fence_gate', '2,63,2': 'stone' });
     assert.equal(await dig(3, 64, 0), 'enclosure: that oak_fence keeps animals in');

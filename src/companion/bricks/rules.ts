@@ -816,6 +816,56 @@ export const enclosure: Rule = {
 const keptPens = new WeakSet<object>();
 
 /**
+ * A village is not taken apart for its materials: the houses, their roads and what furnishes them belong to its people, and a
+ * player beside the bot would not see its planks or the logs of its frames go. Only near villagers or their golem, so that a
+ * ruin nobody lives in is fair game; what the bot put down itself is its own. A build clearing its ground (asked by the
+ * player) goes through, as for a pen.
+ */
+export const village: Rule = {
+    name: 'village',
+    before(bot, act) {
+        const block = dig(act);
+        if (!block || hasPermit(bot, CLEARING) || !ofVillage(bot, block)) return null;
+        return `that ${block.name} is part of a village`;
+    },
+    movements(bot, movements) {
+        const costs = movements.exclusionAreasBreak as unknown as StepCost[];
+        if (!Array.isArray(costs) || keptVillages.has(movements)) return;
+        keptVillages.add(movements);
+        costs.push(block => (block && !hasPermit(bot, CLEARING) && ofVillage(bot, block as unknown as Block) ? NEVER : 0));
+    },
+};
+
+/** The rules of movement already told about villages. */
+const keptVillages = new WeakSet<object>();
+
+/** What a village is built and furnished of, and nobody finds growing: worked wood and stone, glass, roads, job sites. */
+const BUILT =
+    /_planks$|_stairs$|_slab$|glass|_door$|_trapdoor$|_fence$|_fence_gate$|_wall$|^stripped_|_terracotta$|_wool$|_carpet$|_bed$|^(cobblestone|mossy_cobblestone|smooth_sandstone|cut_sandstone|chiseled_sandstone|bricks|dirt_path|hay_block|bell|composter|lectern|barrel|smoker|blast_furnace|cartography_table|fletching_table|smithing_table|stonecutter|loom|grindstone|cauldron|brewing_stand|ladder|lantern|flower_pot|bookshelf|packed_mud|mud_bricks|crafting_table|furnace|chest|wall_torch|torch)$|^potted_/;
+/** A log or wood: built when it stands against what is built (the frame of a house), grown when it does not (a tree). */
+const TIMBER = /_(log|wood|stem|hyphae)$/;
+/** How far from a villager or its golem a block is taken for part of their village. */
+const VILLAGE_RANGE = 48;
+/** How long the villagers around are taken to stand where they were seen. */
+const VILLAGERS_MEMORY_MS = 1000;
+const villagers = new WeakMap<BrickBot, { at: number; spots: Vec3[] }>();
+
+function ofVillage(bot: BrickBot, block: Block): boolean {
+    if (!BUILT.test(block.name) && !TIMBER.test(block.name)) return false;
+    if (ownOf(bot).has(keyOf(block.position))) return false;
+    let seen = villagers.get(bot);
+    if (!seen || Date.now() - seen.at > VILLAGERS_MEMORY_MS) {
+        const spots = (Object.values(bot.entities ?? {}) as Entity[]).filter(entity => entity.name === 'villager' || entity.name === 'iron_golem').map(entity => entity.position);
+        villagers.set(bot, (seen = { at: Date.now(), spots }));
+    }
+    if (!seen.spots.some(spot => spot.distanceTo(block.position) <= VILLAGE_RANGE)) return false;
+    if (BUILT.test(block.name)) return true;
+    return SIDES_OF.some(([dx, dy, dz]) => BUILT.test(bot.blockAt(block.position.offset(dx, dy, dz))?.name ?? ''));
+}
+
+const SIDES_OF = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] as const;
+
+/**
  * A fence or a wall the sky's light reaches: one that may keep animals in. The posts of an old
  * mineshaft, deep in the rock, pen nothing in, and the bot caught between them has to get out.
  * Where the world is not loaded, it is taken for a pen.
@@ -1291,7 +1341,7 @@ export const work: Rule = {
     },
 };
 
-export const CAUTION: readonly Rule[] = [reach, footing, chasm, flood, caveIn, settle, belongings, enclosure, shutBehind, body, kindling, unripe, field, allies, sweep, breeders, displays, hazard, elsewhere, wayBack, carefulWalk, portals, thrift, afloat, trample, wary, torch, replant, cursed, traps, hush, work, wings];
+export const CAUTION: readonly Rule[] = [reach, footing, chasm, flood, caveIn, settle, belongings, enclosure, village, shutBehind, body, kindling, unripe, field, allies, sweep, breeders, displays, hazard, elsewhere, wayBack, carefulWalk, portals, thrift, afloat, trample, wary, torch, replant, cursed, traps, hush, work, wings];
 
 let enforced = false;
 
