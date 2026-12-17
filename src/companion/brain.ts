@@ -19,7 +19,8 @@ export interface TokenLogprob {
  */
 export interface ChatModel {
     sendRequest(turns: ChatTurn[], system: string): Promise<string>;
-    sendStructured?(turns: ChatTurn[], system: string, schema: object, signal?: AbortSignal): Promise<string>;
+    /** `sampling`: for this call only, where the client can (a reasoning model of OpenAI's cannot). */
+    sendStructured?(turns: ChatTurn[], system: string, schema: object, signal?: AbortSignal, sampling?: { readonly temperature?: number }): Promise<string>;
     firstToken?(system: string, user: string, signal?: AbortSignal): Promise<readonly TokenLogprob[]>;
 }
 

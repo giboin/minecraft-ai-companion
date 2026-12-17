@@ -20,6 +20,8 @@ export interface VoiceOptions {
     readonly model: ChatModel;
     readonly name: string;
     readonly persona: string;
+    /** How the language spoken calls itself ("Français (France)"); English when left out. */
+    readonly language?: () => string;
     /** The conversation, for the tone and the language of what was said lately. */
     readonly recent: () => readonly ChatTurn[];
     /** `fact` and `took` when the model said it; the canned line otherwise. */
@@ -31,23 +33,29 @@ export interface VoiceOptions {
 /** How many of the last lines exchanged the model reads: enough for the tone, too few to bring back an old subject. */
 const RECENT = 4;
 const MAX_LENGTH = 200;
+/**
+ * Low: at the server's own (andy-4.2, 2026-12-17), one line in ten had a word coming apart ("un Creepersse", "pique de fer"
+ * for a pickaxe); at 0.3, none in twenty, and the tone of the persona still came through.
+ */
+const TEMPERATURE = 0.3;
 const SCHEMA = { type: 'object', properties: { reply: { type: 'string', maxLength: MAX_LENGTH } }, required: ['reply'], additionalProperties: false };
 
 /**
  * The persona first, and said to rule every word: it is what the player recognises the bot by, and
  * the only thing of the turn prompt this one keeps. What follows holds the model to the fact.
  */
-export function voicePrompt(name: string, persona: string): string {
+export function voicePrompt(name: string, persona: string, language = 'English'): string {
     return [
         `You are ${name}, playing Minecraft alongside the players and talking with them in the game chat.`,
         '',
         'WHO YOU ARE',
         persona,
-        'Every word you say sounds like this character: their tone, their humour, the way they address the player, the language they speak.',
+        'Every word you say sounds like this character: their tone, their humour, the way they address the player.',
         '',
         'WHAT YOU SAY',
+        `You speak ${language}.`,
         'The line after NOW is what you are doing at this very moment. Tell the player in one short sentence, as this character would call it out.',
-        'Say what that line says and nothing else: add no detail, promise nothing, ask nothing, and never say something is finished unless the line does.',
+        "Say what that line says and nothing else: add no detail, promise nothing, ask nothing, and never say something is finished unless the line does. The names of the game's things in it are written as the player's game shows them: keep them as they are.",
         'Answer with {"reply": ...}.',
     ].join('\n');
 }
@@ -113,7 +121,7 @@ export class Voice {
     }
 
     private async say(utterance: Utterance): Promise<void> {
-        const { model, name, persona, recent, say, timeoutMs = 4000 } = this.options;
+        const { model, name, persona, language, recent, say, timeoutMs = 4000 } = this.options;
         const controller = new AbortController();
         const started = Date.now();
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -125,7 +133,7 @@ export class Voice {
         });
         try {
             const turns: ChatTurn[] = [...recentChat(recent()), { role: 'system', content: `NOW: ${utterance.fact}` }];
-            const answer = await Promise.race([model.sendStructured!(turns, voicePrompt(name, persona), SCHEMA, controller.signal), late]);
+            const answer = await Promise.race([model.sendStructured!(turns, voicePrompt(name, persona, language?.()), SCHEMA, controller.signal, { temperature: TEMPERATURE }), late]);
             const reply = replyOf(answer).replaceAll('\n', ' ');
             if (!reply) throw new Error('an empty reply');
             say(reply, { fact: utterance.fact, took: Date.now() - started });

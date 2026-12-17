@@ -45,6 +45,7 @@ const settings = {
     "allow_vision": false, // allows vision model to interpret screenshots as inputs
 
     "max_messages": 15, // max number of messages to keep in context
+    "language": "", // the bot's language as the game codes it (fr_fr, es_es...); empty: English, until a player writes in another one
     "narrate_behavior": false, // chat Mindcraft's reflexes in fixed English lines ('Picking up item!'), outside the companion's own voice
 
     "spawn_timeout": 30, // num seconds allowed for the bot to spawn before throwing error. Increase when spawning takes a while.

@@ -19,6 +19,7 @@ import { needsWiki, referenceBlock, writeRequest } from './reference.ts';
 import { limitsOf, type MessageKind, type MessageRead, readingLine, readMessage } from './triage.ts';
 import { type Validation, validateTurn } from './validate.ts';
 import { Voice } from './voice.ts';
+import { ENGLISH, type Languages, type Names } from './names.ts';
 import type { LeftOut } from './patterns/expand.ts';
 import type { Wiki } from './wiki.ts';
 
@@ -63,6 +64,13 @@ export interface CompanionOptions {
      * the persona's words (`voice.ts`), the canned line only when it cannot. False or left out: the canned lines.
      */
     readonly voiced?: boolean;
+    /**
+     * The language the player set (`fr_fr`, or `fr`): the bot keeps to it, and may not change it. Empty or left out: the
+     * bot speaks English until a player writes in another language, and then that one (kept in `Memory`).
+     */
+    readonly language?: string;
+    /** Where the game's names in each language come from (`names.ts`); null or left out, the game's ids are said as words. */
+    readonly languages?: Languages | null;
     readonly logPrompt?: (system: string, turns: readonly ChatTurn[], answer: string) => void;
     /** Everything the companion does, for tools that watch it from outside (scripts/ask.ts). */
     readonly observe?: (event: ObserverEvent) => void;
@@ -91,6 +99,8 @@ export type ObserverEvent =
      * `canned`, why the canned line was said instead.
      */
     | { readonly type: 'said'; readonly text: string; readonly fact?: string; readonly took?: number; readonly canned?: string }
+    /** The language asked for could not be spoken: the game has none such, or its names could not be had. */
+    | { readonly type: 'language_failed'; readonly code: string; readonly error: string }
     /** The LLM call threw (server down, timeout, answer that is not JSON). */
     | { readonly type: 'llm_failed'; readonly error: string }
     /** Nothing left to do or to say: no LLM call pending, queue empty, everything reported. */
@@ -129,6 +139,9 @@ const MAX_RECOVERY_DISTANCE = 300;
  * summary of the conversation lags behind and gets cut: this says what is done and what is not.
  */
 const JOURNAL_SHOWN = 5;
+
+/** The most names the state gives in the player's language: what the next answer may speak of, not a dictionary. */
+const GLOSSARY_LENGTH = 12;
 
 /** How much of what the player said is kept with the tasks it started. */
 const ASKED_LENGTH = 120;
@@ -226,6 +239,8 @@ export class Companion {
     private readonly progress: Progress;
     /** Null when the lines between two turns are the canned ones (`voiced`). */
     private readonly voice: Voice | null;
+    /** The names of the game's things in the language spoken: English until that language's are loaded. */
+    private names: Names = ENGLISH;
     private readonly sleep: (ms: number) => Promise<void>;
 
     private speaker: string | null = null;
@@ -262,6 +277,7 @@ export class Companion {
                   model: options.model,
                   name: options.name,
                   persona: options.persona,
+                  language: () => this.names.language,
                   recent: () => options.history.getHistory(),
                   say: (text, spoken) => {
                       options.observe?.({ type: 'said', text, ...spoken });
@@ -271,6 +287,7 @@ export class Companion {
             : null;
         this.progress = new Progress({
             say: spoken => this.speak(spoken),
+            names: () => this.names,
             ...(options.progressLines ? { lines: options.progressLines } : {}),
         });
         this.executor = new Engine({
@@ -301,6 +318,7 @@ export class Companion {
         } else {
             this.options.memory.startAfresh();
         }
+        void this.useLanguage(this.languageSet() ? this.options.language! : (this.options.memory.language() ?? ''));
         // Read from the world, not remembered: a process that starts with full bags and dies before
         // its first task still has something to go back for.
         this.carriedBeforeDeath = Object.keys(this.options.world.inventory()).length;
@@ -509,8 +527,8 @@ export class Companion {
                     const started = Date.now();
                     const turn = await unlessAborted(
                         read && limits && read.reading !== 'unclear'
-                            ? this.brain.think(this.thinkInput(read.reading, reference), controller.signal, narrowTurn(this.brain.turnSchema, limits), false)
-                            : this.brain.think(this.thinkInput(undefined, reference), controller.signal, this.reportTurn(trigger) ?? (this.options.memory.anyRiskAgreed() ? undefined : narrowTurn(this.brain.turnSchema, { noRisk: true }))),
+                            ? this.brain.think(this.thinkInput(read.reading, reference), controller.signal, narrowTurn(this.brain.turnSchema, { ...limits, languageSet: this.languageSet() }), false)
+                            : this.brain.think(this.thinkInput(undefined, reference), controller.signal, this.held(this.reportTurn(trigger) ?? (this.options.memory.anyRiskAgreed() ? undefined : narrowTurn(this.brain.turnSchema, { noRisk: true })))),
                         controller.signal,
                     );
                     // A newer player message arrived while generating: this answer is stale.
@@ -595,6 +613,47 @@ export class Companion {
             this.options.observe?.({ type: 'wiki_failed', error: err instanceof Error ? (err.stack ?? err.message) : String(err) });
             // Needed and not had: said, rather than let the model answer as if it knew.
             return probability > 0 ? referenceBlock(null) : null;
+        }
+    }
+
+    /**
+     * The names, in the player's game, of the things the model is about to speak of (its tasks, those it reports on): a small
+     * model left to put "raw_iron" in French says "ce fer" or "une pique"; told "raw_iron = Fer brut", it says "du fer brut"
+     * (andy-4.2, 2026-12-17: 9 replies in 16 named the thing as the game does without it, 15 with it). Nothing in English.
+     */
+    private glossary(tasks: readonly Task[]): string[] {
+        if (this.names === ENGLISH) return [];
+        const ids = new Set(tasks.flatMap(task => describeTask(task).match(/[a-z0-9]+(?:_[a-z0-9]+)*/g) ?? []));
+        const named = [...ids].filter(id => this.names.of(id) !== readable(id)).slice(0, GLOSSARY_LENGTH);
+        return named.length > 0 ? [`Names in the player's game: ${named.map(id => `${id} = ${this.names.of(id)}`).join('; ')}.`] : [];
+    }
+
+    /** True when the player set the language: the bot may not change it. */
+    private languageSet(): boolean {
+        return (this.options.language ?? '').trim() !== '';
+    }
+
+    /** `schema` with "language" held to null when the player set it; left as it is otherwise. */
+    private held(schema: typeof TurnSchema | undefined): typeof TurnSchema | undefined {
+        return this.languageSet() ? narrowTurn(schema ?? this.brain.turnSchema, { languageSet: true }) : schema;
+    }
+
+    /**
+     * Speak `code` from now on: its names are loaded, and the choice is kept when it is the bot's own. A language the game
+     * does not have, or whose names cannot be had (no network), leaves the bot speaking as it did.
+     */
+    private async useLanguage(code: string): Promise<void> {
+        const { languages, memory, observe } = this.options;
+        try {
+            const names = languages ? await languages.load(code) : code.trim() === '' || code.startsWith('en') ? ENGLISH : null;
+            if (!names) {
+                observe?.({ type: 'language_failed', code, error: 'the game has no such language' });
+                return;
+            }
+            this.names = names;
+            if (!this.languageSet()) memory.saveLanguage(names === ENGLISH ? null : names.locale);
+        } catch (err) {
+            observe?.({ type: 'language_failed', code, error: err instanceof Error ? err.message : String(err) });
         }
     }
 
@@ -716,6 +775,8 @@ export class Companion {
             // Said only when there is something: most turns have nothing put aside, and the line would be noise.
             ...(aside.length > 0 ? [`Put aside when the player asked for something else, most recent first: ${aside.map(entry => `${numberedTask(entry.task)}${entry.note ? ` (${entry.note} when put aside)` : ''}`).join('; ')}.`] : []),
             `Stance: ${describeStance(stance)}${this.executor.state().awake ? '; you stay up when the players go to bed' : ''}.`,
+            `Language: you speak ${this.names.language}${this.languageSet() ? ', as the player set it' : ''}.`,
+            ...this.glossary([...queue, ...this.unreported.map(report => report.task)]),
             `In sight: ${inSight || 'nothing notable'}.`,
             `You are at: ${this.options.memory.view(position, world.whereabouts()).here ?? 'no place you know'}.`,
             `Earlier outcomes, oldest first: ${lately.join(' | ') || 'none beyond the conversation'}`,
@@ -815,6 +876,8 @@ export class Companion {
             if (memory.addFacts(this.speaker, turn.remember)) this.factsToConsolidate = this.speaker;
         }
         if (stance) await this.executor.setStance(stance);
+        // A language the player did not set is the bot's to change: the reply above was written in it already.
+        if (turn.language && !this.languageSet()) void this.useLanguage(turn.language);
         // Whether to go to bed with the players holds from now, not behind the tasks queued: a request alone touches no task.
         const settled = this.settle(tasks);
         if (settled.length < tasks.length && settled.length === 0 && queueMode === 'replace') queueMode = 'keep';
@@ -1103,7 +1166,7 @@ export class Companion {
     private async sayLeftOut(left: readonly LeftOut[]): Promise<void> {
         if (left.length === 0) return;
         this.progress.touch();
-        this.speak(this.progress.spoken('leftOut', { steps: left.map(entry => readable(entry.step)).join(', ') }));
+        this.speak(this.progress.spoken('leftOut', { steps: left.map(entry => readable(entry.step)).join(', ') }, { steps: this.names.text(left.map(entry => entry.step).join(', ')) }));
         await this.options.history.add('system', `Left out of the pattern, it cannot be done from here: ${left.map(entry => `${entry.step} (${entry.why})`).join('; ')}.`);
     }
 }

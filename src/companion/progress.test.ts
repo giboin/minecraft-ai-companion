@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { namesFrom } from './names.ts';
 import { type Activity, activityAfter, describeActivity, describePurpose, describeTask, Progress } from './progress.ts';
 import type { ExecutorEvent, Task } from './types.ts';
 
@@ -78,12 +79,40 @@ test('what the voice is told is the whole fact: the reason the line leaves out, 
     assert.deepEqual(facts, [
         'You are getting raw iron, for the iron sword.',
         'Monsters you cannot take on (3 zombies within 8 blocks): you dig into the ground and hide until they are gone.',
-        'You go back to what you were doing: obtain 1 iron_sword.',
+        'You go back to what you were doing: obtain 1 iron sword.',
         'Right now a raid on the village, a vindicator 14 blocks away: you leave what you were doing to go and fight the raiders.',
         'louis went to bed: you go to bed too, since the night only passes once every player sleeps.',
     ]);
     // The canned lines, for when the model cannot say them, are those of before.
     assert.deepEqual(lines, ['Getting raw iron for the iron sword.', 'Monsters I cannot take on: I am digging in until they are gone.', 'Back to it.', 'A raid on the village: I am going to fight the raiders.', 'You are going to bed: me too.']);
+});
+
+test("the facts name the game's things as the player's game does; the canned lines are left as they are", () => {
+    const french = namesFrom('fr_fr', { 'item.minecraft.raw_iron': 'Fer brut', 'item.minecraft.iron_sword': 'Épée en fer', 'entity.minecraft.vindicator': 'Vindicateur', 'entity.minecraft.zombie': 'Zombie', 'event.minecraft.raid': 'Invasion', 'item.minecraft.iron_ore': 'Minerai de fer' }, ['vindicator', 'zombie']);
+    const facts: string[] = [];
+    const lines: string[] = [];
+    const progress = new Progress({
+        say: ({ fact, line }) => {
+            facts.push(fact);
+            lines.push(line);
+        },
+        names: () => french,
+        minIntervalMs: 0,
+    });
+    progress.onEvent({ type: 'task_started', task: sword });
+    progress.onEvent({ type: 'step_started', step: { kind: 'mine', item: 'raw_iron', count: 2 } });
+    progress.onEvent({ type: 'defending', why: 'a raid on the village, a vindicator 14 blocks away' });
+    progress.onEvent({ type: 'sheltering', why: '3 zombies within 8 blocks' });
+    progress.onEvent({ type: 'exploring', searchFor: ['iron_ore'] });
+    progress.onEvent({ type: 'resumed' });
+    assert.deepEqual(facts, [
+        'You are getting Fer brut, for the Épée en fer.',
+        'Right now a Invasion on the village, a Vindicateur 14 blocks away: you leave what you were doing to go and fight the raiders.',
+        'Monsters you cannot take on (3 Zombie within 8 blocks): you dig into the ground and hide until they are gone.',
+        'There is no Minerai de fer around here: you are looking further away.',
+        'You go back to what you were doing: obtain 1 Épée en fer.',
+    ]);
+    assert.equal(lines[0], 'Getting raw iron for the iron sword.');
 });
 
 test('an estimate is said at once, whatever was said a moment ago', () => {

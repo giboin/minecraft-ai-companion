@@ -7,6 +7,7 @@ import type { ChatModel, ChatTurn, TokenLogprob } from './brain.ts';
 import { Decider } from './decider.ts';
 import { answersRefusal, Companion, type ConversationLog, type ObserverEvent, queueAfterDeath, relocated } from './companion.ts';
 import { data, FakeGame } from './fake_game.ts';
+import { ENGLISH, type Languages, namesFrom } from './names.ts';
 import { Memory } from './memory.ts';
 import type { Turn } from './schema.ts';
 import type { Excerpt, Wiki } from './wiki.ts';
@@ -92,6 +93,9 @@ interface Restart {
     readonly resume?: boolean;
     readonly inv?: Record<string, number>;
     readonly sleep?: (ms: number) => Promise<void>;
+    /** The language the player set, and where the names of each come from. */
+    readonly language?: string;
+    readonly languages?: Languages;
 }
 
 /**
@@ -124,6 +128,8 @@ function setup(reportTimeoutMs = 10_000, turns: ChatTurn[] = [], reads?: (messag
         say: message => said.push(message),
         reportTimeoutMs,
         sleep: restart.sleep ?? (() => new Promise(resolve => setImmediate(resolve))),
+        ...(restart.language !== undefined ? { language: restart.language } : {}),
+        ...(restart.languages ? { languages: restart.languages } : {}),
     });
     companion.start(restart.resume === true);
     return { game, model, history, said, memory, companion, path, events };
@@ -770,6 +776,57 @@ test('a bot that starts with full bags and dies before its first task goes back 
     await companion.onDeath(grave, 'You died.');
     await until(() => history.turns.some(t => t.content.startsWith('TASK DONE: go back for what was dropped')), 'the walk back');
     assert.ok(history.turns.some(t => t.content.includes('on your way back to pick your things up')));
+});
+
+// ---- language ------------------------------------------------------------------------
+
+/** French, and English: the only languages these tests speak. */
+const languages: Languages = {
+    load: async code => (code.startsWith('fr') ? namesFrom('fr_fr', { 'language.name': 'Français', 'language.region': 'France', 'item.minecraft.oak_log': 'Bûche de chêne' }, []) : code === '' || code.startsWith('en') ? ENGLISH : null),
+};
+const languageOf = (schema: object) => (schema as { properties: { language: { type?: string; anyOf?: unknown[] } } }).properties.language;
+const stateOf = (model: ScriptedModel, call: number) => [model.calls[call]!.system, ...model.calls[call]!.turns.map(t => t.content)].join('\n');
+
+test('the bot speaks English, until the player writes in another language and the model says so: kept after a restart', async () => {
+    const first = setup(10_000, [], undefined, undefined, { languages });
+    first.model.script = [turn({ language: 'fr', reply: 'Salut !' }), turn({ reply: 'Ça va.' })];
+    await first.companion.onPlayerMessage('louis', 'salut');
+    await until(() => first.said.includes('Salut !'), 'the answer');
+    assert.match(stateOf(first.model, 0), /Language: you speak English\./);
+    await until(() => first.memory.language() === 'fr_fr', 'the language kept');
+    await first.companion.onPlayerMessage('louis', 'ça va ?');
+    await until(() => first.said.includes('Ça va.'), 'the second answer');
+    assert.match(stateOf(first.model, 1), /Language: you speak Français \(France\)\./);
+    // The model may change it again: the field is open.
+    assert.ok(languageOf(first.model.schemas[1]!).anyOf);
+
+    const second = setup(10_000, [], undefined, undefined, { path: first.path, languages });
+    second.model.script = [turn({ reply: 'Re !' })];
+    await second.companion.onPlayerMessage('louis', 're');
+    await until(() => second.said.includes('Re !'), 'the answer after the restart');
+    assert.match(stateOf(second.model, 0), /Language: you speak Français \(France\)\./);
+});
+
+test('a language the player set is kept to: the model can neither write another one nor change it', async () => {
+    const { model, said, memory, companion } = setup(10_000, [], undefined, undefined, { language: 'fr_fr', languages });
+    model.script = [turn({ language: 'es', reply: '¡Hola!' })];
+    await companion.onPlayerMessage('louis', 'hola');
+    await until(() => said.includes('¡Hola!'), 'the answer');
+    assert.equal(languageOf(model.schemas[0]!).type, 'null');
+    assert.match(stateOf(model, 0), /Language: you speak Français \(France\), as the player set it\./);
+    // A model not held to the schema wrote it anyway: it changes nothing.
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(memory.language(), null);
+});
+
+test("in another language than English, the state names the things of the tasks as the player's game does", async () => {
+    const { game, model, said, companion } = setup(10_000, [], undefined, undefined, { language: 'fr_fr', languages });
+    game.visible.add('oak_log');
+    model.script = [turn({ queue: 'replace', tasks: [{ type: 'obtain', item: 'oak_log', count: 2 }], reply: 'Du bois, j\'y vais.' }), turn({ reply: 'Voilà tes bûches de chêne.' })];
+    await companion.onPlayerMessage('louis', 'ramène du bois');
+    await until(() => said.includes('Voilà tes bûches de chêne.'), 'the report');
+    assert.doesNotMatch(stateOf(model, 0), /Names in the player's game/);
+    assert.match(stateOf(model, 1), /Names in the player's game: oak_log = Bûche de chêne\./);
 });
 
 // ---- debug commands ------------------------------------------------------------------

@@ -88,6 +88,7 @@ export class GPT {
         return res;
     }
 
+    // No `sampling`: the reasoning models refuse a temperature of their own.
     async sendStructured(turns, systemMessage, schema, signal) {
         const model = this.model_name || "gpt-5.4-mini";
         console.log('Awaiting openai structured response from model', model);

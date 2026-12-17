@@ -12,13 +12,13 @@ interface Said {
 
 /** A model whose answers are given one call at a time: each call waits for `answer` or `fail`. */
 class HeldModel implements ChatModel {
-    calls: { system: string; turns: ChatTurn[]; signal?: AbortSignal }[] = [];
+    calls: { system: string; turns: ChatTurn[]; signal?: AbortSignal; temperature?: number }[] = [];
     private pending: { resolve: (text: string) => void; reject: (err: Error) => void }[] = [];
     sendRequest(): Promise<string> {
         throw new Error('the structured call should be used');
     }
-    sendStructured(turns: ChatTurn[], system: string, _schema: object, signal?: AbortSignal): Promise<string> {
-        this.calls.push({ system, turns, ...(signal ? { signal } : {}) });
+    sendStructured(turns: ChatTurn[], system: string, _schema: object, signal?: AbortSignal, sampling?: { readonly temperature?: number }): Promise<string> {
+        this.calls.push({ system, turns, ...(signal ? { signal } : {}), ...(sampling?.temperature !== undefined ? { temperature: sampling.temperature } : {}) });
         return new Promise((resolve, reject) => this.pending.push({ resolve, reject }));
     }
     answer(reply: string): void {
@@ -46,6 +46,8 @@ test('the persona comes first in what the voice is told, and rules every word', 
     const prompt = voicePrompt('andy', 'A cheeky companion who always speaks French.');
     assert.ok(prompt.indexOf('A cheeky companion') < prompt.indexOf('WHAT YOU SAY'));
     assert.match(prompt, /Every word you say sounds like this character/);
+    assert.match(prompt, /You speak English\./);
+    assert.match(voicePrompt('andy', 'A cheeky companion.', 'Français (France)'), /You speak Français \(France\)\./);
 });
 
 test('the voice reads the last lines exchanged as chat: replies, not turns, and no SYSTEM line', () => {
@@ -72,6 +74,8 @@ test('what the model says is said, with the fact it says', async () => {
     voice.speak(raid);
     await until(() => model.calls.length === 1);
     assert.deepEqual(model.calls[0]!.turns.at(-1), { role: 'system', content: `NOW: ${raid.fact}` });
+    // Said as it is meant: little left to chance, or the words come apart.
+    assert.ok(model.calls[0]!.temperature! < 0.5);
     model.answer('Un raid ! J\'y vais, garde mes affaires.');
     await until(() => said.length === 1);
     assert.equal(said[0]!.text, "Un raid ! J'y vais, garde mes affaires.");

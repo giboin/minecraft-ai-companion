@@ -47,10 +47,11 @@ export class LMStudio {
         return res;
     }
 
-    async sendStructured(turns, systemMessage, schema, signal) {
+    /** `sampling.temperature`, for this call only: a short line said as it is wants less chance than a turn. */
+    async sendStructured(turns, systemMessage, schema, signal, sampling) {
         const model = this.model_name || 'andy-4.1';
         console.log('Awaiting LM Studio structured response from model', model);
-        return streamStructured(this.openai, model, turns, systemMessage, schema, this.params, signal);
+        return streamStructured(this.openai, model, turns, systemMessage, schema, { ...this.params, ...sampling }, signal);
     }
 
     async firstToken(systemMessage, userMessage, signal) {

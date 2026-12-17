@@ -73,14 +73,15 @@ export class Ollama {
      * Schema-constrained answer: Ollama takes the JSON schema in `format`. Streamed, so that
      * aborting `signal` closes the connection and stops the generation.
      */
-    async sendStructured(turns, systemMessage, schema, signal) {
+    async sendStructured(turns, systemMessage, schema, signal, sampling) {
         const model = this.model_name || 'sweaterdog/andy-4:micro-q8_0';
         const messages = strictFormat(turns);
         messages.unshift({ role: 'system', content: systemMessage });
         console.log(`Awaiting local structured response... (model: ${model})`);
         const res = await fetch(new URL(this.chat_endpoint, this.url), {
             method: 'POST',
-            body: JSON.stringify({ model, messages, format: schema, stream: true, ...(this.params || {}) }),
+            // Ollama takes the temperature among its options; `sampling` holds for this call only.
+            body: JSON.stringify({ model, messages, format: schema, stream: true, ...(this.params || {}), ...(sampling ? { options: { ...this.params?.options, ...sampling } } : {}) }),
             signal,
         });
         if (!res.ok) throw new Error(`Ollama Status: ${res.status}`);

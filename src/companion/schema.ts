@@ -144,6 +144,12 @@ export const TASK_REQUESTS = [
 
 const TaskRequest = Type.Union([...TASK_REQUESTS]);
 
+/**
+ * The language the bot speaks from now on, when the player writes in another one: a bare code ("fr") or the game's
+ * ("fr_ca"). Null leaves it as it is. Before the reply, so that the reply is written in the language just chosen.
+ */
+const LANGUAGE = Type.Union([Type.Null(), Type.String({ pattern: '^[a-z]{2,3}(_[a-z]{2,4})?$' })]);
+
 // Decisions come before the reply so the model commits to what it does before describing it.
 const turnOf = <T extends TSchema>(task: T, most?: number) =>
     Type.Object(
@@ -158,6 +164,7 @@ const turnOf = <T extends TSchema>(task: T, most?: number) =>
                 Type.Literal('stay'),
             ]),
             remember: Type.Array(Type.String()),
+            language: LANGUAGE,
             reply: Type.String(),
         },
         strict,
@@ -186,6 +193,8 @@ export interface TurnLimits {
     readonly keepStance?: boolean;
     /** No risk was told to the player, so none can have been agreed to: a kill's "risky" is false. */
     readonly noRisk?: boolean;
+    /** The player set the language: the bot keeps to it, and "language" is null. */
+    readonly languageSet?: boolean;
 }
 
 /**
@@ -208,13 +217,14 @@ function withoutRisk(items: TSchema): TSchema {
  * of tasks done: what a turn may not do is taken out of what the model can write, not asked of it.
  */
 export function narrowTurn(base: typeof TurnSchema, limits: TurnLimits): typeof TurnSchema {
-    const { queue, tasks, stance, remember, reply } = base.properties;
+    const { queue, tasks, stance, remember, language, reply } = base.properties;
     return Type.Object(
         {
             queue: limits.queue ? Type.Union(limits.queue.map(mode => Type.Literal(mode))) : queue,
             tasks: limits.noTasks ? Type.Array(tasks.items, { maxItems: 0 }) : limits.noRisk ? Type.Array(withoutRisk(tasks.items)) : tasks,
             stance: limits.keepStance ? Type.Literal('keep') : stance,
             remember,
+            language: limits.languageSet ? Type.Null() : language,
             reply,
         },
         strict,
@@ -265,7 +275,11 @@ export function turnSchemaFor(patterns: Iterable<PatternSignature>): typeof Turn
 
 export const FactsSchema = Type.Object({ facts: Type.Array(Type.String()) }, strict);
 
-export type Turn = Static<typeof TurnSchema>;
+/**
+ * A turn. The model always writes "language" (the schema holds it to), but a turn written by code (a debug command, a
+ * test) says nothing of the language, and nothing changes then.
+ */
+export type Turn = Omit<Static<typeof TurnSchema>, 'language'> & { readonly language?: string | null };
 export type TaskRequest = Static<typeof TaskRequest>;
 
 export type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: string };
@@ -324,6 +338,19 @@ export function parseAs<S extends TSchema>(schema: S, raw: string): Parsed<Stati
     } catch (err) {
         return { ok: false, error: `invalid JSON: ${err instanceof Error ? err.message : String(err)}` };
     }
+    value = withNulls(schema, value);
     if (!Value.Check(schema, value)) return { ok: false, error: firstProblem(schema, value) };
     return { ok: true, value };
+}
+
+/**
+ * The object with each of its fields that may be null and was left out set to null: a field added to the turn ("language")
+ * is written by a model held to the schema, and a turn without it (a model that is not, an older conversation) still means
+ * what it says.
+ */
+function withNulls(schema: TSchema, value: unknown): unknown {
+    const properties = (schema as { properties?: Record<string, TSchema> }).properties;
+    if (!properties || typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+    const missing = Object.entries(properties).filter(([key, property]) => !(key in value) && Value.Check(property, null));
+    return missing.length === 0 ? value : { ...value, ...Object.fromEntries(missing.map(([key]) => [key, null])) };
 }

@@ -62,6 +62,13 @@ function dropId(drop: BlockDrop): number {
     return typeof drop.drop === 'number' ? drop.drop : drop.drop.id;
 }
 
+/** The ids of the game's creatures (animals, monsters, villagers...), not its projectiles, vehicles or displays. */
+export function creatureIds(version: string): string[] {
+    const data = minecraftData(version);
+    const kinds = new Set(['mob', 'animal', 'ambient', 'hostile', 'water_creature', 'passive']);
+    return (data?.entitiesArray ?? []).filter(entity => kinds.has(entity.type)).map(entity => entity.name);
+}
+
 /** GameData built straight from minecraft-data, usable without a running bot. */
 export function createGameData(version: string): GameData {
     const data = minecraftData(version);

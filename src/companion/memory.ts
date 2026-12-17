@@ -82,6 +82,8 @@ interface Stored {
     aside: AsideEntry[];
     /** The last number given to a task: each task queued gets the next one, never given twice. */
     tasks: number;
+    /** The language the bot chose to speak, as the game codes it (`fr_fr`); null for English. A player's setting outranks it. */
+    language: string | null;
 }
 
 const empty = (): Stored => ({
@@ -102,6 +104,7 @@ const empty = (): Stored => ({
     unreported: [],
     aside: [],
     tasks: 0,
+    language: null,
 });
 
 const factKey = (fact: string) => fact.trim().toLowerCase().replace(/[\s.!]+/g, ' ').trim();
@@ -356,6 +359,16 @@ export class Memory implements Places, Rooms, Containers {
 
     deaths(): readonly number[] {
         return this.data.deaths;
+    }
+
+    /** The language the bot chose to speak; null for English, or before it ever chose. */
+    language(): string | null {
+        return this.data.language;
+    }
+
+    saveLanguage(locale: string | null): void {
+        this.data.language = locale;
+        this.write();
     }
 
     saveDeaths(times: readonly number[]): void {

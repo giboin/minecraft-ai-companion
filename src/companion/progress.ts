@@ -1,5 +1,6 @@
 import { fieldWord } from './crops.ts';
 import { ladderLabel } from './items.ts';
+import { ENGLISH, type Names } from './names.ts';
 import type { DigLocation, ExecutorEvent, Stance, Task, TaskBlockReason, TaskReport } from './types.ts';
 
 /** Chat lines said without the LLM. Each can be overridden in the profile under `progress_lines`. */
@@ -241,11 +242,11 @@ export function describeTask(task: Task): string {
  * What a task is after, in a few words, for a step that works towards it ("getting iron ore for
  * the iron sword"). Null when the task has no such thing to name.
  */
-export function goalOf(task: Task): string | null {
+export function goalOf(task: Task, name: (id: string) => string = readable): string | null {
     if (task.purpose?.pattern && task.type !== 'obtain') return `the ${readable(task.purpose.part ?? task.purpose.pattern)}`;
-    if (task.type === 'obtain' && !task.trees) return `the ${readable(itemsLabel(task.items))}`;
-    if (task.type === 'enchant') return `the enchanted ${readable(task.item)}`;
-    if (task.type === 'build' && task.block && task.shape.kind !== 'space') return `the ${readable(task.shape.kind === 'single' ? task.block : task.shape.kind)}`;
+    if (task.type === 'obtain' && !task.trees) return `the ${name(itemsLabel(task.items))}`;
+    if (task.type === 'enchant') return `the enchanted ${name(task.item)}`;
+    if (task.type === 'build' && task.block && task.shape.kind !== 'space') return `the ${task.shape.kind === 'single' ? name(task.block) : readable(task.shape.kind)}`;
     return null;
 }
 
@@ -380,6 +381,8 @@ export function describeReport(report: TaskReport, dropped: readonly Task[]): st
 export class Progress {
     private readonly lines: Readonly<Record<LineKey, string>>;
     private readonly say: (spoken: Spoken) => void;
+    /** The names of the game's things in the player's language, for the facts: the lines stay as they are. */
+    private readonly names: () => Names;
     private readonly minIntervalMs: number;
     private readonly now: () => number;
     private lastSpokeAt = -Infinity;
@@ -389,11 +392,13 @@ export class Progress {
     constructor(options: {
         lines?: ProgressLines;
         say: (spoken: Spoken) => void;
+        names?: () => Names;
         minIntervalMs?: number;
         now?: () => number;
     }) {
         this.lines = { ...DEFAULT_LINES, ...options.lines };
         this.say = options.say;
+        this.names = options.names ?? (() => ENGLISH);
         this.minIntervalMs = options.minIntervalMs ?? 20_000;
         this.now = options.now ?? Date.now;
     }
@@ -429,7 +434,7 @@ export class Progress {
                 this.task = event.task;
                 const { nth, of } = event.task.purpose ?? {};
                 if (same || !nth || !of || nth === 1) return;
-                message = this.spoken('next', { task: describeTask(event.task), nth: String(nth), of: String(of) });
+                message = this.spoken('next', { task: describeTask(event.task), nth: String(nth), of: String(of) }, { task: this.names().text(describeTask(event.task)) });
                 break;
             }
             case 'task_finished':
@@ -437,25 +442,30 @@ export class Progress {
                 return;
             case 'step_started': {
                 // What the step is for, unless it is the very thing asked for.
+                const names = this.names();
                 const goal = this.task ? goalOf(this.task) : null;
                 const own = this.task?.type === 'obtain' && this.task.items.includes(event.step.item);
-                const item = readable(event.step.item);
-                message = this.spoken(event.step.kind, { item, for: goal && !own ? this.line('for', { goal }) : '' }, { for: goal && !own ? fill(FACTS.for, { goal }) : '' });
+                const named = this.task ? goalOf(this.task, id => names.of(id)) : null;
+                message = this.spoken(
+                    event.step.kind,
+                    { item: readable(event.step.item), for: goal && !own ? this.line('for', { goal }) : '' },
+                    { item: names.of(event.step.item), for: named && !own ? fill(FACTS.for, { goal: named }) : '' },
+                );
                 break;
             }
             case 'exploring':
-                message = this.spoken('exploring', {}, { what: event.searchFor.length > 0 ? event.searchFor.slice(0, 3).map(readable).join(' or ') : 'what you need' });
+                message = this.spoken('exploring', {}, { what: event.searchFor.length > 0 ? event.searchFor.slice(0, 3).map(id => this.names().of(id)).join(' or ') : 'what you need' });
                 break;
             case 'foraging':
             case 'defending':
                 // Said whatever was said a moment ago: the player sees the bot leave, and has to know why.
                 this.touch();
-                this.say(this.spoken(event.type, {}, { why: event.why }));
+                this.say(this.spoken(event.type, {}, { why: this.names().text(event.why) }));
                 return;
             case 'heading':
                 // Said whatever was said a moment ago: it is the warning that this is a long way.
                 this.touch();
-                this.say(this.spoken('heading', { place: readable(event.what), away: String(event.away), way: `to the ${event.way}` }));
+                this.say(this.spoken('heading', { place: readable(event.what), away: String(event.away), way: `to the ${event.way}` }, { place: this.names().of(event.what) }));
                 return;
             case 'digging':
             case 'building':
@@ -466,16 +476,16 @@ export class Progress {
             case 'interrupted':
                 // Cut short to go to bed: the line that says so follows at once.
                 if (event.why === 'bedtime') return;
-                message = this.spoken('interrupted', {}, { why: event.why ? `: ${event.why}` : '' });
+                message = this.spoken('interrupted', {}, { why: event.why ? `: ${this.names().text(event.why)}` : '' });
                 break;
             case 'sheltering':
-                message = this.spoken('sheltering', {}, { why: event.why });
+                message = this.spoken('sheltering', {}, { why: this.names().text(event.why) });
                 break;
             case 'withdrawing':
-                message = this.spoken('withdrawing', {}, { why: event.why });
+                message = this.spoken('withdrawing', {}, { why: this.names().text(event.why) });
                 break;
             case 'resumed':
-                message = this.spoken('resumed', {}, { task: this.task ? describeTask(this.task) : 'the task you were at' });
+                message = this.spoken('resumed', {}, { task: this.task ? this.names().text(describeTask(this.task)) : 'the task you were at' });
                 break;
             case 'bedtime':
             case 'sleepless':

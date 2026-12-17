@@ -31,6 +31,12 @@
         "description": "Off: its messages only show in the app.",
         "default": true
     },
+    "language": {
+        "type": "string",
+        "label": "Language",
+        "description": "The language it speaks, as the game codes it: fr_fr, es_es, de_de... Empty: English, until a player writes to it in another language. Set, it keeps to it.",
+        "default": ""
+    },
     "narrate_behavior": {
         "type": "boolean",
         "label": "Announce its reflexes",

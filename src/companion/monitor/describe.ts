@@ -64,6 +64,8 @@ export function describeRecord(event: MonitorRecord): string | null {
         }
         case 'plan':
             return `plan (${event.steps} steps): ${event.outline.slice(0, 200)}`;
+        case 'language_failed':
+            return `LANGUAGE ${event.code} not spoken: ${event.error}`;
         case 'llm_failed':
             return `LLM FAILED: ${event.error.split('\n')[0]}`;
         case 'brick':

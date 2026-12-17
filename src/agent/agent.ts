@@ -4,7 +4,8 @@ import type { ChatModel } from '../companion/brain.ts';
 import { keepOwnBlocks, traceTo, type BrickBot } from '../companion/bricks/index.ts';
 import { Decider } from '../companion/decider.ts';
 import { Companion } from '../companion/companion.ts';
-import { createGameData } from '../companion/game_data.ts';
+import { createGameData, creatureIds } from '../companion/game_data.ts';
+import { createLanguages } from '../companion/names.ts';
 import { loadLibrary, patternFolders } from '../companion/patterns/library.ts';
 import { type CompanionBot, keepMounts, keepSightings } from '../companion/compositions.ts';
 import { Memory } from '../companion/memory.ts';
@@ -41,6 +42,8 @@ interface AgentSettings {
     /** True: the companion may use the seed in `world_seed` to find slime chunks and structures (see companion/seed.ts). */
     seed_tools?: boolean;
     world_seed?: string | number;
+    /** The language the player set for the bot (`fr_fr`): empty, the bot speaks English and may change it (see companion/names.ts). */
+    language?: string;
     /** False: the bot only takes out of the chests it put down, and those the player opened to it (see companion/chests.ts). */
     bot_takes_from_chests?: boolean;
     /** False: the companion never looks anything up on the Minecraft wiki (see companion/reference.ts). */
@@ -218,6 +221,9 @@ export class Agent {
             seed: this.createSeedTools(),
             // The pages are shared by the bots: what the wiki says does not depend on who asks.
             wiki: settings.wiki === false ? null : createWiki({ dir: './bots/_wiki', ...this.embeddingRanker() }),
+            // The game's names in each language, shared by the bots: they depend on the version only.
+            language: String(settings.language ?? ''),
+            languages: createLanguages({ dir: './bots/_lang', version: this.bot.version, creatures: creatureIds(this.bot.version) }),
             history: this.history,
             model: this.prompter.chat_model as ChatModel,
             // On unless the profile says no, and only with a model whose first token can be read.

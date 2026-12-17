@@ -409,12 +409,13 @@ test('a risk the player agreed to goes with the kill to the fight, and a blocked
 });
 
 test('before any risk was told, a turn cannot take one: "risky" is held to false by the schema itself', () => {
-    const kill = (risky: boolean) => ({ ...killDragon, tasks: [{ type: 'kill', mob: 'ender_dragon', count: null, as_is: false, risky }] });
+    // Checked against the schema as the model is held to it: "language" written too.
+    const kill = (risky: boolean) => ({ ...killDragon, language: null, tasks: [{ type: 'kill', mob: 'ender_dragon', count: null, as_is: false, risky }] });
     const held = narrowTurn(TurnSchema, { queue: ['replace'], noRisk: true });
     assert.ok(Value.Check(held, kill(false)));
     assert.ok(!Value.Check(held, kill(true)));
     // Other tasks are as they were; told of a risk, the player may agree to it.
-    assert.ok(Value.Check(held, { ...killDragon, tasks: [{ type: 'explore' }] }));
+    assert.ok(Value.Check(held, { ...killDragon, language: null, tasks: [{ type: 'explore' }] }));
     assert.ok(Value.Check(narrowTurn(TurnSchema, { queue: ['replace'] }), kill(true)));
 });
 
