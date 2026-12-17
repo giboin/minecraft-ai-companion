@@ -258,14 +258,14 @@ test('the turn: what is far to seek is said before anything is promised, and sea
     // Not a way round an ordinary "obtain", nor round what cannot be reached.
     assert.deepEqual(check({ type: 'search', item: 'oak_log', count: 4 }), ['"search" is only for what is not found around here and takes a long search far away. For "oak_log", use {"type":"obtain","item":"oak_log",...}.']);
     assert.match(check({ type: 'search', item: 'nether_wart', count: 1 })[0] ?? '', /^There is no way to get nether_wart from here: nether_wart only comes from a fortress in the Nether/);
-    // What only another dimension holds is not looked for in this one, nor is what is made of it.
-    assert.match(check({ type: 'obtain', item: 'dragon_egg', count: 1 })[0] ?? '', /^There is no way to get dragon_egg from here: dragon_egg only comes from the End, and I am in the overworld, not the End/);
+    // What only another dimension holds is not looked for in this one, nor is what is made of it. The End's is a quest (quests.ts).
+    assert.match(check({ type: 'obtain', item: 'dragon_egg', count: 1 })[0] ?? '', /^Getting dragon_egg is a quest, not a gathering: dragon_egg comes from the ender_dragon/);
     assert.match(check({ type: 'obtain', item: 'comparator', count: 1 })[0] ?? '', /^There is no way to get comparator \(it takes quartz\) from here: quartz only comes from the Nether/);
     assert.match(check({ type: 'obtain', item: 'netherite_ingot', count: 1 })[0] ?? '', /\(it takes ancient_debris\) from here: ancient_debris only comes from the Nether, and I am in the overworld, not the Nether/);
     // A Nether ore gives gold nuggets too: those of this world are still made.
     assert.deepEqual(check({ type: 'obtain', item: 'gold_nugget', count: 1 }), ['obtain']);
-    // What "obtain" would refuse as well is not sent there: the one refusal says it cannot be done.
-    assert.match(check({ type: 'search', item: 'trident', count: 1 })[0] ?? '', /^I have no way to obtain "trident".*tell the player it cannot be done\.$/);
+    // What "obtain" would refuse as well is not sent there: the one refusal is obtain's (a trident's quest).
+    assert.match(check({ type: 'search', item: 'trident', count: 1 })[0] ?? '', /^Getting trident is a quest, not a gathering/);
     // What a villager sells, none of its trade in sight: who sells it is said.
     assert.match(check({ type: 'obtain', item: 'experience_bottle', count: 1 })[0] ?? '', /^I have no way to obtain "experience_bottle" here: a cleric villager sells it, for about 3 emeralds/);
     // A word of a longer name is that name before anything spelt alike.
