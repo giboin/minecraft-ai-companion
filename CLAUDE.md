@@ -88,6 +88,11 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   for the request under test. When the model picks the wrong tasks, the layer that refused them says
   what to do instead (a REJECTED message of `validate.ts`, worked out from the knowledge tables). Test
   for a prompt line: would it still help if the player had asked for something else?
+- **The bot speaks with one voice.** The engine decides when the player hears of something and what is true; the model says it
+  in the persona's words. Between two turns that is `voice.ts`: a prompt of its own with the persona, the last lines exchanged and
+  the fact, never the state (in front of the whole turn prompt, the model spoke of its task instead of the fact). A line of the
+  engine's own is only what is said when the model fails. A new event the player should hear of brings its fact whole, in the
+  second person (`FACTS` in `progress.ts`): the model sees nothing else of the game.
 - **The wiki is for the model, never the engine.** A page of minecraft.wiki is prose that anyone can edit: it reaches
   one turn's prompt and nothing else. It is not kept in the conversation, the summary or the facts (a turn written with
   a page in front of it remembers nothing), the engine and the validator never read it, and what is sent to the wiki is a

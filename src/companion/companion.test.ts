@@ -299,6 +299,14 @@ test('the report of tasks done is held to a turn with nothing new in it: no task
     await until(() => fetched.said.includes('Got it.'), 'the report');
     const report = tasksOf(fetched.model.schemas[1]!);
     assert.deepEqual([report.maxItems, report.items.properties?.type.const], [2, 'give']);
+    // A task blocked: no way around it may be started either (MAX_UNPROMPTED_TASK_TURNS), so none can be written.
+    const stuck = setup();
+    stuck.game.inv = { cobblestone: 5 };
+    stuck.model.script = [turn({ queue: 'replace', tasks: [{ type: 'store', item: 'all', count: null, into: null }], reply: 'Storing.' }), turn({ reply: 'No chest around.' })];
+    await stuck.companion.onPlayerMessage('louis', 'put it all away');
+    await until(() => stuck.said.includes('No chest around.'), 'the report');
+    assert.ok(stuck.history.turns.some(t => t.content.startsWith('TASK BLOCKED')));
+    assert.equal(tasksOf(stuck.model.schemas[1]!).maxItems, 0);
 });
 
 test('handing over what was just obtained is the end of the request, not something nobody asked for', async () => {
@@ -740,13 +748,16 @@ test('a task finished and not yet reported is reported after a restart', async (
     // The process stops here, the report still being written: its file as it is now is what the next one finds.
     const left = join(mkdtempSync(join(tmpdir(), 'companion-')), 'companion.json');
     copyFileSync(first.path, left);
+    const conversation = first.history.turns.map(t => ({ ...t }));
     answer(JSON.stringify(turn({ reply: 'Here.' })));
     await until(() => first.said.includes('Here.'), 'the first process done');
 
-    const second = setup(10_000, [], undefined, undefined, { path: left, resume: true });
+    const second = setup(10_000, conversation, undefined, undefined, { path: left, resume: true });
+    second.model.script = [turn({ reply: 'Two logs, here they are.' })];
     await until(() => second.said.length > 0, 'the report owed');
-    assert.match(second.said[0]!, /^Done:/);
-    assert.equal(second.model.calls.length, 0);
+    // Told by the model, in its words, as the report the first process was writing would have been.
+    assert.deepEqual(second.said, ['Two logs, here they are.']);
+    assert.match(second.model.calls[0]!.turns.map(t => t.content).join('\n'), /TASK DONE/);
     // Said, it is owed no more.
     assert.deepEqual(new Memory(left).unreported(), []);
 });

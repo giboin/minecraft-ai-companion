@@ -226,6 +226,7 @@ export class Agent {
             persona: this.profile.persona,
             ...(this.profile.progress_lines ? { progressLines: this.profile.progress_lines } : {}),
             say: message => void this.openChat(message),
+            voiced: true,
             logPrompt: (system, turns, answer) => void this.prompter.saveLog(system, turns, answer, 'companion'),
             // The monitor journals every event and sends it on to the MindServer (scripts/ask.ts).
             observe: event => this.monitor?.observe(event),

@@ -38,7 +38,7 @@ test('the step of a task: what the engine is at, read off its events', () => {
 
 test('what is said along the way: a step says what it is for, a later task of a request says which it is', () => {
     const said: string[] = [];
-    const progress = new Progress({ say: message => said.push(message), minIntervalMs: 0 });
+    const progress = new Progress({ say: ({ line }) => said.push(line), minIntervalMs: 0 });
     progress.onEvent({ type: 'task_started', task: sword });
     progress.onEvent({ type: 'step_started', step: { kind: 'mine', item: 'raw_iron', count: 2 } });
     // The thing asked for itself is not "for" anything.
@@ -53,16 +53,43 @@ test('what is said along the way: a step says what it is for, a later task of a 
     assert.deepEqual(said, ['Getting raw iron for the iron sword.', 'Crafting iron sword.', 'Now: give 1 iron_sword to louis (2 of 2).', 'Crafting oak fence for the pen.']);
     // A profile whose lines were written before {for} existed says them as it always did.
     const plain: string[] = [];
-    const old = new Progress({ say: message => plain.push(message), minIntervalMs: 0, lines: { mine: 'Je cherche {item}.' } });
+    const old = new Progress({ say: ({ line }) => plain.push(line), minIntervalMs: 0, lines: { mine: 'Je cherche {item}.' } });
     old.onEvent({ type: 'task_started', task: sword });
     old.onEvent({ type: 'step_started', step: { kind: 'mine', item: 'raw_iron', count: 2 } });
     assert.deepEqual(plain, ['Je cherche raw iron.']);
 });
 
+test('what the voice is told is the whole fact: the reason the line leaves out, the task taken back', () => {
+    const facts: string[] = [];
+    const lines: string[] = [];
+    const progress = new Progress({
+        say: ({ fact, line }) => {
+            facts.push(fact);
+            lines.push(line);
+        },
+        minIntervalMs: 0,
+    });
+    progress.onEvent({ type: 'task_started', task: sword });
+    progress.onEvent({ type: 'step_started', step: { kind: 'mine', item: 'raw_iron', count: 2 } });
+    progress.onEvent({ type: 'sheltering', why: '3 zombies within 8 blocks' });
+    progress.onEvent({ type: 'resumed' });
+    progress.onEvent({ type: 'defending', why: 'a raid on the village, a vindicator 14 blocks away' });
+    progress.onEvent({ type: 'bedtime', player: 'louis' });
+    assert.deepEqual(facts, [
+        'You are getting raw iron, for the iron sword.',
+        'Monsters you cannot take on (3 zombies within 8 blocks): you dig into the ground and hide until they are gone.',
+        'You go back to what you were doing: obtain 1 iron_sword.',
+        'Right now a raid on the village, a vindicator 14 blocks away: you leave what you were doing to go and fight the raiders.',
+        'louis went to bed: you go to bed too, since the night only passes once every player sleeps.',
+    ]);
+    // The canned lines, for when the model cannot say them, are those of before.
+    assert.deepEqual(lines, ['Getting raw iron for the iron sword.', 'Monsters I cannot take on: I am digging in until they are gone.', 'Back to it.', 'A raid on the village: I am going to fight the raiders.', 'You are going to bed: me too.']);
+});
+
 test('an estimate is said at once, whatever was said a moment ago', () => {
     const said: string[] = [];
     let now = 1_000_000;
-    const progress = new Progress({ say: message => void said.push(message), now: () => now });
+    const progress = new Progress({ say: ({ line }) => void said.push(line), now: () => now });
     progress.touch();
     progress.onEvent({ type: 'located', spot: { kind: 'dungeon', x: 1, z: 2, y: -40, dimension: 'overworld', away: 30, estimate: 'it may not be there' } });
     assert.deepEqual(said, ['Careful, this one is only an estimate: it may not be there.']);

@@ -17,7 +17,7 @@ export function describeRecord(event: MonitorRecord): string | null {
         case 'rejected':
             return `rejected: ${event.errors.join(' ')}`;
         case 'said':
-            return `says: ${event.text}`;
+            return `says: ${event.text}${event.took !== undefined ? ` (voiced in ${event.took} ms)` : event.canned ? ` (canned: ${event.canned})` : ''}`;
         case 'decision':
             return `message read as ${event.reading} (${event.confidence.toFixed(2)}; ${Object.entries(event.probabilities).map(([kind, probability]) => `${kind} ${probability.toFixed(2)}`).join(', ')}) in ${event.took} ms`;
         case 'wiki':

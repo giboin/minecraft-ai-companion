@@ -68,7 +68,7 @@ test('asked to go to bed by day: the task is done, and says the spawn is set rat
 
 test('cut short to go to bed, the bot only says it goes to bed', () => {
     const said: string[] = [];
-    const progress = new Progress({ say: line => void said.push(line), minIntervalMs: 0 });
+    const progress = new Progress({ say: ({ line }) => void said.push(line), minIntervalMs: 0 });
     progress.onEvent({ type: 'interrupted', why: 'bedtime' });
     progress.onEvent({ type: 'bedtime', player: 'louis' });
     assert.deepEqual(said, [DEFAULT_LINES.bedtime]);

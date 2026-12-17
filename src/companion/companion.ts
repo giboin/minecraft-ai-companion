@@ -7,7 +7,7 @@ import { Engine } from './engine/engine.ts';
 import { has } from './engine/model.ts';
 import { resolveItem } from './items.ts';
 import { CONSOLIDATED_FACTS, MAX_FACTS, type Memory } from './memory.ts';
-import { type Activity, activityAfter, describeActivity, describePurpose, describeReport, describeStance, describeTask, Progress, type ProgressLines, readable } from './progress.ts';
+import { type Activity, activityAfter, describeActivity, describePurpose, describeReport, describeStance, describeTask, Progress, type ProgressLines, readable, type Spoken } from './progress.ts';
 import type { TaskRequest, Turn, TurnSchema } from './schema.ts';
 import type { ExecutorEvent, GameData, Position, Seed, Skills, Task, TaskReport, WorldView } from './types.ts';
 import { catalogue, examples } from './patterns/library.ts';
@@ -18,6 +18,7 @@ import { narrowTurn, reportSchema, turnSchemaFor } from './schema.ts';
 import { needsWiki, referenceBlock, writeRequest } from './reference.ts';
 import { limitsOf, type MessageKind, type MessageRead, readingLine, readMessage } from './triage.ts';
 import { type Validation, validateTurn } from './validate.ts';
+import { Voice } from './voice.ts';
 import type { LeftOut } from './patterns/expand.ts';
 import type { Wiki } from './wiki.ts';
 
@@ -57,6 +58,11 @@ export interface CompanionOptions {
     readonly patterns?: ReadonlyMap<string, Pattern>;
     readonly progressLines?: ProgressLines;
     readonly say: (message: string) => void;
+    /**
+     * True: what the bot says of itself between two turns (a raid, a meal to find, bedtime) is said by the model in
+     * the persona's words (`voice.ts`), the canned line only when it cannot. False or left out: the canned lines.
+     */
+    readonly voiced?: boolean;
     readonly logPrompt?: (system: string, turns: readonly ChatTurn[], answer: string) => void;
     /** Everything the companion does, for tools that watch it from outside (scripts/ask.ts). */
     readonly observe?: (event: ObserverEvent) => void;
@@ -80,7 +86,11 @@ export type ObserverEvent =
     | { readonly type: 'wiki'; readonly probability: number; readonly looked: boolean; readonly page?: string; readonly about?: string; readonly sections?: readonly string[]; readonly cached?: boolean; readonly chars?: number; readonly took: number }
     /** The wiki could not be asked or answered: the turn went on without it. */
     | { readonly type: 'wiki_failed'; readonly error: string }
-    | { readonly type: 'said'; readonly text: string }
+    /**
+     * `fact`: what the engine wanted said, when the line came from the voice; `took`, how long the model took to say it;
+     * `canned`, why the canned line was said instead.
+     */
+    | { readonly type: 'said'; readonly text: string; readonly fact?: string; readonly took?: number; readonly canned?: string }
     /** The LLM call threw (server down, timeout, answer that is not JSON). */
     | { readonly type: 'llm_failed'; readonly error: string }
     /** Nothing left to do or to say: no LLM call pending, queue empty, everything reported. */
@@ -214,6 +224,8 @@ export class Companion {
     private readonly brain: Brain;
     private readonly executor: Engine;
     private readonly progress: Progress;
+    /** Null when the lines between two turns are the canned ones (`voiced`). */
+    private readonly voice: Voice | null;
     private readonly sleep: (ms: number) => Promise<void>;
 
     private speaker: string | null = null;
@@ -245,11 +257,20 @@ export class Companion {
             turnSchema: turnSchemaFor((options.patterns ?? new Map<string, Pattern>()).values()),
             ...(options.logPrompt ? { log: options.logPrompt } : {}),
         });
+        this.voice = options.voiced
+            ? new Voice({
+                  model: options.model,
+                  name: options.name,
+                  persona: options.persona,
+                  recent: () => options.history.getHistory(),
+                  say: (text, spoken) => {
+                      options.observe?.({ type: 'said', text, ...spoken });
+                      options.say(text);
+                  },
+              })
+            : null;
         this.progress = new Progress({
-            say: message => {
-                options.observe?.({ type: 'said', text: message });
-                options.say(message);
-            },
+            say: spoken => this.speak(spoken),
             ...(options.progressLines ? { lines: options.progressLines } : {}),
         });
         this.executor = new Engine({
@@ -269,13 +290,13 @@ export class Companion {
     /** `resume` continues the queue of a process that was restarted mid-task. */
     start(resume: boolean): void {
         if (resume) {
-            this.debugOrigin = true; // nobody asked just now: report with canned lines
             this.executor.restore(this.options.memory.executorState());
-            // The reports the last process owed are still in the memory. A queue with tasks left says
-            // them when it empties; an empty one wakes no loop, so they are said here, once whoever
-            // started the companion is done setting it up.
+            // The reports the last process owed are still in the memory. A queue with tasks left asks for
+            // them when it empties; an empty one wakes no loop, so they are asked for here, once whoever
+            // started the companion is done setting it up. Told by the model, as any report: the player
+            // asked for those tasks in their own words, and a restart is no reason to answer in canned ones.
             setImmediate(() => {
-                if (this.unreported.length > 0 && this.executor.state().queue.length === 0) this.sayCannedReports();
+                if (this.unreported.length > 0 && this.executor.state().queue.length === 0) this.request('report');
             });
         } else {
             this.options.memory.startAfresh();
@@ -578,11 +599,15 @@ export class Companion {
     }
 
     /**
-     * The schema of a report with nothing blocked in it: no task but the handing over of what was
-     * obtained (see `apply`, which holds the same line for a model that is not held to a schema).
+     * The schema of a turn nobody asked for (a report, a death): no task but the handing over of what
+     * was obtained (see `apply`, which holds the same line for a model that is not held to a schema).
+     * A way around a blocked task is the one other thing it may start, as long as `MAX_UNPROMPTED_TASK_TURNS`
+     * allows: left to write tasks `apply` then drops, the model had its whole answer replaced by canned lines.
      */
     private reportTurn(trigger: Trigger): typeof TurnSchema | undefined {
-        if (trigger.kind !== 'report' || this.unreported.length === 0 || this.unreported.some(report => report.outcome === 'blocked')) return undefined;
+        if (trigger.kind !== 'report') return undefined;
+        const blocked = this.unreported.some(report => report.outcome === 'blocked');
+        if (blocked && this.unpromptedTaskTurns < MAX_UNPROMPTED_TASK_TURNS) return undefined;
         return reportSchema(this.unreported.some(report => report.outcome === 'done' && report.task.type === 'obtain'));
     }
 
@@ -623,6 +648,16 @@ export class Companion {
         this.options.memory.saveUnreported([]);
         if (this.reportTimer) clearTimeout(this.reportTimer);
         this.reportTimer = null;
+    }
+
+    /** A line between two turns: in the persona's words when there is a voice, the canned line otherwise. Never waited for. */
+    private speak(spoken: Spoken): void {
+        if (this.voice) {
+            this.voice.speak(spoken);
+            return;
+        }
+        this.options.observe?.({ type: 'said', text: spoken.line });
+        this.options.say(spoken.line);
     }
 
     private say(message: string): void {
@@ -1067,7 +1102,8 @@ export class Companion {
      */
     private async sayLeftOut(left: readonly LeftOut[]): Promise<void> {
         if (left.length === 0) return;
-        this.say(this.progress.line('leftOut', { steps: left.map(entry => readable(entry.step)).join(', ') }));
+        this.progress.touch();
+        this.speak(this.progress.spoken('leftOut', { steps: left.map(entry => readable(entry.step)).join(', ') }));
         await this.options.history.add('system', `Left out of the pattern, it cannot be done from here: ${left.map(entry => `${entry.step} (${entry.why})`).join('; ')}.`);
     }
 }

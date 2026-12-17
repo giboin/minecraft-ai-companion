@@ -45,7 +45,7 @@ const settings = {
     "allow_vision": false, // allows vision model to interpret screenshots as inputs
 
     "max_messages": 15, // max number of messages to keep in context
-    "narrate_behavior": true, // chat simple automatic actions ('Picking up item!')
+    "narrate_behavior": false, // chat Mindcraft's reflexes in fixed English lines ('Picking up item!'), outside the companion's own voice
 
     "spawn_timeout": 30, // num seconds allowed for the bot to spawn before throwing error. Increase when spawning takes a while.
     "block_place_delay": 0, // delay between placing blocks (ms). helps avoid bot being kicked by anti-cheat mechanisms on servers.

@@ -39,6 +39,45 @@ export const DEFAULT_LINES = {
 export type LineKey = keyof typeof DEFAULT_LINES;
 export type ProgressLines = Partial<Record<LineKey, string>>;
 
+/**
+ * What each line says, told to the model that says it in the bot's own words (`voice.ts`): in the second
+ * person, and whole, since the model sees nothing else of the game. "Back to it" told a model that did not
+ * know what "it" was, and it made up a mine it had just finished.
+ */
+const FACTS: Readonly<Record<SpokenKey, string>> = {
+    mine: 'You are getting {item}{for}.',
+    hunt: 'You are hunting for {item}{for}.',
+    craft: 'You are crafting {item}{for}.',
+    smelt: 'You are smelting {item}{for}.',
+    for: ', for {goal}',
+    next: 'You start the next thing the player asked for: {task} ({nth} of {of}).',
+    exploring: 'There is no {what} around here: you are looking further away.',
+    digging: 'You are digging: {count} blocks left to dig.',
+    building: 'You are building: {count} blocks left to put down.',
+    lighting: 'You are putting down {count} torches.',
+    filling: 'You are filling in: {count} blocks left.',
+    interrupted: 'You stop what you were doing for a moment{why}.',
+    sheltering: 'Monsters you cannot take on ({why}): you dig into the ground and hide until they are gone.',
+    withdrawing: 'Monsters you cannot take on ({why}), and digging in is no cover here: you leave through the portal.',
+    foraging: 'You have nothing left to eat: you go and find some food, and you will come back after.',
+    defending: 'Right now {why}: you leave what you were doing to go and fight the raiders.',
+    resumed: 'You go back to what you were doing: {task}.',
+    bedtime: '{player} went to bed: you go to bed too, since the night only passes once every player sleeps.',
+    sleepless: 'You cannot go to bed: {why}.',
+    heading: 'The nearest {place} is about {away} blocks {way}: a long way, but that is where to look, so you are going there.',
+    leftOut: 'You will go without {steps}: there is no way to get it from here for now.',
+    uncertain: 'The spot you found is only an estimate: {why}.',
+};
+
+/** The lines said between two turns, which the model may say in its own words; the others answer for a report or a refusal. */
+type SpokenKey = Exclude<LineKey, 'done' | 'blocked' | 'refused'>;
+
+/** One thing to say: the fact for the model, the line for when it cannot. */
+export interface Spoken {
+    readonly fact: string;
+    readonly line: string;
+}
+
 const REASONS: Readonly<Record<TaskBlockReason, string>> = {
     unsupported: 'there is no way to craft, mine, hunt or smelt {subject}',
     unknown_item: '{subject} is not an item',
@@ -340,7 +379,7 @@ export function describeReport(report: TaskReport, dropped: readonly Task[]): st
 /** Turns executor events into occasional chat lines, so the player is never left guessing. */
 export class Progress {
     private readonly lines: Readonly<Record<LineKey, string>>;
-    private readonly say: (message: string) => void;
+    private readonly say: (spoken: Spoken) => void;
     private readonly minIntervalMs: number;
     private readonly now: () => number;
     private lastSpokeAt = -Infinity;
@@ -349,7 +388,7 @@ export class Progress {
 
     constructor(options: {
         lines?: ProgressLines;
-        say: (message: string) => void;
+        say: (spoken: Spoken) => void;
         minIntervalMs?: number;
         now?: () => number;
     }) {
@@ -368,6 +407,11 @@ export class Progress {
         return fill(this.lines[key], values);
     }
 
+    /** The line and its fact. `facts`: values of the fact that differ from those of the line (a reason the line leaves out). */
+    spoken(key: SpokenKey, values: Readonly<Record<string, string>> = {}, facts: Readonly<Record<string, string>> = {}): Spoken {
+        return { line: this.line(key, values), fact: fill(FACTS[key], { ...values, ...facts }) };
+    }
+
     /** The line for a finished task, used when the LLM is not there to phrase it. */
     reportLine(report: TaskReport): string {
         const task = describeTask(report.task);
@@ -377,7 +421,7 @@ export class Progress {
     }
 
     onEvent(event: ExecutorEvent): void {
-        let message: string | null = null;
+        let message: Spoken | null = null;
         switch (event.type) {
             case 'task_started': {
                 // The engine says it again each time it comes back to the same task: once is enough.
@@ -385,7 +429,7 @@ export class Progress {
                 this.task = event.task;
                 const { nth, of } = event.task.purpose ?? {};
                 if (same || !nth || !of || nth === 1) return;
-                message = this.line('next', { task: describeTask(event.task), nth: String(nth), of: String(of) });
+                message = this.spoken('next', { task: describeTask(event.task), nth: String(nth), of: String(of) });
                 break;
             }
             case 'task_finished':
@@ -395,60 +439,61 @@ export class Progress {
                 // What the step is for, unless it is the very thing asked for.
                 const goal = this.task ? goalOf(this.task) : null;
                 const own = this.task?.type === 'obtain' && this.task.items.includes(event.step.item);
-                message = this.line(event.step.kind, { item: readable(event.step.item), for: goal && !own ? this.line('for', { goal }) : '' });
+                const item = readable(event.step.item);
+                message = this.spoken(event.step.kind, { item, for: goal && !own ? this.line('for', { goal }) : '' }, { for: goal && !own ? fill(FACTS.for, { goal }) : '' });
                 break;
             }
             case 'exploring':
-                message = this.line('exploring');
+                message = this.spoken('exploring', {}, { what: event.searchFor.length > 0 ? event.searchFor.slice(0, 3).map(readable).join(' or ') : 'what you need' });
                 break;
             case 'foraging':
             case 'defending':
                 // Said whatever was said a moment ago: the player sees the bot leave, and has to know why.
                 this.touch();
-                this.say(this.line(event.type));
+                this.say(this.spoken(event.type, {}, { why: event.why }));
                 return;
             case 'heading':
                 // Said whatever was said a moment ago: it is the warning that this is a long way.
                 this.touch();
-                this.say(this.line('heading', { place: readable(event.what), away: String(event.away), way: `to the ${event.way}` }));
+                this.say(this.spoken('heading', { place: readable(event.what), away: String(event.away), way: `to the ${event.way}` }));
                 return;
             case 'digging':
             case 'building':
             case 'lighting':
             case 'filling':
-                message = this.line(event.type, { count: String(event.remaining) });
+                message = this.spoken(event.type, { count: String(event.remaining) });
                 break;
             case 'interrupted':
                 // Cut short to go to bed: the line that says so follows at once.
                 if (event.why === 'bedtime') return;
-                message = this.line('interrupted');
+                message = this.spoken('interrupted', {}, { why: event.why ? `: ${event.why}` : '' });
                 break;
             case 'sheltering':
-                message = this.line('sheltering');
+                message = this.spoken('sheltering', {}, { why: event.why });
                 break;
             case 'withdrawing':
-                message = this.line('withdrawing');
+                message = this.spoken('withdrawing', {}, { why: event.why });
                 break;
             case 'resumed':
-                message = this.line('resumed');
+                message = this.spoken('resumed', {}, { task: this.task ? describeTask(this.task) : 'the task you were at' });
                 break;
             case 'bedtime':
             case 'sleepless':
                 // Said whatever was said a moment ago: the player in bed waits on the bot, and has to know whether it comes.
                 this.touch();
-                this.say(event.type === 'bedtime' ? this.line('bedtime') : this.line('sleepless', { why: SLEEPLESS[event.code] ?? 'no bed would do' }));
+                this.say(event.type === 'bedtime' ? this.spoken('bedtime', {}, { player: event.player }) : this.spoken('sleepless', { why: SLEEPLESS[event.code] ?? 'no bed would do' }));
                 return;
             case 'located':
                 // Never held back by the pace of the other lines: what is not certain is said, whatever was said a moment ago.
                 if (event.spot.estimate) {
                     this.touch();
-                    this.say(this.line('uncertain', { why: event.spot.estimate }));
+                    this.say(this.spoken('uncertain', { why: event.spot.estimate }));
                 }
                 return;
             default:
                 return;
         }
-        if (!message.trim() || this.now() - this.lastSpokeAt < this.minIntervalMs) return;
+        if (!message.line.trim() || this.now() - this.lastSpokeAt < this.minIntervalMs) return;
         this.touch();
         this.say(message);
     }

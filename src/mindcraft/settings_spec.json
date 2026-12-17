@@ -34,8 +34,8 @@
     "narrate_behavior": {
         "type": "boolean",
         "label": "Announce its reflexes",
-        "description": "Says in chat what it does on its own, like \"Picking up item!\".",
-        "default": true
+        "description": "Says in chat what Mindcraft's reflexes do, like \"Picking up item!\": fixed English lines, outside the bot's own voice and personality.",
+        "default": false
     },
     "speak": {
         "type": "boolean",
