@@ -15,3 +15,6 @@ What is left to do, from play sessions.
 
 - Review where everything is fully deterministic and where AI could make things more natural or
   customisable, without bringing abnormal behaviours.
+- Some chat messages are sent from the engine, so it doesn't adapt to the context or the user language. the engine should
+  send an event to the llm in those cases so that only the llm talks to the user. In such cases, the llm should probably
+  be contrained so that it can't do anything else than talking (unless it unlocks some potential I didn't see?)
