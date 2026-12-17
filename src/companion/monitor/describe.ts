@@ -100,6 +100,8 @@ export function describeRecord(event: MonitorRecord): string | null {
             return `WARN ${event.code}: ${event.message}${where(event)}`;
         case 'error':
             return `ERROR ${event.code}: ${event.message}${where(event)}`;
+        case 'stall':
+            return `STALL: held up ${(event.ms / 1000).toFixed(1)} s in ${event.frames.slice(0, 6).join(' < ')}`;
         case 'session':
             return `new agent process ${event.pid}${event.resumed ? ' (resumed)' : ''}`;
         case 'restart':

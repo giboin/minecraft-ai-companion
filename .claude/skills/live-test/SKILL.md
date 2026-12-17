@@ -186,7 +186,7 @@ A session listed with `NO EXIT RECORD` was killed hard (or is still running).
 | `plan_churn` | 8 plan changes with nothing gained | the planner's model (an operator's `needs`, a knowledge line) and `keepCourse` |
 | `broken_promise` | validated by the dry run, then blocked for a reason it should have seen | `validate.ts` / `dry_run.ts` against the operator or knowledge line |
 | `rejected_twice` | the LLM gave two invalid turns in a row | the prompt vocabulary and the REJECTED message |
-| `blocked` | the process did nothing else for seconds; past ~15 s the game drops the bot (`lost connection: Timed out` in the game's `logs/latest.log`) | synchronous work over the world: perception scans (`nearestOfEach`), dry runs in `validate.ts` |
+| `blocked` | the process did nothing else for seconds; past ~15 s the game drops the bot (`lost connection: Timed out` in the game's `logs/latest.log`) | synchronous work over the world: perception scans (`nearestOfEach`), dry runs in `validate.ts`; the `stall` record just before it says where the thread stood (`monitor/stall.ts`, past 5 s) |
 | `hurt`, `low_health`, `starving`, `drowning`, `died` | the body | standing goals and defence in the engine |
 
 Fix at the layer where the fault is (see CLAUDE.md), then try again from a clean slate.

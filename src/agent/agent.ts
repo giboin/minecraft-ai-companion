@@ -455,6 +455,7 @@ export class Agent {
     private watch(monitor: Monitor, companion: Companion): void {
         const bot = this.bot;
         traceTo(bot, monitor.trace);
+        monitor.watchStalls();
         const at = () => {
             const position = bot.entity?.position;
             return position ? { x: Math.floor(position.x), y: Math.floor(position.y), z: Math.floor(position.z) } : null;

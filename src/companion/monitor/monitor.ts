@@ -13,6 +13,7 @@ import type { Trace } from '../bricks/trace.ts';
 import type { ObserverEvent } from '../companion.ts';
 import type { Position, Task } from '../types.ts';
 import { Journal, type Level } from './journal.ts';
+import { watchStalls } from './stall.ts';
 import { type Sample, type Warning, type WarningCode, Watchdog, type Watched } from './watchdog.ts';
 
 export type MonitorWarningCode =
@@ -55,6 +56,8 @@ export type MonitorPayload =
     | Watched
     | { readonly type: 'warning'; readonly code: MonitorWarningCode; readonly message: string }
     | { readonly type: 'error'; readonly code: ErrorCode; readonly message: string; readonly stack?: string }
+    /** The main thread caught holding up (see stall.ts): where it stood, innermost frame first. */
+    | { readonly type: 'stall'; readonly ms: number; readonly frames: readonly string[] }
     | { readonly type: 'session'; readonly pid: number; readonly resumed: boolean; readonly node: string }
     /** A restart somebody asked for (code reload): the exit that follows is no accident. */
     | { readonly type: 'restart'; readonly reason: string }
@@ -83,14 +86,17 @@ export interface MonitorOptions {
 
 /** How often the bot is looked at when nothing is reported. */
 const SAMPLE_MS = 2000;
+/** A main thread silent this long is caught where it stands: well before the game drops the bot (some 15 s). */
+const STALL_MS = 5000;
 
-const OWN_TYPES: ReadonlySet<string> = new Set(['warning', 'error', 'session', 'restart', 'exit', 'process_exit']);
+const OWN_TYPES: ReadonlySet<string> = new Set(['warning', 'error', 'stall', 'session', 'restart', 'exit', 'process_exit']);
 const watched = (payload: MonitorPayload): payload is Watched => !OWN_TYPES.has(payload.type);
 
 /** How loud a record is, from what it says. */
 export function levelOf(payload: MonitorPayload): Level {
     switch (payload.type) {
         case 'warning':
+        case 'stall':
             return 'warn';
         case 'wiki_failed':
             return 'warn';
@@ -197,6 +203,13 @@ export class Monitor {
         this.sampler.unref();
     }
 
+    /** Catch the main thread where it stands when it holds up past `ms` (stall.ts): the `blocked` warning only says it did. */
+    watchStalls(ms = STALL_MS): void {
+        this.stopStalls?.();
+        this.stopStalls = watchStalls(ms, stall => this.record({ type: 'stall', ms: stall.ms, frames: stall.frames }));
+    }
+    private stopStalls: (() => void) | null = null;
+
     /**
      * Record a crash before the process dies of it, and every exit. `uncaughtExceptionMonitor`
      * only listens: Node still crashes as it would have, the record is written first.
@@ -209,6 +222,8 @@ export class Monitor {
     }
 
     dispose(): void {
+        this.stopStalls?.();
+        this.stopStalls = null;
         if (this.sampler) clearInterval(this.sampler);
         this.sampler = null;
     }
