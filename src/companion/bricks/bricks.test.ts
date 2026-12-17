@@ -150,3 +150,25 @@ test('a frame is known by what it holds: the elytra of an End ship is a framed_e
     assert.deepEqual(kindsOf({ registry: data as never }, frame), ['item_frame', 'framed_elytra']);
     assert.deepEqual(kindsOf({ registry: data as never }, { name: 'item_frame', metadata: [] }), ['item_frame']);
 });
+
+test('what is taken in hand out of the off-hand leaves the sword in the bags, not in the other hand', async () => {
+    const { bot, calls } = stub();
+    const steak = { name: 'cooked_beef', count: 29, type: 3, slot: 45 };
+    // The bags: the sword held in the hotbar's first slot, one free slot further on, the steak in the off-hand.
+    const slots: unknown[] = Array.from({ length: 46 }, () => null);
+    slots[36] = { name: 'diamond_sword', count: 1, type: 4, slot: 36 };
+    slots[45] = steak;
+    Object.assign(bot.inventory, { slots, firstEmptyInventorySlot: () => 9 });
+    Object.assign(bot, {
+        moveSlotItem: async (from: number, to: number) => {
+            calls.push(`move ${from} to ${to}`);
+            [slots[from], slots[to]] = [slots[to], slots[from]];
+            // The game hands a new stack for the slot: the one read before still says 45.
+            slots[to] = { ...(slots[to] as object), slot: to };
+        },
+    });
+    assert.deepEqual(await hold(bot, 'cooked_beef'), { ok: true });
+    assert.deepEqual(calls, ['move 45 to 9', 'equip cooked_beef hand']);
+    assert.equal((bot.heldItem as unknown as { slot: number }).slot, 9);
+    assert.equal(slots[45], null);
+});

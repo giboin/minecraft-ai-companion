@@ -11,8 +11,11 @@ export type Wear = 'hand' | 'off-hand' | 'head' | 'torso' | 'legs' | 'feet';
 /** What a stack is, by the names of the companion: a potion by what it holds (see potions.ts), anything else by its item. */
 export const kindOf = (stack: Item): string => kindOfStack(stack as never);
 
+/** The inventory window's slot of the off-hand. */
+const OFF_HAND = 45;
+
 const find = (bot: BrickBot, item: string) => {
-    const offHand = bot.inventory.slots[45];
+    const offHand = bot.inventory.slots[OFF_HAND];
     return bot.inventory.items().find(stack => kindOf(stack) === item) ?? (offHand && kindOf(offHand) === item ? offHand : null);
 };
 
@@ -30,7 +33,12 @@ export async function hold(bot: BrickBot, item: string | Item, where: Wear = 'ha
     if (!stack) return failed('no_item', typeof item === 'string' ? item : item.name);
     if (where === 'hand' && bot.heldItem === stack) return done;
     try {
-        await bot.equip(stack, where);
+        // Out of the off-hand, the stack goes to the bags first: equipped from there, the game swaps it with what the hand held,
+        // and the sword went to the off-hand, the bot fighting with a steak in its hand.
+        const free = stack.slot === OFF_HAND && where !== 'off-hand' ? bot.inventory.firstEmptyInventorySlot?.() : null;
+        if (free !== null && free !== undefined) await bot.moveSlotItem(OFF_HAND, free);
+        // The game's equip goes by the slot the stack says it is in: the one moved is read again where it now lies.
+        await bot.equip(free !== null && free !== undefined ? (bot.inventory.slots[free] ?? stack) : stack, where);
         return done;
     } catch (err) {
         return failed('refused', err instanceof Error ? err.message : String(err));
