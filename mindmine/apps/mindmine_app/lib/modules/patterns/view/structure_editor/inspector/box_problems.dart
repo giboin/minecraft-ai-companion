@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_problem.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/structure_edits.dart';
+import 'package:mindmine/modules/patterns/view/problems/problem_texts.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/inspector/axis_names.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
@@ -28,8 +29,8 @@ class BoxProblems extends StatelessWidget {
       children: [
         for (final problem in problems)
           Text(switch (_fieldOf(l10n, problem)) {
-            final field? => l10n.editorFieldProblem(field, problem.message),
-            null => problem.message,
+            final field? => l10n.editorFieldProblem(field, problem.text(l10n)),
+            null => problem.text(l10n),
           }, style: style),
       ],
     );

@@ -4,6 +4,7 @@ import 'package:mindmine/modules/patterns/domain/usecases/problems_at.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/structure_edits.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/structure_mark_edits.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/document_text_field.dart';
+import 'package:mindmine/modules/patterns/view/problems/problem_texts.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/structure_editor_controller.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/structure_scene.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
@@ -39,7 +40,7 @@ class StructureInspector extends StatelessWidget {
           value: baseText(scene.structure),
           label: l10n.structureBase,
           helper: l10n.structureBaseHint,
-          error: problemText(scene.problems, basePath(scene.name)),
+          error: problemsUnder(scene.problems, basePath(scene.name)).text(l10n),
           onChanged: (text) =>
               controller.edit(scene.structure, withBase(scene.structure, text)),
         ),

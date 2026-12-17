@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/patterns/domain/usecases/problems_at.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_document_edits.dart';
+import 'package:mindmine/modules/patterns/view/problems/problem_texts.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/parameters/parameter_row.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/structure_editor_controller.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/structure_scene.dart';
@@ -42,7 +43,7 @@ class ParameterPanel extends StatelessWidget {
             name: name,
             parameter: parameter,
             value: args[name] ?? parameterText(parameter, defaultKey),
-            error: exactProblemText(scene.previewProblems, argPath(name)),
+            error: problemsAt(scene.previewProblems, argPath(name)).text(l10n),
             isHighlighted: controller.hoveredParameter == name,
             onChanged: (text) => onArgsChanged(args.add(name, text)),
             onHovered: (isHovered) => isHovered

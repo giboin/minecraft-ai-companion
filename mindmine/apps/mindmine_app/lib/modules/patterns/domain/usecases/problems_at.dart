@@ -2,7 +2,6 @@ import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_problem.dart';
 
 const _separator = '/';
-const _lineBreak = '\n';
 
 bool isUnder(PatternProblem problem, String path) =>
     problem.path == path || problem.path.startsWith('$path$_separator');
@@ -12,15 +11,8 @@ IList<PatternProblem> problemsUnder(
   String path,
 ) => problems.where((problem) => isUnder(problem, path)).toIList();
 
-String? problemText(IList<PatternProblem> problems, String path) =>
-    _joined(problemsUnder(problems, path));
-
-String? exactProblemText(IList<PatternProblem> problems, String path) =>
-    _joined(problems.where((problem) => problem.path == path).toIList());
-
-String? _joined(IList<PatternProblem> problems) => problems.isEmpty
-    ? null
-    : problems.map((problem) => problem.message).join(_lineBreak);
+IList<PatternProblem> problemsAt(IList<PatternProblem> problems, String path) =>
+    problems.where((problem) => problem.path == path).toIList();
 
 const _params = 'params';
 const _structures = 'structures';

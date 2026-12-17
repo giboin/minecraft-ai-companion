@@ -6,8 +6,8 @@ import 'package:mindmine/modules/patterns/domain/models/pattern_entry.dart';
 import 'package:mindmine/modules/patterns/domain/models/schematic_import.dart';
 import 'package:mindmine/modules/patterns/domain/usecases/pattern_changes.dart';
 import 'package:mindmine/modules/patterns/view/pattern_change_text.dart';
-import 'package:mindmine/modules/patterns/view/pattern_problem_line.dart';
 import 'package:mindmine/modules/patterns/view/pattern_scope_field.dart';
+import 'package:mindmine/modules/patterns/view/problems/pattern_problem_line.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 class ImportSchematicForm extends StatelessWidget {

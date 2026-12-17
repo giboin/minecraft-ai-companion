@@ -8,6 +8,7 @@ import 'package:mindmine/modules/patterns/domain/models/structure_layout.dart';
 import 'package:mindmine/modules/patterns/domain/usecases/problems_at.dart';
 import 'package:mindmine/modules/patterns/infra/patterns_providers.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/structures/structure_thumbnail.dart';
+import 'package:mindmine/modules/patterns/view/problems/problem_texts.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 // ignore: mindmine_lints/avoid_comments, a workaround
@@ -101,7 +102,7 @@ class StructurePreview extends ConsumerWidget {
                 ),
               if (own.firstOrNull case final problem?)
                 Text(
-                  problem.message,
+                  problem.text(l10n),
                   style: theme.textStyles.hint(color: theme.colors.destructive),
                 ),
               TextButton.icon(

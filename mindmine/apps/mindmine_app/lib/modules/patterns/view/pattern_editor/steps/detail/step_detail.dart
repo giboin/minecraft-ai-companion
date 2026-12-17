@@ -13,6 +13,7 @@ import 'package:mindmine/modules/patterns/view/pattern_editor/steps/detail/step_
 import 'package:mindmine/modules/patterns/view/pattern_editor/steps/detail/step_conditions_card.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/steps/detail/step_field_row.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/steps/script/script_detail.dart';
+import 'package:mindmine/modules/patterns/view/problems/problem_texts.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 const _typeWidth = 180.0;
@@ -117,7 +118,7 @@ class StepDetail extends StatelessWidget {
         ),
         for (final problem in problemsUnder(problems, stepPath(index)))
           Text(
-            problem.message,
+            problem.text(l10n),
             style: theme.textStyles.hint(color: theme.colors.destructive),
           ),
         if (type == scriptStepType)

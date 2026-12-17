@@ -13,6 +13,7 @@ import 'package:mindmine/modules/patterns/view/pattern_editor/example_values_fie
 import 'package:mindmine/modules/patterns/view/pattern_editor/parameters/parameter_editor.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/steps/step_editor.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/structures/structures_section.dart';
+import 'package:mindmine/modules/patterns/view/problems/problem_texts.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 const _generalFlex = 5;
@@ -64,7 +65,7 @@ class PatternForm extends StatelessWidget {
                     DocumentTextField(
                       value: textOf(document, docKey),
                       label: l10n.patternDocLabel,
-                      error: problemText(problems, '/$docKey'),
+                      error: problemsUnder(problems, '/$docKey').text(l10n),
                       maxLines: 4,
                       onChanged: (text) =>
                           onChanged(withText(document, docKey, text)),
@@ -73,13 +74,16 @@ class PatternForm extends StatelessWidget {
                       value: textOf(document, exampleKey),
                       label: l10n.editorExample,
                       helper: l10n.editorExampleHint,
-                      error: problemText(problems, '/$exampleKey'),
+                      error: problemsUnder(problems, '/$exampleKey').text(l10n),
                       onChanged: (text) =>
                           onChanged(withText(document, exampleKey, text)),
                     ),
                     ExampleValuesField(
                       document: document,
-                      error: problemText(problems, exampleArgsPath),
+                      error: problemsUnder(
+                        problems,
+                        exampleArgsPath,
+                      ).text(l10n),
                       onChanged: onChanged,
                     ),
                   ],

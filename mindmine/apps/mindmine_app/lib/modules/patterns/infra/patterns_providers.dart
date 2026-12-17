@@ -10,6 +10,7 @@ import 'package:mindmine/modules/patterns/domain/models/structure_layout.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_change_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_entry_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/pattern_names_adapter.dart';
+import 'package:mindmine/modules/patterns/infra/adapters/problem_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/structure_layout_adapter.dart';
 import 'package:mindmine/modules/patterns/infra/image_pixels.dart';
 import 'package:mindmine/modules/patterns/infra/schematic_file_picker.dart';

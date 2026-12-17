@@ -9,6 +9,7 @@ import 'package:mindmine/modules/patterns/infra/adapters/pattern_document_edits.
 import 'package:mindmine/modules/patterns/view/pattern_editor/document_text_field.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/parameters/parameter_kind_text.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/parameters/parameter_values.dart';
+import 'package:mindmine/modules/patterns/view/problems/problem_texts.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 const _nameWidth = 140.0;
@@ -124,7 +125,7 @@ class _ParameterRowState extends State<ParameterRow> {
           ),
         for (final problem in problems)
           Text(
-            problem.message,
+            problem.text(l10n),
             style: theme.textStyles.hint(color: theme.colors.destructive),
           ),
       ],

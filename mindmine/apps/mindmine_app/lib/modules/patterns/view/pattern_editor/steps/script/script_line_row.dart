@@ -7,6 +7,7 @@ import 'package:mindmine/modules/patterns/domain/models/pattern_problem.dart';
 import 'package:mindmine/modules/patterns/infra/adapters/script_edits.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/document_text_field.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/option_field.dart';
+import 'package:mindmine/modules/patterns/view/problems/problem_texts.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 const _brickWidth = 120.0;
@@ -126,7 +127,7 @@ class _ScriptLineRowState extends State<ScriptLineRow> {
         ),
         for (final problem in widget.problems)
           Text(
-            problem.message,
+            problem.text(l10n),
             style: theme.textStyles.hint(color: theme.colors.destructive),
           ),
       ],

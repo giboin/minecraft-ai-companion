@@ -786,5 +786,21 @@
     "structureAddState": "State",
     "stepHasProblems": "This step has problems",
     "stepIfCarriedValue": "If the bot carries {item}",
-    "scriptShowAs": "Show the gestures as"
+    "scriptShowAs": "Show the gestures as",
+    "problemUnknownName": "\"{name}\" is not {kind, select, block{a block} item{an item} gameName{a name of the game} brick{a gesture} pattern{a pattern} structure{a structure} mark{a mark} parameter{a parameter} stepType{a type of step} legendKey{a letter of the legend} bot{a bot name} other{{kind}}}.",
+    "problemItemNotBlock": "\"{name}\" is an item, not a block.",
+    "problemCloseNames": "Close names: {names}.",
+    "problemKnownNames": "Possible: {names}.",
+    "problemInvalidChoice": "\"{value}\" is not one of the choices: {choices}.",
+    "problemOutOfRange": "{value} is not between {min} and {max}.",
+    "problemWrongType": "The value must be {kind, select, flag{yes or no} number{a number} choice{one of the choices} other{{kind}}}.",
+    "problemMissingValue": "Give a value to \"{parameter}\": it has no default value.",
+    "problemCallsItself": "The pattern calls itself: {chain}.",
+    "problemTooBig": "{limit, select, cells{\"{structure}\" has too many blocks: the bot puts down {max} at most.} other{\"{structure}\" goes further than {max} blocks from the bot.}}",
+    "problemNotBuilt": "No step builds \"{structure}\". Add a structure step.",
+    "problemNameTaken": "A pattern \"{name}\" exists already for all the bots.",
+    "problemNameTakenFor": "A pattern \"{name}\" exists already for {agentName}.",
+    "problemInPattern": "In \"{pattern}\": {problem}",
+    "problemWithValues": "With {values}: {problem}",
+    "problemOfParameter": "\"{parameter}\": {problem}"
 }

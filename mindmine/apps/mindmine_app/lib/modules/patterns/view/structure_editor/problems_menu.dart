@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_problem.dart';
 import 'package:mindmine/modules/patterns/domain/usecases/problems_at.dart';
+import 'package:mindmine/modules/patterns/view/problems/problem_texts.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/structure_editor_controller.dart';
 import 'package:mindmine/modules/patterns/view/structure_editor/structure_scene.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
@@ -50,9 +51,9 @@ class ProblemsMenu extends StatelessWidget {
               child: Text(switch (problemBox(problem)) {
                 final box? => l10n.structureZoneProblem(
                   box + 1,
-                  problem.message,
+                  problem.text(l10n),
                 ),
-                null => problem.message,
+                null => problem.text(l10n),
               }, style: theme.textStyles.body()),
             ),
           ),

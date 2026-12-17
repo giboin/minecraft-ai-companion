@@ -2210,5 +2210,179 @@
     "scriptShowAs": "Afficher les gestes en",
     "@scriptShowAs": {
         "description": "Label of the switch between fields and text of the gestures"
+    },
+    "problemUnknownName": "« {name} » n'est pas {kind, select, block{un bloc} item{un objet} gameName{un nom du jeu} brick{un geste} pattern{un pattern} structure{une structure} mark{un repère} parameter{un paramètre} stepType{un type d'étape} legendKey{une lettre de la légende} bot{un nom de bot} other{{kind}}}.",
+    "@problemUnknownName": {
+        "description": "A name that the bot does not know",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "kind": {
+                "type": "String"
+            }
+        }
+    },
+    "problemItemNotBlock": "« {name} » est un objet, pas un bloc.",
+    "@problemItemNotBlock": {
+        "description": "An item written where a block goes",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "problemCloseNames": "Noms proches : {names}.",
+    "@problemCloseNames": {
+        "description": "The names of the game that are close to a wrong name",
+        "placeholders": {
+            "names": {
+                "type": "String"
+            }
+        }
+    },
+    "problemKnownNames": "Possibles : {names}.",
+    "@problemKnownNames": {
+        "description": "The names that a field can take",
+        "placeholders": {
+            "names": {
+                "type": "String"
+            }
+        }
+    },
+    "problemInvalidChoice": "« {value} » n'est pas un des choix : {choices}.",
+    "@problemInvalidChoice": {
+        "description": "A value that is not in the list of choices",
+        "placeholders": {
+            "value": {
+                "type": "String"
+            },
+            "choices": {
+                "type": "String"
+            }
+        }
+    },
+    "problemOutOfRange": "{value} n'est pas entre {min} et {max}.",
+    "@problemOutOfRange": {
+        "description": "A number outside its limits",
+        "placeholders": {
+            "value": {
+                "type": "String"
+            },
+            "min": {
+                "type": "String"
+            },
+            "max": {
+                "type": "String"
+            }
+        }
+    },
+    "problemWrongType": "La valeur doit être {kind, select, flag{oui ou non} number{un nombre} choice{un des choix} other{{kind}}}.",
+    "@problemWrongType": {
+        "description": "A value of the wrong type",
+        "placeholders": {
+            "kind": {
+                "type": "String"
+            }
+        }
+    },
+    "problemMissingValue": "Donnez une valeur à « {parameter} » : il n'a pas de valeur par défaut.",
+    "@problemMissingValue": {
+        "description": "A parameter with no value",
+        "placeholders": {
+            "parameter": {
+                "type": "String"
+            }
+        }
+    },
+    "problemCallsItself": "Le pattern s'appelle lui-même : {chain}.",
+    "@problemCallsItself": {
+        "description": "A pattern that calls itself through other patterns",
+        "placeholders": {
+            "chain": {
+                "type": "String"
+            }
+        }
+    },
+    "problemTooBig": "{limit, select, cells{« {structure} » a trop de blocs : le bot en pose {max} au plus.} other{« {structure} » va plus loin que {max} blocs du bot.}}",
+    "@problemTooBig": {
+        "description": "A structure that the bot cannot build because of its size",
+        "placeholders": {
+            "structure": {
+                "type": "String"
+            },
+            "limit": {
+                "type": "String"
+            },
+            "max": {
+                "type": "String"
+            }
+        }
+    },
+    "problemNotBuilt": "Aucune étape ne construit « {structure} ». Ajoutez une étape structure.",
+    "@problemNotBuilt": {
+        "description": "A structure with no step that builds it",
+        "placeholders": {
+            "structure": {
+                "type": "String"
+            }
+        }
+    },
+    "problemNameTaken": "Un pattern « {name} » existe déjà pour tous les bots.",
+    "@problemNameTaken": {
+        "description": "The new name of a pattern is the name of another pattern",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            }
+        }
+    },
+    "problemNameTakenFor": "Un pattern « {name} » existe déjà pour {agentName}.",
+    "@problemNameTakenFor": {
+        "description": "The new name of a pattern is the name of another pattern of the same bot",
+        "placeholders": {
+            "name": {
+                "type": "String"
+            },
+            "agentName": {
+                "type": "String"
+            }
+        }
+    },
+    "problemInPattern": "Dans « {pattern} » : {problem}",
+    "@problemInPattern": {
+        "description": "A problem of a pattern that this pattern calls",
+        "placeholders": {
+            "pattern": {
+                "type": "String"
+            },
+            "problem": {
+                "type": "String"
+            }
+        }
+    },
+    "problemWithValues": "Avec {values} : {problem}",
+    "@problemWithValues": {
+        "description": "A problem that shows only with some values of the parameters",
+        "placeholders": {
+            "problem": {
+                "type": "String"
+            },
+            "values": {
+                "type": "String"
+            }
+        }
+    },
+    "problemOfParameter": "« {parameter} » : {problem}",
+    "@problemOfParameter": {
+        "description": "A problem of the value of one parameter",
+        "placeholders": {
+            "parameter": {
+                "type": "String"
+            },
+            "problem": {
+                "type": "String"
+            }
+        }
     }
 }

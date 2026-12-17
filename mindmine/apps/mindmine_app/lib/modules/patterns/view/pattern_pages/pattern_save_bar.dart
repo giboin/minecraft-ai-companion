@@ -16,6 +16,7 @@ import 'package:mindmine/modules/patterns/infra/mutations/pattern_mutations.dart
 import 'package:mindmine/modules/patterns/infra/patterns_providers.dart';
 import 'package:mindmine/modules/patterns/view/pattern_change_text.dart';
 import 'package:mindmine/modules/patterns/view/pattern_scope_field.dart';
+import 'package:mindmine/modules/patterns/view/problems/problem_texts.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 const _scopeWidth = 220.0;
@@ -139,9 +140,9 @@ class _PatternSaveBarState extends ConsumerState<PatternSaveBar> {
               color: problems.isEmpty ? null : theme.colors.destructive,
             ),
           ),
-          if (_refused case final refused? when refused.isNotEmpty)
+          if ((_refused ?? const IList.empty()).text(l10n) case final refused?)
             Text(
-              refused.map((problem) => problem.message).join('\n'),
+              refused,
               style: theme.textStyles.hint(color: theme.colors.destructive),
             ),
           if (changes.isNotEmpty)

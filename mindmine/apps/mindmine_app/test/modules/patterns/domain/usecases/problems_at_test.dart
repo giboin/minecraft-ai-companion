@@ -35,23 +35,9 @@ void main() {
     expect(problemsUnder(_problems, '/steps'), isEmpty);
   });
 
-  group('problemText', () {
-    test('joins the messages under the path, one a line', () {
-      expect(
-        problemText(_problems, '/params/width'),
-        equals('too wide\nbelow zero'),
-      );
-    });
-
-    test('gives nothing when no problem is under the path', () {
-      expect(problemText(_problems, '/steps'), isNull);
-      expect(problemText(const IList.empty(), '/params'), isNull);
-    });
-  });
-
-  test('exactProblemText keeps the problems of the path only', () {
-    expect(exactProblemText(_problems, '/params/width'), equals('too wide'));
-    expect(exactProblemText(_problems, '/params'), isNull);
+  test('problemsAt keeps the problems of the path only', () {
+    expect(problemsAt(_problems, '/params/width'), equals([_width]));
+    expect(problemsAt(_problems, '/params'), isEmpty);
   });
 
   test('the path functions write the paths of the checker', () {

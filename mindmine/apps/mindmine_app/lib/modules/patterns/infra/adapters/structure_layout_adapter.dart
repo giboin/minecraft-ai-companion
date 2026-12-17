@@ -1,6 +1,6 @@
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:mindmine/modules/patterns/domain/models/structure_layout.dart';
-import 'package:mindmine/modules/patterns/infra/adapters/pattern_entry_adapter.dart';
+import 'package:mindmine/modules/patterns/infra/adapters/problem_adapter.dart';
 
 const _noReason = '';
 

@@ -4,8 +4,8 @@ import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_entry.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_owner.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_parameter.dart';
-import 'package:mindmine/modules/patterns/domain/models/pattern_problem.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_step.dart';
+import 'package:mindmine/modules/patterns/infra/adapters/problem_adapter.dart';
 
 const _docKey = 'doc';
 const _noDoc = '';
@@ -66,21 +66,6 @@ PatternOwner? _ownerOf(String key) => ownerKeys.entries
     .where((owner) => owner.value == key)
     .map((owner) => owner.key)
     .firstOrNull;
-
-IList<PatternProblem> adaptProblems(Object? json) => switch (json) {
-  final List<Object?> problems =>
-    problems
-        .map(
-          (problem) => switch (problem) {
-            {'path': final String path, 'message': final String message} =>
-              PatternProblem(path: path, message: message),
-            _ => null,
-          },
-        )
-        .nonNulls
-        .toIList(),
-  _ => const IList.empty(),
-};
 
 IList<PatternParameter> _adaptParameters(Object? json) => switch (json) {
   final Map<String, Object?> parameters =>

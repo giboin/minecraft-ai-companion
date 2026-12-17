@@ -2,7 +2,7 @@ import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/material.dart';
 import 'package:mindmine/l10n/l10n.dart';
 import 'package:mindmine/modules/patterns/domain/models/pattern_problem.dart';
-import 'package:mindmine/modules/patterns/view/pattern_problem_line.dart';
+import 'package:mindmine/modules/patterns/view/problems/pattern_problem_line.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 class PatternProblemsPanel extends StatelessWidget {

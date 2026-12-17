@@ -7,7 +7,7 @@ import 'package:mindmine/modules/patterns/view/pattern_checking_chip.dart';
 import 'package:mindmine/modules/patterns/view/pattern_chip.dart';
 import 'package:mindmine/modules/patterns/view/pattern_owner_chip.dart';
 import 'package:mindmine/modules/patterns/view/pattern_owner_label.dart';
-import 'package:mindmine/modules/patterns/view/pattern_problem_line.dart';
+import 'package:mindmine/modules/patterns/view/problems/pattern_problem_line.dart';
 import 'package:mindmine_theme/mindmine_theme.dart';
 
 class PatternListTile extends StatelessWidget {
