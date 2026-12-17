@@ -623,6 +623,11 @@ export interface Skills {
     /** Drink an ominous bottle among villagers (unless a raid is on already) and fight the raid it brings to its end, `raids` times. */
     callRaid?(raids: number): Promise<SkillOutcome>;
     /**
+     * In trial chambers: drink an ominous bottle unless the omen is on, beat each trial spawner around for its ominous key, and open
+     * the ominous vaults with the keys, until `count` more of `item` are carried or nothing around is left to beat or open.
+     */
+    trial?(item: ItemName, count: number): Promise<SkillOutcome>;
+    /**
      * Go to bed: a free one near, else one carried put down near `beside` (a player asleep) or the bot. Stays in it until
      * morning, or until nobody in sight sleeps when it went with `beside`. By day the bed is only clicked: the spawn is set.
      */
@@ -644,6 +649,8 @@ export interface Skills {
     strike(stopBelow: number): Promise<SkillOutcome>;
     /** Get behind a block that hides the bot from the shooters of fire in view, and wait there for one to come near. Fails with `unsafe` when there is none. */
     takeCover(): Promise<SkillOutcome>;
+    /** Hurt among what shoots: behind a wall from every shooter in view, and eat there. 'unsafe' when no cover is near or nothing is carried to eat. */
+    mendInCover?(): Promise<SkillOutcome>;
     /** Drink a potion of fire resistance that is carried. */
     drinkFireResistance(): Promise<SkillOutcome>;
     /** Fight the hostile mobs within this range until none is left. */
@@ -749,6 +756,8 @@ export interface WorldView {
      * bot, seen or not: they are at the villagers, behind the houses. Null when no raid is on there.
      */
     raid?(range: number): { readonly raiders: readonly { readonly kind: string; readonly distance: number; readonly position?: Position }[] } | null;
+    /** The bot bears the bad omen or the trial omen, or an ominous trial spawner is in the loaded chunks around. */
+    omen?(): boolean;
     /** The packs of the bot's own creatures in sight (a donkey with a chest), and what each holds: taken from like a chest. */
     packs?(): readonly { readonly at: Position; readonly items: Readonly<Record<ItemName, number>> }[];
     /** Is there a cell near that is hidden from the shooters of fire in view? */

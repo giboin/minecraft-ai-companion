@@ -1,8 +1,10 @@
 import type { Entity } from 'prismarine-entity';
 import { Vec3 } from 'vec3';
 import * as skills from '../../agent/library/skills.js';
+import { isHostile } from '../../utils/mcdata.js';
 import * as bricks from '../bricks/index.ts';
-import { FIERY } from '../threats.ts';
+import { FIERY, menaceOf } from '../threats.ts';
+import { eatIfHurt } from './hand.ts';
 import { type CompanionBot, wait } from './shared.ts';
 
 // Cover from what shoots fire: a block between the bot and the shooter stops a ball, as it does for a
@@ -21,8 +23,16 @@ const EYE = 1.62;
 
 const DANGEROUS_FLOOR = new Set(['lava', 'magma_block', 'fire', 'soul_fire', 'cactus', 'campfire', 'soul_campfire', 'water']);
 
-const shootersAround = (bot: CompanionBot): Entity[] =>
-    Object.values(bot.entities).filter(entity => entity !== bot.entity && FIERY.has(entity.name ?? '') && entity.position.distanceTo(bot.entity.position) <= SHOOTER_RANGE);
+/** What a cover hides from: the shooters of fire (the nether's), or every shooter a wall stops (a stray's arrows, a breeze's charges too). */
+type From = 'fire' | 'shots';
+const shooting = (kind: string, from: From): boolean => {
+    if (from === 'fire') return FIERY.has(kind);
+    const menace = menaceOf(kind);
+    return menace.manner === 'ranged' && menace.throughWalls !== true;
+};
+
+const shootersAround = (bot: CompanionBot, from: From = 'fire'): Entity[] =>
+    Object.values(bot.entities).filter(entity => entity !== bot.entity && shooting(entity.name ?? '', from) && entity.position.distanceTo(bot.entity.position) <= SHOOTER_RANGE);
 
 /** True when something solid stands between two points. */
 function blocked(bot: CompanionBot, from: Vec3, to: Vec3): boolean {
@@ -49,8 +59,8 @@ function standable(bot: CompanionBot, cell: Vec3): boolean {
 }
 
 /** The nearest cell hidden from every shooter in view, null when there is none within reach or no shooter. */
-export function findCover(bot: CompanionBot): Vec3 | null {
-    const shooters = shootersAround(bot);
+export function findCover(bot: CompanionBot, from: From = 'fire'): Vec3 | null {
+    const shooters = shootersAround(bot, from);
     if (shooters.length === 0) return null;
     const here = bot.entity.position.floored();
     const centres = shooters.map(shooter => shooter.position.offset(0, (shooter.height ?? 1.8) / 2, 0));
@@ -100,6 +110,41 @@ export async function takeCover(bot: CompanionBot): Promise<boolean> {
         await wait(250);
         const near = shootersAround(bot).some(shooter => shooter.position.distanceTo(bot.entity.position) <= 5);
         if (near) break;
+    }
+    return true;
+}
+
+/** How long the bot mends in cover at most, and to what health. */
+const MEND_MS = 25_000;
+const MENDED = 16;
+/** Within this a monster has come round the wall: the cover is over, and the engine decides again. */
+const CAME_ROUND = 4;
+
+/**
+ * Hurt among what shoots: behind a wall from all of them, and a meal there, as a player steps round a corner to eat rather than
+ * run with their back to the arrows (a bot running from the strays of a trial spawner at five health, its steaks uneaten, was
+ * shot dead in twenty seconds). False when no cover is near, or nothing to eat.
+ */
+export async function mendInCover(bot: CompanionBot): Promise<boolean> {
+    const foods = bot.registry.foodsByName as Record<string, unknown>;
+    if (!bot.inventory.items().some(stack => foods[stack.name] !== undefined)) return false;
+    const cell = findCover(bot, 'shots');
+    if (!cell) {
+        skills.log(bot, 'No cover from the shots near enough.');
+        return false;
+    }
+    const reached = await bricks.goTo(bot, { cell: { x: cell.x, y: cell.y, z: cell.z }, within: 0 }, bricks.LIGHT_FOOTED);
+    if (!reached.ok) {
+        skills.log(bot, `Could not get to cover: ${reached.why}.`);
+        return false;
+    }
+    skills.log(bot, 'In cover, eating.');
+    const started = Date.now();
+    while (bot.health < MENDED && Date.now() - started < MEND_MS && !bot.interrupt_code) {
+        const near = Object.values(bot.entities).some(entity => entity !== bot.entity && isHostile(entity) && entity.position.distanceTo(bot.entity.position) <= CAME_ROUND);
+        if (near) break;
+        await eatIfHurt(bot, MENDED);
+        await wait(250);
     }
     return true;
 }

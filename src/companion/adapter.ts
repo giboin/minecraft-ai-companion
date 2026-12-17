@@ -223,6 +223,8 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         summon: (mob, shape) => act('summon', MINUTES.short, () => gestures.summon(bot, mob, shape)),
         // Five waves, each walked to and fought: half an hour at the most.
         callRaid: raids => act('raid', MINUTES.dig, () => gestures.raid(bot, raids)),
+        // Each spawner's waves, six minutes at the most, and the vaults: half an hour at the most.
+        trial: (item, count) => act('trial', MINUTES.dig, () => gestures.trial(bot, item, count)),
         // A night lasts ten minutes of the clock at most: the bed is the gesture's until morning.
         sleep: beside => act('sleep', MINUTES.long, () => gestures.goToBed(bot, beside)),
         sightEye: async () => {
@@ -241,6 +243,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         leaveNiche: () => act('leaveNiche', MINUTES.short, () => gestures.leaveNiche(bot)),
         strike: stopBelow => act('strike', MINUTES.short, () => gestures.strikeFromCover(bot, isHostile, stopBelow)),
         takeCover: () => act('cover', MINUTES.short, async () => ((await gestures.takeCover(bot)) ? undefined : 'unsafe')),
+        mendInCover: () => act('mend_in_cover', MINUTES.short, async () => ((await gestures.mendInCover(bot)) ? undefined : 'unsafe')),
         drinkFireResistance: () => act('drink', MINUTES.short, async () => ((await gestures.drinkFireResistance(bot)) ? undefined : 'unsafe')),
         fight: (range, only) =>
             act('fight', MINUTES.short, async () => {
@@ -570,6 +573,7 @@ export function createWorldView(agent: AgentHandle): WorldView {
                 .map(entity => ({ kind: entity.name ?? '', distance: entity.position.distanceTo(here), position: { x: entity.position.x, y: entity.position.y, z: entity.position.z } }));
             return { raiders };
         },
+        omen: () => gestures.omenOn(bot),
         packs: () => gestures.packsInSight(bot),
         coverNear: () => gestures.findCover(bot) !== null,
         threats(range) {

@@ -1,0 +1,64 @@
+{
+    "format": 1,
+    "name": "prepare_trial",
+    "doc": "Get ready for ominous trial chambers: a sword and armor of iron or better, food, and if they can be had a shield, a bow and arrows. Their waves are stronger than a raid's: diamond is better.",
+    "example": "get ready for the ominous trial chambers",
+    "params": {
+        "meals": {
+            "default": 32,
+            "min": 1,
+            "max": 64,
+            "doc": "How many meals to take along: the waves of each spawner come one after the other, and wounds are healed by eating between them."
+        }
+    },
+    "steps": [
+        {
+            "type": "obtain",
+            "item": "iron_sword or better",
+            "count": 1
+        },
+        {
+            "type": "obtain",
+            "item": "iron_helmet or better",
+            "count": 1
+        },
+        {
+            "type": "obtain",
+            "item": "iron_chestplate or better",
+            "count": 1
+        },
+        {
+            "type": "obtain",
+            "item": "iron_leggings or better",
+            "count": 1
+        },
+        {
+            "type": "obtain",
+            "item": "iron_boots or better",
+            "count": 1
+        },
+        {
+            "type": "obtain",
+            "item": "meals",
+            "count": "=meals"
+        },
+        {
+            "type": "obtain",
+            "item": "shield",
+            "count": 1,
+            "optional": true
+        },
+        {
+            "type": "obtain",
+            "item": "bow",
+            "count": 1,
+            "optional": true
+        },
+        {
+            "type": "obtain",
+            "item": "arrow",
+            "count": 64,
+            "optional": true
+        }
+    ]
+}

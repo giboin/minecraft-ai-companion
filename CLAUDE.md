@@ -187,6 +187,15 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   never of what falls), run from when no hole can be dug, never fought. A monster within arm's reach is struck, not dug in from. Gone
   off for food with none carried, the bot says so once a trip (`foraging`). Perched where every way off is a longer drop than three
   blocks (a roof, a lamp post: `perched` in `rules.ts`, a tree's crown is none), the careful walk lets it jump down at a cost it can bear.
+  Every fight the defense starts is watched (`watchedFight`): it stops as soon as the decision changes. Armor carried is put on before
+  the first blow, and a bot hurt among what shoots backs out behind a wall to eat (`mendInCover`, `cover.ts`) rather than running with
+  its back to them.
+  Ominous trial chambers are fought for a heavy core (`trialed` in `knowledge.ts`, the `trial` operator, `compositions/trial.ts`): an
+  ominous bottle drunk unless the omen is on (the bot's, or a spawner already ominous), each spawner around woken and its waves
+  fought (they are the trial's, not the defense's: `trialing` in the engine, which eats between waves itself), the bot backing out to
+  eat when hurt and leaving them to the defense when it still goes down; its keys picked up and put in the ominous vaults. A key
+  comes about three times in ten, a heavy core about one vault in twelve: the quest says so. Measured: in iron the strays of an
+  ominous spawner killed the bot; in diamond it beat them and opened a vault.
   A raid is also called on purpose, for the totem its evoker drops (`raided` in `knowledge.ts`, the `raid` operator): an ominous bottle
   drunk among villagers, then every wave fought to the bar's victory (`compositions/raid.ts`), its raiders that fight's and not the
   defense's; a raid on already wants no bottle. Asked for, the totem is told as its quest first, the raid marked as the step to start
@@ -276,7 +285,7 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   next search for the same; where each kind of block was last used. Delete the three, with the bot stopped, for a clean slate.
   `bots/<name>/agent.json` is the settings of an agent a client made: it comes back, stopped, at each start of the
   MindServer (`saved_agents.ts`). The clean slate keeps it; `destroy-agent` deletes it.
-- `node_modules/mineflayer` carries local fixes (window resync between crafts, the bot's own breath only, the sprint action the server understands, getting off a vehicle, the sneak key sent with a click on a creature, the wings opened by the name of the action (`start_fall_flying`: the number it sent got the bot dropped by the server), the slots of a horse's pack, a wide turn of the head made over a few ticks: `lookNow` for a reflex, the effects of the player cleared on respawn: a levitation kept past a death lifted the bot for ever, the server's simulation distance kept in `bot.game`),
+- `node_modules/mineflayer` carries local fixes (window resync between crafts, the bot's own breath only, the sprint action the server understands, getting off a vehicle, the sneak key sent with a click on a creature, the wings opened by the name of the action (`start_fall_flying`: the number it sent got the bot dropped by the server), the slots of a horse's pack, an ominous bottle and a chorus fruit eaten whatever the hunger, a wide turn of the head made over a few ticks: `lookNow` for a reflex, the effects of the player cleared on respawn: a levitation kept past a death lifted the bot for ever, the server's simulation distance kept in `bot.game`),
   kept in `patches/mineflayer+4.39.0.patch`; `prismarine-block` and `prismarine-biome` read the biomes the server sends
   (without it every block's biome has no name, and nothing that goes by biome works); `prismarine-item` reads the enchantments of 26.1 as a list (`enchants`: an enchanted tool threw in the path-finder and in a dig); `prismarine-windows` knows the smithing table of 1.20 and after (a template slot first: the bags start one slot later, or every move from that window lands in the wrong slot); `prismarine-physics` carries the fast swim (sprint in water, pitch-driven
   dive and climb) and the game's margin of 1e-7 in a collision (a body against a wall at a position the server sent

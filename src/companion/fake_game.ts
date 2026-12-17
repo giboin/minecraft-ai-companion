@@ -802,6 +802,20 @@ export class FakeGame implements Skills, WorldView {
             this.add('totem_of_undying', raids);
         });
     }
+    /** The bad omen or the trial omen borne, or an ominous spawner about: none by default. */
+    omenOn = false;
+    omen() {
+        return this.omenOn;
+    }
+    /** What ominous trial chambers give: the bottle drunk unless the omen is on, the spawners in sight beaten, the item got. */
+    trial(item: string, count: number) {
+        return this.attempt('trial', () => {
+            if (!this.visible.has('trial_spawner') || (!this.omenOn && (this.inv.ominous_bottle ?? 0) < 1)) return;
+            if (!this.omenOn) this.add('ominous_bottle', -1);
+            this.omenOn = true;
+            this.add(item, count);
+        });
+    }
     /** What a summon does: the blocks of the shape are used up, and the creature is there to be seen. */
     summon(mob: string, shape: SummonShape) {
         return this.attempt(`summon ${mob}`, () => {

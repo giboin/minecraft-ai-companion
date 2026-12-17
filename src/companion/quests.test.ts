@@ -186,3 +186,52 @@ test('the mansion asked for, among villagers with a bottle: the raid is told as 
     game.mobs.delete('villager');
     assert.doesNotMatch(refusal(game, { type: 'locate', what: 'woodland_mansion', go: true, y: null }), /right here/);
 });
+
+test('a heavy core asked for in trial chambers with a bottle: told as its quest, the chambers left out, then fought for on the yes', async () => {
+    const game = new FakeGame();
+    game.inv = { ominous_bottle: 1, iron_sword: 1 };
+    game.visible.add('trial_spawner');
+    const obtain = turn({ type: 'obtain', item: 'heavy_core', count: 1 });
+    const told = validateTurn(obtain, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
+    const said = told.ok ? '' : told.errors.join(' ');
+    assert.match(said, /quest.*ominous_vault.*pillager captains\) \(I can do this step right here, now\)/);
+    assert.doesNotMatch(said, /find trial chambers/);
+    const searches = { agreed: (item: string) => item === 'quest:heavy_core', offered: () => {} };
+    const result = validateTurn(obtain, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches });
+    assert.deepEqual(result.ok && result.tasks, [{ type: 'obtain', items: ['heavy_core'], count: 1 }]);
+    const places = Object.assign(new Map(), { note: () => {}, known: () => [] });
+    const executor = new Engine({ data, world: game, skills: game, places, rooms: { last: () => undefined, save: () => {} }, containers: new FakeContainers(), seed: null, emit: () => {}, persist: () => {}, sleep: () => new Promise(resolve => setImmediate(resolve)) });
+    await executor.submit('replace', [{ type: 'obtain', items: ['heavy_core'], count: 1 }]);
+    await executor.settled();
+    assert.deepEqual(game.calls.filter(call => /trial/.test(call)), ['trial'], game.calls.join(' / '));
+    assert.equal(game.inv.heavy_core, 1);
+    assert.equal(game.inv.ominous_bottle ?? 0, 0);
+});
+
+test('a heavy core away from the chambers: the way there is told, not a walk on the surface', () => {
+    const game = new FakeGame();
+    game.inv = { ominous_bottle: 1, iron_sword: 1 };
+    const said = refusal(game, { type: 'obtain', item: 'heavy_core', count: 1 });
+    assert.match(said, /find trial chambers/);
+    assert.doesNotMatch(said, /right here/);
+    const { result } = dryRun({ kind: 'has', items: ['heavy_core'], count: 1 }, game, data, false);
+    assert.ok(!result.ok);
+});
+
+test("the player's omen on, ominous spawners about: keys are fought for without a bottle", () => {
+    const game = new FakeGame();
+    game.inv = { iron_sword: 1 };
+    game.visible.add('trial_spawner');
+    game.omenOn = true;
+    const { result } = dryRun({ kind: 'has', items: ['ominous_trial_key'], count: 2 }, game, data, false);
+    assert.deepEqual(result.ok && result.actions.map(action => action.op), ['trial']);
+});
+
+test('the yes to a quest answered with an obtain of what its step uses, carried already: the quest\'s own task is asked for', () => {
+    const game = new FakeGame();
+    game.inv = { ominous_bottle: 1, iron_sword: 1 };
+    game.visible.add('trial_spawner');
+    const searches = { agreed: (item: string) => item === 'quest:heavy_core', offered: () => {} };
+    const result = validateTurn(turn({ type: 'obtain', item: 'ominous_bottle', count: 1 }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches });
+    assert.match(result.ok ? '' : result.errors.join(' '), /already carry 1 ominous_bottle.*\{"type":"obtain","item":"heavy_core","count":1\}/);
+});

@@ -117,10 +117,14 @@ export const QUESTS: readonly Quest[] = [
         from: 'ominous_vault',
         steps: [
             { says: 'find trial chambers, deep underground', structure: 'trial_chambers' },
-            { says: 'drink an ominous_bottle (a pillager captain drops one) to make their spawners ominous, and beat them for an ominous_trial_key each' },
-            { says: 'open an ominous vault with each key: one in a dozen or so holds a heavy_core' },
+            // In the chambers, the bot drinks the bottle (unless the player's omen made the spawners ominous already), fights each
+            // spawner's waves beside the player, and opens the ominous vaults with its own keys: each player has a share of every vault.
+            {
+                says: 'in the chambers, drink an ominous_bottle, which turns their trial_spawner ominous; fight the waves of each ominous trial_spawner until it gives its reward, an ominous_trial_key about three times in ten; open an ominous vault with each key, one in a dozen or so holds a heavy_core (ominous bottles themselves are dropped by pillager captains)',
+                task: '{"type":"obtain","item":"heavy_core","count":{count}}',
+            },
         ],
-        long: 'it takes many ominous vaults opened, each a key earned from a hard spawner',
+        long: 'it takes a dozen ominous vaults opened or so, and three ominous spawners beaten for each key',
         danger: 'the ominous spawners send stronger waves and throw potions and harm about',
     },
     // What the End holds is searched for once there (SCARCE): from another world, the way there is the quest.

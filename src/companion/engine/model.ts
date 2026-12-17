@@ -99,6 +99,8 @@ export interface State {
     enchanted?: Record<string, number>;
     /** A raid is on in the village the bot is in, called already: its loot wants no bottle drunk. Read only for what a raid gives. */
     raidOn?: true;
+    /** The bot bears the bad omen or the trial omen, or an ominous trial spawner is about: trial chambers made ominous want no bottle. */
+    omen?: true;
     /** The xp farms the player showed, in every world: where mobs come to be killed for their experience. */
     xpFarms?: readonly { readonly at: Pos; readonly dimension: string }[];
     /** The bookshelves round the enchanting table in sight, which raise its offers. */
@@ -243,6 +245,8 @@ export type Action =
     | { readonly op: 'topple'; readonly block: string; readonly onto: string }
     /** Raids on a village started by an ominous bottle and fought to their end, for what they give (knowledge `raided`): a totem. */
     | { readonly op: 'raid'; readonly item: string; readonly raids: number }
+    /** Trial spawners made ominous by a bottle fought until they give their keys, and ominous vaults opened with them (knowledge `trialed`). */
+    | { readonly op: 'trial'; readonly item: string; readonly count: number }
     /** A creature called up out of blocks put down in its shape (knowledge `summoned`): the wither. */
     | { readonly op: 'summon'; readonly mob: string }
     /** Go to the stronghold the seed puts at this column, and down into it until its portal room is in sight. */
@@ -412,6 +416,8 @@ export interface Knowledge {
     readonly toppled: Readonly<Record<string, string>>;
     /** What one raid fought to its end gives at the least, by item: a totem of undying, from the evoker of its last wave. */
     readonly raided: Readonly<Record<string, number>>;
+    /** What a round of ominous trial spawners beaten and their vaults opened gives at the least, by item: a key, a heavy core. */
+    readonly trialed: Readonly<Record<string, number>>;
     /** Creatures called up out of blocks put down in a shape (the wither), by the creature. */
     readonly summoned: Readonly<Record<string, SummonShape>>;
     /** What an enchanting table takes: tools, weapons, armor, a book. */

@@ -8,7 +8,7 @@ import { menaceOf } from '../threats.ts';
 import { BOTTLES_PER_BREW, BREWING_FUEL, BREWING_STAND } from '../potions.ts';
 import { own } from '../types.ts';
 import { OPPOSITE, placements, STEPS } from '../bricks/orientation.ts';
-import { ENCHANTING, WATCHERS, MOUNTS, MOUTHFULS_PER_PET, PETS, END_ARRIVAL, END_PORTAL, END_VOID, acrossVoid, FLIGHT, FISHING_ROD, rocketsFor, winged, indexOf, shelvesFor, soldBearing, sturdyTools, topOffer, RAID_OMEN } from './knowledge.ts';
+import { ENCHANTING, WATCHERS, MOUNTS, MOUTHFULS_PER_PET, PETS, END_ARRIVAL, END_PORTAL, END_VOID, acrossVoid, FLIGHT, FISHING_ROD, rocketsFor, winged, indexOf, shelvesFor, soldBearing, sturdyTools, topOffer, RAID_OMEN, TRIAL } from './knowledge.ts';
 import {
     type Action,
     AIR,
@@ -64,6 +64,8 @@ type Of<K extends Action['op']> = Extract<Action, { op: K }>;
 function soughtOnFoot(kind: string, s: State, know: Knowledge): boolean {
     // A portal room lies deep under a stronghold: the seed says where (delve), no walk about comes upon it.
     if (kind === END_PORTAL.frame) return false;
+    // Trial chambers lie deep underground, hidden: a walk on the surface never comes upon one (the seed's locate goes there).
+    if (kind === TRIAL.spawner) return false;
     // The blocks of a world made of few: a creature (an enderman, an elytra in its frame) is no block of its ground.
     if (know.mobs[kind] === undefined && !foundIn(s.dimension, kind)) return false;
     const rare = scarceKind(kind);
@@ -779,6 +781,35 @@ const raid: Operator<Of<'raid'>> = {
     cost: action => 30 * action.raids,
     apply(action, s, know) {
         add(s, action.item, action.raids * (know.raided[action.item] ?? 1));
+    },
+};
+
+/** The least trial chambers are fought with: a stone blade, as a raid. */
+const TRIAL_BLADE = RAID_BLADE;
+
+/**
+ * Trial chambers made ominous (knowledge `trialed`): an ominous bottle drunk, their spawners woken and beaten wave after wave for
+ * their ominous keys, and the ominous vaults opened with them, one in a dozen or so with a heavy core. Only where the chambers
+ * are in sight: they lie hidden underground, and the way there is the seed's (a `locate`). The omen already on (the bot's, or
+ * a spawner made ominous by the player's) wants no bottle: a player's omen makes every spawner by them ominous, for both.
+ */
+const trial: Operator<Of<'trial'>> = {
+    propose(need, s, know) {
+        if (need.kind !== 'has') return [];
+        return need.items.flatMap(item => (know.trialed[item] === undefined ? [] : [{ op: 'trial' as const, item, count: Math.max(1, need.count - count(s, item)) }]));
+    },
+    needs(_action, s, know) {
+        const blades = Object.keys(know.weapons).filter(weapon => know.weapons[weapon]! >= TRIAL_BLADE);
+        const omen = s.omen === true;
+        return {
+            requires: [...(omen ? [] : [has([TRIAL.omen], 1)]), has(blades, 1), { kind: 'sees', what: [TRIAL.spawner] }],
+            consumes: omen ? ({} as Record<string, number>) : { [TRIAL.omen]: 1 },
+        };
+    },
+    // Waves after waves, and luck at the vaults: long, whatever else a plan could do instead.
+    cost: () => 30,
+    apply(action, s) {
+        add(s, action.item, action.count);
     },
 };
 
@@ -1607,6 +1638,7 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     topple,
     summon,
     raid,
+    trial,
     delve,
     fight,
     flee,

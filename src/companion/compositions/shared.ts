@@ -222,7 +222,11 @@ export function nearestOfEach(bot: CompanionBot, kinds: readonly BlockName[], ra
             const liquid = kind === 'water' || kind === 'lava' || kind.endsWith(`:${SOURCE}`);
             // Lava is worked by pouring onto it: under a lid of stone it cannot be.
             const lidded = kind === `lava:${SOURCE}` && bot.blockAt(position.offset(0, 1, 0))?.boundingBox === 'block';
-            if (!isUnreachable(bot, position) && !lidded && (liquid || safeToMine(bot, position))) {
+            // What drops nothing is never mined: it is sought to be seen or used (a trial spawner, a vault), and the rules that
+            // keep it from being broken are no reason to pass it over. Judged on how it is mined, a trial spawner beside the bot
+            // was never in sight, and neither were the chambers.
+            const kept = bot.registry.blocksByName[kind.split(':')[0]!]?.drops?.length === 0;
+            if (!isUnreachable(bot, position) && !lidded && (liquid || kept || safeToMine(bot, position))) {
                 held.at = position.clone();
                 held.distance = distance;
             }

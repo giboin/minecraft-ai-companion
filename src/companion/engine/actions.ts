@@ -188,6 +188,8 @@ export function describeAction(action: Action, know: Knowledge): string {
             return `build the ${action.mob.replaceAll('_', ' ')} and wake it`;
         case 'raid':
             return `start a raid on the village and fight it to its end for ${action.item} (${action.raids} raid${action.raids > 1 ? 's' : ''})`;
+        case 'trial':
+            return `make the trial chambers ominous, beat their spawners and open their ominous vaults for ${action.item}`;
         case 'delve':
             return 'go down into the stronghold';
         case 'give':
@@ -248,6 +250,8 @@ export function subjectOf(action: Action, fallback: string | undefined, know: Kn
         case 'summon':
             return action.mob;
         case 'raid':
+            return action.item;
+        case 'trial':
             return action.item;
         case 'enchant':
             return action.item;

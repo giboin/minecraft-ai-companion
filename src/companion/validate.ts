@@ -773,16 +773,23 @@ function onAQuest(item: ItemName, quest: Quest, context: ValidationContext, coun
     const task = (step: QuestStep) => (done(step) ? undefined : (step.task?.replace('{count}', String(count)) ?? (step.structure && located.includes(step.structure) ? `{"type":"locate","what":"${step.structure}","go":true,"y":null}` : undefined)));
     // Left out of the steps told: listed as done, a small model still told the player of the Nether trip for skulls it carried, and
     // answered the yes with a portal.
-    const left = quest.steps.filter(step => !done(step));
     const carried = quest.steps.filter(done).flatMap(step => /"item":"([a-z_]+)"/.exec(step.task ?? '')?.[1] ?? []);
     // The step that gets the thing itself, when the plan starts it right where the bot stands (a raid: villagers about, the bottle
     // carried), says so: told only that it could do it, a small model answered the yes with a village to look for, in the village.
+    let startsHere: boolean | undefined;
     const here = (step: QuestStep) => {
         const obtain = step.task ? /"type":"obtain","item":"([a-z_]+)"/.exec(step.task) : null;
         if (obtain?.[1] !== quest.item) return false;
-        const { result } = dryRun(has([quest.item], count), context.world, context.data, false, context.containers);
-        return result.ok && !result.actions.some(action => AFAR.has(action.op));
+        if (startsHere === undefined) {
+            const { result } = dryRun(has([quest.item], count), context.world, context.data, false, context.containers);
+            startsHere = result.ok && !result.actions.some(action => AFAR.has(action.op));
+        }
+        return startsHere;
     };
+    // Where that step starts right here, the structure it is done in is where the bot stands: the way there is no step any more
+    // (in trial chambers, a heavy core asked for was answered with a locate of the chambers).
+    const reached = quest.steps.findIndex(step => !done(step) && here(step));
+    const left = quest.steps.filter((step, index) => !done(step) && !(index < reached && step.structure !== undefined && step.task === undefined));
     const mark = (step: QuestStep) => (task(step) === undefined ? '' : here(step) ? ' (I can do this step right here, now)' : ' (I can do this step)');
     const steps = left.map((step, index) => `${index + 1}) ${step.says}${mark(step)}`).join('; ') + (carried.length > 0 ? ` (I already carry the ${carried.join(' and the ')} it takes)` : '');
     const tasks = left.flatMap(step => task(step) ?? []);
@@ -1029,6 +1036,14 @@ function resolveRequest(request: PlainRequest, context: ValidationContext): Task
             if (first === undefined) return unknownItem(request.item, []);
             if (request.count !== null && request.count < 1) return `count for "${request.item}" must be at least 1.`;
             const count = request.count ?? defaultCount(first, data);
+            // What a quest the player just agreed to takes, carried already, is no step of it: the yes was meant for the quest's own
+            // task. Told to "start by drinking the bottle", a small model answered the yes with an obtain of the bottle it carried.
+            const carried = world.inventory()[first] ?? 0;
+            const meant = carried >= count ? QUESTS.find(quest => quest.item !== first && context.searches?.agreed(`quest:${quest.item}`) && quest.steps.some(step => step.task !== undefined && step.says.includes(first))) : undefined;
+            if (meant) {
+                const step = meant.steps.find(candidate => candidate.task !== undefined && candidate.says.includes(first))!;
+                return `I already carry ${carried} ${first}: an "obtain" of it does nothing. The player agreed to the quest for ${meant.item}, and its step with the ${first} is done by this task, which uses it: ${step.task!.replace('{count}', '1')}. Send that task instead.`;
+            }
             // Dry run: is there any way at all to produce this? It says nothing about
             // whether the resource exists nearby, only the executor finds that out.
             const { result } = dryRun(has(resolved.items, count), world, data, false, context.containers);
@@ -1052,9 +1067,9 @@ function resolveRequest(request: PlainRequest, context: ValidationContext): Task
                 context.searches.offered(`long:${first}`);
                 return `The player has not agreed yet: ${count} ${first} takes a long time, about ${slow.minutes} minutes in all of ${slow.how} (${slow.item}), and luck may make it longer.${lootingNote(slow.item, count, context)} Send no task. Tell the player how long it takes and ask whether to go ahead; send the "obtain" again only once they have answered yes.`;
             }
-            // What only a fight called on purpose gives (a raid for its evoker's totem): told as its quest first, sent on the player's yes.
+            // What only a fight called on purpose gives (a raid for its evoker's totem, ominous trial chambers for a heavy core): told as its quest first, sent on the player's yes.
             const quest = questFor(first);
-            if (quest && result.actions.some(action => action.op === 'raid') && !context.searches?.agreed(`quest:${quest.item}`)) return onAQuest(first, quest, context, count);
+            if (quest && result.actions.some(action => action.op === 'raid' || action.op === 'trial') && !context.searches?.agreed(`quest:${quest.item}`)) return onAQuest(first, quest, context, count);
             return { type: 'obtain', items: resolved.items, count, ...(typeof request.trees === 'number' ? { trees: request.trees } : {}) };
         }
         case 'give':

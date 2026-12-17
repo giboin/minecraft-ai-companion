@@ -11,7 +11,7 @@ import { BUILD_LIMITS, darkFloors, type Frame, orderCells, type PlannedCell, sha
 import { PEN_REACH } from '../livestock.ts';
 import { CROPS, cropKind } from '../crops.ts';
 import { BROKEN_SPAWNERS, menaceOf, RAIDERS } from '../threats.ts';
-import { ALERT, ARMED, blowOf, capacityOf, HORIZON, respond, type Response, type Situation } from '../defense.ts';
+import { ALERT, ARMED, blowOf, capacityOf, HORIZON, HURT, respond, type Response, type Situation } from '../defense.ts';
 import { FAR_HOPS, habitatOf, inBiome } from '../scarce.ts';
 import { chooseSite, CLEAR_LIMIT, terrainCells } from '../site.ts';
 import { INSIDE, OUTSIDE } from '../types.ts';
@@ -128,9 +128,13 @@ const EYE_LYING_RANGE = 24;
 /** Throws made for one line when something cuts them short. */
 const EYE_TRIES = 3;
 const FRAME_LOOK_MS = 2000;
-/** After digging in failed, how long and how near no hole is tried again: the fight goes on in its place. */
+/**
+ * After digging in failed, how long and how near no hole is tried again: the fight goes on in its place. As wide as a room: the
+ * fight moves about, and at eight blocks a bot among the strays of a trial spawner broke its fight off for a hole every few
+ * seconds, the floor of tuff and copper no better a step further, and was shot meanwhile.
+ */
 const UNDIGGABLE_MS = 30_000;
-const UNDIGGABLE_REACH = 8;
+const UNDIGGABLE_REACH = 16;
 /** How far round the bot a spawner is dealt with: one near where it works, that it can get to. */
 const SPAWNER_RANGE = 16;
 /** While at an xp farm, the mobs this close are the farm's, not threats. */
@@ -535,7 +539,10 @@ export class Engine {
         // A raid the bot called is its fight's, raiders and all, as the wither is: the defense cut it short at its first pillager,
         // its own fight there, and the bottle it was called with was gone.
         const called = this.callingRaid ? RAIDERS : [];
-        const owned = [...(lair ? [kill, ...(menaceOf(kill).escort ?? [])] : []), ...farmed, ...called];
+        // In trial chambers made ominous, what the spawners send is the fight's, whatever it is: dug in from or walked away from,
+        // the spawner stays awake, its waves never leave, and the player fighting beside the bot is left alone with them.
+        const trialed = this.trialing ? threats.map(threat => threat.kind) : [];
+        const owned = [...(lair ? [kill, ...(menaceOf(kill).escort ?? [])] : []), ...farmed, ...called, ...trialed];
         // What the plan hunts is its prey between two of its steps as well, as a kill's creature is: between two hunts of wither
         // skeletons, one at the bot's side was a danger to run from in the nether, and the run was its death.
         const hunting = [...new Set([...this.hunting, ...this.quarry, ...(kill !== null && !lair ? [kill] : [])])];
@@ -553,6 +560,8 @@ export class Engine {
     private quarry: readonly string[] = [];
     /** True while the bot fights a raid it called. */
     private callingRaid = false;
+    /** True while the bot fights the spawners of trial chambers made ominous. */
+    private trialing = false;
     /** True while the bot strikes at an xp farm. */
     private grinding = false;
     /**
@@ -620,7 +629,10 @@ export class Engine {
         // Nor is a meal taken with a monster near (it is there before the meal is over), short of starving: a bot hunting wither skeletons stopped to eat
         // with one beside it, and went from eleven health to two while it chewed.
         const pressed = () => state.food > FAMISHED && this.deps.world.threats(ALERT).length > 0;
-        const broken = VITALS.find(goal => !holds(goal, state, this.know) && (goal.kind === 'breath' || (!this.inLair() && !pressed())));
+        // So does a fight called on purpose (a raid, ominous trial chambers): it eats between two waves. Cut short for a meal at
+        // seventeen of hunger, the waves of an ominous spawner were left twice in a minute.
+        const eatsItself = this.trialing || this.callingRaid || this.inLair();
+        const broken = VITALS.find(goal => !holds(goal, state, this.know) && (goal.kind === 'breath' || (!eatsItself && !pressed())));
         if (broken) return broken.kind === 'breath' ? `breath ${state.air}/20` : `${broken.kind} ${state.food}/20`;
         const response = respond(this.situation());
         if (response.do === 'nothing') {
@@ -739,8 +751,19 @@ export class Engine {
         if (!holds(BREATH, state, this.know)) return this.mend(BREATH, state, run, true);
         const response = respond(this.situation());
         if (response.do !== 'nothing') {
-            if (++this.struggles > MAX_STRUGGLES) return this.giveItARest();
-            return this.defend(response, run);
+            // Armor carried goes on first: a click a piece, what a player does as the monsters come. Kept for a moment of calm, a
+            // bot handed its armor a moment before met the strays of a trial spawner bare, without its shield, and died.
+            if (this.pieceToWear()) return this.dress(run);
+            // Going round in circles is given a rest, never a fight that gets somewhere, nor a bot hurt with monsters at hand: a
+            // bot among the waves of a trial spawner, each blow of it one more answer, stood still for fifteen seconds every fifth
+            // one, shot by strays down to its death.
+            const { health } = this.deps.world.vitals();
+            const near = this.deps.world.threats(ALERT).length;
+            if (++this.struggles > MAX_STRUGGLES && !(health < HURT && near > 0)) return this.giveItARest();
+            const before = this.deps.world.threats(HORIZON).length;
+            const outcome = await this.defend(response, run);
+            if (this.deps.world.threats(HORIZON).length < before) this.struggles = 0;
+            return outcome;
         }
         if (this.standsBack()) return this.standBack(run);
         // Fed first, then the raid, as a player eats between two waves: the other way round, hunger cut the fight short every
@@ -812,6 +835,27 @@ export class Engine {
         return 'acted';
     }
 
+    /**
+     * A fight of the defense, never seen through whatever happens: hurt, or with more of them coming, the decision changes, and
+     * the blows stop there. Every fight the defense starts is watched so: one started because no hole could be dug, unwatched,
+     * went on among the cave spiders of a trial spawner down to the bot's last heart, and its death.
+     */
+    private async watchedFight(run: Run, within: number): Promise<SkillOutcome | null> {
+        const { skills } = this.deps;
+        const watch = setInterval(() => {
+            const now = respond(this.situation());
+            if (now.do !== 'fight' && this.deps.world.threats(ALERT).length > 0) {
+                console.log(`[defense] fight broken off: ${now.do}${'why' in now ? `, ${now.why}` : ''}`);
+                void skills.stop();
+            }
+        }, FIGHT_WATCH_MS);
+        try {
+            return await this.gesture(run, () => skills.fight(within), true);
+        } finally {
+            clearInterval(watch);
+        }
+    }
+
     /** Carry out what was decided about the monsters around. */
     private async defend(response: Exclude<Response, { do: 'nothing' }>, run: Run): Promise<'calm' | 'acted' | 'cancelled'> {
         const { skills } = this.deps;
@@ -836,24 +880,13 @@ export class Engine {
                 outcome = await this.gesture(run, () => (armed ? skills.fight(ALERT) : skills.flee(FLIGHT)), true);
             }
         }
-        else if (response.do === 'fight') {
-            // A fight is not seen through whatever happens: hurt, or with more of them coming, the
-            // decision changes, and the blows stop there.
-            const watch = setInterval(() => {
-                const now = respond(this.situation());
-                if (now.do !== 'fight' && this.deps.world.threats(ALERT).length > 0) {
-                    console.log(`[defense] fight broken off: ${now.do}${'why' in now ? `, ${now.why}` : ''}`);
-                    void skills.stop();
-                }
-            }, FIGHT_WATCH_MS);
-            try {
-                outcome = await this.gesture(run, () => skills.fight(response.within), true);
-            } finally {
-                clearInterval(watch);
-            }
-        }
+        else if (response.do === 'fight') outcome = await this.watchedFight(run, response.within);
         else if (response.do === 'retreat') {
-            outcome = await this.gesture(run, () => skills.flee(response.distance), true);
+            // Hurt among shooters: behind a wall to eat, rather than a run with the back to them; with no wall near, the run.
+            const shot = response.mendTo !== undefined && skills.mendInCover !== undefined && this.deps.world.threats(HORIZON).some(threat => menaceOf(threat.kind).manner === 'ranged');
+            const covered = shot ? await this.gesture(run, () => skills.mendInCover!(), true) : null;
+            if (shot && !covered) return 'cancelled';
+            outcome = covered && !covered.code ? covered : await this.gesture(run, () => skills.flee(response.distance), true);
             if (response.mendTo !== undefined) this.standingBack = { since: Date.now(), to: response.mendTo };
         }
         else if (response.do === 'withdraw') {
@@ -880,7 +913,7 @@ export class Engine {
                 const instead = respond(now);
                 const armed = now.weapon >= ARMED && !now.threats.some(threat => threat.distance <= ALERT && menaceOf(threat.kind).manner === 'keep_away') && instead.do !== 'retreat';
                 console.log(`[defense] no shelter to be had here, ${armed ? 'fighting' : 'running'}`);
-                outcome = await this.gesture(run, () => (armed ? skills.fight(ALERT) : skills.flee(instead.do === 'retreat' ? instead.distance : FLIGHT)), true);
+                outcome = armed ? await this.watchedFight(run, ALERT) : await this.gesture(run, () => skills.flee(instead.do === 'retreat' ? instead.distance : FLIGHT), true);
                 if (instead.do === 'retreat' && instead.mendTo !== undefined) this.standingBack = { since: Date.now(), to: instead.mendTo };
             }
         }
@@ -2664,6 +2697,13 @@ export class Engine {
                         throw err;
                     },
                 );
+            }
+            case 'trial': {
+                if (!skills.trial) return Promise.resolve({ interrupted: false, log: 'I cannot fight trial spawners.' });
+                this.trialing = true;
+                return skills.trial(action.item, action.count).finally(() => {
+                    this.trialing = false;
+                });
             }
             case 'summon': {
                 const shape = this.know.summoned[action.mob];

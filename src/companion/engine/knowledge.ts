@@ -289,6 +289,15 @@ export const RAID_OMEN = 'ominous_bottle';
 export const RAID_REACH = 112;
 
 /**
+ * Trial chambers made ominous: an ominous bottle drunk gives the bad omen, which the first trial spawner that sees the bot turns
+ * into the trial omen, and every spawner that sees it then is ominous: stronger waves, and once beaten a reward for each player
+ * who fought by it, an ominous trial key about three times in ten. A key opens an ominous vault once per player, and one in a dozen or so holds a heavy core.
+ * `TRIALED`: what the plan counts on from one round of it (the spawners around beaten, their keys put in the vaults), at the least.
+ */
+export const TRIAL = { spawner: 'trial_spawner', vault: 'vault', omen: 'ominous_bottle', key: 'ominous_trial_key' } as const;
+const TRIALED: Readonly<Record<string, number>> = { heavy_core: 1, ominous_trial_key: 1 };
+
+/**
  * Creatures called up out of blocks put down in a shape, as the game reads it: the last block put down wakes it. Each cell is
  * `along` the width of the shape and `up` from its foot, with the blocks that will do there; `clear` are the cells of its
  * rows that must stay empty (the corners beside the foot of the wither's T). In the order they are put down: each rests on one
@@ -602,6 +611,7 @@ function build(data: GameData): Knowledge {
     const livestock = Object.fromEntries(LIVESTOCK.map(kept => [kept.mob, kept.food.filter(food => data.hasItem(food))] as const).filter(([, food]) => food.length > 0));
     const toppled = Object.fromEntries(Object.entries(TOPPLED).filter(([block, onto]) => data.isBlock(block) && data.hasItem(onto)));
     const raided = data.hasItem(RAID_OMEN) ? Object.fromEntries(Object.entries(RAIDED).filter(([item]) => data.hasItem(item))) : {};
+    const trialed = data.hasItem(TRIAL.omen) && data.isBlock(TRIAL.vault) ? Object.fromEntries(Object.entries(TRIALED).filter(([item]) => data.hasItem(item))) : {};
     const summoned = Object.fromEntries(Object.entries(SUMMONED).filter(([, shape]) => shape.cells.every(cell => cell.blocks.some(block => data.hasItem(block)))));
     const enchantable = new Set(data.itemNames().filter(item => !NOT_AT_TABLE.has(item) && (data.enchantCategories?.(item) ?? []).some(category => TABLE_CATEGORIES.has(category))));
     const enchantCategories = Object.fromEntries([...enchantable].map(item => [item, data.enchantCategories?.(item) ?? []] as const));
@@ -623,7 +633,7 @@ function build(data: GameData): Knowledge {
             .map(base => ({ base, addition: tier.addition, template: tier.template, gives: tier.to + base.slice(tier.from.length) })),
     );
     const looted = Object.fromEntries(Object.entries(LOOTED).filter(([item]) => data.hasItem(item)));
-    return { recipes, drops, mobs, weapons, launchers, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, sownBack, wetBeside, submerged, foods, meals, caught, fuels, underground, passable, livestock, toppled, summoned, raided, enchantable, enchantedAs, enchantments, enchantCategories, experience, brews, smithing, looted };
+    return { recipes, drops, mobs, weapons, launchers, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, sownBack, wetBeside, submerged, foods, meals, caught, fuels, underground, passable, livestock, toppled, summoned, raided, trialed, enchantable, enchantedAs, enchantments, enchantCategories, experience, brews, smithing, looted };
 }
 
 // ---- lookups ---------------------------------------------------------------------
