@@ -112,14 +112,15 @@ export async function build(bot: CompanionBot, cells: readonly PlannedCell[], pr
 }
 
 /**
- * The liquid beside a cell to dig that would flow somewhere new, if any. A block of the bot's own standing in the space
- * being dug (a step it put down on the way in) lets back in only what was there: the water already in that space is no
- * flood. A farm asked for again had its walk put a step in the farm's own water, then stopped at digging it.
+ * The liquid beside a cell to dig that would flow somewhere new, if any. Water already in the space being left open flows
+ * only into more of that space: no flood. A farm asked for again stopped at digging its pit's mouth wider beside the pit's
+ * own water, and at a step its walk had put down in it. Lava is never let in.
  */
-export function floodingFrom(cell: Position, liquid: (at: Position) => boolean, toDig: ReadonlySet<string>, own: boolean): Position | undefined {
-    return NEIGHBOURS.map(([dx, dy, dz]) => ({ x: cell.x + dx, y: cell.y + dy, z: cell.z + dz }))
-        .filter(around => !(own && toDig.has(`${around.x},${around.y},${around.z}`)))
-        .find(liquid);
+export function floodingFrom(cell: Position, liquid: (at: Position) => string | null, open: ReadonlySet<string>): Position | undefined {
+    return NEIGHBOURS.map(([dx, dy, dz]) => ({ x: cell.x + dx, y: cell.y + dy, z: cell.z + dz })).find(around => {
+        const what = liquid(around);
+        return what !== null && !(what === 'water' && open.has(`${around.x},${around.y},${around.z}`));
+    });
 }
 
 async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: ReadonlySet<string>): Promise<FailureCode | undefined> {
@@ -134,9 +135,11 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
         if (cell.block === 'air') {
             if (!isDiggable(bot, cell)) continue;
             // Running water that nothing feeds any more (the side that let it in was just filled) dries in a moment: waited out.
-            const own = bricks.ownBlocksOf(bot).has(`${cell.x},${cell.y},${cell.z}`);
             const wet = () => {
-                const at = floodingFrom(cell, around => isLiquid(bot.blockAt(new Vec3Class(around.x, around.y, around.z))), open, own);
+                const at = floodingFrom(cell, around => {
+                    const block = bot.blockAt(new Vec3Class(around.x, around.y, around.z));
+                    return isLiquid(block) ? block!.name : null;
+                }, open);
                 return at ? bot.blockAt(new Vec3Class(at.x, at.y, at.z)) : undefined;
             };
             for (let waited = 0; waited < DRYING_MS && wet() && wet()!.name === 'water' && Number(wet()!.getProperties().level ?? 0) > 0; waited += 250) await bricks.wait(bot, 250);
