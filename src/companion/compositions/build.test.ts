@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { data, FakeGame } from '../fake_game.ts';
 import type { Position } from '../types.ts';
-import { spotsAside } from './build.ts';
+import { floodingFrom, spotsAside } from './build.ts';
 
 /**
  * The fake game's rock, with cells dug out of it. Its bot stands far away: the fake game keeps
@@ -49,4 +49,16 @@ test('a spot level with the feet comes before a step, and ground about to be dug
 test('no step up or down past a corner', () => {
     const corner = [...STAIRWAY, { x: 1, y: 63, z: -1 }, { x: 1, y: 64, z: -1 }];
     assert.ok(!spotsAside(rock(corner), BOTTOM, new Set()).some(spot => spot.x === 1));
+});
+
+test('a step of its own in the water of the room being dug is dug, water elsewhere stops the dig', () => {
+    const cell = { x: 0, y: 64, z: 0 };
+    const room = new Set(['0,64,0', '1,64,0']);
+    const wetRoom = (at: Position) => at.x === 1 && at.y === 64 && at.z === 0;
+    assert.equal(floodingFrom(cell, wetRoom, room, true), undefined);
+    // The same water beside a block that was there before: the rule of the dig holds.
+    assert.deepEqual(floodingFrom(cell, wetRoom, room, false), { x: 1, y: 64, z: 0 });
+    // Water outside the room, beside a step of its own: it would come in.
+    const wetRock = (at: Position) => at.x === -1 && at.y === 64 && at.z === 0;
+    assert.deepEqual(floodingFrom(cell, wetRock, room, true), { x: -1, y: 64, z: 0 });
 });
