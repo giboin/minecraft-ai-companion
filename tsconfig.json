@@ -21,6 +21,7 @@
     "include": [
         "src/companion/**/*.ts",
         "src/agent/**/*.ts",
+        "src/mindcraft/patterns_door*.ts",
         "scripts/**/*.ts"
     ]
 }

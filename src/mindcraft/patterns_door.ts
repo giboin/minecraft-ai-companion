@@ -10,7 +10,8 @@ import { Worker } from 'node:worker_threads';
 import { createGameData } from '../companion/game_data.ts';
 import { BRICK_USAGE } from '../companion/bricks/console.ts';
 import { placedStates } from '../companion/bricks/orientation.ts';
-import { BRICKS, checkPattern, sizeProblems } from '../companion/patterns/check.ts';
+import { BRICKS, checkPattern, sizeProblems, toldSize } from '../companion/patterns/check.ts';
+import { atPath } from '../companion/problems.ts';
 import { bind, STEP_TASKS } from '../companion/patterns/expand.ts';
 import { knowledgeOf } from '../companion/engine/knowledge.ts';
 import { itemVocabulary } from '../companion/items.ts';
@@ -305,7 +306,7 @@ export function readPattern(name: string, owner: Owner, bot: string | null): { r
 /** What is wrong with a pattern written for one bot or (`null`) for all, checked against the patterns it may call or replace. */
 export function checkPatternFor(raw: unknown, bot: string | null, version: string): readonly Diagnostic[] {
     const refusal = botRefusal(bot);
-    if (refusal) return [{ path: '/', message: refusal }];
+    if (refusal) return [{ path: '/', code: 'unknown_name', name: String(bot), expected: 'bot', known: [], message: refusal }];
     const data = createGameData(version);
     return checkPattern(raw, { data, library: loadLibrary(scope(bot), data).patterns });
 }
@@ -324,7 +325,7 @@ export function writePattern(raw: unknown, bot: string | null, version: string, 
     if (renamed !== null && filesOf(folder).some(({ raw: other }) => nameOf(other) === pattern.name)) {
         // A problem at the name, not a bare error: an editor shows it beside the field that is wrong.
         const message = `there is already a pattern "${pattern.name}" ${bot === null ? 'shared by every bot' : `of ${bot}`}`;
-        return { success: false, error: message, problems: [{ path: '/name', message }] };
+        return { success: false, error: message, problems: [{ path: '/name', code: 'name_taken', name: pattern.name, bot, message }] };
     }
     const problems = checkPatternFor(raw, bot, version);
     if (problems.length > 0) return { success: false, error: 'the pattern does not hold', problems };
@@ -456,14 +457,14 @@ export function layoutStructure(raw: unknown, name: string, args: Readonly<Recor
     }
     // A value the parameter cannot take is said on that value, so that an editor shows it under its field.
     const wrong: Diagnostic[] = Object.entries(args ?? {}).flatMap(([param, value]) =>
-        bind(pattern, { ...fillers, [param]: value }).errors.map(message => ({ path: `/args/${param}`, message })),
+        bind(pattern, { ...fillers, [param]: value }).errors.map(problem => atPath(`/args/${param}`, problem)),
     );
     if (wrong.length > 0) return { success: false, error: wrong.map(problem => problem.message).join(' '), problems: wrong };
     const { env, errors } = bind(pattern, { ...fillers, ...(args ?? {}) });
-    if (errors.length > 0) return refused(errors.join(' '));
+    if (errors.length > 0) return refused(errors.map(problem => problem.message).join(' '));
     const laid = structureCells(name, structure, env);
     // What the bot will not take on with these values, as the checker says it: on the structure, or the box too far.
     const cells = layOut(pattern.structures ?? {}, env).structures[name] ?? [];
-    const tooBig = sizeProblems(name, cells, env).map(({ path, message }) => ({ path, message }));
+    const tooBig = sizeProblems(name, cells, env).map(toldSize);
     return { success: true, ...laid, problems: [...laid.problems, ...tooBig], args: env };
 }

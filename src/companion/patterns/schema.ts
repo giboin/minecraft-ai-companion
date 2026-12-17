@@ -157,10 +157,7 @@ export const rangeOf = (param: Param): string => (isChoice(param) ? `one of ${pa
 export type Arg = number | string | boolean | null;
 
 /** Something wrong with a pattern: where in the JSON, and what. */
-export interface Diagnostic {
-    readonly path: string;
-    readonly message: string;
-}
+export type { Diagnostic } from '../problems.ts';
 
 /** Legend values that are not blocks. */
 export const AIR = 'air';

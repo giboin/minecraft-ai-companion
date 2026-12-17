@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { Value } from '@sinclair/typebox/value';
 import { own, type GameData } from '../types.ts';
 import { checkPattern } from './check.ts';
+import { invalid } from '../problems.ts';
 import { type Diagnostic, type Pattern, PatternSchema, rangeOf } from './schema.ts';
 
 export const DEFAULT_LIBRARY = join(import.meta.dirname, 'library');
@@ -89,10 +90,10 @@ export function loadLibrary(folders: string | readonly string[], data: GameData)
             try {
                 const raw: unknown = JSON.parse(readFileSync(join(folder, file), 'utf8'));
                 const name = typeof raw === 'object' && raw !== null && 'name' in raw && typeof raw.name === 'string' ? raw.name : file;
-                if (here.has(name)) rejected.push({ file: label(file), problems: [{ path: '/name', message: `"${name}" is already the name of ${here.get(name)!.file}` }] });
+                if (here.has(name)) rejected.push({ file: label(file), problems: [invalid('/name', `"${name}" is already the name of ${here.get(name)!.file}`)] });
                 else here.set(name, { file: label(file), raw });
             } catch (err) {
-                rejected.push({ file: label(file), problems: [{ path: '/', message: `invalid JSON: ${err instanceof Error ? err.message : String(err)}` }] });
+                rejected.push({ file: label(file), problems: [invalid('/', `invalid JSON: ${err instanceof Error ? err.message : String(err)}`)] });
             }
         }
         for (const [name, entry] of here) stacks.set(name, [...(stacks.get(name) ?? []), entry]);

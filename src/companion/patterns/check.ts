@@ -12,6 +12,7 @@ import { resolveTask } from '../validate.ts';
 import { BLANK_WORLD } from './blank_world.ts';
 import type { Env } from './expr.ts';
 import { bind, expand } from './expand.ts';
+import { atPath, invalid, type Problem } from '../problems.ts';
 import { AIR, type Diagnostic, isChoice, isFlag, KEEP, type Param, type Pattern, PatternSchema, ScriptStep } from './schema.ts';
 import { layOut, type LocalCell } from './structure.ts';
 
@@ -52,13 +53,13 @@ export function sampleEnvs(pattern: Pattern): Env[] {
 }
 
 /** A choice must name something of the game: a block, an item, a family of them, what is grown ("pumpkins"), or an animal that is kept ("cow"). */
-function nameProblem(name: string, data: GameData): string | null {
+function nameProblem(name: string, data: GameData): Problem | null {
     if (data.isBlock(name) || data.hasItem(name) || familyNamed(name, data) || cropNamed(name) || livestockNamed(name)) return null;
     const close = suggestItems(name, data, 3);
-    return `"${name}" is neither a block, an item nor an animal that is kept.${close.length > 0 ? ` Closest names: ${close.join(', ')}.` : ''}`;
+    return { code: 'unknown_name', name, expected: 'game_name', known: close, message: `"${name}" is neither a block, an item nor an animal that is kept.${close.length > 0 ? ` Closest names: ${close.join(', ')}.` : ''}` };
 }
 
-function blockProblem(name: string, data: GameData): string | null {
+function blockProblem(name: string, data: GameData): Problem | null {
     // A choice parameter: its choices are checked where they are listed, and each one is laid out.
     // With a choice in braces ("{wood}_stairs"): each choice is laid out, and what it makes is checked there.
     if (name.startsWith('=') || name.includes('{')) return null;
@@ -68,7 +69,9 @@ function blockProblem(name: string, data: GameData): string | null {
     if (family && [...family.members.values()].some(item => data.isBlock(item))) return null;
     const close = suggestItems(name, data, 6).filter(item => data.isBlock(item)).slice(0, 3);
     const hint = close.length > 0 ? ` Closest blocks: ${close.join(', ')}.` : '';
-    return data.hasItem(name) ? `"${name}" is an item, not a block.${hint}` : `"${name}" is not a block.${hint}`;
+    return data.hasItem(name)
+        ? { code: 'unknown_name', name, expected: 'block', actual: 'item', known: close, message: `"${name}" is an item, not a block.${hint}` }
+        : { code: 'unknown_name', name, expected: 'block', known: close, message: `"${name}" is not a block.${hint}` };
 }
 
 /** The patterns reached from a step, to refuse one that ends up calling itself. */
@@ -90,23 +93,26 @@ function callsItself(pattern: Pattern, library: ReadonlyMap<string, Pattern>): s
 
 /** Everything wrong with a pattern; empty when it can be used. `raw` is the parsed JSON. */
 /** What makes a structure too big for the bot to take on, each on the structure or on the box that reaches too far. */
-export interface SizeProblem extends Diagnostic {
-    readonly structure: string;
+export type SizeProblem = Extract<Diagnostic, { code: 'too_big' }> & {
     /** What is wrong, without the values it was laid out with. */
     readonly reason: string;
     /** The structure and the kind of excess: the cells, or how far it reaches. */
-    readonly kind: string;
-}
+    readonly key: string;
+};
+
+/** A size problem as a client gets it, without what the checker keeps to word it again. */
+export const toldSize = ({ reason: _reason, key: _key, ...problem }: SizeProblem): Diagnostic => problem;
 
 /** What makes a structure too big for the bot to take on, each on the structure or on the box that reaches too far. */
 export function sizeProblems(name: string, cells: readonly LocalCell[], env: Env): SizeProblem[] {
     const root = `/structures/${name}`;
-    const using = Object.keys(env).length > 0 ? ` with ${JSON.stringify(env)}` : '';
+    const valued = Object.keys(env).length > 0;
     const found: SizeProblem[] = [];
-    const add = (path: string, kind: string, reason: string) => found.push({ path, structure: name, reason, kind: `${name} ${kind}`, message: `${reason}${using}` });
-    if (cells.length > BUILD_LIMITS.cells) add(root, 'cells', `has ${cells.length} cells: the bot takes on ${BUILD_LIMITS.cells} at most`);
+    const add = (path: string, limit: 'cells' | 'reach', max: number, reason: string) =>
+        found.push({ path, code: 'too_big', structure: name, limit, max, reason, key: `${name} ${limit}`, message: `${reason}${valued ? ` with ${JSON.stringify(env)}` : ''}`, ...(valued ? { with: env } : {}) });
+    if (cells.length > BUILD_LIMITS.cells) add(root, 'cells', BUILD_LIMITS.cells, `has ${cells.length} cells: the bot takes on ${BUILD_LIMITS.cells} at most`);
     const far = new Set(cells.filter(cell => cell.at.some(n => Math.abs(n) > MAX_COORDINATE)).map(cell => cell.box));
-    for (const box of far) add(box === undefined ? root : `${root}/boxes/${box}`, 'far', `reaches further than ${MAX_COORDINATE} blocks from the builder`);
+    for (const box of far) add(box === undefined ? root : `${root}/boxes/${box}`, 'reach', MAX_COORDINATE, `reaches further than ${MAX_COORDINATE} blocks from the builder`);
     return found;
 }
 
@@ -114,7 +120,7 @@ export function checkPattern(raw: unknown, context: CheckContext): Diagnostic[] 
     if (!Value.Check(PatternSchema, raw)) {
         const found: Diagnostic[] = [];
         for (const error of Value.Errors(PatternSchema, raw)) {
-            if (!found.some(known => known.path === error.path)) found.push({ path: error.path || '/', message: error.message });
+            if (!found.some(known => known.path === error.path)) found.push(invalid(error.path || '/', error.message));
             if (found.length >= 8) break;
         }
         return found;
@@ -123,9 +129,10 @@ export function checkPattern(raw: unknown, context: CheckContext): Diagnostic[] 
     const { data } = context;
     const library = new Map([...(context.library ?? []), [pattern.name, pattern]]);
     const found: Diagnostic[] = [];
-    const report = (path: string, message: string) => {
-        if (!found.some(known => known.path === path && known.message === message)) found.push({ path, message });
+    const report = (problem: Diagnostic) => {
+        if (!found.some(known => known.path === problem.path && known.message === problem.message)) found.push(problem);
     };
+    const say = (path: string, message: string) => report(invalid(path, message));
 
     // A choice written in braces ("{wood}_stairs") is a part of names, not a name: what it makes is checked once laid out.
     const written = Object.values(pattern.structures ?? {}).flatMap(structure => [...Object.values(structure.legend ?? {}), ...(structure.boxes ?? []).map(box => box.block)]);
@@ -133,27 +140,28 @@ export function checkPattern(raw: unknown, context: CheckContext): Diagnostic[] 
     for (const [name, param] of Object.entries(pattern.params ?? {})) {
         const path = `/params/${name}`;
         if (isChoice(param)) {
-            if (param.default !== undefined && !param.choices.includes(param.default)) report(`${path}/default`, `"${param.default}" is not one of the choices (${param.choices.join(', ')})`);
+            if (param.default !== undefined && !param.choices.includes(param.default)) report({ path: `${path}/default`, code: 'invalid_choice', value: param.default, choices: param.choices, message: `"${param.default}" is not one of the choices (${param.choices.join(', ')})` });
             if (braced.has(name)) continue;
             param.choices.forEach((choice, index) => {
                 const problem = nameProblem(choice, data);
-                if (problem) report(`${path}/choices/${index}`, problem);
+                if (problem) report(atPath(`${path}/choices/${index}`, problem));
             });
             continue;
         }
         if (isFlag(param)) continue;
         // Each where it is written, so that an editor shows it under the field that has it wrong.
-        if (param.min < 0) report(`${path}/min`, `a parameter stays between 0 and ${MAX_PARAM}`);
-        if (param.max > MAX_PARAM) report(`${path}/max`, `a parameter stays between 0 and ${MAX_PARAM}`);
-        if (param.min > param.max) report(`${path}/max`, `max (${param.max}) is below min (${param.min})`);
-        else if (param.default !== undefined && (param.default < param.min || param.default > param.max)) report(`${path}/default`, `default (${param.default}) is outside ${param.min}..${param.max}`);
+        const outside = (at: string, value: number, min: number, max: number, message: string) => report({ path: `${path}/${at}`, code: 'out_of_range', value, min, max, message });
+        if (param.min < 0) outside('min', param.min, 0, MAX_PARAM, `a parameter stays between 0 and ${MAX_PARAM}`);
+        if (param.max > MAX_PARAM) outside('max', param.max, 0, MAX_PARAM, `a parameter stays between 0 and ${MAX_PARAM}`);
+        if (param.min > param.max) outside('max', param.max, param.min, MAX_PARAM, `max (${param.max}) is below min (${param.min})`);
+        else if (param.default !== undefined && (param.default < param.min || param.default > param.max)) outside('default', param.default, param.min, param.max, `default (${param.default}) is outside ${param.min}..${param.max}`);
     }
     if (pattern.exampleArgs) {
-        if (pattern.example === undefined) report('/exampleArgs', 'there is no "example" for these to be the arguments of');
-        for (const message of bind(pattern, pattern.exampleArgs).errors) report('/exampleArgs', message);
+        if (pattern.example === undefined) say('/exampleArgs', 'there is no "example" for these to be the arguments of');
+        for (const problem of bind(pattern, pattern.exampleArgs).errors) report(atPath('/exampleArgs', problem));
     }
     const loop = callsItself(pattern, library);
-    if (loop) report('/steps', `the pattern ends up calling itself: ${loop.join(' > ')}`);
+    if (loop) report({ path: '/steps', code: 'calls_itself', chain: loop, message: `the pattern ends up calling itself: ${loop.join(' > ')}` });
     if (found.length > 0) return found;
     const envs = sampleEnvs(pattern);
     const using = (env: Env) => (Object.keys(env).length > 0 ? ` with ${JSON.stringify(env)}` : '');
@@ -162,15 +170,15 @@ export function checkPattern(raw: unknown, context: CheckContext): Diagnostic[] 
     for (const [name, structure] of Object.entries(structures)) {
         for (const [char, block] of Object.entries(structure.legend ?? {})) {
             const problem = blockProblem(block, data);
-            if (problem) report(`/structures/${name}/legend/${char}`, problem);
+            if (problem) report(atPath(`/structures/${name}/legend/${char}`, problem));
         }
         structure.boxes?.forEach((box, index) => {
             const problem = blockProblem(box.block, data);
-            if (problem) report(`/structures/${name}/boxes/${index}/block`, problem);
+            if (problem) report(atPath(`/structures/${name}/boxes/${index}/block`, problem));
         });
     }
     for (const env of envs) {
-        for (const problem of layOut(structures, env).problems) report(problem.path, problem.message);
+        for (const problem of layOut(structures, env).problems) report(problem);
     }
     // A structure too big is said where it is made so: with the usual values, on the structure or the box that reaches too
     // far; else on the bound or the choice of the one parameter that makes it so; else, for the values together, on the
@@ -180,8 +188,8 @@ export function checkPattern(raw: unknown, context: CheckContext): Diagnostic[] 
     // What is already said of a structure, by kind of excess: the same excess is not said again with other values.
     const said = new Set<string>();
     for (const problem of tooBig(usual)) {
-        report(problem.path, problem.message);
-        said.add(problem.kind);
+        report(toldSize(problem));
+        said.add(problem.key);
     }
     for (const [name, param] of Object.entries(pattern.params ?? {})) {
         if (isFlag(param)) continue;
@@ -192,9 +200,9 @@ export function checkPattern(raw: unknown, context: CheckContext): Diagnostic[] 
         for (const [path, value] of tried) {
             if (usual[name] === value) continue;
             for (const problem of tooBig({ ...usual, [name]: value })) {
-                if (said.has(problem.kind)) continue;
-                report(path, `with ${name} ${value}, "${problem.structure}" ${problem.reason}`);
-                blamed.add(problem.kind);
+                if (said.has(problem.key)) continue;
+                report({ ...toldSize(problem), path, with: { [name]: value }, message: `with ${name} ${value}, "${problem.structure}" ${problem.reason}` });
+                blamed.add(problem.key);
             }
         }
         for (const kind of blamed) said.add(kind);
@@ -205,15 +213,18 @@ export function checkPattern(raw: unknown, context: CheckContext): Diagnostic[] 
         const changed = Object.entries(pattern.params ?? {}).filter(([name, param]) => !isFlag(param) && !isChoice(param) && env[name] !== usual[name]).map(([name]) => name);
         const values = changed.map(name => `${name} ${env[name]}`).join(' and ');
         for (const problem of tooBig(env)) {
-            if (said.has(problem.kind)) continue;
-            if (index > 1 || changed.length === 0) report(`/structures/${problem.structure}`, problem.message);
-            else for (const name of changed) report(`/params/${name}/${bound}`, `with ${values}, "${problem.structure}" ${problem.reason}`);
-            said.add(problem.kind);
+            if (said.has(problem.key)) continue;
+            if (index > 1 || changed.length === 0) report({ ...toldSize(problem), path: `/structures/${problem.structure}` });
+            else {
+                const used = Object.fromEntries(changed.map(name => [name, env[name]!]));
+                for (const name of changed) report({ ...toldSize(problem), path: `/params/${name}/${bound}`, with: used, message: `with ${values}, "${problem.structure}" ${problem.reason}` });
+            }
+            said.add(problem.key);
         }
     });
     const built = new Set(pattern.steps.flatMap(step => (step.type === 'structure' ? [String(step.name)] : [])));
     for (const name of Object.keys(structures)) {
-        if (!built.has(name)) report(`/structures/${name}`, 'no step builds this structure: add {"type":"structure","name":"' + name + '"} to the steps');
+        if (!built.has(name)) report({ path: `/structures/${name}`, code: 'not_built', structure: name, message: 'no step builds this structure: add {"type":"structure","name":"' + name + '"} to the steps' });
     }
 
     // What only a script has: its gestures are bricks, its condition names blocks.
@@ -222,13 +233,13 @@ export function checkPattern(raw: unknown, context: CheckContext): Diagnostic[] 
         const path = `/steps/${index}`;
         if ('is' in step.ensures) {
             step.ensures.is.forEach((block, at) => {
-                const problem = block === KEEP ? '"keep" is not a block' : blockProblem(block, data);
-                if (problem) report(`${path}/ensures/is/${at}`, problem);
+                const problem: Problem | null = block === KEEP ? { code: 'unknown_name', name: KEEP, expected: 'block', known: [], message: '"keep" is not a block' } : blockProblem(block, data);
+                if (problem) report(atPath(`${path}/ensures/is/${at}`, problem));
             });
         }
         step.do.forEach((line, at) => {
             const brick = line.trim().split(/\s+/)[0] ?? '';
-            if (!BRICKS.some(name => name === brick)) report(`${path}/do/${at}`, `"${brick}" is not a brick. Bricks: ${BRICKS.join(', ')}`);
+            if (!BRICKS.some(name => name === brick)) report({ path: `${path}/do/${at}`, code: 'unknown_name', name: brick, expected: 'brick', known: BRICKS, message: `"${brick}" is not a brick. Bricks: ${BRICKS.join(', ')}` });
         });
     });
     if (found.length > 0) return found;
@@ -244,7 +255,7 @@ export function checkPattern(raw: unknown, context: CheckContext): Diagnostic[] 
             direction: null,
             resolve: (request, places) => resolveTask(request, { data, world: BLANK_WORLD, player: 'player', knownPlaces: places, hasRoom: true }),
         });
-        if (!expansion.ok) for (const error of expansion.errors) report(error.path, index === 0 ? error.message : `${error.message}${using(env)}`);
+        if (!expansion.ok) for (const error of expansion.errors) report(index === 0 ? error : { ...error, with: env, message: `${error.message}${using(env)}` });
     });
     return found;
 }

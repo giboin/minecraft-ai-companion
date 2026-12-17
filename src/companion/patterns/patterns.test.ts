@@ -138,8 +138,8 @@ test('a file that is not shaped as a pattern is not there for the others to call
         const loaded = loadLibrary(folder, data);
         assert.deepEqual([...loaded.patterns.keys()], ['tools']);
         assert.deepEqual(loaded.rejected, [
-            { file: 'a_caller.json', problems: [{ path: '/steps/0/pattern', message: '"broken" is not a known pattern (known: caller, tools)' }] },
-            { file: 'z_broken.json', problems: [{ path: '/steps', message: 'Expected required property' }] },
+            { file: 'a_caller.json', problems: [{ path: '/steps/0/pattern', code: 'unknown_name', name: 'broken', expected: 'pattern', known: ['caller', 'tools'], message: '"broken" is not a known pattern (known: caller, tools)' }] },
+            { file: 'z_broken.json', problems: [{ path: '/steps', code: 'invalid', message: 'Expected required property' }] },
         ]);
     } finally {
         rmSync(folder, { recursive: true });
@@ -386,7 +386,7 @@ test('trees felled to be sown back: the pattern says so on its "obtain", which t
     const [fell] = expansion.ok ? expansion.tasks : [];
     assert.deepEqual(fell?.type === 'obtain' ? [fell.trees, fell.items.includes('oak_log')] : expansion, [2, true]);
     const plain = resolveTask({ type: 'obtain', item: 'wood', count: 8 }, { data, world: new FakeGame(), player: 'louis', knownPlaces: [], hasRoom: false });
-    assert.equal(typeof plain !== 'string' && 'trees' in plain, false);
+    assert.equal('trees' in plain, false);
 });
 
 test('a refused "obtain" says what to ask for instead', () => {
@@ -808,4 +808,29 @@ test('a parameter with no default has to be given: the player is asked for it, a
     );
     // An example is a call like any other.
     assert.deepEqual(messages({ ...paddock, example: 'a paddock for cows', exampleArgs: { animal: 'cow' } }), ['/exampleArgs: "count" of "paddock" has no usual value and was not given: it is 2-8.']);
+});
+
+test('a problem says what is wrong as data, the contract a client words it from', () => {
+    // The message is left out: the client reads the code and its fields alone.
+    const typed = (raw: unknown) => checkPattern(raw, { data, library: patterns }).map(({ message: _message, ...problem }) => problem);
+    const base = { format: 1, name: 'faulty', doc: 'Faults.', steps: [{ type: 'obtain', item: 'stick', count: 1 }] };
+    assert.deepEqual(typed({ ...base, params: { crop: { choices: ['wheat'], default: 'oak' } } }), [
+        { path: '/params/crop/default', code: 'invalid_choice', value: 'oak', choices: ['wheat'] },
+    ]);
+    assert.deepEqual(typed({ ...base, params: { width: { min: 5, max: 2 } } }), [{ path: '/params/width/max', code: 'out_of_range', value: 2, min: 5, max: 64 }]);
+    assert.deepEqual(typed({ ...base, params: { width: { min: 1, max: 9, default: 3 } }, example: 'faulty', exampleArgs: { width: 'big', depth: 2 } }), [
+        { path: '/exampleArgs', code: 'wrong_type', parameter: 'width', expected: 'number' },
+        { path: '/exampleArgs', code: 'unknown_name', name: 'depth', expected: 'parameter', known: ['width'] },
+    ]);
+    assert.deepEqual(typed({ ...base, steps: [{ type: 'do', pattern: 'faulty' }] }), [{ path: '/steps', code: 'calls_itself', chain: ['faulty', 'faulty'] }]);
+    const box = { boxes: [{ from: [0, 0, 0], to: [0, 0, 0], block: 'stick' }] };
+    assert.deepEqual(typed({ ...base, structures: { hut: box } }), [
+        { path: '/structures/hut/boxes/0/block', code: 'unknown_name', name: 'stick', expected: 'block', actual: 'item', known: ['ice'] },
+        { path: '/structures/hut', code: 'not_built', structure: 'hut' },
+    ]);
+    assert.deepEqual(typed({ ...base, steps: [{ type: 'script', ensures: { has: 'stick', count: 1 }, do: ['fly away'] }] }).map(({ path, code }) => [path, code]), [['/steps/0/do/0', 'unknown_name']]);
+    assert.deepEqual(typed({ ...base, steps: [{ type: 'do', pattern: 'pen', args: { width: 99 } }] }).map(({ path, code }) => [path, code]), [['/steps/0', 'in_pattern']]);
+    assert.deepEqual(typed({ ...base, steps: [{ type: 'obtain', item: 'stone_axee', count: 1 }] }), [
+        { path: '/steps/0', code: 'unknown_name', name: 'stone_axee', expected: 'item', known: ['stone_axe', 'stone', 'stone_hoe'] },
+    ]);
 });

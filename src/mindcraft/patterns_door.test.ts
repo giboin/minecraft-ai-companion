@@ -75,8 +75,8 @@ test('an editor reads a pattern whole, has it checked, and writes it for one bot
         mkdirSync(join('bots', 'andy', 'patterns'), { recursive: true });
         writeFileSync(join('bots', 'andy', 'patterns', 'hut.json'), JSON.stringify({ ...wrong, name: 'hut' }));
         const hut = (await listCheckedPatterns(['andy'], '1.21.1')).find(entry => entry.name === 'hut');
-        assert.ok(hut && hut.problems.length > 0);
-        assert.equal((await listCheckedPatterns([], '1.21.1')).find(entry => entry.name === 'pen')?.problems.length, 0);
+        assert.ok(hut && (hut.problems?.length ?? 0) > 0);
+        assert.equal((await listCheckedPatterns([], '1.21.1')).find(entry => entry.name === 'pen')?.problems?.length, 0);
 
         assert.equal(writePattern(mine, '../x', '1.21.1').success, false);
         const schema = patternSchema() as { pattern: { type: string }; steps: { properties: { type: { const: string } } }[] };
@@ -110,10 +110,10 @@ test('a structure is laid out cell by cell for an editor, with the box that put 
     assert.equal(layoutStructure(pen, 'barn', null).success, false);
     // A value the parameter cannot take is refused on that value; one the bot will not build is drawn, and said where.
     const wrong = layoutStructure(pen, 'pen', { width: 64, length: 4 });
-    assert.deepEqual(wrong.problems, [{ path: '/args/width', message: '"width" of "pen" goes from 3 to 15, not 64.' }]);
+    assert.deepEqual(wrong.problems, [{ path: '/args/width', code: 'out_of_range', parameter: 'width', value: 64, min: 3, max: 15, message: '"width" of "pen" goes from 3 to 15, not 64.' }]);
     const wide = layoutStructure({ ...pen, params: { ...pen.params, width: { ...pen.params.width, max: 64 } } }, 'pen', { width: 64, length: 15 });
     assert.ok(wide.success);
-    assert.deepEqual(wide.problems, [{ path: '/structures/pen', message: 'has 960 cells: the bot takes on 600 at most with {"width":64,"length":15}' }]);
+    assert.deepEqual(wide.problems, [{ path: '/structures/pen', code: 'too_big', structure: 'pen', limit: 'cells', max: 600, with: { width: 64, length: 15 }, message: 'has 960 cells: the bot takes on 600 at most with {"width":64,"length":15}' }]);
 });
 
 test('a pattern renamed takes its callers along, but not those of a bot whose own pattern has the old name', () => {

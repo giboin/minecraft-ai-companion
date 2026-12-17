@@ -10,6 +10,7 @@ import { type Env, evaluate, nameOf } from './expr.ts';
 import { type Arg, type Diagnostic, type Expr, isChoice, isFlag, markPlace, type Pattern, rangeOf, ScriptStep, StructureStep } from './schema.ts';
 import type { Terrain } from '../site.ts';
 import { layOut } from './structure.ts';
+import { atPath, invalid, isProblem, type Problem } from '../problems.ts';
 
 /** A task of a turn other than the call of a pattern. */
 export type PlainRequest = Exclude<TaskRequest, { type: 'do' }>;
@@ -27,7 +28,7 @@ export interface ExpandContext {
      * Turns one task of a turn into a task of the engine, or says why it cannot: the very
      * check a turn of the model goes through. `places` are those the steps before made known.
      */
-    readonly resolve: (request: PlainRequest, places: readonly string[]) => Task | string;
+    readonly resolve: (request: PlainRequest, places: readonly string[]) => Task | Problem;
     /** Places made known before this pattern starts. */
     readonly places?: readonly string[];
     /** Whether the bot carries an item, worn included, for the steps kept only then (`if_carried`). Left out (the checker), every such step is kept. */
@@ -69,31 +70,31 @@ const FLAG_WORDS: ReadonlyMap<string, boolean> = new Map([
 ]);
 
 /** The parameters of a call: the defaults, overridden by the arguments given. */
-export function bind(pattern: Pattern, args: Readonly<Record<string, Arg>>): { env: Env; errors: string[] } {
-    const errors: string[] = [];
+export function bind(pattern: Pattern, args: Readonly<Record<string, Arg>>): { env: Env; errors: Problem[] } {
+    const errors: Problem[] = [];
     const params = pattern.params ?? {};
     const env: Record<string, number | string | boolean> = Object.fromEntries(Object.entries(params).flatMap(([name, param]) => (param.default === undefined ? [] : [[name, param.default]])));
     const known = Object.keys(params);
     for (const [name, value] of Object.entries(args)) {
         if (value === null) continue;
         const param = own(params, name);
-        if (!param) errors.push(`"${pattern.name}" has no parameter "${name}"${known.length > 0 ? ` (it has: ${known.join(', ')})` : ' (it has none)'}.`);
+        if (!param) errors.push({ code: 'unknown_name', name, expected: 'parameter', known, message: `"${pattern.name}" has no parameter "${name}"${known.length > 0 ? ` (it has: ${known.join(', ')})` : ' (it has none)'}.` });
         else if (isFlag(param)) {
             // Small models write a yes or a no in many ways.
             const flag = typeof value === 'boolean' ? value : FLAG_WORDS.get(String(value).trim().toLowerCase());
-            if (flag === undefined) errors.push(`"${name}" of "${pattern.name}" is true or false, not ${JSON.stringify(value)}.`);
+            if (flag === undefined) errors.push({ code: 'wrong_type', parameter: name, expected: 'flag', message: `"${name}" of "${pattern.name}" is true or false, not ${JSON.stringify(value)}.` });
             else env[name] = flag;
-        } else if (typeof value === 'boolean') errors.push(`"${name}" of "${pattern.name}" is ${isChoice(param) ? `one of ${param.choices.join(', ')}` : `a number from ${param.min} to ${param.max}`}, not ${value}.`);
+        } else if (typeof value === 'boolean') errors.push({ code: 'wrong_type', parameter: name, expected: isChoice(param) ? 'choice' : 'number', message: `"${name}" of "${pattern.name}" is ${isChoice(param) ? `one of ${param.choices.join(', ')}` : `a number from ${param.min} to ${param.max}`}, not ${value}.` });
         else if (isChoice(param)) {
             // Written the way a player says it: "Sugar Cane" is sugar_cane.
             const chosen = String(value).trim().toLowerCase().replace(/[\s-]+/g, '_');
             if (param.choices.includes(chosen)) env[name] = chosen;
-            else errors.push(`"${name}" of "${pattern.name}" is one of ${param.choices.join(', ')}, not ${JSON.stringify(value)}.`);
-        } else if (typeof value === 'string') errors.push(`"${name}" of "${pattern.name}" is a number from ${param.min} to ${param.max}, not ${JSON.stringify(value)}.`);
-        else if (!Number.isInteger(value) || value < param.min || value > param.max) errors.push(`"${name}" of "${pattern.name}" goes from ${param.min} to ${param.max}, not ${value}.`);
+            else errors.push({ code: 'invalid_choice', parameter: name, value: String(value), choices: param.choices, message: `"${name}" of "${pattern.name}" is one of ${param.choices.join(', ')}, not ${JSON.stringify(value)}.` });
+        } else if (typeof value === 'string') errors.push({ code: 'wrong_type', parameter: name, expected: 'number', message: `"${name}" of "${pattern.name}" is a number from ${param.min} to ${param.max}, not ${JSON.stringify(value)}.` });
+        else if (!Number.isInteger(value) || value < param.min || value > param.max) errors.push({ code: 'out_of_range', parameter: name, value, min: param.min, max: param.max, message: `"${name}" of "${pattern.name}" goes from ${param.min} to ${param.max}, not ${value}.` });
         else env[name] = value;
     }
-    for (const name of missingParams(pattern, args)) errors.push(`"${name}" of "${pattern.name}" has no usual value and was not given: it is ${rangeOf(params[name]!)}.`);
+    for (const name of missingParams(pattern, args)) errors.push({ code: 'missing_value', parameter: name, message: `"${name}" of "${pattern.name}" has no usual value and was not given: it is ${rangeOf(params[name]!)}.` });
     return { env, errors };
 }
 
@@ -105,8 +106,8 @@ export function missingParams(pattern: Pattern, args: Readonly<Record<string, Ar
 /** Turn a pattern into tasks. Every error says which step it comes from. */
 export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, context: ExpandContext, depth = 0): Expansion {
     const { env, errors: wrongArgs } = bind(pattern, args);
-    const errors: Diagnostic[] = wrongArgs.map(message => ({ path: '/args', message }));
-    if (depth > MAX_DEPTH) errors.push({ path: '/steps', message: `"${pattern.name}" calls too many patterns inside one another.` });
+    const errors: Diagnostic[] = wrongArgs.map(problem => atPath('/args', problem));
+    if (depth > MAX_DEPTH) errors.push(invalid('/steps', `"${pattern.name}" calls too many patterns inside one another.`));
     if (errors.length > 0) return { ok: false, errors };
 
     const laid = layOut(pattern.structures ?? {}, env);
@@ -129,9 +130,11 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
         // Whether it may be left out is the pattern's business, not a field of the task it stands for.
         const { optional: optionalField, if_carried: ifCarried, ...step } = written;
         const optional = optionalField === true;
-        const fail = (message: string, at = path) => void errors.push({ path: at, message });
+        const fail = (message: string, where = path) => void errors.push(invalid(where, message));
+        const unknown = (where: string, problem: Problem) => void errors.push(atPath(where, problem));
+        const notAMark = (mark: string): Problem => ({ code: 'unknown_name', name: mark, expected: 'mark', known: [...markNames], message: `"${mark}" is not a mark of this pattern${markNames.size > 0 ? ` (marks: ${[...markNames].join(', ')})` : ''}` });
         if (ifCarried !== undefined) {
-            if (typeof ifCarried !== 'string' || !context.data.hasItem(ifCarried)) return fail(`"${String(ifCarried)}" is no item of the game: "if_carried" takes an item's exact name`, `${path}/if_carried`);
+            if (typeof ifCarried !== 'string' || !context.data.hasItem(ifCarried)) return unknown(`${path}/if_carried`, { code: 'unknown_name', name: String(ifCarried), expected: 'item', known: [], message: `"${String(ifCarried)}" is no item of the game: "if_carried" takes an item's exact name` });
             if (step.type === 'structure' || step.type === 'script') return fail(`only a task or a "do" step can depend on what is carried, not a "${step.type}"`, `${path}/if_carried`);
             // Not carried: the step is not part of this call at all, and nothing is said of it.
             if (context.carried && !context.carried(ifCarried)) return;
@@ -148,7 +151,7 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
             if (typeof value === 'string' && value.startsWith('=')) return nameOf(value, env) ?? number(value, 0, at);
             if (typeof value === 'string' && value.startsWith('@')) {
                 if (markNames.has(value.slice(1))) return place(value.slice(1));
-                fail(`"${value.slice(1)}" is not a mark of this pattern${markNames.size > 0 ? ` (marks: ${[...markNames].join(', ')})` : ''}`, at);
+                unknown(at, notAMark(value.slice(1)));
                 return value;
             }
             if (Array.isArray(value)) return value.map((entry, at2) => filled(entry, `${at}/${at2}`));
@@ -157,9 +160,9 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
         };
         const resolve = (request: PlainRequest): Task | null => {
             const task = context.resolve(request, places);
-            if (typeof task !== 'string') return task;
-            if (optional) left.push({ step: stepLabel(request as Record<string, unknown>), why: task });
-            else fail(task);
+            if (!isProblem(task)) return task;
+            if (optional) left.push({ step: stepLabel(request as Record<string, unknown>), why: task.message });
+            else unknown(path, task);
             return null;
         };
         if (optional && (step.type === 'structure' || step.type === 'script')) return fail(`only a task or a "do" step can be optional, not a "${step.type}"`, `${path}/optional`);
@@ -167,7 +170,10 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
         if (step.type === 'structure') {
             if (!Value.Check(StructureStep, step)) return fail('a "structure" step has exactly these fields: type, name');
             const cells = own(laid.structures, step.name);
-            if (!cells) return fail(`"${step.name}" is not a structure of this pattern${Object.keys(laid.structures).length > 0 ? ` (structures: ${Object.keys(laid.structures).join(', ')})` : ''}`, `${path}/name`);
+            if (!cells) {
+                const known = Object.keys(laid.structures);
+                return unknown(`${path}/name`, { code: 'unknown_name', name: String(step.name), expected: 'structure', known, message: `"${step.name}" is not a structure of this pattern${known.length > 0 ? ` (structures: ${known.join(', ')})` : ''}` });
+            }
             if (!laidOut) for (const problem of laid.problems) errors.push(problem);
             const built = resolve({
                 type: 'build',
@@ -204,14 +210,14 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
             }
             const { ensures } = step;
             const known = (mark: string, at: string): string => {
-                if (!markNames.has(mark)) fail(`"${mark}" is not a mark of this pattern${markNames.size > 0 ? ` (marks: ${[...markNames].join(', ')})` : ''}`, at);
+                if (!markNames.has(mark)) unknown(at, notAMark(mark));
                 else if (!laidOut) fail(`"${mark}" is known only once a structure is built: put a "structure" step before`, at);
                 return place(mark);
             };
             let goal: Extract<Task, { type: 'script' }>['ensures'];
             if ('has' in ensures) {
                 const resolved = resolveItem(ensures.has, context.data);
-                if (!resolved.ok) fail(`"${ensures.has}" is not an item${resolved.suggestions.length > 0 ? `. Closest names: ${resolved.suggestions.join(', ')}` : ''}`, `${path}/ensures/has`);
+                if (!resolved.ok) unknown(`${path}/ensures/has`, { code: 'unknown_name', name: ensures.has, expected: 'item', known: resolved.suggestions, message: `"${ensures.has}" is not an item${resolved.suggestions.length > 0 ? `. Closest names: ${resolved.suggestions.join(', ')}` : ''}` });
                 goal = { kind: 'has', items: resolved.ok ? resolved.items : [], count: number(ensures.count, 1, `${path}/ensures/count`) };
             } else if ('is' in ensures) {
                 // A family named there means any of its members.
@@ -245,7 +251,7 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
         }
 
         const variant = STEP_TASKS.find(candidate => candidate.properties.type.const === step.type);
-        if (!variant) return fail(`"${step.type}" is not a kind of step; it is one of: ${STEP_TYPES.join(', ')}`, `${path}/type`);
+        if (!variant) return unknown(`${path}/type`, { code: 'unknown_name', name: String(step.type), expected: 'step_type', known: STEP_TYPES, message: `"${step.type}" is not a kind of step; it is one of: ${STEP_TYPES.join(', ')}` });
 
         // Fields left out are null, as the model would write them; "at" and "direction" default to those of the call.
         const before = errors.length;
@@ -264,7 +270,10 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
         const typed = request as TaskRequest;
         if (typed.type === 'do') {
             const callee = context.library.get(typed.pattern);
-            if (!callee) return fail(`"${typed.pattern}" is not a known pattern${context.library.size > 0 ? ` (known: ${[...context.library.keys()].join(', ')})` : ''}`, `${path}/pattern`);
+            if (!callee) {
+                const known = [...context.library.keys()];
+                return unknown(`${path}/pattern`, { code: 'unknown_name', name: typed.pattern, expected: 'pattern', known, message: `"${typed.pattern}" is not a known pattern${known.length > 0 ? ` (known: ${known.join(', ')})` : ''}` });
+            }
             // "exact" is about where this pattern goes; one it calls finds its own room, unless the step says otherwise.
             const { exact: _exact, terrain: _terrain, ...outer } = context;
             const inner = expand(
@@ -274,7 +283,7 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
                 depth + 1,
             );
             if (!inner.ok && optional) return void left.push({ step: `${callee.name}`, why: inner.errors.map(error => error.message).join(' ') });
-            if (!inner.ok) return void errors.push(...inner.errors.map(error => ({ path, message: `in "${callee.name}", ${error.path}: ${error.message}` })));
+            if (!inner.ok) return void errors.push(...inner.errors.map(error => atPath(path, { code: 'in_pattern', pattern: callee.name, problem: error, message: `in "${callee.name}", ${error.path}: ${error.message}` })));
             tasks.push(...inner.tasks);
             left.push(...inner.left);
             places.splice(0, places.length, ...inner.places);

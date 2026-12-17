@@ -113,7 +113,7 @@ test('"if_carried" names an item of the game, on a task or a "do" only', () => {
 test('"meals" is anything eaten, as the engine counts a meal, where "food" is raw meat', () => {
     const items = (item: string) => {
         const task = resolveTask({ type: 'obtain', item, count: 4 }, { data, world: new FakeGame(), player: 'louis', knownPlaces: [], hasRoom: false });
-        return typeof task !== 'string' && task.type === 'obtain' ? task.items : task;
+        return 'type' in task && task.type === 'obtain' ? task.items : task;
     };
     assert.deepEqual(items('meals'), knowledgeOf(data).meals);
     assert.ok((items('Repas') as readonly string[]).includes('bread'));
@@ -122,7 +122,7 @@ test('"meals" is anything eaten, as the engine counts a meal, where "food" is ra
 
 test('a whole armor asked for in one "obtain" is sent back as its four pieces', () => {
     const refusal = resolveTask({ type: 'obtain', item: 'iron armor or better', count: 1 }, { data, world: new FakeGame(), player: 'louis', knownPlaces: [], hasRoom: false });
-    assert.equal(refusal, '"iron armor or better" is not one item but four pieces: send one "obtain" for each, count 1: "iron_helmet or better", "iron_chestplate or better", "iron_leggings or better", "iron_boots or better".');
+    assert.deepEqual(refusal, { code: 'refused', message: '"iron armor or better" is not one item but four pieces: send one "obtain" for each, count 1: "iron_helmet or better", "iron_chestplate or better", "iron_leggings or better", "iron_boots or better".' });
 });
 
 test('every default pattern is promised by the validator, its dry run included, with what is left out said', () => {

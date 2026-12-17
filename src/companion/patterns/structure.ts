@@ -5,6 +5,7 @@
 import { orientationOf, placements, settable } from '../bricks/orientation.ts';
 import { own } from '../types.ts';
 import { type Env, evaluate, fillIn, nameOf } from './expr.ts';
+import { invalid } from '../problems.ts';
 import { AIR, type Diagnostic, type Expr, type Heading, KEEP, type Structure } from './schema.ts';
 
 export type Triple = readonly [number, number, number];
@@ -50,20 +51,20 @@ function layOne(root: string, structure: Structure, env: Env, problems: Diagnost
     const number = (expr: Expr, path: string): number => {
         const result = evaluate(expr, env);
         if (result.ok) return result.value;
-        problems.push({ path, message: result.error });
+        problems.push(invalid(path, result.error));
         return 0;
     };
     /** A block, or "=name" for the one a choice parameter holds. */
     const blockOf = (written: string, path: string): string => {
         if (written.includes('{')) {
             const filled = fillIn(written, env);
-            if (!filled.ok) problems.push({ path, message: `${filled.error}: braces hold the name of a parameter with "choices"` });
+            if (!filled.ok) problems.push(invalid(path, `${filled.error}: braces hold the name of a parameter with "choices"`));
             return filled.ok ? filled.value : KEEP;
         }
         if (!written.startsWith('=')) return written;
         const named = nameOf(written, env);
         const chosen = typeof named === 'string' ? named : null;
-        if (chosen === null) problems.push({ path, message: `"${written}" names no choice parameter: a block is written as its name, or "=param" for a parameter with "choices"` });
+        if (chosen === null) problems.push(invalid(path, `"${written}" names no choice parameter: a block is written as its name, or "=param" for a parameter with "choices"`));
         return chosen ?? KEEP;
     };
     const base = structure.base === undefined ? 0 : number(structure.base, `${root}/base`);
@@ -77,12 +78,12 @@ function layOne(root: string, structure: Structure, env: Env, problems: Diagnost
         const y = level + base;
         layer.forEach((row, index) => {
             const path = `${root}/layers/${level}/${index}`;
-            if (row.length !== width) problems.push({ path, message: `this row is ${row.length} wide, the first row of the layer is ${width} wide` });
+            if (row.length !== width) problems.push(invalid(path, `this row is ${row.length} wide, the first row of the layer is ${width} wide`));
             // The first row is the far side: it gets the largest "forward".
             const z = layer.length - 1 - index;
             [...row].forEach((char, x) => {
                 const block = legend[char];
-                if (block === undefined) return void problems.push({ path, message: `"${char}" is not in the legend` });
+                if (block === undefined) return void problems.push({ path, code: 'unknown_name', name: char, expected: 'legend_key', known: Object.keys(structure.legend ?? {}), message: `"${char}" is not in the legend` });
                 seen.set(char, [...(seen.get(char) ?? []), [x, y, z]]);
                 if (block !== KEEP) cells.set(keyOf(x, y, z), { x, y, z, block, box: null });
             });
@@ -92,20 +93,20 @@ function layOne(root: string, structure: Structure, env: Env, problems: Diagnost
     (structure.boxes ?? []).forEach((box, index) => {
         const path = `${root}/boxes/${index}`;
         const block = blockOf(box.block, `${path}/block`);
-        if (box.facing && block !== KEEP && orientationOf(block) === null) problems.push({ path: `${path}/facing`, message: `${block} is not a block the game turns when it is put down: leave "facing" out` });
+        if (box.facing && block !== KEEP && orientationOf(block) === null) problems.push(invalid(`${path}/facing`, `${block} is not a block the game turns when it is put down: leave "facing" out`));
         const state = box.state && Object.keys(box.state).length > 0 ? box.state : undefined;
         if (state && block !== KEEP && block !== AIR) {
             const unset = Object.keys(state).filter(property => !(property in settable(state)));
-            if (unset.length > 0) problems.push({ path: `${path}/state`, message: `${unset.join(', ')} follow${unset.length === 1 ? 's' : ''} from the blocks around, not from how it is put down: leave ${unset.length === 1 ? 'it' : 'them'} out` });
-            else if (box.facing && state.facing) problems.push({ path: `${path}/state/facing`, message: 'the facing is said twice: keep "facing" or the one of "state"' });
-            else if (placements(block, state).length === 0) problems.push({ path: `${path}/state`, message: `${block} cannot be put down standing ${JSON.stringify(state)}` });
+            if (unset.length > 0) problems.push(invalid(`${path}/state`, `${unset.join(', ')} follow${unset.length === 1 ? 's' : ''} from the blocks around, not from how it is put down: leave ${unset.length === 1 ? 'it' : 'them'} out`));
+            else if (box.facing && state.facing) problems.push(invalid(`${path}/state/facing`, 'the facing is said twice: keep "facing" or the one of "state"'));
+            else if (placements(block, state).length === 0) problems.push(invalid(`${path}/state`, `${block} cannot be put down standing ${JSON.stringify(state)}`));
         }
         const from = box.from.map((expr, axis) => number(expr, `${path}/from/${axis}`));
         const to = box.to.map((expr, axis) => number(expr, `${path}/to/${axis}`));
         const span = (axis: number) => [Math.min(from[axis]!, to[axis]!), Math.max(from[axis]!, to[axis]!)] as const;
         const [[x0, x1], [y0, y1], [z0, z1]] = [span(0), span(1), span(2)];
         // A box gone wrong must not freeze the checker: the size limit is enforced on the result anyway.
-        if ((x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > 100_000) return void problems.push({ path, message: 'this box is far too big' });
+        if ((x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > 100_000) return void problems.push(invalid(path, 'this box is far too big'));
         for (let y = y0 + base; y <= y1 + base; y++) {
             for (let z = z0; z <= z1; z++) {
                 for (let x = x0; x <= x1; x++) {
@@ -129,23 +130,23 @@ export function layOut(structures: Readonly<Record<string, Structure>>, env: Env
         const number = (expr: Expr, path: string): number => {
             const result = evaluate(expr, env);
             if (result.ok) return result.value;
-            problems.push({ path, message: result.error });
+            problems.push(invalid(path, result.error));
             return 0;
         };
 
         for (const [mark, spot] of Object.entries(structure.marks ?? {})) {
             const path = `${root}/marks/${mark}`;
-            if (own(marks, mark)) problems.push({ path, message: `"${mark}" is already a mark of another structure` });
+            if (own(marks, mark)) problems.push(invalid(path, `"${mark}" is already a mark of another structure`));
             else if (typeof spot === 'string') {
                 const places = seen.get(spot) ?? [];
                 if (places.length === 1) marks[mark] = places[0]!;
-                else problems.push({ path, message: `"${spot}" appears ${places.length} times in the layers, a mark needs exactly one` });
+                else problems.push(invalid(path, `"${spot}" appears ${places.length} times in the layers, a mark needs exactly one`));
             } else {
                 marks[mark] = [number(spot[0], `${path}/0`), number(spot[1], `${path}/1`) + base, number(spot[2], `${path}/2`)];
             }
         }
 
-        if (cells.size === 0) problems.push({ path: root, message: 'this structure has no block: give it layers or boxes' });
+        if (cells.size === 0) problems.push(invalid(root, 'this structure has no block: give it layers or boxes'));
         raw[name] = [...cells.values()];
     }
 

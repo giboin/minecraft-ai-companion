@@ -19,6 +19,7 @@ import type { TaskRequest, Turn } from './schema.ts';
 import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type DigLocation, type GameData, type ItemName, type Containers, type Position, type Seed, type Stance, type Task, type Whereabouts, type WorldView } from './types.ts';
 import { describeTask } from './progress.ts';
 import { KILL_SECONDS, slowPart } from './engine/actions.ts';
+import { isProblem, type Problem } from './problems.ts';
 
 export interface ValidationContext {
     readonly data: GameData;
@@ -78,7 +79,14 @@ function defaultCount(item: ItemName, data: GameData): number {
     return data.isBlock(item) ? DEFAULT_COUNT.block : DEFAULT_COUNT.other;
 }
 
-const unknownItem = (name: string, suggestions: readonly string[]): string =>
+/** Why a task is refused: the engine's reasons as prose for the model, or a problem a client can word itself. */
+type Reason = string | Problem;
+
+// A name of an enchanted thing is no unknown name: its message sends the model to an "enchant", which only the words tell.
+const unknownItem = (name: string, suggestions: readonly string[]): Problem =>
+    /enchant/i.test(name) ? { code: 'refused', message: unknownItemText(name, suggestions) } : { code: 'unknown_name', name, expected: 'item', known: suggestions, message: unknownItemText(name, suggestions) };
+
+const unknownItemText = (name: string, suggestions: readonly string[]): string =>
     // An enchanted tool is the tool, enchanted: the table makes it, from the plain one.
     /enchant/i.test(name)
         ? `"${name}" is not an item: an enchanted thing is the thing itself, enchanted at a table. Send {"type":"enchant","item":"${name.toLowerCase().replace(/[\s_-]*enchant(ed|ment)?[\s_-]*/g, '_').replace(/^_+|_+$/g, '')}","count":...}; it is obtained first when it is not carried.`
@@ -237,7 +245,7 @@ function resolveBlock(name: string, context: ValidationContext, choices: Choices
     // What is put down with an item of another name and stands as a block of its own: a torch on a wall.
     if (knowledgeOf(context.data).placedWith[name.trim()] !== undefined) return found(name.trim());
     const resolved = resolveItem(name, context.data);
-    if (!resolved.ok) return { ok: false, error: unknownItem(name, resolved.suggestions) };
+    if (!resolved.ok) return { ok: false, error: unknownItemText(name, resolved.suggestions) };
     const blocks = resolved.items.filter(item => context.data.isBlock(item));
     if (blocks.length === 0) return { ok: false, error: `"${name}" is not a block, it cannot be placed.` };
     if (blocks.length === 1) return found(blocks[0] ?? name);
@@ -483,7 +491,7 @@ function notInThisWorld(item: ItemName, what: readonly string[], dimension: stri
  * An item enchanted at a table: one the table takes (an enchanted book is a book enchanted), the one carried not enchanted
  * yet when several would do. The dry run says whether the table, the lapis, the levels and the item itself can be had.
  */
-function resolveEnchant(request: Extract<TaskRequest, { type: 'enchant' }>, context: ValidationContext): Task | string {
+function resolveEnchant(request: Extract<TaskRequest, { type: 'enchant' }>, context: ValidationContext): Task | Reason {
     const { data, world } = context;
     const know = knowledgeOf(data);
     const asked = request.item.trim().toLowerCase().replaceAll(' ', '_');
@@ -543,7 +551,7 @@ const BOOK = 'enchanted_book';
  * go on the item), the item's own material (an item that is worn), or another of the same item. With nothing named, its material.
  * The dry run says whether the item, what goes beside it, the anvil and the levels can be had.
  */
-function resolveCombine(request: Extract<TaskRequest, { type: 'combine' }>, context: ValidationContext): Task | string {
+function resolveCombine(request: Extract<TaskRequest, { type: 'combine' }>, context: ValidationContext): Task | Reason {
     const { data, world } = context;
     const know = knowledgeOf(data);
     const resolved = resolveItem(request.item, data);
@@ -954,7 +962,12 @@ function resolveTame(request: Extract<PlainRequest, { type: 'tame' }>, context: 
     return `I see no way to tame a ${mob} from here (stuck on ${stuck.kind}). Send no task: tell the player.`;
 }
 
-export function resolveTask(request: PlainRequest, context: ValidationContext): Task | string {
+export function resolveTask(request: PlainRequest, context: ValidationContext): Task | Problem {
+    const resolved = resolveRequest(request, context);
+    return typeof resolved === 'string' ? { code: 'refused', message: resolved } : resolved;
+}
+
+function resolveRequest(request: PlainRequest, context: ValidationContext): Task | Reason {
     const { data, world, player } = context;
     switch (request.type) {
         case 'obtain': {
@@ -1351,7 +1364,12 @@ export function validateTurn(turn: Turn, context: ValidationContext): Validation
             continue;
         }
         const pattern = request.type === 'do' ? resolvePattern(request, { ...context, knownPlaces }) : null;
-        const resolved = request.type === 'do' ? (typeof pattern === 'string' ? pattern : pattern!.tasks) : resolveTask(request, { ...context, knownPlaces });
+        let resolved: string | Task | readonly Task[];
+        if (request.type === 'do') resolved = typeof pattern === 'string' ? pattern : pattern!.tasks;
+        else {
+            const task = resolveTask(request, { ...context, knownPlaces });
+            resolved = isProblem(task) ? task.message : task;
+        }
         // Not a pattern: it is several tasks, and taking back one of them would not be taking it back.
         const again = typeof resolved === 'string' || request.type === 'resume' || request.type === 'do' ? null : sentAgain(Array.isArray(resolved) ? resolved : [resolved], context.numbered ?? []);
         if (typeof resolved === 'string') errors.push(resolved);
