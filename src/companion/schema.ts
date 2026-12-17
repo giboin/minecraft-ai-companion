@@ -108,6 +108,8 @@ export const TASK_REQUESTS = [
                         facing: Type.Optional(Type.Union([Type.Literal('forward'), Type.Literal('back'), Type.Literal('left'), Type.Literal('right')])),
                         // Left out by the model too: the state a block stands in comes from a pattern, most often one read from a schematic.
                         state: Type.Optional(Type.Record(Type.String(), Type.String())),
+                        // A pattern's too: put only where the cell is open.
+                        only: Type.Optional(Type.Literal('open')),
                     },
                     strict,
                 ),

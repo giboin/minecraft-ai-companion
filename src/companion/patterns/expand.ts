@@ -184,7 +184,7 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
                 height: null,
                 at: context.at,
                 direction: context.direction,
-                boxes: cells.map(cell => ({ block: cell.block, from: [...cell.at], to: [...cell.at], ...(cell.facing ? { facing: cell.facing } : {}), ...(cell.state ? { state: cell.state } : {}) })),
+                boxes: cells.map(cell => ({ block: cell.block, from: [...cell.at], to: [...cell.at], ...(cell.facing ? { facing: cell.facing } : {}), ...(cell.state ? { state: cell.state } : {}), ...(cell.only ? { only: cell.only } : {}) })),
             });
             if (built?.type !== 'build') return;
             // Said by the name its writer gave it: its boxes tell nobody what it is.

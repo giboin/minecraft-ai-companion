@@ -4,13 +4,17 @@ import * as skills from '../../agent/library/skills.js';
 import * as bricks from '../bricks/index.ts';
 import { HOSTILE_ANYWAY } from '../threats.ts';
 import type { FailureCode, Position } from '../types.ts';
-import type { CompanionBot } from './shared.ts';
+import { type CompanionBot, bestBlade, metadataOf } from './shared.ts';
 import { walk } from './sail.ts';
 
 /** How far a blow reaches, from the eyes to the body struck. */
 const REACH = 3;
 /** A fist strikes four times a second at full strength. */
 const BLOW_MS = 250;
+/** A blade swings back to full strength in about this long. */
+const BLADE_MS = 650;
+/** What a fist finishes in a blow or two: above it (a farm with no fall to weaken them), the blade. */
+const FIST_KILLS = 4;
 const LOOK_MS = 250;
 /** Nothing came down for this long: the farm is not working (its chunks not loaded, a mob cap full elsewhere). */
 const IDLE_MS = 90_000;
@@ -53,11 +57,16 @@ export async function grind(bot: CompanionBot, at: Position, level: number): Pro
             continue;
         }
         idle = 0;
-        // Whatever the hands took up meanwhile (a tool for a dig) is put away: the blow is a fist's.
-        if (bot.heldItem) await bot.unequip('hand').catch(() => undefined);
+        // A fist for what a fall left at a heart or two (it wears nothing out); the best blade for what comes down whole: a
+        // farm round a spawner with no fall sends zombies at full health, twenty blows of a fist each.
+        const health = metadataOf(bot, target, 'health');
+        const blade = health === undefined || health > FIST_KILLS ? bestBlade(bot) : null;
+        if (blade) {
+            if (bot.heldItem?.name !== blade) await bricks.hold(bot, blade);
+        } else if (bot.heldItem) await bot.unequip('hand').catch(() => undefined);
         const blow = await bricks.attack(bot, target);
         if (blow.ok) struck++;
-        await bricks.wait(bot, BLOW_MS);
+        await bricks.wait(bot, blade ? BLADE_MS : BLOW_MS);
     }
     if (!bot.interrupt_code) skills.log(bot, `Level ${bot.experience.level} at the xp farm (from ${before}), ${struck} blow(s).`);
     return undefined;

@@ -16,6 +16,8 @@ export interface LocalCell {
     readonly facing?: Heading;
     /** As written in the pattern: directions as if forward were north. */
     readonly state?: Readonly<Record<string, string>>;
+    /** Put only where the cell is open: what stands there solid is left (a wall where a cave opens). */
+    readonly only?: 'open';
     /** The box that put it there, by its place in the list; left out for the layers. */
     readonly box?: number;
 }
@@ -33,6 +35,7 @@ interface Raw {
     block: string;
     facing?: Heading;
     state?: Readonly<Record<string, string>>;
+    only?: 'open';
     /** The box that put it there, by its place in the list; null for the layers. */
     box: number | null;
 }
@@ -111,7 +114,7 @@ function layOne(root: string, structure: Structure, env: Env, problems: Diagnost
             for (let z = z0; z <= z1; z++) {
                 for (let x = x0; x <= x1; x++) {
                     if (block === KEEP) cells.delete(keyOf(x, y, z));
-                    else cells.set(keyOf(x, y, z), { x, y, z, block, ...(box.facing ? { facing: box.facing } : {}), ...(state ? { state } : {}), box: index });
+                    else cells.set(keyOf(x, y, z), { x, y, z, block, ...(box.facing ? { facing: box.facing } : {}), ...(state ? { state } : {}), ...(box.only ? { only: box.only } : {}), box: index });
                 }
             }
         }
@@ -160,7 +163,7 @@ export function layOut(structures: Readonly<Record<string, Structure>>, env: Env
     const framed = (x: number, y: number, z: number): Triple => [x + shift, y + rise, z + ahead];
 
     return {
-        structures: Object.fromEntries(Object.entries(raw).map(([name, cells]) => [name, cells.map(cell => ({ at: framed(cell.x, cell.y, cell.z), block: cell.block, ...(cell.facing ? { facing: cell.facing } : {}), ...(cell.state ? { state: cell.state } : {}), ...(cell.box === null ? {} : { box: cell.box }) }))])),
+        structures: Object.fromEntries(Object.entries(raw).map(([name, cells]) => [name, cells.map(cell => ({ at: framed(cell.x, cell.y, cell.z), block: cell.block, ...(cell.facing ? { facing: cell.facing } : {}), ...(cell.state ? { state: cell.state } : {}), ...(cell.only ? { only: cell.only } : {}), ...(cell.box === null ? {} : { box: cell.box }) }))])),
         marks: Object.fromEntries(Object.entries(marks).map(([name, [x, y, z]]) => [name, framed(x, y, z)])),
         problems,
     };

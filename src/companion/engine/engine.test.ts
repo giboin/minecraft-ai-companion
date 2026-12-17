@@ -1073,6 +1073,33 @@ test('a crafting table that is both workbench and furniture is not picked up and
     void spot;
 });
 
+test('staying at an xp farm is striking what comes down it, staying anywhere else is standing there', async () => {
+    const { game, executor, places } = setup();
+    const farm = { x: 10, y: 34, z: 6 };
+    Object.assign(places, { known: (kind: string) => (kind === 'xp_farm' ? [farm] : []) });
+    await executor.setStance({ kind: 'stay', at: farm, dimension: 'overworld' });
+    await tick();
+    assert.equal(game.calls.at(-1), 'grind 10,34,6');
+    await executor.setStance({ kind: 'stay', at: { x: 30, y: 64, z: 30 }, dimension: 'overworld' });
+    await tick();
+    assert.equal(game.calls.at(-1), 'stay 30 64 30');
+    await executor.setStance({ kind: 'free' });
+    await executor.settled();
+});
+
+test('a wall put only where the cell is open leaves the rock in place: what a cave opens into a room is shut, nothing else', async () => {
+    const { game, executor, reports } = setup();
+    game.groundLevel = 64;
+    game.inv = { cobblestone: 8, stone_pickaxe: 1 };
+    // A column of the wall, half in the rock under the ground, half in the open air over it.
+    await executor.submit('replace', [build({ kind: 'boxes', boxes: [{ block: 'cobblestone', from: [3, -2, 3], to: [3, 1, 3], only: 'open' }] }, 'air')]);
+    await executor.settled();
+    assert.deepEqual(reports().map(r => r.outcome), ['done']);
+    const put = [...game.placed.entries()].filter(([, block]) => block === 'cobblestone').map(([at]) => Number(at.split(',')[1]));
+    assert.deepEqual(put.sort(), [64, 65]);
+    assert.ok(!game.calls.some(call => call.startsWith('dig')), game.calls.join(', '));
+});
+
 test('a portal in sight takes the bot to the nether, and the way back is remembered', async () => {
     const { game, executor, reports, noted } = setup();
     game.visible.add('nether_portal');

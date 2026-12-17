@@ -453,9 +453,19 @@ export class Engine {
                 return skills.follow(stance.player);
             case 'guard':
                 return skills.guard(stance.player);
-            case 'stay':
+            case 'stay': {
                 // A spot of another world is not walked to from this one: staying where one is will do until the way back.
-                return skills.stay(stance.at && stance.dimension === this.deps.world.whereabouts().dimension ? stance.at : undefined);
+                const { dimension } = this.deps.world.whereabouts();
+                const at = stance.at && stance.dimension === dimension ? stance.at : undefined;
+                // At an xp farm the player showed, staying is striking what comes down it, as a player waiting there does: left
+                // standing by, the bot was struck dead by the farm's zombies, and a farm whose mobs live on stops making more.
+                const farm = at && this.xpFarms().some(found => found.dimension === dimension && dist(found.at, at) <= GRIND_OWNS);
+                if (!at || !farm) return skills.stay(at);
+                this.grinding = true;
+                return skills.grind(at, Number.POSITIVE_INFINITY).finally(() => {
+                    this.grinding = false;
+                });
+            }
             case 'free':
                 return Promise.resolve();
         }
@@ -1968,7 +1978,9 @@ export class Engine {
         } else {
             const block = task.block ?? AIR;
             const passable = data.isWalkThrough(block);
-            cells = shapeCells(task.shape, frame, block, passable);
+            // What goes only where the cell is open (the wall of something dug, where a cave opens into it) leaves the rock in place.
+            const open = (name: string) => /^(air|cave_air|void_air|water|lava)$/.test(name) || data.isWalkThrough(name);
+            cells = shapeCells(task.shape, frame, block, passable).filter(planned => planned.only !== 'open' || open(world.blockAt(planned) ?? 'air'));
             // One thing to put down goes where there is room for it: next to what is already there.
             if (task.shape.kind === 'single' && block === 'fire') cells = [{ ...hearth(this.deps.world, frame), block }];
             else if (task.shape.kind === 'single' && !passable) cells = [{ ...freeSpot(this.deps.world, frame, block.endsWith('_bed')), block }];

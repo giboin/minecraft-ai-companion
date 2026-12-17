@@ -75,7 +75,7 @@ const Structure = Type.Object(
         boxes: Type.Optional(
             Type.Array(
                 Type.Object(
-                    { block: Type.String(), from: Coords, to: Coords, facing: Type.Optional(Heading), state: Type.Optional(Type.Record(Type.String({ pattern: '^[a-z_]+$' }), Type.String({ pattern: '^[a-z0-9_]+$' }))) },
+                    { block: Type.String(), from: Coords, to: Coords, facing: Type.Optional(Heading), state: Type.Optional(Type.Record(Type.String({ pattern: '^[a-z_]+$' }), Type.String({ pattern: '^[a-z0-9_]+$' }))), only: Type.Optional(Type.Literal('open', { description: 'the block goes only where the cell is open (air, water, what is walked through): rock in place is left as it stands. The walls of something dug, where a cave opens into it' })) },
                     strict,
                 ),
             ),

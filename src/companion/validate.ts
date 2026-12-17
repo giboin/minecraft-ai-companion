@@ -327,7 +327,7 @@ function resolveBuild(request: Extract<TaskRequest, { type: 'build' }>, context:
                 if (!of.ok) return of.error;
                 const [r0 = 0, u0 = 0, f0 = 0] = entry.from;
                 const [r1 = 0, u1 = 0, f1 = 0] = entry.to;
-                boxes.push({ block: of.block, from: [r0, u0, f0], to: [r1, u1, f1], ...(entry.facing ? { facing: entry.facing } : {}), ...(entry.state ? { state: entry.state } : {}) });
+                boxes.push({ block: of.block, from: [r0, u0, f0], to: [r1, u1, f1], ...(entry.facing ? { facing: entry.facing } : {}), ...(entry.state ? { state: entry.state } : {}), ...(entry.only ? { only: entry.only } : {}) });
             }
             shape = { kind: 'boxes', boxes };
             asked = { ok: true, block: 'air' };

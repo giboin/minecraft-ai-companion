@@ -35,7 +35,10 @@ function show(pattern: Pattern, patterns: ReadonlyMap<string, Pattern>): void {
     console.log(`OK  ${pattern.name}: ${pattern.doc}`);
     const laid = layOut(pattern.structures ?? {}, bind(pattern, {}).env, pattern.anchor);
     for (const [name, cells] of Object.entries(laid.structures)) {
-        console.log(`    ${name}: ${Object.entries(materialsOf(cells)).map(([block, count]) => `${count} ${block}`).join(', ') || 'digging only'}`);
+        // What goes only where the cell is open is a most: the rock in place stays.
+        const most = Object.entries(materialsOf(cells.filter(cell => cell.only === 'open'))).map(([block, count]) => `up to ${count} ${block} where open`);
+        const sure = Object.entries(materialsOf(cells.filter(cell => cell.only !== 'open'))).map(([block, count]) => `${count} ${block}`);
+        console.log(`    ${name}: ${[...sure, ...most].join(', ') || 'digging only'}`);
     }
     const expansion = expand(pattern, {}, { data, library: patterns, at: null, direction: null, resolve });
     if (!expansion.ok) return;
