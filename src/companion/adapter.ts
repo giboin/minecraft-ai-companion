@@ -220,6 +220,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         // The frames may lie at the far end of a stronghold, through its rock: a long walk.
         fillFrame: middle => act('fill', MINUTES.long, () => gestures.fillFrame(bot, middle)),
         topple: (block, onto) => act('topple', MINUTES.short, () => gestures.topple(bot, block, onto)),
+        summon: (mob, shape) => act('summon', MINUTES.short, () => gestures.summon(bot, mob, shape)),
         // A night lasts ten minutes of the clock at most: the bed is the gesture's until morning.
         sleep: beside => act('sleep', MINUTES.long, () => gestures.goToBed(bot, beside)),
         sightEye: async () => {

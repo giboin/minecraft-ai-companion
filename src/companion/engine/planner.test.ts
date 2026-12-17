@@ -183,6 +183,17 @@ test('building: materials first and in one go, what is in the way dug out, botto
     );
 });
 
+test('a skull beside another stands on the block under it, not against its neighbour, or it comes out on the wall', () => {
+    const [first, second] = [at(1, 2, 65), at(2, 2, 65)];
+    const from = state({ inventory: { wither_skeleton_skull: 2, dirt: 2 }, cells: { [cellKey(at(1, 2, 64))]: 'soul_sand' } });
+    const result = plan(all([block(first, 'wither_skeleton_skull'), block(second, 'wither_skeleton_skull')]), from, know);
+    assert.ok(result.ok);
+    assert.deepEqual(
+        result.actions.map(action => (action.op === 'place' ? `${action.block} ${action.at.x},${action.at.y}` : action.op)),
+        ['wither_skeleton_skull 1,65', 'dirt 2,64', 'wither_skeleton_skull 2,65'],
+    );
+});
+
 test('a block in mid-air that never gets a neighbour is reported', () => {
     const result = plan(block(at(1, 2, 70), 'cobblestone'), state({ inventory: { cobblestone: 1 } }), know);
     assert.deepEqual(result.ok ? null : result.stuck, { kind: 'support', cell: at(1, 2, 70) });

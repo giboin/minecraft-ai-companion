@@ -11,7 +11,7 @@ import { BED_POWER, blastOn } from '../bricks/blast.ts';
 import { dodging } from './breath.ts';
 import { fight } from './fight.ts';
 import { climbDown, climbTo, scaffoldCarried } from './pillar.ts';
-import { consume } from './hand.ts';
+import { eatIfHurt } from './hand.ts';
 import { lowerShield, raiseShield } from './shield.ts';
 import { type CompanionBot, bestBlade, dimensionOf, goals, leap, metadataOf, sweepsWrongly, wait } from './shared.ts';
 
@@ -126,18 +126,6 @@ const HEALED = 16;
 const RETREAT_FROM = 24;
 
 const arrowsLeft = (bot: CompanionBot) => (canShoot(bot) ? bot.inventory.items().filter(stack => (ARROWS as readonly string[]).includes(stack.name)).reduce((sum, stack) => sum + stack.count, 0) : 0);
-
-/** Eat something when hurt and something is carried: the fight is long, and the bot only heals on a full stomach. */
-async function eatIfHurt(bot: CompanionBot): Promise<void> {
-    if (bot.health >= EAT_BELOW && bot.food >= 18) return;
-    if (bot.food >= 20) return;
-    const foods = bot.registry.foodsByName as Record<string, { foodPoints: number } | undefined>;
-    const best = bot.inventory
-        .items()
-        .filter(stack => foods[stack.name] !== undefined && !/^(rotten_flesh|spider_eye|poisonous_potato|pufferfish|chorus_fruit|suspicious_stew)$/.test(stack.name))
-        .sort((a, b) => (foods[b.name]?.foodPoints ?? 0) - (foods[a.name]?.foodPoints ?? 0))[0];
-    if (best) await consume(bot, best.name);
-}
 
 /** Step out of a cloud of the dragon's breath, away from its middle. */
 async function outOfBreath(bot: CompanionBot): Promise<void> {
@@ -298,7 +286,7 @@ async function shootCrystals(bot: CompanionBot, healer: string, crystalFight: Cr
         crystalFight.risk = false;
         while (dodging()) await wait(TICK_MS);
         if (bot.health < RETREAT_BELOW) await standBack(bot, dodging);
-        await eatIfHurt(bot);
+        await eatIfHurt(bot, EAT_BELOW);
         await enderman(bot);
         const bow = canShoot(bot);
         const reach = bow ? CRYSTAL_STAND : THROW_STAND;
@@ -567,7 +555,7 @@ async function waitForCalm(bot: CompanionBot, fight: CrystalFight, at: Vec3): Pr
     while (Date.now() < until && !bot.interrupt_code && alive(bot, fight.dragon)) {
         if (calm(bot, fight.dragon, at)) return true;
         if (!fight.dodging()) {
-            await eatIfHurt(bot);
+            await eatIfHurt(bot, EAT_BELOW);
             await enderman(bot);
             eyesDown(bot);
         }
@@ -674,7 +662,7 @@ async function standBack(bot: CompanionBot, dodging: () => boolean): Promise<voi
         // Healing is no time to be struck: an enderman that comes for the bot is fought there and then.
         if (await enderman(bot)) continue;
         lowerShield(bot, 'dragon');
-        await eatIfHurt(bot);
+        await eatIfHurt(bot, EAT_BELOW);
         raiseShield(bot, 'dragon');
         await wait(500);
     }
@@ -866,7 +854,7 @@ export async function slayDragon(bot: CompanionBot, risky = false): Promise<{ ki
             }
             bot.pathfinder.setGoal(null);
             lowerShield(bot, 'dragon');
-            await eatIfHurt(bot);
+            await eatIfHurt(bot, EAT_BELOW);
             await outOfBreath(bot);
             // Waiting for it to come down, a few steps from the fountain on the side the bot is on.
             if (Math.abs(flat(bot.entity.position, FOUNTAIN) - WAIT_FROM) > 3) {

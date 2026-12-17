@@ -7,6 +7,7 @@ import { remember } from './sightings.ts';
 import { walk } from './sail.ts';
 import { HUNT_RANGE, nearestMob } from './hunt.ts';
 import { quench } from './quench.ts';
+import { handsFree } from './shield.ts';
 
 // ---- using what is in hand: bricks 4, 7 and 9, with the walk that brings them within reach ----
 
@@ -299,6 +300,26 @@ export async function consume(bot: CompanionBot, item: ItemName): Promise<void> 
         return;
     }
     const taken = await bricks.hold(bot, item);
-    const eaten = taken.ok ? await bricks.useItem(bot, 'eat') : taken;
+    // The hands eat one thing at a time: a shield up (a reflex against what flies, a fight) is the item used instead, and the
+    // meal never ends (a bot healing behind its shield from the wither's skulls ate nothing for a minute).
+    const eaten = taken.ok ? await handsFree(bot, () => bricks.useItem(bot, 'eat')) : taken;
     skills.log(bot, eaten.ok ? `Ate ${item}.` : `Could not eat ${item}: ${eaten.why} ${eaten.detail}`);
+}
+
+/** Things to eat that do harm: never eaten in a fight. */
+const HARMFUL = /^(rotten_flesh|spider_eye|poisonous_potato|pufferfish|chorus_fruit|suspicious_stew)$/;
+
+/**
+ * Eat the best meal carried when hurt below `below` or short of a full stomach to heal on: a long fight (the dragon, the wither)
+ * only heals the bot while it is well fed.
+ */
+export async function eatIfHurt(bot: CompanionBot, below: number): Promise<void> {
+    if (bot.health >= below && bot.food >= 18) return;
+    if (bot.food >= 20) return;
+    const foods = bot.registry.foodsByName as Record<string, { foodPoints: number } | undefined>;
+    const best = bot.inventory
+        .items()
+        .filter(stack => foods[stack.name] !== undefined && !HARMFUL.test(stack.name))
+        .sort((a, b) => (foods[b.name]?.foodPoints ?? 0) - (foods[a.name]?.foodPoints ?? 0))[0];
+    if (best) await consume(bot, best.name);
 }

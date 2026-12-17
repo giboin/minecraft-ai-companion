@@ -86,6 +86,12 @@ export interface StepInfo {
 
 // ---- tasks, stance and reports ------------------------------------------------
 
+/** A creature's shape of blocks (knowledge `summoned`): cells across its width and up from its foot. */
+export interface SummonShape {
+    readonly cells: readonly { readonly along: number; readonly up: number; readonly blocks: readonly string[] }[];
+    readonly clear: readonly { readonly along: number; readonly up: number }[];
+}
+
 export interface Position {
     readonly x: number;
     readonly y: number;
@@ -426,6 +432,8 @@ export type ExecutorEvent =
     /** The seed told where the nearest of a kind is: for the player to be told. */
     | { readonly type: 'located'; readonly spot: SeedSpot }
     /** A far search heads for where what it looks for lives, before it looks: `what` is the biome or structure, `source` how it was found. */
+    /** The bot is about to build a creature out of blocks (the wither) and wake it: whoever is near has to stand back. */
+    | { readonly type: 'summoning'; readonly mob: string; readonly at: Position }
     | { readonly type: 'heading'; readonly what: string; readonly x: number; readonly z: number; readonly away: number; readonly way: string; readonly source: 'seed' | 'chunks' | 'eyes' }
     /** A chest the player pointed at was opened: what it holds now, for the player to be told. */
     | { readonly type: 'chest_opened'; readonly block: string; readonly items: Readonly<Record<string, number>> }
@@ -609,6 +617,8 @@ export interface Skills {
     sightEye?(): Promise<SkillOutcome & { readonly sight?: EyeSight }>;
     /** Bring a block that is not mined (the dragon egg) down onto a carried `onto` (a torch), and pick it up. */
     topple(block: string, onto: string): Promise<SkillOutcome>;
+    /** Build a creature out of the blocks of its shape (the wither), on a clear spot near, and stand back while it wakes. */
+    summon?(mob: string, shape: SummonShape): Promise<SkillOutcome>;
     /**
      * Go to bed: a free one near, else one carried put down near `beside` (a player asleep) or the bot. Stays in it until
      * morning, or until nobody in sight sleeps when it went with `beside`. By day the bed is only clicked: the spawn is set.

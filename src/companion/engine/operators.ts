@@ -539,7 +539,13 @@ const place: Operator<Of<'place'>> = {
         const shape = s.shapes?.[key(action.at)];
         const ways = shape ? placements(action.block, shape) : [];
         const against = ways.map(way => ({ x: action.at.x - STEPS[way.side].x, y: action.at.y - STEPS[way.side].y, z: action.at.z - STEPS[way.side].z }));
-        requires.push({ kind: 'support', cell: action.at, ...(ways.length > 0 && ways.length < 6 ? { against } : {}) });
+        // A block with a wall form of its own (a skull, a banner, a sign) stands on the floor only when put down on the block under it:
+        // against a side it comes out on the wall (a wither's second skull went against the first, and the build wanted another).
+        // Not a torch: one with no hold named is meant for a wall when there is one (build.ts).
+        const walled = action.block !== 'torch' && Object.entries(know.placedWith).some(([block, item]) => item === action.block && block !== action.block && block.includes('_wall_'));
+        const under = { ...action.at, y: action.at.y - 1 };
+        if (walled && !shape) requires.push({ kind: 'support', cell: action.at, against: [under] });
+        else requires.push({ kind: 'support', cell: action.at, ...(ways.length > 0 && ways.length < 6 ? { against } : {}) });
         // Never wall oneself in: step out of a cell before filling it. A torch can go at one's feet,
         // but not a seed: sowing under one's own feet takes a jump, and landing on tilled earth tramples it.
         if (!know.passable.has(action.block) || know.growsOn[action.block] !== undefined) requires.push({ kind: 'off', cell: action.at });
@@ -742,6 +748,35 @@ const topple: Operator<Of<'topple'>> = {
     cost: () => 2,
     apply(action, s) {
         add(s, action.block, 1);
+    },
+};
+
+/**
+ * A creature called up out of blocks put down in its shape (knowledge `summoned`): the wither, built of soul sand and three
+ * skulls where it is to be fought. Only ever for a creature the plan has to see, and none is about: a "kill" of it.
+ */
+const summon: Operator<Of<'summon'>> = {
+    propose(need, _s, know) {
+        if (need.kind !== 'sees') return [];
+        return need.what.filter(mob => know.summoned[mob] !== undefined).map(mob => ({ op: 'summon' as const, mob }));
+    },
+    needs(action, _s, know) {
+        // The cells that take the same blocks are counted together: four soul sand, three skulls.
+        const counts = new Map<string, { blocks: readonly string[]; count: number }>();
+        for (const cell of know.summoned[action.mob]?.cells ?? []) {
+            const key = cell.blocks.join('|');
+            counts.set(key, { blocks: cell.blocks, count: (counts.get(key)?.count ?? 0) + 1 });
+        }
+        const requires = [...counts.values()].map(({ blocks, count: n }) => has(blocks, n));
+        return { requires, consumes: {} };
+    },
+    cost: () => 4,
+    apply(action, s, know) {
+        for (const cell of know.summoned[action.mob]?.cells ?? []) {
+            const block = cell.blocks.find(kind => count(s, kind) > 0);
+            if (block !== undefined) add(s, block, -1);
+        }
+        s.assumed.push(action.mob);
     },
 };
 
@@ -1539,6 +1574,7 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     cross,
     fill,
     topple,
+    summon,
     delve,
     fight,
     flee,

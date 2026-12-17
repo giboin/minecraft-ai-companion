@@ -5,6 +5,7 @@ import { BREWS } from '../potions.ts';
 import { SCARCE } from '../scarce.ts';
 import type { GameData } from '../types.ts';
 import type { BlockUse, Catch, Drop, EntityUse, Knowledge, Mob, Recipe, Smithing } from './model.ts';
+import type { SummonShape } from '../types.ts';
 
 // What minecraft-data does not say: how tough the animals are.
 const ANIMAL_HEALTH: Readonly<Record<string, number>> = { cow: 10, mooshroom: 10, pig: 10, sheep: 8, chicken: 4, rabbit: 3 };
@@ -271,6 +272,31 @@ const cache = new WeakMap<GameData, Knowledge>();
  * or broken; it falls as sand does, and a falling block that lands in the cell of a torch breaks into its item.
  */
 const TOPPLED: Readonly<Record<string, string>> = { dragon_egg: 'torch' };
+
+/**
+ * Creatures called up out of blocks put down in a shape, as the game reads it: the last block put down wakes it. Each cell is
+ * `along` the width of the shape and `up` from its foot, with the blocks that will do there; `clear` are the cells of its
+ * rows that must stay empty (the corners beside the foot of the wither's T). In the order they are put down: each rests on one
+ * before it, and the last wakes the creature. The wither: a T of soul sand (or soil), a wither skeleton's skull on each arm and
+ * on the middle.
+ */
+const SUMMONED: Readonly<Record<string, SummonShape>> = {
+    wither: {
+        cells: [
+            { along: 0, up: 0, blocks: ['soul_sand', 'soul_soil'] },
+            { along: 0, up: 1, blocks: ['soul_sand', 'soul_soil'] },
+            { along: -1, up: 1, blocks: ['soul_sand', 'soul_soil'] },
+            { along: 1, up: 1, blocks: ['soul_sand', 'soul_soil'] },
+            { along: -1, up: 2, blocks: ['wither_skeleton_skull'] },
+            { along: 1, up: 2, blocks: ['wither_skeleton_skull'] },
+            { along: 0, up: 2, blocks: ['wither_skeleton_skull'] },
+        ],
+        clear: [
+            { along: -1, up: 0 },
+            { along: 1, up: 0 },
+        ],
+    },
+};
 
 /**
  * The creatures a player tames to ride or to carry for them. `tamed`: it takes to a rider who climbs back on each time it
@@ -560,6 +586,7 @@ function build(data: GameData): Knowledge {
     const caught = Object.fromEntries(Object.entries(FISHED).filter(([item]) => data.hasItem(item)));
     const livestock = Object.fromEntries(LIVESTOCK.map(kept => [kept.mob, kept.food.filter(food => data.hasItem(food))] as const).filter(([, food]) => food.length > 0));
     const toppled = Object.fromEntries(Object.entries(TOPPLED).filter(([block, onto]) => data.isBlock(block) && data.hasItem(onto)));
+    const summoned = Object.fromEntries(Object.entries(SUMMONED).filter(([, shape]) => shape.cells.every(cell => cell.blocks.some(block => data.hasItem(block)))));
     const enchantable = new Set(data.itemNames().filter(item => !NOT_AT_TABLE.has(item) && (data.enchantCategories?.(item) ?? []).some(category => TABLE_CATEGORIES.has(category))));
     const enchantCategories = Object.fromEntries([...enchantable].map(item => [item, data.enchantCategories?.(item) ?? []] as const));
     const enchantments = Object.fromEntries((data.enchantments?.() ?? []).filter(entry => entry.table).map(entry => [entry.name, entry.category] as const));
@@ -580,7 +607,7 @@ function build(data: GameData): Knowledge {
             .map(base => ({ base, addition: tier.addition, template: tier.template, gives: tier.to + base.slice(tier.from.length) })),
     );
     const looted = Object.fromEntries(Object.entries(LOOTED).filter(([item]) => data.hasItem(item)));
-    return { recipes, drops, mobs, weapons, launchers, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, sownBack, wetBeside, submerged, foods, meals, caught, fuels, underground, passable, livestock, toppled, enchantable, enchantedAs, enchantments, enchantCategories, experience, brews, smithing, looted };
+    return { recipes, drops, mobs, weapons, launchers, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, sownBack, wetBeside, submerged, foods, meals, caught, fuels, underground, passable, livestock, toppled, summoned, enchantable, enchantedAs, enchantments, enchantCategories, experience, brews, smithing, looted };
 }
 
 // ---- lookups ---------------------------------------------------------------------

@@ -14,9 +14,9 @@ const RAISE_FROM = 14;
 const OWN_ARROW = 2;
 /** Ticks after the last ball before the shield comes down. */
 const HOLD_TICKS = 10;
-/** What flies at the bot and a shield stops: a blaze's ball, an arrow, a ghast's fireball. */
-const MISSILES = new Set(['small_fireball', 'arrow', 'fireball']);
-const SHOOTERS = new Set(['blaze', 'skeleton', 'wither_skeleton', 'stray', 'bogged', 'pillager', 'ghast']);
+/** What flies at the bot and a shield stops: a blaze's ball, an arrow, a ghast's fireball, a wither's skull and its blast. */
+export const MISSILES: ReadonlySet<string> = new Set(['small_fireball', 'arrow', 'fireball', 'wither_skull']);
+const SHOOTERS = new Set(['blaze', 'skeleton', 'wither_skeleton', 'stray', 'bogged', 'pillager', 'ghast', 'wither']);
 /**
  * A creeper this close that has started to swell blows up before it can be outrun: a shield turned to it
  * takes the whole blast. Further off, the engine's retreat is the answer (defense.ts).
@@ -96,6 +96,17 @@ function swelling(bot: CompanionBot, creeper: Entity): boolean {
     const metadata = (creeper.metadata as unknown[] | undefined) ?? [];
     const swell = metadata[keys.indexOf('swell_dir')];
     return (typeof swell === 'number' && swell > 0) || metadata[keys.indexOf('is_ignited')] === true;
+}
+
+/** A missile of one of `kinds` within `within` blocks of the eyes and flying towards them. */
+export function missileComing(bot: CompanionBot, kinds: ReadonlySet<string>, within = RAISE_FROM): Entity | null {
+    const eye = bot.entity.position.offset(0, 1.62, 0);
+    for (const entity of Object.values(bot.entities)) {
+        if (!entity.name || !kinds.has(entity.name) || !entity.velocity) continue;
+        const away = entity.position.minus(eye);
+        if (away.norm() <= within && away.norm() >= OWN_ARROW && entity.velocity.dot(away) < 0) return entity;
+    }
+    return null;
 }
 
 const installed = new WeakSet<object>();

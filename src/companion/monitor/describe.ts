@@ -52,6 +52,8 @@ export function describeRecord(event: MonitorRecord): string | null {
             return `defending the village: ${event.why}`;
         case 'located':
             return `${event.spot.kind} found at ${event.spot.x} ${event.spot.z} (${event.spot.dimension}), ${event.spot.away} blocks away`;
+        case 'summoning':
+            return `building the ${event.mob} at ${Math.round(event.at.x)} ${Math.round(event.at.y)} ${Math.round(event.at.z)}`;
         case 'heading':
             return `heading for ${event.what} at ${event.x} ${event.z}, ${event.away} blocks away (${event.source})`;
         case 'chest_opened':

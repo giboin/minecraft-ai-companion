@@ -527,7 +527,8 @@ export class Engine {
         // hurt or not: that fight stands back to heal itself, where a hole dug beside the perched dragon was a death.
         const head = this.queue[0];
         const kill = head?.type === 'kill' ? head.mob : null;
-        const lair = kill !== null && dimension === menaceOf(kill).lair;
+        // A creature with a fight of its own (the wither) is that fight's wherever it is, as the dragon is in its lair.
+        const lair = kill !== null && (dimension === menaceOf(kill).lair || menaceOf(kill).ownFight === true);
         // At an xp farm, what comes down it is what the bot came to strike, and it cannot get out to strike back.
         const farmed = this.grinding ? threats.filter(threat => threat.distance <= GRIND_OWNS).map(threat => threat.kind) : [];
         const owned = [...(lair ? [kill, ...(menaceOf(kill).escort ?? [])] : []), ...farmed];
@@ -582,10 +583,16 @@ export class Engine {
     private coverUntil = 0;
     private coverFound = false;
 
-    /** The task under way is a kill in its creature's lair (the dragon's End): that fight looks after the bot by itself. */
+    /**
+     * The task under way is a kill in its creature's lair (the dragon's End), or of one with a fight of its own (the wither), and
+     * the creature is about: that fight looks after the bot by itself.
+     */
     private inLair(): boolean {
         const head = this.queue[0];
-        return head?.type === 'kill' && this.deps.world.whereabouts().dimension === menaceOf(head.mob).lair;
+        if (head?.type !== 'kill') return false;
+        const menace = menaceOf(head.mob);
+        if (this.deps.world.whereabouts().dimension === menace.lair) return true;
+        return menace.ownFight === true && this.deps.world.threats(HORIZON).some(threat => threat.kind === head.mob);
     }
 
     /** The nearest portal known in this world, to leave by. */
@@ -2628,6 +2635,13 @@ export class Engine {
                 });
             case 'topple':
                 return skills.topple(action.block, action.onto);
+            case 'summon': {
+                const shape = this.know.summoned[action.mob];
+                if (!shape || !skills.summon) return Promise.resolve({ interrupted: false, log: `I cannot build a ${action.mob}.` });
+                // Whoever is near hears of it first: the creature blows up as it wakes, and the player stands back.
+                this.deps.emit({ type: 'summoning', mob: action.mob, at: this.deps.world.position() });
+                return skills.summon(action.mob, shape);
+            }
             case 'delve':
                 // Walked by the loop of the work itself (see delve): never a single gesture.
                 return Promise.resolve({ interrupted: false, log: '' });

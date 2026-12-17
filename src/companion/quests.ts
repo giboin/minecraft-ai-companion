@@ -34,7 +34,10 @@ const TO_THE_END: QuestStep = { says: 'go to the End, through the portal of a st
 const DRAGON: QuestStep = { says: 'kill the ender_dragon', task: '{"type":"kill","mob":"ender_dragon","count":1,"as_is":false,"risky":false}' };
 const SKULLS: QuestStep = { says: 'farm three wither_skeleton_skull in a fortress of the Nether (one kill in forty drops one)', task: '{"type":"obtain","item":"wither_skeleton_skull","count":3}' };
 const SOUL_SAND: QuestStep = { says: 'gather four soul_sand', task: '{"type":"obtain","item":"soul_sand","count":4}' };
-const SUMMON: QuestStep = { says: 'build the wither out of them, a T of soul_sand with the skulls on top, and fight it: 300 health, it blows up as it wakes and flies' };
+const SUMMON: QuestStep = {
+    says: 'build the wither out of them, a T of soul_sand with the skulls on top, and fight it: 300 health, it blows up as it wakes and flies',
+    task: '{"type":"kill","mob":"wither","count":1,"as_is":false,"risky":false}',
+};
 
 export const QUESTS: readonly Quest[] = [
     {

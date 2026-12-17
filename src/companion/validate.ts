@@ -17,7 +17,7 @@ import { coversOf, liquidBeside, openGroundProblem, roomProblem, underGround } f
 import { type Box, BUILD_LIMITS, type Shape, shapeCells, shapeProblem, toWorld } from './shapes.ts';
 import { type PlaceFound, placeKey } from './places.ts';
 import type { TaskRequest, Turn } from './schema.ts';
-import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type DigLocation, type GameData, type ItemName, type Containers, type Position, type Seed, type Stance, type Task, type Whereabouts, type WorldView } from './types.ts';
+import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type DigLocation, type GameData, type ItemName, type Containers, type Position, type Seed, type Stance, type SummonShape, type Task, type Whereabouts, type WorldView } from './types.ts';
 import { describeTask } from './progress.ts';
 import { KILL_SECONDS, slowPart } from './engine/actions.ts';
 import { isProblem, type Problem } from './problems.ts';
@@ -761,9 +761,19 @@ function onAQuest(item: ItemName, quest: Quest, context: ValidationContext, coun
     // as steps to send, a small model sent one at once, before the player had said a word (a shulker box answered with a walk to
     // the End, refused in turn, then "I cannot"); left out, the yes was answered with a structure of its own guessing.
     const located = context.seed?.kinds() ?? [];
-    const task = (step: QuestStep) => step.task?.replace('{count}', String(count)) ?? (step.structure && located.includes(step.structure) ? `{"type":"locate","what":"${step.structure}","go":true,"y":null}` : undefined);
-    const steps = quest.steps.map((step, index) => `${index + 1}) ${step.says}${task(step) ? ' (I can do this step)' : ''}`).join('; ');
-    const tasks = quest.steps.flatMap(step => task(step) ?? []);
+    // A step of gathering that what the bot carries already covers (the skulls handed over) is said done, and not offered again.
+    const inventory = context.world.inventory();
+    const done = (step: QuestStep) => {
+        const obtain = step.task ? /"type":"obtain","item":"([a-z_]+)","count":(\d+)/.exec(step.task) : null;
+        return obtain !== null && (inventory[obtain[1]!] ?? 0) >= Number(obtain[2]);
+    };
+    const task = (step: QuestStep) => (done(step) ? undefined : (step.task?.replace('{count}', String(count)) ?? (step.structure && located.includes(step.structure) ? `{"type":"locate","what":"${step.structure}","go":true,"y":null}` : undefined)));
+    // Left out of the steps told: listed as done, a small model still told the player of the Nether trip for skulls it carried, and
+    // answered the yes with a portal.
+    const left = quest.steps.filter(step => !done(step));
+    const carried = quest.steps.filter(done).flatMap(step => /"item":"([a-z_]+)"/.exec(step.task ?? '')?.[1] ?? []);
+    const steps = left.map((step, index) => `${index + 1}) ${step.says}${task(step) ? ' (I can do this step)' : ''}`).join('; ') + (carried.length > 0 ? ` (I already carry the ${carried.join(' and the ')} it takes)` : '');
+    const tasks = left.flatMap(step => task(step) ?? []);
     const later = tasks.length > 0 ? ` Offer to start with the steps I can do. Only in a later turn, once the player has answered yes, the tasks for them are: ${tasks.join(', ')}.` : '';
     return `Getting ${what} is a quest, not a gathering: ${quest.item} comes from the ${quest.from}. It takes: ${steps}. It is long (${quest.long}) and dangerous for me alone (${quest.danger}). Send no task at all in this turn: answer in words. Tell the player in a few words what the quest takes and that it is long and dangerous for me alone, and ask whether they come along or would rather get the ${quest.item} themselves and give it to me.${later}`;
 }
@@ -894,6 +904,16 @@ function mobNamed(name: string, context: ValidationContext): string | null {
 }
 
 /** Kill creatures of a kind, for the kill itself: checked like any task, the way to a creature that lives in a world of its own included. */
+/** Every block of a creature's shape is carried: four soul sand and three skulls for the wither. */
+function carriesShape(shape: SummonShape, inventory: Readonly<Record<string, number>>): boolean {
+    const needed = new Map<string, { blocks: readonly string[]; count: number }>();
+    for (const cell of shape.cells) needed.set(cell.blocks.join('|'), { blocks: cell.blocks, count: (needed.get(cell.blocks.join('|'))?.count ?? 0) + 1 });
+    return [...needed.values()].every(({ blocks, count }) => blocks.reduce((sum, block) => sum + (inventory[block] ?? 0), 0) >= count);
+}
+
+/** How far a creature built out of blocks (the wither) counts as there already, to be fought rather than built. */
+const SUMMON_SIGHT = 48;
+
 function resolveKill(request: Extract<PlainRequest, { type: 'kill' }>, context: ValidationContext): Task | string {
     const { world, data } = context;
     const mob = mobNamed(request.mob, context);
@@ -918,6 +938,15 @@ function resolveKill(request: Extract<PlainRequest, { type: 'kill' }>, context: 
         const chance = knowledgeOf(data).mobs[mob]?.drops[luck] ?? 1;
         const drops = count * chance >= 1 ? Math.round(count * chance) : count;
         return `Send {"type":"obtain","item":"${luck}","count":${drops}} instead of this "kill": it hunts ${name}s until ${drops} ${luck} have dropped, where a "kill" stops at ${count} dead ${name}s, most often with no ${luck} (one kill in ${Math.round(1 / chance)} drops one). Send the "kill" only if the player said they want the ${name}s dead and nothing else.`;
+    }
+    // A creature built out of blocks (the wither), none in sight: a quest, told before anything is tried, its blocks carried or not.
+    // Without them, a dry run would send the bot off on the long farm of skulls without a word; with them, building it wakes a fight
+    // a bot alone in iron does not survive (it died in every try), and the blast as it wakes hurts whoever stands by: the player
+    // says they come along first.
+    const shape = knowledgeOf(data).summoned[mob];
+    const summonQuest = shape ? QUESTS.find(quest => quest.from === mob) : undefined;
+    if (shape && summonQuest && !world.threats(SUMMON_SIGHT).some(threat => threat.kind === mob) && !context.searches?.agreed(`quest:${summonQuest.item}`)) {
+        return onAQuest(summonQuest.item, summonQuest, context);
     }
     const { result } = dryRun({ kind: 'slain', key: 'kill', mob, count, ...(asIs ? { asIs } : {}) }, world, data, false, context.containers, context.places, context.seed);
     if (result.ok) return { type: 'kill', mob, count, ...(asIs ? { asIs } : {}), ...(risky ? { risky } : {}) };
@@ -1376,6 +1405,29 @@ function sentAgain(tasks: readonly Task[], numbered: readonly Task[]): string | 
     return null;
 }
 
+/**
+ * A creature built out of blocks (the wither) drawn by the model as a "build": the shape it writes is most often wrong (three soul
+ * sand in a row, the skulls in another frame), and the blocks it used up are no longer there for the creature. The "kill" builds it
+ * itself, in its shape, on a spot clear of the player, and warns them: the build is refused for it, in a turn that kills it or while
+ * every block of it is carried. A build of the waking block alone
+ * (a wither's skull) is refused too: put down on soul sand, it is the wither.
+ */
+function summonedByHand(request: TaskRequest, turn: Turn, context: ValidationContext): string | null {
+    if (request.type !== 'build') return null;
+    const named = (name: string) => name.trim().toLowerCase().replace(/^minecraft:/, '').replace(/[\s-]+/g, '_');
+    const blocks = [request.block, ...(request.boxes ?? []).map(box => box.block)].flatMap(block => (block ? [named(block)] : []));
+    for (const [mob, shape] of Object.entries(knowledgeOf(context.data).summoned)) {
+        const waking = shape.cells.at(-1)?.blocks ?? [];
+        const its = shape.cells.flatMap(cell => cell.blocks);
+        const killed = turn.tasks.some(task => task.type === 'kill' && named(task.mob).includes(mob));
+        // Carrying the whole of it, a build of its blocks is the creature drawn by hand (soul sand alone, the skulls left for later).
+        const carried = carriesShape(shape, context.world.inventory());
+        if (!blocks.some(block => waking.includes(block)) && !((killed || carried) && blocks.some(block => its.includes(block)))) continue;
+        return `Do not build the ${mob} with "build": its blocks put down in the wrong shape are lost, and it is not built that way. To call up the ${mob} and fight it, send only {"type":"kill","mob":"${mob}","count":1,"as_is":false,"risky":false}: the kill builds it itself, in its shape, on a clear spot out of the player's way, and warns them first.`;
+    }
+    return null;
+}
+
 export function validateTurn(turn: Turn, context: ValidationContext): Validation {
     const errors: string[] = [];
     const tasks: Task[] = [];
@@ -1407,6 +1459,11 @@ export function validateTurn(turn: Turn, context: ValidationContext): Validation
         // "exact" clears what stands at the spot: there, it would be what this very turn builds first.
         if (request.type === 'do' && request.site === 'exact' && request.at !== null && builtThisTurn.has(request.at)) {
             errors.push(`"site":"exact" at "${request.at}" would tear down what an earlier task of this turn builds there. Leave "site" null: the ${request.pattern} goes on clear ground nearby.`);
+            continue;
+        }
+        const byHand = summonedByHand(request, turn, context);
+        if (byHand) {
+            errors.push(byHand);
             continue;
         }
         const pattern = request.type === 'do' ? resolvePattern(request, { ...context, knownPlaces }) : null;

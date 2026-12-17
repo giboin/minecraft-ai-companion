@@ -25,6 +25,11 @@ test('nothing near, nothing to do; a monster far off is not yet the business of 
     assert.deepEqual(decide({ threats: [at('zombie', 10)] }), { do: 'nothing' });
 });
 
+test('a wither about is walked away from, never dug in from: it breaks what is around it; asked to kill it, its fight owns it', () => {
+    assert.equal(decide({ armor: 15, threats: [at('wither', 14)] }).do, 'retreat');
+    assert.equal(decide({ armor: 15, threats: [at('wither', 14)], owned: ['wither'] }).do, 'nothing');
+});
+
 test('armed and in good health, one or two ordinary monsters are fought', () => {
     assert.equal(decide({ threats: [at('zombie', 3)] }).do, 'fight');
     assert.equal(decide({ threats: [at('zombie', 3), at('spider', 5)] }).do, 'fight');

@@ -184,6 +184,8 @@ export function describeAction(action: Action, know: Knowledge): string {
             return `put ${action.eyes} eye(s) of ender in the End portal`;
         case 'topple':
             return `bring the ${action.block.replaceAll('_', ' ')} down onto a ${action.onto} and pick it up`;
+        case 'summon':
+            return `build the ${action.mob.replaceAll('_', ' ')} and wake it`;
         case 'delve':
             return 'go down into the stronghold';
         case 'give':
@@ -241,6 +243,8 @@ export function subjectOf(action: Action, fallback: string | undefined, know: Kn
             return 'end portal';
         case 'topple':
             return action.block;
+        case 'summon':
+            return action.mob;
         case 'enchant':
             return action.item;
         case 'grind':

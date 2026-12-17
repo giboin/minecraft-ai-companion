@@ -20,6 +20,7 @@ import { limitsOf, type MessageKind, type MessageRead, readingLine, readMessage 
 import { type Validation, validateTurn } from './validate.ts';
 import { Voice } from './voice.ts';
 import { ENGLISH, type Languages, type Names } from './names.ts';
+import { knowledgeOf } from './engine/knowledge.ts';
 import type { LeftOut } from './patterns/expand.ts';
 import type { Wiki } from './wiki.ts';
 
@@ -750,7 +751,13 @@ export class Companion {
     private heardNames(): string[] {
         const said = [...this.options.history.getHistory()].reverse().find(turn => turn.role === 'user')?.content ?? '';
         const ids = this.names.find(said).slice(0, GLOSSARY_LENGTH);
-        return ids.length > 0 ? [`The player's message names: ${ids.map(id => `${this.names.of(id)} = ${id}`).join('; ')}.`] : [];
+        const lines = ids.length > 0 ? [`The player's message names: ${ids.map(id => `${this.names.of(id)} = ${id}`).join('; ')}.`] : [];
+        // A creature built out of blocks (the wither), named in any language: its "kill" builds it. Without the word, a small model
+        // asked to build the wither and fight it went to the Nether for skulls it carried, or drew the T of soul sand by hand.
+        const words = said.toLowerCase();
+        const built = Object.keys(knowledgeOf(this.options.data).summoned).filter(mob => [mob, this.names.of(mob)].some(name => new RegExp(`\\b${name.toLowerCase().replaceAll('_', ' ')}\\b`, 'u').test(words)));
+        for (const mob of built) lines.push(`The ${mob} is built out of blocks: a "kill" of it builds it with the blocks carried, then fights it.`);
+        return lines;
     }
 
     private stateText(): string {

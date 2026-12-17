@@ -9,7 +9,7 @@ import type { PlannedCell } from './shapes.ts';
 import type { Facing } from './room.ts';
 import { itemsOf, mayTake, withOpened, withPlaced } from './chests.ts';
 import type { ContainerHooks } from './compositions/guard_store.ts';
-import type { AccessRule, BlockName, ContainerRecord, EnchantChoice, EyeSight, ContainerSeen, Containers, ItemName, Position, SkillOutcome, Skills, Stump, WorldView } from './types.ts';
+import type { AccessRule, BlockName, ContainerRecord, EnchantChoice, EyeSight, ContainerSeen, Containers, ItemName, Position, SkillOutcome, Skills, Stump, SummonShape, WorldView } from './types.ts';
 import { BREWING_FUEL, BREWING_STAND, BREWS } from './potions.ts';
 
 // The oldest version of the game the bot plays (game_versions.json): what it is tested on.
@@ -786,6 +786,17 @@ export class FakeGame implements Skills, WorldView {
     endPortalAt(middle: Position, eyes: number): void {
         const ring = [-1, 0, 1].flatMap(d => [{ x: 2, z: d }, { x: -2, z: d }, { x: d, z: 2 }, { x: d, z: -2 }]);
         this.frames = ring.map((offset, index) => ({ at: { x: middle.x + offset.x, y: middle.y, z: middle.z + offset.z }, eye: index < eyes }));
+    }
+    /** What a summon does: the blocks of the shape are used up, and the creature is there to be seen. */
+    summon(mob: string, shape: SummonShape) {
+        return this.attempt(`summon ${mob}`, () => {
+            for (const cell of shape.cells) {
+                const block = cell.blocks.find(kind => (this.inv[kind] ?? 0) > 0);
+                if (block === undefined) return;
+                this.add(block, -1);
+            }
+            this.mobs.add(mob);
+        });
     }
     topple(block: string, onto: string) {
         return this.attempt(`topple ${block}`, () => {

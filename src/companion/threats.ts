@@ -69,6 +69,11 @@ export interface Menace {
      * the fight short for them, column and all.
      */
     readonly escort?: readonly string[];
+    /**
+     * Fought by a composition of its own that stands back to heal and eat by itself (compositions/wither.ts): while its kill is the
+     * task, wherever it is, the engine's defense leaves it to that fight, hurt or not, as the dragon's in its lair.
+     */
+    readonly ownFight?: true;
 }
 
 const ORDINARY: Menace = { manner: 'melee', weight: 1 };
@@ -133,7 +138,10 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     breeze: { manner: 'ranged', weight: 2.5, arrowproof: true },
     endermite: { manner: 'melee', weight: 0.5 },
     shulker: { manner: 'ranged', weight: 2 },
-    wither: { manner: 'keep_away', weight: 12 },
+    // Three hundred health, skulls that blow up and wither, a blast as it wakes, and arrows turned aside below half: met by chance,
+    // it is kept away from; asked to kill it, its own fight takes it on (compositions/wither.ts). Hurt, it breaks every block around
+    // it, and its skulls blow up whatever they land on: a hole dug from it is a grave (a bot dug in beside one died there).
+    wither: { manner: 'keep_away', weight: 12, ownFight: true, throughWalls: true },
     // Never stood next to by chance: only a "kill" goes up to it, when it perches (compositions/dragon.ts). Otherwise its breath and
     // its charge are dodged by a reflex (compositions/breath.ts): no shelter dug from it while the bot is healthy, nor a fight with
     // nothing in reach (an idle bot in the End went from one to the other for ever).

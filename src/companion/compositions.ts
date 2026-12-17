@@ -31,6 +31,7 @@ export { watchFalls } from './compositions/fall.ts';
 export { landingNear, soar, watchGlide } from './compositions/glide.ts';
 export { cross, fillFrame, reachDeep } from './compositions/portal.ts';
 export { topple } from './compositions/topple.ts';
+export { summon } from './compositions/summon.ts';
 export { fish } from './compositions/fish.ts';
 export { barter } from './compositions/barter.ts';
 export { sightEye } from './compositions/eye.ts';

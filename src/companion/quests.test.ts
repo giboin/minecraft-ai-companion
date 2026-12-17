@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { dryRun } from './engine/dry_run.ts';
-import { data, FakeGame } from './fake_game.ts';
+import { data, FakeContainers, FakeGame } from './fake_game.ts';
+import { Engine } from './engine/engine.ts';
+import type { ExecutorEvent } from './types.ts';
 import { QUESTS } from './quests.ts';
 import type { Turn } from './schema.ts';
 import { validateTurn } from './validate.ts';
@@ -34,6 +36,66 @@ test("a beacon takes the wither's star: the skulls are offered as a start", () =
 test('the wither asked to be killed is its quest', () => {
     const said = refusal(new FakeGame(), { type: 'kill', mob: 'wither', count: 1, as_is: false, risky: false });
     assert.match(said, /nether_star/);
+});
+
+test('carrying its skulls and soul sand, the wither asked to be killed is told as its quest, then built and fought on the yes', () => {
+    const game = new FakeGame();
+    game.inv = { wither_skeleton_skull: 3, soul_sand: 4, iron_sword: 1 };
+    const kill = turn({ type: 'kill', mob: 'wither', count: 1, as_is: false, risky: false });
+    // Told as the quest first: the fight is no fight for the bot alone, and its blast hurts whoever stands by.
+    const told = validateTurn(kill, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
+    assert.ok(!told.ok && /quest.*dangerous for me alone/.test(told.errors.join(' ')));
+    // What it carries is said done, and only the fight is offered.
+    assert.match(told.ok ? '' : told.errors.join(' '), /It takes: 1\) build the wither[^.]*\(I already carry the wither_skeleton_skull and the soul_sand it takes\)/);
+    assert.doesNotMatch(told.ok ? '' : told.errors.join(' '), /fortress/);
+    assert.match(told.ok ? '' : told.errors.join(' '), /tasks for them are: \{"type":"kill","mob":"wither"[^,]*,[^,]*,[^,]*,[^}]*\}\.$/);
+    const searches = { agreed: (item: string) => item === 'quest:nether_star', offered: () => {} };
+    const result = validateTurn(kill, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches });
+    assert.deepEqual(result.ok && result.tasks, [{ type: 'kill', mob: 'wither', count: 1 }]);
+    const { result: plan } = dryRun({ kind: 'slain', key: 'kill', mob: 'wither', count: 1 }, game, data, false);
+    assert.deepEqual(plan.ok && plan.actions.map(action => action.op), ['summon', 'slay']);
+});
+
+test('the wither is built where the bot stands, the player warned first, then fought', async () => {
+    const game = new FakeGame();
+    game.inv = { wither_skeleton_skull: 3, soul_sand: 4, iron_sword: 1 };
+    const events: ExecutorEvent[] = [];
+    const places = Object.assign(new Map(), { note: () => {}, known: () => [] });
+    const executor = new Engine({ data, world: game, skills: game, places, rooms: { last: () => undefined, save: () => {} }, containers: new FakeContainers(), seed: null, emit: event => events.push(event), persist: () => {}, sleep: () => new Promise(resolve => setImmediate(resolve)) });
+    await executor.submit('replace', [{ type: 'kill', mob: 'wither', count: 1 }]);
+    await executor.settled();
+    assert.deepEqual(game.calls.filter(call => /wither/.test(call)), ['summon wither', 'slay wither']);
+    assert.ok(events.some(event => event.type === 'summoning' && event.mob === 'wither'));
+    assert.equal(game.inv.wither_skeleton_skull, undefined);
+});
+
+test('the wither drawn as a build is refused for the kill, which builds it', () => {
+    const game = new FakeGame();
+    game.inv = { wither_skeleton_skull: 3, soul_sand: 4, iron_sword: 1 };
+    const said = refusal(
+        game,
+        { type: 'build', shape: 'boxes', block: null, width: null, length: null, height: null, at: null, direction: null, boxes: [{ block: 'soul_sand', from: [0, 0, 0], to: [2, 0, 0] }] } as never,
+        { type: 'build', shape: 'boxes', block: null, width: null, length: null, height: null, at: null, direction: null, boxes: [{ block: 'wither_skeleton_skull', from: [0, 1, 0], to: [2, 1, 0] }] } as never,
+        { type: 'kill', mob: 'wither', count: 1, as_is: false, risky: false },
+    );
+    assert.match(said, /send only \{"type":"kill","mob":"wither"/);
+    // Its soul sand alone, the skulls left for a later turn: the same.
+    const base = { type: 'build', shape: 'boxes', block: null, width: null, length: null, height: null, at: null, direction: null, boxes: [{ block: 'soul_sand', from: [0, 0, 0], to: [3, 0, 0] }] };
+    assert.match(refusal(game, base as never), /send only \{"type":"kill","mob":"wither"/);
+});
+
+test('the wither in sight is fought as it is, built of nothing', () => {
+    const game = new FakeGame();
+    game.inv = { iron_sword: 1 };
+    game.mobs = new Set(['wither']);
+    game.monsters = [{ id: 1, kind: 'wither', position: { x: 10, y: 64, z: 0 } }];
+    const result = validateTurn(turn({ type: 'kill', mob: 'wither', count: 1, as_is: false, risky: false }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
+    assert.deepEqual(result.ok && result.tasks, [{ type: 'kill', mob: 'wither', count: 1 }]);
+});
+
+test('the summoning of the wither is offered among its steps, the skulls first', () => {
+    const said = refusal(new FakeGame(), { type: 'kill', mob: 'wither', count: 1, as_is: false, risky: false });
+    assert.match(said, /tasks for them are: \{"type":"obtain","item":"wither_skeleton_skull".*\{"type":"kill","mob":"wither"/);
 });
 
 test('a totem: the mansion is offered as a "locate" only when the seed knows it', () => {

@@ -147,7 +147,7 @@ async function strike(bot: CompanionBot, enemy: Entity, isEnemy: (entity: Entity
  * skeleton's bones. Looked for where they fell, not around the bot (a skeleton shot dead fifteen blocks off drops its bones
  * there), and below it too: what dies in the air drops its loot to the ground under it, a blaze's rod to the floor of the room.
  */
-async function loot(bot: CompanionBot, fallen: readonly Vec3[]): Promise<number> {
+export async function loot(bot: CompanionBot, fallen: readonly Vec3[]): Promise<number> {
     await wait(LOOT_SETTLE_MS);
     const under = (item: Entity) =>
         fallen.some(spot => Math.hypot(item.position.x - spot.x, item.position.z - spot.z) <= LOOT_SPREAD && item.position.y <= spot.y + 1 && item.position.y >= spot.y - LOOT_DROP);

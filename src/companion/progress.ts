@@ -28,6 +28,7 @@ export const DEFAULT_LINES = {
     /** Said when the bot could not go to bed with the others: {why} is the reason. */
     sleepless: 'I cannot go to bed: {why}.',
     heading: 'The nearest {place} is about {away} blocks {way}: a long way, but that is where to look, so I am going.',
+    summoning: 'I am building the {mob} right here: stand well back, it blows up as it wakes.',
     done: 'Done: {task}.',
     blocked: 'I could not finish ({task}): {reason}.',
     refused: 'I cannot do that.',
@@ -67,6 +68,7 @@ const FACTS: Readonly<Record<SpokenKey, string>> = {
     sleepless: 'You cannot go to bed: {why}.',
     heading: 'The nearest {place} is about {away} blocks {way}: a long way, but that is where to look, so you are going there.',
     leftOut: 'You will go without {steps}: there is no way to get it from here for now.',
+    summoning: 'You are building the {mob} right here, out of its blocks, to fight it: as it wakes it blows up everything within a dozen blocks, so the player has to stand well back until it is up.',
     uncertain: 'The spot you found is only an estimate: {why}.',
 };
 
@@ -330,6 +332,8 @@ export function activityAfter(activity: Activity | null, event: ExecutorEvent, n
             const { held: _held, ...rest } = activity;
             return rest;
         }
+        case 'summoning':
+            return { ...activity, doing: `building the ${readable(event.mob)} to fight it` };
         case 'heading':
             return { ...activity, doing: `walking to the nearest ${readable(event.what)}, to search there` };
         case 'bedtime':
@@ -469,6 +473,11 @@ export class Progress {
                 // Said whatever was said a moment ago: the player sees the bot leave, and has to know why.
                 this.touch();
                 this.say(this.spoken(event.type, {}, { why: this.names().text(event.why) }));
+                return;
+            case 'summoning':
+                // Said whatever was said a moment ago: it is a warning, and a late one hurts the player.
+                this.touch();
+                this.say(this.spoken('summoning', { mob: readable(event.mob) }, { mob: this.names().of(event.mob) }));
                 return;
             case 'heading':
                 // Said whatever was said a moment ago: it is the warning that this is a long way.

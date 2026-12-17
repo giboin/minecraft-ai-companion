@@ -207,6 +207,15 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   structure, `validate.ts` has the model lay the quest out and ask whether the player comes along; the steps with a task (the dragon,
   the skulls) are offered, and sent only on the player's yes. A block the world never lays down loose (a dry sponge, a heavy core,
   a wither rose) is no source to explore for (`EXCLUDED_SOURCE_BLOCKS` in `game_data.ts`).
+- **The wither is built, then fought by `compositions/wither.ts`.** A creature called up out of blocks is a line of `summoned` in
+  `knowledge.ts` (its cells in the order they are put down, the waking one last); the `summon` operator answers the `sees` of a kill
+  with it, and `compositions/summon.ts` puts the shape down on a clear spot away from the player, warns them first (`summoning`
+  event) and stands off its waking blast. A `kill` of it is told as its quest first, the steps already carried left out, and sent on
+  the player's yes; a `build` of its blocks is refused for the kill (a small model drew the T by hand, wrong). The fight stands off
+  while it swells, shoots it above half health, strikes it below (its armor turns arrows, and it comes down), the shield up against
+  its skulls (`watchMissiles`), milk drunk against the withering, and heals where it stands (it flies faster than a run); it owns the
+  wither (`ownFight` in `threats.ts`). Measured: alone in iron the bot dies; in diamond with protection IV it kills it. Met by
+  chance, a wither is walked away from, never dug in from.
 - **Caution is a rule, not a plan.** Planners should not ask for what a rule refuses. When they do, the
   refusal comes back as a failure naming the rule, never as a silent retry.
 

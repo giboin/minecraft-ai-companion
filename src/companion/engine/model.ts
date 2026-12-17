@@ -8,7 +8,7 @@
 //
 // Everything here is plain data on purpose (tagged unions, no closures), so that the
 // planner can copy a state, simulate on it, and never touch the game.
-import { own } from '../types.ts';
+import { own, type SummonShape } from '../types.ts';
 
 export interface Pos {
     readonly x: number;
@@ -239,6 +239,8 @@ export type Action =
     | { readonly op: 'fill'; readonly at: Pos; readonly eyes: number }
     /** A block brought down onto what is carried for it (knowledge `toppled`), and picked up. */
     | { readonly op: 'topple'; readonly block: string; readonly onto: string }
+    /** A creature called up out of blocks put down in its shape (knowledge `summoned`): the wither. */
+    | { readonly op: 'summon'; readonly mob: string }
     /** Go to the stronghold the seed puts at this column, and down into it until its portal room is in sight. */
     | { readonly op: 'delve'; readonly at: Pos; /** The stronghold is first located with eyes of ender. */ readonly byEyes?: boolean }
     | { readonly op: 'fight'; readonly within: number }
@@ -404,6 +406,8 @@ export interface Knowledge {
      * away; fallen into the cell of a torch, it breaks into its item.
      */
     readonly toppled: Readonly<Record<string, string>>;
+    /** Creatures called up out of blocks put down in a shape (the wither), by the creature. */
+    readonly summoned: Readonly<Record<string, SummonShape>>;
     /** What an enchanting table takes: tools, weapons, armor, a book. */
     readonly enchantable: ReadonlySet<string>;
     /** What comes out of the table under another name (a book, as an enchanted book). */
