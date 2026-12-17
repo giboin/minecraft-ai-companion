@@ -87,3 +87,11 @@ test('a language that cannot be had is tried again the next time', async () => {
     await assert.rejects(languages.load('fr'));
     assert.ok(server.asked.length > tries);
 });
+
+test("what a player's message names in their language is found by id, plurals and the longest name first", () => {
+    const names = namesFrom('fr_fr', { ...FRENCH, 'item.minecraft.breeze_rod': 'Bâton de breeze', 'item.minecraft.blaze_rod': 'Bâton de blaze' }, CREATURES);
+    assert.deepEqual(names.find('récupère 2 bâtons de breeze'), ['breeze_rod']);
+    assert.deepEqual(names.find('tue les araignées venimeuses et une araignée'), ['cave_spider', 'spider']);
+    assert.deepEqual(names.find('une Pioche en fer, du fer brut'), ['iron_pickaxe', 'raw_iron']);
+    assert.deepEqual(ENGLISH.find('breeze rods'), []);
+});

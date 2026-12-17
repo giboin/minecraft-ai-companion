@@ -739,8 +739,18 @@ export class Companion {
             patterns: catalogue(this.options.patterns ?? new Map()),
             patternExamples: examples(this.options.patterns ?? new Map()),
             // Said with the state, not in the conversation: it holds for this answer only.
-            state: [this.stateText(), ...(read ? [readingLine(read)] : []), ...(reference ? [reference] : [])].join('\n'),
+            state: [this.stateText(), ...(read ? [readingLine(read), ...this.heardNames()] : []), ...(reference ? [reference] : [])].join('\n'),
         };
+    }
+
+    /**
+     * The things the player's last message names in the language of the game, with the id of each: asked for "bâtons de breeze",
+     * a small model wrote blaze_rod twice, an id it knew that sounded alike. Nothing in English, where the names are the ids.
+     */
+    private heardNames(): string[] {
+        const said = [...this.options.history.getHistory()].reverse().find(turn => turn.role === 'user')?.content ?? '';
+        const ids = this.names.find(said).slice(0, GLOSSARY_LENGTH);
+        return ids.length > 0 ? [`The player's message names: ${ids.map(id => `${this.names.of(id)} = ${id}`).join('; ')}.`] : [];
     }
 
     private stateText(): string {

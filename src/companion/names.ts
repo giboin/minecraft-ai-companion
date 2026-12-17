@@ -22,11 +22,21 @@ export interface Names {
      * English too, and a sentence would be turned half into the other language.
      */
     text(sentence: string): string;
+    /**
+     * The things of the game a player's message names by their names in this language ("bâtons de breeze" is breeze_rod),
+     * plurals read as the singular: a small model left to make an id of "bâton de breeze" wrote blaze_rod.
+     */
+    find(message: string): string[];
 }
 
 export const readable = (id: string) => id.replaceAll('_', ' ');
 
-export const ENGLISH: Names = { locale: 'en_us', language: 'English', of: readable, text: sentence => sentence.replace(/\b[a-z0-9]+(?:_[a-z0-9]+)+\b/g, readable) };
+export const ENGLISH: Names = { locale: 'en_us', language: 'English', of: readable, text: sentence => sentence.replace(/\b[a-z0-9]+(?:_[a-z0-9]+)+\b/g, readable), find: () => [] };
+
+/** The prefixes of the names a player asks for things by: what is carried or killed, not biomes or effects. */
+const ASKED = ['item', 'block', 'entity'];
+/** Names shorter than this are words of every sentence ("Lit", "Arc" in French): not read as things. */
+const SHORTEST = 4;
 
 /** Which country's variant a bare language code means: the one most players of it have, where it is not the obvious one. */
 const PREFERRED: Readonly<Record<string, string>> = { en: 'en_us', pt: 'pt_br', es: 'es_es', zh: 'zh_cn', sv: 'sv_se', ja: 'ja_jp', ko: 'ko_kr', uk: 'uk_ua', cs: 'cs_cz', da: 'da_dk', el: 'el_gr', he: 'he_il', hi: 'hi_in', vi: 'vi_vn', ar: 'ar_sa', fa: 'fa_ir', nb: 'nb_no', no: 'nb_no' };
@@ -50,6 +60,23 @@ export function namesFrom(locale: string, table: Readonly<Record<string, string>
     named.sort(([a], [b]) => b.length - a.length);
     const words = named.length > 0 ? new RegExp(`\\b(${named.map(([id]) => readable(id).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})s?\\b`, 'gi') : null;
     const byWords = new Map(named.map(([id, name]) => [readable(id), name]));
+    // The names of things, longest first so that "bâton de breeze" is not read as a "breeze"; each word may take a plural mark.
+    const asked = new Map<string, string>();
+    for (const [key, name] of Object.entries(table)) {
+        const id = /^(item|block|entity)\.minecraft\.([a-z0-9_]+)$/.exec(key);
+        const lower = name.toLowerCase();
+        if (!id || !ASKED.includes(id[1]!) || lower.length < SHORTEST || lower === readable(id[2]!) || asked.has(lower)) continue;
+        asked.set(lower, id[2]!);
+    }
+    const escaped = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const spoken = [...asked.keys()].sort((a, b) => b.length - a.length);
+    const plural = (name: string) => name.split(/\s+/).map(word => `${escaped(word)}(?:s|x)?`).join('\\s+');
+    const things = spoken.length > 0 ? new RegExp(`(?<![\\p{L}\\p{N}])(${spoken.map(plural).join('|')})(?![\\p{L}\\p{N}])`, 'giu') : null;
+    // A name said in the plural is found again by its words each without the mark ("bâtons de breeze" as "bâton de breeze").
+    const bare = (name: string) => name.split(/\s+/).map(word => word.replace(/[sx]$/, '')).join(' ');
+    const byBare = new Map<string, string>();
+    for (const [name, id] of asked) if (!byBare.has(bare(name))) byBare.set(bare(name), id);
+    const singular = (said: string): string | undefined => asked.get(said) ?? byBare.get(bare(said));
     const language = table['language.name'] ? `${table['language.name']}${table['language.region'] ? ` (${table['language.region']})` : ''}` : locale;
     return {
         locale,
@@ -58,6 +85,11 @@ export function namesFrom(locale: string, table: Readonly<Record<string, string>
         text: sentence => {
             const ids = sentence.replace(/\b[a-z0-9]+(?:_[a-z0-9]+)+\b/g, of);
             return words ? ids.replace(words, (whole, word: string) => byWords.get(word.toLowerCase()) ?? whole) : ids;
+        },
+        find: message => {
+            if (!things) return [];
+            const found = [...message.toLowerCase().matchAll(things)].flatMap(match => singular(match[1]!.replace(/\s+/g, ' ')) ?? []);
+            return [...new Set(found)];
         },
     };
 }
