@@ -54,10 +54,13 @@ class StepFieldInput extends ConsumerWidget {
         onChanged: (choice) =>
             onChanged(withFieldText(step, field, choice ?? _noChoice)),
       ),
-      (.flag, _) => SwitchListTile(
-        title: Text(field.name),
-        value: value == 'true',
-        onChanged: (isOn) => onChanged(withFieldText(step, field, '$isOn')),
+      (.flag, _) => Material(
+        type: .transparency,
+        child: SwitchListTile(
+          title: Text(field.name),
+          value: value == 'true',
+          onChanged: (isOn) => onChanged(withFieldText(step, field, '$isOn')),
+        ),
       ),
       (.other, _) => InputDecorator(
         decoration: InputDecoration(

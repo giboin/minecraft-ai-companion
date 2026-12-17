@@ -6,6 +6,7 @@ import 'package:mindmine/modules/patterns/infra/adapters/step_shape_adapter.dart
 import 'package:mindmine/modules/patterns/view/pattern_editor/steps/step_editor.dart';
 import 'package:mindmine/modules/patterns/view/pattern_editor/steps/step_row.dart';
 import 'package:mindmine/shared/services/mind_server/mind_server_providers.dart';
+import 'package:mindmine_theme/mindmine_theme.dart';
 
 import '../../../../../helpers/pattern_fixtures.dart';
 import '../../../../../helpers/pump_app.dart';
@@ -63,6 +64,20 @@ extension on WidgetTester {
     return changes;
   }
 }
+
+const _flagSchemaJson = {
+  'schema': {
+    'steps': [
+      {
+        'properties': {
+          'type': {'const': 'sleep'},
+          'now': {'type': 'boolean'},
+        },
+        'required': ['type'],
+      },
+    ],
+  },
+};
 
 Finder _typeOfRow(int index) => find
     .descendant(
@@ -145,6 +160,32 @@ void main() {
         find.descendant(of: _typeOfRow(0), matching: find.text('structure')),
         findsOneWidget,
       );
+    });
+    testWidgets('switches a flag field over the page backdrop', (tester) async {
+      final changes = <IList<StepDocument>>[];
+      await tester.pumpApp(
+        AppBackdrop(
+          child: StepEditor(
+            steps: [
+              IMap<String, Object?>(const {'type': 'sleep', 'now': true}),
+            ].lock,
+            shapes: adaptStepShapes(_flagSchemaJson),
+            problems: const IList.empty(),
+            parameters: const IList.empty(),
+            agentName: null,
+            onChanged: changes.add,
+          ),
+        ),
+        overrides: [
+          mindServerServiceProvider.overrideWithValue(PatternsMindServer()),
+        ],
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+
+      expect(changes.lastOrNull?.firstOrNull?['now'], isFalse);
     });
   });
 }
