@@ -92,6 +92,16 @@ test('working order: digs from the top, then placements from the bottom and from
     assert.deepEqual(ordered.map(c => `${c.block}@${c.y},${c.z}`), ['air@3,2', 'air@-1,2', 'stone@0,5', 'stone@0,1', 'stone@1,1']);
 });
 
+test('working order: what sets a machine going is put down after all the rest', () => {
+    const cells = [
+        { x: 0, y: 0, z: 1, block: 'lever' },
+        { x: 0, y: 1, z: 1, block: 'sticky_piston' },
+        { x: 0, y: 0, z: 5, block: 'stone' },
+    ];
+    const ordered = orderCells(cells, { x: 0, y: 0, z: 0 }, block => block === 'lever');
+    assert.deepEqual(ordered.map(c => c.block), ['stone', 'sticky_piston', 'lever']);
+});
+
 test('limits', () => {
     assert.equal(shapeProblem({ kind: 'wall', width: 5, height: 3 }), null);
     assert.match(shapeProblem({ kind: 'wall', width: 50, height: 3 }) ?? '', /between 1 and 16/);

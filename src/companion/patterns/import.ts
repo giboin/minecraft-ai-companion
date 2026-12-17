@@ -4,7 +4,7 @@
 // parameter, the file's own by default, so that "the same in spruce" is one word of the player's. What the bot cannot
 // put down (a piston's head, flowing water, a block of a later version) is left out and said.
 import { placements, settable } from '../bricks/orientation.ts';
-import { knowledgeOf } from '../engine/knowledge.ts';
+import { knowledgeOf, POWER_SOURCES } from '../engine/knowledge.ts';
 import { BUILD_LIMITS } from '../shapes.ts';
 import type { GameData } from '../types.ts';
 import { checkPattern } from './check.ts';
@@ -85,7 +85,7 @@ export function importSchematic(grid: Grid, name: string, data: GameData, source
         if (NOT_PUT.test(block)) return { skip: `${block} (not put down by hand)` };
         if (!known(block)) return { skip: `${block} (no such block in this version)` };
         // What putting it down sets, but the lower half of a door or a chest's other half, which follow from the rest.
-        const wanted: Record<string, string> = { ...settable(props) };
+        const wanted: Record<string, string> = { ...settable(props, block) };
         if (wanted.half === 'lower') delete wanted.half;
         if (wanted.type === 'single' || wanted.type === 'left' || wanted.type === 'right') delete wanted.type;
         if (block === 'water') for (const key of Object.keys(wanted)) delete wanted[key];
@@ -101,6 +101,8 @@ export function importSchematic(grid: Grid, name: string, data: GameData, source
 
     const [width, height, length] = grid.size;
     const layers: Cell[][] = [];
+    // What powers a machine waits for the whole of it: in a part of its own, the last, when the machine takes several builds.
+    const sources: Cell[][] = [];
     let total = 0;
     for (let y = 0; y < height; y++) {
         const layer: Cell[] = [];
@@ -114,15 +116,15 @@ export function importSchematic(grid: Grid, name: string, data: GameData, source
                 }
                 if (entry.renamedFrom) count(renamed, `${entry.renamedFrom} > ${entry.block}`);
                 for (const lost of entry.lost) count(statesDropped, lost);
-                layer.push({ x, z, block: entry.block, state: entry.state });
+                (POWER_SOURCES.has(entry.block) ? (sources[y] ??= []) : layer).push({ x, z, block: entry.block, state: entry.state });
             }
         }
         layers.push(layer);
-        total += layer.length;
+        total += layer.length + (sources[y]?.length ?? 0);
     }
     if (total === 0) return { error: 'the file holds no block the bot can put down' };
 
-    const params = materials(layers.flat().map(cell => cell.block), known);
+    const params = materials([...layers, ...sources].flat().map(cell => cell?.block).filter(block => block !== undefined), known);
     const templated = (block: string) => params.template.get(block) ?? block;
 
     // Whole layers, bottom up, as many as one build takes; a layer bigger than that is cut across its rows.
@@ -153,6 +155,9 @@ export function importSchematic(grid: Grid, name: string, data: GameData, source
         }
     });
     flush();
+    // One build only: what powers it goes into it, put down last all the same (the working order of a build).
+    if (parts.length <= 1) sources.forEach((cells, y) => cells && ((parts[0] ??= [])[y] = [...(parts[0]![y] ?? []), ...cells]));
+    else if (sources.length > 0) parts.push(sources);
     if (parts.length > MAX_PARTS) return { error: `${total} blocks: a pattern builds ${MAX_PARTS} parts of ${BUILD_LIMITS.cells} blocks at most` };
 
     const structures: Record<string, Structure> = {};

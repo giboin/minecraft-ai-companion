@@ -220,6 +220,22 @@ test('a block whose state asks for a side rests on that side: stairs upside down
     assert.match(result.actions.flatMap(action => (action.op === 'place' ? [`${action.block} ${action.at.x},${action.at.y},${action.at.z}`] : [])).join(' '), /^dirt (-1|1),65,0 oak_log 0,65,0$/);
 });
 
+test('an observer is put down after the block its face looks at, but two that look at each other in any order', () => {
+    const cells = Object.fromEntries([-1, 0, 1, 2].flatMap(x => [-1, 0, 1].map(z => [cellKey(at(x, z, 64)), 'stone'])));
+    const eye = at(0, 1, 65);
+    const front = at(1, 1, 65);
+    const order = (wanted: Record<string, string>, shapes: State['shapes']) => {
+        const goal = all(Object.entries(wanted).map(([where, name]) => block({ x: Number(where.split(',')[0]), y: Number(where.split(',')[1]), z: Number(where.split(',')[2]) }, name)));
+        const result = plan(goal, state({ at: at(-1, -1), inventory: { observer: 2, stone: 1 }, cells, shapes, wanted: Object.fromEntries(Object.entries(wanted).map(([where, name]) => [where, [name]])) }), know);
+        assert.ok(result.ok, result.ok ? '' : JSON.stringify(result.stuck));
+        return result.actions.flatMap(action => (action.op === 'place' ? [`${action.block} ${action.at.x}`] : []));
+    };
+    assert.deepEqual(order({ [cellKey(eye)]: 'observer', [cellKey(front)]: 'stone' }, { [cellKey(eye)]: { facing: 'east' } }), ['stone 1', 'observer 0']);
+    // Facing away, it watches nothing of the build: the working order stands.
+    assert.deepEqual(order({ [cellKey(eye)]: 'observer', [cellKey(front)]: 'stone' }, { [cellKey(eye)]: { facing: 'west' } }), ['observer 0', 'stone 1']);
+    assert.deepEqual(order({ [cellKey(eye)]: 'observer', [cellKey(front)]: 'observer' }, { [cellKey(eye)]: { facing: 'east' }, [cellKey(front)]: { facing: 'west' } }), ['observer 0', 'observer 1']);
+});
+
 test('filling the cell the bot stands in: it steps out first, unless it is a torch', () => {
     const here = at(0, 0);
     const cells = ground(here, at(1, 0), at(-1, 0), at(0, 1), at(0, -1));

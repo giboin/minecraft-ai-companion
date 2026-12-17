@@ -40,7 +40,7 @@ import type {
     TaskReport,
     WorldView,
 } from '../types.ts';
-import { ENCHANTING, END_PORTAL, END_VOID, indexOf, knowledgeOf, shelvesFor } from './knowledge.ts';
+import { ENCHANTING, END_PORTAL, END_VOID, indexOf, knowledgeOf, POWER_SOURCES, shelvesFor } from './knowledge.ts';
 import { type Action, AIR, all, type Atom, type Wish, atoms, type Condition, count, HEALING_FOOD, dist, enchantedHeld, has, held, holds, key, type Knowledge, neighbours, type Pos, type State, unmet } from './model.ts';
 import { ANVIL_ASKED, ENCHANT_ASKED, operatorOf, tradeAsked } from './operators.ts';
 import { FREE_SLOTS, spareJunk } from '../junk.ts';
@@ -1869,7 +1869,7 @@ export class Engine {
             else if (task.shape.kind === 'single' && !passable) cells = [{ ...freeSpot(this.deps.world, frame, block.endsWith('_bed')), block }];
         }
         if (cells.length > BUILD_LIMITS.cells) return blocked('too_big', String(cells.length));
-        return orderCells(cells, world.position());
+        return orderCells(cells, world.position(), block => POWER_SOURCES.has(block));
     }
 
     private async build(task: Extract<Task, { type: 'build' }>, run: Run): Promise<Verdict> {
@@ -1895,7 +1895,7 @@ export class Engine {
             return block === AIR ? inside : block.endsWith('_bed') ? beds : [block];
         };
         // Ground that is fine as it is stays as it is: grass or sand under sugar cane.
-        const goal = all(cells.map(planned => cell(planned, planned.accept ?? accepted(planned), planned.state && { ...(planned.facing ? { facing: planned.facing } : {}), ...planned.state })));
+        const goal = all(cells.map(planned => cell(planned, planned.accept ?? accepted(planned), (planned.state || planned.facing) && { ...(planned.facing ? { facing: planned.facing } : {}), ...planned.state })));
         // Where to step back to when it stands in the last cells, as a player steps back off the roof: where it began, or (begun
         // on the build itself, after a restart) beside it at the foot of its lowest layer.
         const start = this.deps.world.position();
@@ -1963,7 +1963,7 @@ export class Engine {
                 const want = { ...(planned.facing && !planned.state?.facing ? { facing: planned.facing } : {}), ...planned.state };
                 if (Object.keys(want).length === 0 || world.blockAt(planned) !== planned.block) return false;
                 const has = world.stateAt?.(planned);
-                return has != null && unlike(want, has).length > 0;
+                return has != null && unlike(want, has, planned.block).length > 0;
             });
         for (let round = 0; round < STRAIGHTEN_ROUNDS; round++) {
             const crooked = wrong();

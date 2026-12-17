@@ -191,3 +191,29 @@ test('a layer bigger than one build is cut across its rows, and the parts go bot
     // Rows of one layer join into one box per part.
     assert.equal(parts[0]!.boxes!.length, 1);
 });
+
+test('a machine keeps the delays, modes and switches a click sets, and what powers it comes last, in a part of its own', () => {
+    // 30 by 30 of stone, two layers, then a repeater on a delay of 3, a comparator subtracting, a lever thrown and a block of redstone.
+    const size = [30, 3, 30] as const;
+    const palette: Grid['palette'] = [
+        { name: 'air', properties: {} },
+        { name: 'stone', properties: {} },
+        { name: 'repeater', properties: { facing: 'north', delay: '3', locked: 'false', powered: 'false' } },
+        { name: 'comparator', properties: { facing: 'east', mode: 'subtract', powered: 'false' } },
+        { name: 'lever', properties: { face: 'floor', facing: 'north', powered: 'true' } },
+        { name: 'redstone_block', properties: {} },
+    ];
+    const cells = new Uint32Array(30 * 3 * 30).fill(1);
+    cells.fill(0, 2 * 900);
+    cells.set([2, 3, 4, 5], 2 * 900);
+    const imported = importSchematic({ format: 'sponge2', dataVersion: 4786, size, palette, cells }, 'machine', data, 'machine.schem');
+    assert.ok(!('error' in imported), 'error' in imported ? imported.error : '');
+    assert.deepEqual(imported.statesDropped, {});
+    assert.deepEqual(checkPattern(imported.pattern, { data }), []);
+    const parts = Object.values(imported.pattern.structures ?? {});
+    const boxes = parts.flatMap(part => part.boxes ?? []);
+    assert.equal(boxes.find(box => box.block === 'repeater')?.state?.delay, '3');
+    assert.equal(boxes.find(box => box.block === 'comparator')?.state?.mode, 'subtract');
+    assert.deepEqual(parts.at(-1)!.boxes!.map(box => box.block).sort(), ['lever', 'redstone_block']);
+    assert.equal(parts.at(-1)!.boxes!.find(box => box.block === 'lever')?.state?.powered, 'true');
+});

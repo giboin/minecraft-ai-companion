@@ -7,8 +7,8 @@ import { habitatOf, inHabitat, scarceKind, whyBeyond } from '../scarce.ts';
 import { menaceOf } from '../threats.ts';
 import { BOTTLES_PER_BREW, BREWING_FUEL, BREWING_STAND } from '../potions.ts';
 import { own } from '../types.ts';
-import { placements, STEPS } from '../bricks/orientation.ts';
-import { ENCHANTING, MOUNTS, MOUTHFULS_PER_PET, PETS, END_ARRIVAL, END_PORTAL, END_VOID, acrossVoid, FLIGHT, FISHING_ROD, rocketsFor, winged, indexOf, shelvesFor, soldBearing, sturdyTools, topOffer } from './knowledge.ts';
+import { OPPOSITE, placements, STEPS } from '../bricks/orientation.ts';
+import { ENCHANTING, WATCHERS, MOUNTS, MOUTHFULS_PER_PET, PETS, END_ARRIVAL, END_PORTAL, END_VOID, acrossVoid, FLIGHT, FISHING_ROD, rocketsFor, winged, indexOf, shelvesFor, soldBearing, sturdyTools, topOffer } from './knowledge.ts';
 import {
     type Action,
     AIR,
@@ -554,6 +554,15 @@ const place: Operator<Of<'place'>> = {
             const sides = neighbours(action.at).filter(p => p.y === action.at.y);
             const side = sides.find(p => hold.includes(cellAt(s, p))) ?? sides.find(p => (s.wanted[key(p)] ?? []).some(block => hold.includes(block))) ?? sides[0];
             if (side) requires.push({ kind: 'block', at: side, blocks: hold });
+        }
+        // What fires when the block before its face changes is put down once that block stands, unless it watches back.
+        const watched = WATCHERS.has(action.block) ? shape?.facing : undefined;
+        if (watched && watched in STEPS) {
+            const step = STEPS[watched as keyof typeof STEPS];
+            const before = { x: action.at.x + step.x, y: action.at.y + step.y, z: action.at.z + step.z };
+            const there = (s.wanted[key(before)] ?? []).filter(block => block !== AIR);
+            const back = there.some(block => WATCHERS.has(block)) && s.shapes?.[key(before)]?.facing === OPPOSITE[watched as keyof typeof OPPOSITE];
+            if (there.length > 0 && !back) requires.push({ kind: 'block', at: before, blocks: there });
         }
         // What hangs under a block needs that block over it.
         const ceiling = know.hangsUnder[action.block];

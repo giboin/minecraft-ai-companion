@@ -2,7 +2,7 @@
 import type { Block } from 'prismarine-block';
 import { Vec3 } from 'vec3';
 import type { Facing } from '../room.ts';
-import { AHEAD, type BlockState, orientationOf, placements, settable, STEPS, unlike } from './orientation.ts';
+import { AHEAD, type BlockState, clicksTo, orientationOf, placements, settable, STEPS, unlike } from './orientation.ts';
 import { enchantmentsOf, isEnchanted, kindOf, wearOf } from './items.ts';
 import { pouredOwn } from './rules.ts';
 import { type BrickBot, type Cell, type Done, done, failed, REACH, sleep } from './types.ts';
@@ -200,7 +200,7 @@ export async function placeBlock(bot: BrickBot, item: string, cell: Cell, shape?
     const at = vec(cell);
     const block = typeof shape === 'object' ? (shape.block ?? item) : item;
     // A way to face given for a block the game does not turn is no state: put down as any block.
-    const want: BlockState = shape === undefined ? {} : typeof shape === 'string' ? (orientationOf(item) ? { facing: shape } : {}) : settable(shape.state);
+    const want: BlockState = shape === undefined ? {} : typeof shape === 'string' ? (orientationOf(item) ? { facing: shape } : {}) : settable(shape.state, block);
     const before = bot.blockAt(at)?.name;
     const solid = (side: Vec3) => bot.blockAt(at.minus(side))?.boundingBox === 'block';
     const held = (side: Vec3) => !hold || at.minus(side).equals(vec(hold));
@@ -246,17 +246,20 @@ export async function placeBlock(bot: BrickBot, item: string, cell: Cell, shape?
     let placed = bot.blockAt(at);
     if (placed?.name === before) return failed('refused', 'the block did not appear');
     if (!placed || Object.keys(want).length === 0) return done;
-    // Open or shut is not set by putting down: a door, a gate or a trapdoor is then used, as a player does.
-    if (want.open !== undefined && String(placed.getProperties?.().open) !== want.open) {
+    // What putting down does not set (a door open, a repeater's delay, a lever thrown) is set by using what came, as a player does.
+    for (const [key, value] of Object.entries(want)) {
+        const clicks = clicksTo(block, key, String(placed.getProperties?.()[key]), value) ?? 0;
         try {
-            await bot.activateBlock(placed);
-            await sleep(150);
-            placed = bot.blockAt(at) ?? placed;
+            for (let click = 0; click < clicks; click++) {
+                await bot.activateBlock(placed);
+                await sleep(150);
+                placed = bot.blockAt(at) ?? placed;
+            }
         } catch {
             // Left as it came: the check below says so.
         }
     }
-    const wrong = unlike(want, placed.getProperties?.() ?? {});
+    const wrong = unlike(want, placed.getProperties?.() ?? {}, block);
     if (wrong.length === 0) return done;
     // In another state: stairs upside down are no stairs. Taken back, so that it can be put down again.
     try {

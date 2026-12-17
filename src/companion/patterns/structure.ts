@@ -96,7 +96,7 @@ function layOne(root: string, structure: Structure, env: Env, problems: Diagnost
         if (box.facing && block !== KEEP && orientationOf(block) === null) problems.push(invalid(`${path}/facing`, `${block} is not a block the game turns when it is put down: leave "facing" out`));
         const state = box.state && Object.keys(box.state).length > 0 ? box.state : undefined;
         if (state && block !== KEEP && block !== AIR) {
-            const unset = Object.keys(state).filter(property => !(property in settable(state)));
+            const unset = Object.keys(state).filter(property => !(property in settable(state, block)));
             if (unset.length > 0) problems.push(invalid(`${path}/state`, `${unset.join(', ')} follow${unset.length === 1 ? 's' : ''} from the blocks around, not from how it is put down: leave ${unset.length === 1 ? 'it' : 'them'} out`));
             else if (box.facing && state.facing) problems.push(invalid(`${path}/state/facing`, 'the facing is said twice: keep "facing" or the one of "state"'));
             else if (placements(block, state).length === 0) problems.push(invalid(`${path}/state`, `${block} cannot be put down standing ${JSON.stringify(state)}`));

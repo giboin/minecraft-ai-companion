@@ -418,10 +418,11 @@ export function spaceCells(space: readonly Position[], block: BlockName): Planne
  * Working order. Digging comes first, from the top down, so nothing falls on the bot.
  * Placing goes from the bottom up, so every block has something to rest on, and from the
  * far side towards the bot, so it backs away from what it builds instead of being walled in.
+ * What `last` names (what would set a machine going) is put down after all the rest.
  */
-export function orderCells(cells: readonly PlannedCell[], from: Position): PlannedCell[] {
+export function orderCells(cells: readonly PlannedCell[], from: Position, last: (block: BlockName) => boolean = () => false): PlannedCell[] {
     const distance = (cell: Position) => Math.hypot(cell.x - from.x, cell.z - from.z);
     const digs = cells.filter(cell => cell.block === 'air').sort((a, b) => b.y - a.y || distance(a) - distance(b));
-    const places = cells.filter(cell => cell.block !== 'air').sort((a, b) => a.y - b.y || distance(b) - distance(a));
+    const places = cells.filter(cell => cell.block !== 'air').sort((a, b) => Number(last(a.block)) - Number(last(b.block)) || a.y - b.y || distance(b) - distance(a));
     return [...digs, ...places];
 }

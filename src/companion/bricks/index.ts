@@ -31,7 +31,7 @@ export { type Part } from './entities.ts';
 export const goTo = traced('go_to', move.goTo);
 export const breakBlock = traced('break', blocks.breakBlock);
 export const placeBlock = traced('place', blocks.placeBlock);
-export { unlike } from './orientation.ts';
+export { clicksTo, settable, unlike } from './orientation.ts';
 export const useOnBlock = traced('use_on_block', blocks.useOnBlock);
 export const activateBlock = traced('activate', blocks.activateBlock);
 export const enchant = traced('enchant', blocks.enchant);

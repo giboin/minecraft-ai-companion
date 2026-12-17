@@ -57,6 +57,27 @@ async function stepOff(bot: CompanionBot, toDig: ReadonlySet<string>): Promise<b
     return false;
 }
 
+/**
+ * Set by clicks what is wrong with a block standing in its cell, when clicks set all of it (a repeater's delay, a
+ * comparator's mode, a lever thrown, a door shut). False when something else is wrong, or the clicks did not do it.
+ */
+async function clickInto(bot: CompanionBot, cell: PlannedCell, state: Readonly<Record<string, string>>): Promise<boolean> {
+    const position = new Vec3Class(cell.x, cell.y, cell.z);
+    const has = () => bot.blockAt(position)?.getProperties() ?? {};
+    const clicks = Object.entries(bricks.settable(state, cell.block)).map(([key, value]) => [key, String(has()[key]) === value ? 0 : bricks.clicksTo(cell.block, key, String(has()[key]), value)] as const);
+    if (clicks.some(([, count]) => count === null)) return false;
+    for (const [key, count] of clicks) {
+        if (count === 0) continue;
+        await bricks.goTo(bot, { cell, within: 3 });
+        for (let click = 0; click < count!; click++) {
+            if (!(await bricks.activateBlock(bot, cell)).ok) return false;
+            await bricks.wait(bot, 150);
+        }
+        if (String(has()[key]) !== state[key]) return false;
+    }
+    return bricks.unlike(state, has(), cell.block).length === 0;
+}
+
 /** How long a falling block takes to land in the cell under it, and how many to dig out in a row. */
 const SETTLE_MS = 600;
 /** How long running water is given to dry before a cell beside it is dug. */
@@ -136,9 +157,10 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[]): Promise<Fa
             continue;
         }
         // In its place already, and as it should stand: a block of that name in another state (stairs upside down) is broken
-        // and put back.
-        const wrong = present?.name === cell.block && cell.state ? bricks.unlike(cell.state, present.getProperties()) : [];
+        // and put back, unless clicks on it set what is wrong (a repeater's delay, a lever thrown).
+        const wrong = present?.name === cell.block && cell.state ? bricks.unlike(cell.state, present.getProperties(), cell.block) : [];
         if (present?.name === cell.block && wrong.length === 0) continue;
+        if (present?.name === cell.block && cell.state && (await clickInto(bot, cell, cell.state))) continue;
         if (wrong.length > 0) {
             await bricks.goTo(bot, { cell, within: 3 });
             if (!(await skills.breakBlockAt(bot, cell.x, cell.y, cell.z))) continue;

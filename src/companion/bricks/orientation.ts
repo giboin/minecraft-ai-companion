@@ -29,7 +29,7 @@ export const STEPS: Readonly<Record<Direction, Step>> = {
 };
 const DIRECTIONS = Object.keys(STEPS) as Direction[];
 const HORIZONTAL: ReadonlySet<Direction> = new Set(['north', 'south', 'east', 'west']);
-const OPPOSITE: Readonly<Record<Direction, Direction>> = { north: 'south', south: 'north', east: 'west', west: 'east', up: 'down', down: 'up' };
+export const OPPOSITE: Readonly<Record<Direction, Direction>> = { north: 'south', south: 'north', east: 'west', west: 'east', up: 'down', down: 'up' };
 const CLOCKWISE: Readonly<Record<Facing, Facing>> = { north: 'east', east: 'south', south: 'west', west: 'north' };
 const AXIS: Readonly<Record<Direction, 'x' | 'y' | 'z'>> = { north: 'z', south: 'z', east: 'x', west: 'x', up: 'y', down: 'y' };
 /** Mineflayer's yaw: 0 looks north, and it turns counter-clockwise seen from above. */
@@ -94,19 +94,58 @@ export interface Placement {
 }
 
 /** The properties a placement sets; every other one (a stair's shape, a fence's arms, a chest's other half) follows from the neighbours. */
-const SET_BY_PLACING: ReadonlySet<string> = new Set(['facing', 'half', 'type', 'axis', 'rotation', 'face', 'hanging', 'open']);
+const SET_BY_PLACING: ReadonlySet<string> = new Set(['facing', 'half', 'type', 'axis', 'rotation', 'face', 'hanging']);
 
-/** What of `want` a placement can be asked for: the rest is the game's own business. */
-export const settable = (want: BlockState): BlockState => Object.fromEntries(Object.entries(want).filter(([key]) => SET_BY_PLACING.has(key)));
+/**
+ * The properties set by using the block once it stands, as a player does: each click moves it to the next value, round
+ * and round. A door opens and shuts; a repeater's delay goes one to four ticks and back to one; a comparator compares or
+ * subtracts; a lever is thrown; a note block goes up a semitone; a daylight detector turns to the night. Iron opens to
+ * redstone only, and a lever's `powered` is its own: a door's or a repeater's follows from the circuit.
+ */
+const SET_BY_USE: readonly { readonly key: string; readonly blocks: RegExp; readonly values: readonly string[] }[] = [
+    { key: 'open', blocks: /^(?!iron_)\w*(door|trapdoor|fence_gate)$/, values: ['false', 'true'] },
+    { key: 'delay', blocks: /^repeater$/, values: ['1', '2', '3', '4'] },
+    { key: 'mode', blocks: /^comparator$/, values: ['compare', 'subtract'] },
+    { key: 'powered', blocks: /^lever$/, values: ['false', 'true'] },
+    { key: 'note', blocks: /^note_block$/, values: Array.from({ length: 25 }, (_, note) => String(note)) },
+    { key: 'inverted', blocks: /^daylight_detector$/, values: ['false', 'true'] },
+];
+
+/** The values a click goes round for that property of that block; null when using it does not set it. */
+const usedFor = (key: string, block: string | undefined): readonly string[] | null =>
+    SET_BY_USE.find(line => line.key === key && (block === undefined ? key === 'open' : line.blocks.test(block)))?.values ?? null;
+
+/**
+ * What of `want` a player sets on `block` by putting it down and then using it: the rest is the game's own business. Without
+ * the block, only what putting down sets, and a door's `open`.
+ */
+export const settable = (want: BlockState, block?: string): BlockState =>
+    Object.fromEntries(Object.entries(want).filter(([key, value]) => SET_BY_PLACING.has(key) || usedFor(key, block)?.includes(value)));
+
+/** How many clicks take the property `key` of `block` from `has` to `want`; null when using it does not set it, or not to that. */
+export function clicksTo(block: string, key: string, has: string, want: string): number | null {
+    const values = usedFor(key, block);
+    const from = values?.indexOf(has) ?? -1;
+    const to = values?.indexOf(want) ?? -1;
+    if (!values || from < 0 || to < 0) return null;
+    return (to - from + values.length) % values.length;
+}
+
+/** True when `key` is set by using the block, not by how it is put down. */
+export const setByUse = (key: string): boolean => SET_BY_USE.some(line => line.key === key);
 
 /**
  * Of the properties a block has in the game, those a placement can be asked for, each with the values a way to put it
- * down gives: what an editor offers for the state of a block. `facing` is left out: a box has a field of its own for it.
+ * down (or a click on it after) gives: what an editor offers for the state of a block. `facing` is left out: a box has a field of its own for it.
  */
 export function placedStates(block: string, properties: readonly { readonly name: string; readonly values: readonly string[] }[]): Record<string, string[]> {
     const found: Record<string, string[]> = {};
     for (const { name, values } of properties) {
-        if (name === 'facing' || !SET_BY_PLACING.has(name)) continue;
+        if (name === 'facing') continue;
+        // What a click sets: every value it goes round.
+        const used = usedFor(name, block);
+        if (used) found[name] = values.filter(value => used.includes(value));
+        if (!SET_BY_PLACING.has(name)) continue;
         const placed = values.filter(value => placements(block, { [name]: value }).length > 0);
         if (placed.length > 1) found[name] = placed;
     }
@@ -126,7 +165,7 @@ function lookAlong(direction: Direction): { yaw: number | null; pitch: number } 
  * heads are left out: the game puts them with the first half.
  */
 export function placements(block: string, want: BlockState): Placement[] {
-    const asked = settable(want);
+    const asked = settable(want, block);
     const orientation = orientationOf(block);
     const found: Placement[] = [];
     for (const side of DIRECTIONS) {
@@ -192,7 +231,7 @@ export function placements(block: string, want: BlockState): Placement[] {
                 fits &&= hangs ? side === 'down' : side === 'up';
                 if (fits) look({ yaw: null, pitch: hangs ? Math.PI / 2 : -Math.PI / 2 });
             }
-            // `open` is not set by the placing: the brick opens or shuts what came.
+            // What a click sets (`open`, a repeater's `delay`...) is not the placing's: the brick uses what came.
         }
         if (fits) found.push({ side, height, yaw, pitch, ...(twice ? { twice: true as const } : {}) });
     }
@@ -200,8 +239,8 @@ export function placements(block: string, want: BlockState): Placement[] {
 }
 
 /** The properties of `want` that the block standing does not have, as "key: had, not wanted"; empty when it is as wanted. */
-export function unlike(want: BlockState, has: Readonly<Record<string, unknown>>): string[] {
-    return Object.entries(settable(want))
+export function unlike(want: BlockState, has: Readonly<Record<string, unknown>>, block?: string): string[] {
+    return Object.entries(settable(want, block))
         .filter(([key, value]) => key in has && String(has[key]) !== value)
         .map(([key, value]) => `${key} ${String(has[key])}, not ${value}`);
 }

@@ -1,7 +1,7 @@
 // The table of how a block's state comes from where it is clicked and how the player looks (orientation.ts).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { placements, unlike } from './orientation.ts';
+import { clicksTo, placedStates, placements, settable, unlike } from './orientation.ts';
 
 const sides = (block: string, state: Record<string, string>) => placements(block, state).map(way => way.side);
 
@@ -66,4 +66,18 @@ test('what the table does not know is said so, not guessed; what follows from th
     // A stair's shape and a fence's arms are the game's: nothing to choose, every face will do.
     assert.equal(placements('oak_stairs', { facing: 'north', shape: 'outer_left' }).length, 6);
     assert.deepEqual(unlike({ facing: 'north', shape: 'straight', half: 'top' }, { facing: 'north', shape: 'inner_left', half: 'bottom' }), ['half bottom, not top']);
+});
+
+test('what a click sets is counted in clicks, round and round; what follows from the circuit is not asked', () => {
+    assert.equal(clicksTo('repeater', 'delay', '1', '4'), 3);
+    assert.equal(clicksTo('repeater', 'delay', '4', '2'), 2);
+    assert.equal(clicksTo('comparator', 'mode', 'compare', 'subtract'), 1);
+    assert.equal(clicksTo('lever', 'powered', 'false', 'true'), 1);
+    assert.equal(clicksTo('oak_door', 'open', 'false', 'true'), 1);
+    // Iron opens to redstone only; a repeater's `powered` is the circuit's.
+    assert.equal(clicksTo('iron_door', 'open', 'false', 'true'), null);
+    assert.deepEqual(settable({ facing: 'north', delay: '3', powered: 'true', locked: 'false' }, 'repeater'), { facing: 'north', delay: '3' });
+    assert.deepEqual(settable({ face: 'wall', powered: 'true' }, 'lever'), { face: 'wall', powered: 'true' });
+    assert.deepEqual(unlike({ facing: 'north', delay: '3' }, { facing: 'north', delay: '1', powered: 'true' }, 'repeater'), ['delay 1, not 3']);
+    assert.deepEqual(placedStates('repeater', [{ name: 'delay', values: ['1', '2', '3', '4'] }, { name: 'powered', values: ['false', 'true'] }]), { delay: ['1', '2', '3', '4'] });
 });

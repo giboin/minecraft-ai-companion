@@ -163,6 +163,18 @@ export const END_ARRIVAL = { x: 100, y: 49, z: 0 } as const;
  * on the main island; further, out on the others. Out there the islands are a few blocks of void apart, bridged with `bridge`: the
  * blocks the path-finder builds with, end stone dug out of the islands themselves among them.
  */
+/**
+ * What powers whatever touches it as soon as it stands: a machine would start (a piston push, a clock tick) while it is
+ * still being built. A build puts these down last, once what they power stands, as a player wires the switch last.
+ */
+export const POWER_SOURCES: ReadonlySet<string> = new Set(['redstone_block', 'redstone_torch', 'redstone_wall_torch', 'lever']);
+
+/**
+ * What sends a pulse when the block its face looks at changes (`facing` is where the face looks): put down after that
+ * block, or it fires while the build goes on. Two facing each other (a clock) are put down in any order: the second starts it.
+ */
+export const WATCHERS: ReadonlySet<string> = new Set(['observer']);
+
 export const END_VOID = { island: 600, gateway: 'end_gateway', pearl: 'ender_pearl', bridge: { blocks: ['end_stone', 'cobblestone', 'dirt'], count: 128 } } as const;
 /** In the End, are two spots a void apart (one on the main island, the other on the outer islands)? */
 export const acrossVoid = (a: { readonly x: number; readonly z: number }, b: { readonly x: number; readonly z: number }): boolean =>
