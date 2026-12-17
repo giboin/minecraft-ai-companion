@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:marionette_flutter/marionette_flutter.dart';
 import 'package:mindmine/app/config/local_model_config.dart';
 import 'package:mindmine/app/config/mind_server_config.dart';
+import 'package:mindmine/app/debug/background_frames.dart';
 import 'package:mindmine/app/view/app_starter.dart';
 import 'package:mindmine/modules/bot_server/infra/bot_server_files.dart';
 import 'package:mindmine/modules/bot_server/infra/bot_server_providers.dart';
@@ -36,6 +37,7 @@ Future<int> _findFreePort() async {
 
 void bootstrap() {
   if (kDebugMode) MarionetteBinding.ensureInitialized();
+  keepDrawingInBackground();
   runApp(const AppStarter(initializeApp: _initializeApp));
 }
 

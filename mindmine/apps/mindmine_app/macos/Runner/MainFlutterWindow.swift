@@ -2,7 +2,20 @@ import Cocoa
 import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
+  #if DEBUG
+  // A debug build is driven by test tools while it sits behind other
+  // windows: without this, App Nap slows its frames and its timers down
+  // until it comes to the front.
+  private var awake: NSObjectProtocol?
+  #endif
+
   override func awakeFromNib() {
+    #if DEBUG
+    awake = ProcessInfo.processInfo.beginActivity(
+      options: [.userInitiated, .latencyCritical],
+      reason: "A debug build driven by test tools in the background"
+    )
+    #endif
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
     self.contentViewController = flutterViewController

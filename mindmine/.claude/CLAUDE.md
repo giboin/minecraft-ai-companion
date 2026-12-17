@@ -7,8 +7,12 @@ when you read or change a file that they cover.
 
 # App
 
-- **launch** To launch the app, run `flutter run -d macos` in
-  `apps/mindmine_app`. The app starts its own MindServer.
+- **launch** To launch the app, run `MINDMINE_BACKGROUND=1 flutter run -d
+  macos` in `apps/mindmine_app`. The app starts its own MindServer. With
+  `MINDMINE_BACKGROUND`, a debug build opens behind the user's windows and
+  keeps drawing there: never bring it to the front (`osascript ... frontmost`),
+  the user works beside it. marionette lists no error text of a field: find it
+  with `scroll_to` and its text.
 - **bot** The macOS build puts Node (`tool/fetch_node.dart`, which holds its
   version) and the bot in the app: build again after a change of the bot.
   `scripts/bundle-bot.sh` of the repo tells what the bot needs: change the
