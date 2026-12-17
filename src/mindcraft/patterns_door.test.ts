@@ -30,9 +30,9 @@ test('a client imports a schematic for one bot or for all, sees whose each patte
         const shared = await importSchematic({ ...request, name: 'tower', doc: 'A small tower. Only when a tower is asked for.', bot: null });
         assert.ok(shared.success);
         assert.equal(shared.pattern.doc, 'A small tower. Only when a tower is asked for.', 'the player\'s words, for the model to choose it by');
-        const listed = listPatterns(['andy', 'bob'], '1.21.1').filter(entry => entry.owner === 'bot' || entry.owner === 'shared');
+        const listed = (await listPatterns(['andy', 'bob'], '1.21.1')).filter(entry => entry.owner === 'bot' || entry.owner === 'shared');
         assert.deepEqual(listed.map(entry => [entry.name, entry.owner, entry.bot]), [['tower', 'shared', null], ['column', 'bot', 'andy']]);
-        assert.ok(listPatterns([], '1.21.1').some(entry => entry.owner === 'library' && entry.name === 'pen'));
+        assert.ok((await listPatterns([], '1.21.1')).some(entry => entry.owner === 'library' && entry.name === 'pen'));
 
         const broken = await importSchematic({ ...request, data: Buffer.from('nope').toString('base64'), bot: null });
         assert.equal(broken.success, false);
@@ -47,7 +47,7 @@ test('a client imports a schematic for one bot or for all, sees whose each patte
     }
 });
 
-test('an editor reads a pattern whole, has it checked, and writes it for one bot or all only when it holds', () => {
+test('an editor reads a pattern whole, has it checked, and writes it for one bot or all only when it holds', async () => {
     const home = process.cwd();
     const root = mkdtempSync(join(tmpdir(), 'patterns-editor-'));
     process.chdir(root);
@@ -57,7 +57,7 @@ test('an editor reads a pattern whole, has it checked, and writes it for one bot
         const mine = { ...(shipped.pattern as object), doc: 'Get ready for the nether, without a bow.' };
         assert.deepEqual(checkPatternFor(mine, null, '1.21.1'), []);
         assert.deepEqual(writePattern(mine, null, '1.21.1'), { success: true, error: null });
-        const listed = listPatterns([], '1.21.1').filter(entry => entry.name === 'prepare_nether');
+        const listed = (await listPatterns([], '1.21.1')).filter(entry => entry.name === 'prepare_nether');
         assert.deepEqual(listed.map(entry => entry.owner), ['default', 'shared'], 'the player\'s own over the shipped one');
         assert.ok(listed[1]!.steps.length > 0);
         assert.equal(listed[1]!.example, 'get ready for the nether');
@@ -71,9 +71,9 @@ test('an editor reads a pattern whole, has it checked, and writes it for one bot
         // A file written by hand that does not hold is listed with what is wrong with it.
         mkdirSync(join('bots', 'andy', 'patterns'), { recursive: true });
         writeFileSync(join('bots', 'andy', 'patterns', 'hut.json'), JSON.stringify({ ...wrong, name: 'hut' }));
-        const hut = listPatterns(['andy'], '1.21.1').find(entry => entry.name === 'hut');
+        const hut = (await listPatterns(['andy'], '1.21.1')).find(entry => entry.name === 'hut');
         assert.ok(hut && hut.problems.length > 0);
-        assert.equal(listPatterns([], '1.21.1').find(entry => entry.name === 'pen')?.problems.length, 0);
+        assert.equal((await listPatterns([], '1.21.1')).find(entry => entry.name === 'pen')?.problems.length, 0);
 
         assert.equal(writePattern(mine, '../x', '1.21.1').success, false);
         const schema = patternSchema() as { pattern: { type: string }; steps: { properties: { type: { const: string } } }[] };

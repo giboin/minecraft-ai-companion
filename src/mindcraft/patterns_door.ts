@@ -5,6 +5,7 @@
 import { Value } from '@sinclair/typebox/value';
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'fs';
 import path from 'path';
+import { Worker } from 'node:worker_threads';
 import { createGameData } from '../companion/game_data.ts';
 import { checkPattern, sizeProblems } from '../companion/patterns/check.ts';
 import { bind, STEP_TASKS } from '../companion/patterns/expand.ts';
@@ -100,31 +101,59 @@ function stateOf(folders: readonly string[], version: string): string {
     return [version, ...files.sort()].join('|');
 }
 
-// A check of the library takes a second or more (each step is planned): a client lists the patterns often.
-const checked = new Map<string, { state: string; rejected: ReadonlyMap<string, readonly Diagnostic[]> }>();
+// A check of the library takes seconds (each step is planned): a client lists the patterns often, so the check of
+// each set of folders is kept while their files do not change.
+const checked = new Map<string, { state: string; rejected: Promise<ReadonlyMap<string, readonly Diagnostic[]>> }>();
+
+type Rejected = readonly { readonly file: string; readonly problems: readonly Diagnostic[] }[];
+
+/** The check, on a thread of its own; on this one if the thread cannot be had: slow is better than none. */
+function check(folders: readonly string[], version: string): Promise<Rejected> {
+    return new Promise<Rejected>(resolve => {
+        const inPlace = () => resolve(loadLibrary(folders, createGameData(version)).rejected);
+        try {
+            const worker = new Worker(new URL('./patterns_check_worker.ts', import.meta.url), { workerData: { folders, version } });
+            worker.once('message', (rejected: Rejected) => resolve(rejected));
+            worker.once('error', inPlace);
+        } catch {
+            inPlace();
+        }
+    });
+}
 
 /** What is wrong with each file read with these folders, by its path. */
-function rejectedOf(folders: readonly string[], version: string): ReadonlyMap<string, readonly Diagnostic[]> {
+function rejectedOf(folders: readonly string[], version: string): Promise<ReadonlyMap<string, readonly Diagnostic[]>> {
     const key = folders.join('|');
     const state = stateOf(folders, version);
     const known = checked.get(key);
     if (known?.state === state) return known.rejected;
-    const rejected = new Map<string, Diagnostic[]>();
-    for (const { file, problems } of loadLibrary(folders, createGameData(version)).rejected) rejected.set(file, [...(rejected.get(file) ?? []), ...problems]);
+    const rejected = check(folders, version).then(list => {
+        const byFile = new Map<string, Diagnostic[]>();
+        for (const { file, problems } of list) byFile.set(file, [...(byFile.get(file) ?? []), ...problems]);
+        return byFile;
+    });
     checked.set(key, { state, rejected });
     return rejected;
 }
 
+const hasOwn = (bot: string): boolean => existsSync(ownPatterns(bot)) && readdirSync(ownPatterns(bot)).some(file => file.endsWith('.json'));
+
 /** Every pattern of every folder: the same name may come twice, the bot's own over the shared one over the shipped one. */
-export function listPatterns(bots: readonly string[], version: string): PatternEntry[] {
-    const named = bots.filter(bot => !nameRefusal(bot, []));
-    const common = rejectedOf(scope(null), version);
+export async function listPatterns(bots: readonly string[], version: string): Promise<PatternEntry[]> {
+    // Only a bot's own files are read from the check of its folders: a bot with none of its own needs no check of them.
+    const named = bots.filter(bot => !nameRefusal(bot, []) && hasOwn(bot));
+    const [common, ...own] = await Promise.all([rejectedOf(scope(null), version), ...named.map(bot => rejectedOf(scope(bot), version))]);
     return [
-        ...read('library', null, common),
-        ...read('default', null, common),
-        ...read('shared', null, common),
-        ...named.flatMap(bot => read('bot', bot, rejectedOf(scope(bot), version))),
+        ...read('library', null, common!),
+        ...read('default', null, common!),
+        ...read('shared', null, common!),
+        ...named.flatMap((bot, i) => read('bot', bot, own[i]!)),
     ];
+}
+
+/** The check of the patterns every bot knows, begun before a client asks for the list. */
+export function warmPatterns(version: string): void {
+    void rejectedOf(scope(null), version);
 }
 
 /**

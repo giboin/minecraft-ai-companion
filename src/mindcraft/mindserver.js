@@ -16,7 +16,7 @@ import { saveAgent, forgetAgent } from './saved_agents.ts';
 import { feedbackIssueUrl, readRecentEvents } from './feedback.ts';
 import { choiceRefusal, DEFAULT_CHOICE, listServerModels, modelSources, profileModel, profileOf, readModel, saveModel, serviceOf, testModel } from './bot_model.ts';
 import { hasKey, saveKey, withKey } from '../utils/keys.js';
-import { checkPatternFor, deletePattern, importSchematic, layoutStructure, listPatterns, patternNames, patternSchema, readPattern, writePattern } from './patterns_door.ts';
+import { checkPatternFor, deletePattern, importSchematic, layoutStructure, listPatterns, patternNames, patternSchema, readPattern, warmPatterns, writePattern } from './patterns_door.ts';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Mindserver is:
@@ -475,8 +475,8 @@ export function createMindServer(host_public = false, port = 8080) {
         // wrong with it, so that a client shows which; one read whole, checked or written from an editor; a schematic made
         // into one, for a bot or for all; one taken away. A bot reads its patterns when it starts: those that know the
         // pattern changed are started again, and take their queue back. Each change says which bots started again.
-        socket.on('list-patterns', (callback) => {
-            callback({ patterns: listPatterns(Object.keys(agent_connections), OLDEST_VERSION) });
+        socket.on('list-patterns', async (callback) => {
+            callback({ patterns: await listPatterns(Object.keys(agent_connections), OLDEST_VERSION) });
         });
 
         socket.on('pattern-schema', (callback) => {
@@ -540,6 +540,8 @@ export function createMindServer(host_public = false, port = 8080) {
     const host = 'localhost';
     server.listen(port, host, () => {
         console.log(`MindServer running on port ${port} on host ${host}`);
+        // A client lists the patterns soon after it comes: their check is under way by then.
+        warmPatterns(OLDEST_VERSION);
     });
 
     return server;
