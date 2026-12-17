@@ -5,6 +5,7 @@ import { Vec3 as Vec3Class, type Vec3 } from 'vec3';
 import pathfinder from 'mineflayer-pathfinder';
 import { type Crop, cropKind, footSide, ofPlant, type Stage, stageOf } from '../crops.ts';
 import type { BrickBot } from '../bricks/types.ts';
+import { rulesInForce } from '../bricks/hands.ts';
 import { cutsWayBackAt, letsLiquidIn, stepBesideAt, sweepsWrongly as sweptWrongly } from '../bricks/rules.ts';
 export { torchWall } from '../bricks/blocks.ts';
 import { enchantmentsOf } from '../bricks/items.ts';
@@ -274,6 +275,8 @@ export function movementsForMining(bot: CompanionBot): InstanceType<typeof pathf
         movements = new pathfinder.Movements(bot);
         movements.dontMineUnderFallingBlock = false;
         movements.dontCreateFlow = true;
+        // Told by the rules of caution, as the path-finder's own are: what they would refuse to break is no block to mine for.
+        for (const rule of rulesInForce()) rule.movements?.(bot, movements);
         miningMovements.set(bot, movements);
     }
     return movements;

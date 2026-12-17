@@ -568,6 +568,13 @@ export async function mine(bot: CompanionBot, blocks: readonly BlockName[], item
         };
         try {
             await collect(bot, target, stop);
+            // Still standing with nothing said (a rule of caution refused it, the dig was given up): not chosen again at once.
+            if (!toolGone && !bot.interrupt_code && bot.blockAt(target.position)?.name === target.name) {
+                console.log(`[mine] ${target.name} at ${target.position} still there after the dig: set aside`);
+                skipped.add(target.position.toString());
+                if (++failures >= MAX_MINE_FAILURES) break;
+                continue;
+            }
             if (!toolGone && (felling || held(bot, item) - start < count)) await gatherDropped(bot, item);
             if (toolGone) {
                 skills.log(bot, `Don't have right tools to harvest ${target.name}.`);
