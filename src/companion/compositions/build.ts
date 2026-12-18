@@ -6,6 +6,7 @@ import type { FailureCode, Position } from '../types.ts';
 import { type CompanionBot, NEIGHBOURS, held, isLiquid, torchWall } from './shared.ts';
 import { isDiggable } from './dig.ts';
 import { FALLS } from '../bricks/rules.ts';
+import { climbDown, SCAFFOLD } from './pillar.ts';
 
 // ---- build -----------------------------------------------------------------------
 
@@ -197,7 +198,15 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
                 skills.log(bot, `Stopped digging: x:${cell.x} y:${cell.y} z:${cell.z} is under my feet and there is nowhere to step aside.`);
                 return 'unsafe';
             };
-            if (standsOn(bot, cell) && !(await stepOff(bot, toDig))) return nowhere();
+            if (standsOn(bot, cell) && !(await stepOff(bot, toDig))) {
+                // Perched on a column of its own blocks with nowhere to step: down it, as a player comes down their pillar, block
+                // by block from under the feet. Taking down its props, a farm's build was left on top of one in its kill spot.
+                if (!bricks.ownBlocksOf(bot).has(`${cell.x},${cell.y},${cell.z}`) || !SCAFFOLD.includes(present?.name ?? '')) return nowhere();
+                await climbDown(bot);
+                if (bot.blockAt(position)?.boundingBox !== 'empty') return nowhere();
+                dug++;
+                continue;
+            }
             // Sand or gravel resting on the cell comes down into it once it is open.
             const loose = fallsInto(bot, position);
             let broken: boolean;
