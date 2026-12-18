@@ -1410,6 +1410,18 @@ const AIR_CELL = 'air';
  * pit onto the room of its circuit, and onto the kill spot.
  */
 const breached = new WeakMap<BrickBot, Map<string, string>>();
+/** What walks put up to climb or bridge on inside a site's box and that stands still: the props to take down there. */
+export function walkPropsOf(bot: BrickBot): Vec3[] {
+    const props: Vec3[] = [];
+    for (const key of walkedOn(bot)) {
+        if (!ownOf(bot).has(key)) continue;
+        const [x = 0, y = 0, z = 0] = key.split(',').map(Number);
+        const at = new Vec3(x, y, z);
+        if (sitesOf(bot).some(site => within(at, site)) && bot.blockAt(at)?.boundingBox === 'block') props.push(at);
+    }
+    return props;
+}
+
 export const breachesOf = (bot: BrickBot): Map<string, string> => {
     let cells = breached.get(bot);
     if (!cells) breached.set(bot, (cells = new Map()));

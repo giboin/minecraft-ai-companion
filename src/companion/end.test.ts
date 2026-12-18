@@ -240,6 +240,18 @@ test('the rock of a site a walk dug through is shut between two steps, with what
     assert.deepEqual(game.breaches(), []);
 });
 
+test('what a walk put up in a site out of a build is taken down between two steps: one stood in a farm\'s shaft', async () => {
+    const game = new FakeGame();
+    game.inv = { dirt: 1, wooden_pickaxe: 1 };
+    game.groundLevel = 64;
+    game.placed.set('4,66,1', 'cobblestone');
+    game.walkPropList = [{ x: 4, y: 66, z: 1 }];
+    const { executor } = engine(game);
+    await executor.submit('replace', [{ type: 'obtain', items: ['dirt'], count: 1 }]);
+    await executor.settled();
+    assert.equal(game.blockAt({ x: 4, y: 66, z: 1 }), 'air');
+});
+
 test('the spawner of what the task hunts is left dark: lit, it would make no more of them', async () => {
     const game = new FakeGame();
     game.inv = { torch: 10, stone_sword: 1 };

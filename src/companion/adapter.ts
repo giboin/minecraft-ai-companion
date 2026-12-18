@@ -551,6 +551,7 @@ export function createWorldView(agent: AgentHandle): WorldView {
                 return block?.name === 'end_portal_frame' && at.distanceTo(here) <= range ? [{ at: { x: at.x, y: at.y, z: at.z }, eye: String(block.getProperties().eye) === 'true' }] : [];
             });
         },
+        walkProps: () => bricks.walkPropsOf(bot).map(at => ({ x: at.x, y: at.y, z: at.z })),
         breaches() {
             // Those shut since (by the bot or anyone) are no business any more.
             const open: (Position & { readonly block: string })[] = [];

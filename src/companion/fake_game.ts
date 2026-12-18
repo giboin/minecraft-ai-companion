@@ -863,6 +863,11 @@ export class FakeGame implements Skills, WorldView {
             }
         });
     }
+    /** What walks put up in a site: standing while its cell is not air. */
+    walkPropList: Position[] = [];
+    walkProps() {
+        return this.walkPropList.filter(prop => this.blockAt(prop) !== 'air');
+    }
     /** The rock of a site a walk dug through: open while its cell is air. */
     holes: (Position & { block: string })[] = [];
     breaches() {

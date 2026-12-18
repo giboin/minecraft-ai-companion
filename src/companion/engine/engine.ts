@@ -229,6 +229,8 @@ const MAX_STEPS_ASIDE = 2;
 const STRAIGHTEN_ROUNDS = 2;
 /** Rounds of taking down what a build put up to rest on or climb, the props of the taking down itself among them. */
 const TAKE_DOWN_ROUNDS = 3;
+/** Between two takings down of what walks put up in a site, out of a build. */
+const TIDY_PAUSE_MS = 60_000;
 const cell = (at: Position, blocks: readonly string[], state?: Readonly<Record<string, string>>): Atom => ({ kind: 'block', at: { x: at.x, y: at.y, z: at.z }, blocks, ...(state ? { state } : {}) });
 
 /**
@@ -2239,6 +2241,18 @@ export class Engine {
     private async patchBreaches(run: Run): Promise<'calm' | 'acted' | 'cancelled'> {
         const { world, skills } = this.deps;
         if (this.queue[0]?.type === 'build') return 'calm';
+        // First what the walks put up there, out of a build too (taking back a spawner's torches, shutting a hole): one stood in
+        // a farm's shaft, others in the cell its mobs come down to and in the room of its circuit.
+        // Not again for a moment: the walk of the taking down may put up a prop of its own, and that one is no reason to go round again.
+        const props = Date.now() < this.nextTidy ? [] : (world.walkProps?.() ?? []).filter(prop => !this.leftOpen.has(key(prop)));
+        if (props.length > 0) {
+            this.nextTidy = Date.now() + TIDY_PAUSE_MS;
+            console.log(`[build] taking down what a walk put up: ${props.map(key).join(' ')}`);
+            const outcome = await this.gesture(run, () => skills.build([...props].sort((a, b) => b.y - a.y).map(at => ({ ...at, block: AIR }))));
+            if (!outcome) return 'cancelled';
+            for (const prop of props) if (world.blockAt(prop) !== AIR) this.leftOpen.add(key(prop));
+            return 'acted';
+        }
         const holes = (world.breaches?.() ?? []).filter(hole => !this.leftOpen.has(key(hole)));
         const shut = this.shutting(holes);
         if (shut.length === 0) return 'calm';
@@ -2248,7 +2262,8 @@ export class Engine {
         for (const hole of shut) if (world.blockAt(hole) === AIR) this.leftOpen.add(key(hole));
         return 'acted';
     }
-    /** Holes a walk dug that could not be shut: not tried again. */
+    private nextTidy = 0;
+    /** Holes a walk dug that could not be shut, and props it put up that could not be taken down: not tried again. */
     private readonly leftOpen = new Set<string>();
 
     /**
