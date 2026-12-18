@@ -1027,11 +1027,38 @@ function fedBy(at: Pos, s: State, know: Knowledge): Pos[] {
     if (!wet(at)) return [];
     const kind = wet({ ...at, y: at.y - 1 }) ? 'wet' : firm({ ...at, y: at.y - 1 }) ? 'firm' : null;
     if (kind === null) return [];
-    const sheet = sheetAround(at, s, p => wet(p) && (kind === 'wet' ? wet({ ...p, y: p.y - 1 }) : firm({ ...p, y: p.y - 1 })), kind);
+    // A cell already poured is no longer wanted, and is still part of the sheet (its floor is no longer looked at: the water
+    // standing there says it holds): left out, the distances shifted after each pour.
+    const sheet = sheetAround(at, s, p => (wet(p) && (kind === 'wet' ? wet({ ...p, y: p.y - 1 }) : firm({ ...p, y: p.y - 1 }))) || (kind === 'firm' && cellAt(s, p) === 'water' && (s.wanted[key(p)] ?? ['water']).includes('water')), kind);
     const here = sheet.get(key(at));
     if (here === undefined) return [];
     const nearer = neighbours(at).filter(p => p.y === at.y && (sheet.get(key(p)) ?? Infinity) < here);
     return nearer.length >= 2 ? nearer.sort((a, b) => key(a).localeCompare(key(b))).slice(0, 2) : [];
+}
+
+/**
+ * A cell that only wants water, open, over a floor that is neither air nor water: one of a sheet poured on firm ground, whose
+ * cells between two sources come by themselves. A pond's surface over its kelp is left to `fedBy`'s order alone.
+ */
+function fillsOnFloor(at: Pos, s: State): boolean {
+    const wanted = s.wanted[key(at)];
+    if (wanted?.length !== 1 || wanted[0] !== 'water' || cellAt(s, at) !== AIR) return false;
+    const under = { ...at, y: at.y - 1 };
+    return s.wanted[key(under)] === undefined && cellAt(s, under) !== AIR && !LIQUIDS.has(cellAt(s, under));
+}
+
+/** Water that comes by itself around a cell just filled: each neighbour of the sheet whose two feeders are water now, and so on. */
+function fillBeside(at: Pos, s: State, know: Knowledge): void {
+    for (const queue = [at]; queue.length > 0; ) {
+        const cell = queue.shift()!;
+        for (const side of neighbours(cell).filter(p => p.y === cell.y)) {
+            if (!fillsOnFloor(side, s)) continue;
+            const feeders = fedBy(side, s, know);
+            if (feeders.length < 2 || !feeders.every(feeder => cellAt(s, feeder) === 'water')) continue;
+            s.cells[key(side)] = 'water';
+            queue.push(side);
+        }
+    }
 }
 
 /**
@@ -1058,9 +1085,20 @@ function sheetAround(at: Pos, s: State, inSheet: (p: Pos) => boolean, kind: 'wet
     }
     const distance = new Map<string, number>();
     if (kind === 'firm') {
+        // One diagonal is poured, and each cell with two beside it already full fills one step later. Where that leaves
+        // cells (a row one block wide, which a diagonal crosses once), every other one of them is poured, and the rest fill
+        // between: a row of nine sources asked nine buckets, and the bot went off to the surface for more.
         const x0 = Math.min(...cells.map(cell => cell.x));
         const z0 = Math.min(...cells.map(cell => cell.z));
-        for (const cell of cells) distance.set(key(cell), Math.abs(cell.x - x0 - (cell.z - z0)));
+        const parity = (cell: Pos) => (((cell.x + cell.z - x0 - z0) % 2) + 2) % 2;
+        for (const cell of cells) if (cell.x - x0 === cell.z - z0) distance.set(key(cell), 0);
+        for (let step = 1; distance.size < cells.length; step++) {
+            const full = (cell: Pos) => neighbours(cell).filter(p => p.y === at.y && (distance.get(key(p)) ?? step) < step).length;
+            const fed = cells.filter(cell => !distance.has(key(cell)) && full(cell) >= 2);
+            const left = cells.filter(cell => !distance.has(key(cell)));
+            const poured = fed.length > 0 ? fed : left.filter(cell => parity(cell) === 0).length > 0 ? left.filter(cell => parity(cell) === 0) : left.slice(0, 1);
+            for (const cell of poured) distance.set(key(cell), step);
+        }
     } else {
         // Its corners: a cell with two neighbours in the sheet at most, not in a line (where a channel goes on).
         const queue: Pos[] = [];
@@ -1122,7 +1160,11 @@ const use: Operator<Of<'use'>> = {
         know.uses.forEach((entry, index) => {
             // A cell that must hold what this use makes.
             if (need.kind === 'block' && entry.change && !need.blocks.includes(cellAt(s, need.at)) && entry.change.into.some(block => need.blocks.includes(block))) {
-                found.push({ op: 'use', use: index, at: need.at });
+                // Water with two feeders comes from pouring them, not itself: poured too, it was dug out again in the plan.
+                const feeders = entry.change.cell === 'above' && fillsOnFloor(need.at, s) ? fedBy(need.at, s, know) : [];
+                const dry = feeders.filter(feeder => cellAt(s, feeder) !== 'water');
+                if (feeders.length >= 2 && dry.length > 0) for (const feeder of dry) found.push({ op: 'use', use: index, at: feeder });
+                else found.push({ op: 'use', use: index, at: need.at });
             }
             // An item it gives, or a kind of block it brings about, from the nearest block of the right kind.
             const gives = need.kind === 'has' && need.items.some(item => (entry.gives[item] ?? 0) > 0);
@@ -1170,6 +1212,8 @@ const use: Operator<Of<'use'>> = {
         for (const [item, n] of Object.entries(entry.takes)) add(s, item, -n);
         for (const [item, n] of Object.entries(entry.gives)) add(s, item, n);
         if (action.at !== null && entry.change) s.cells[key(action.at)] = entry.change.into[0]!;
+        // The cells beside a source just poured that now have their two (`fedBy`) fill by themselves, as the game makes them.
+        if (action.at !== null && entry.change?.cell === 'above' && entry.change.into.includes('water')) fillBeside(action.at, s, know);
         if (entry.reveals !== null) s.assumed.push(entry.reveals);
         if (entry.reveals !== null && entry.spreads !== undefined) s.many = { ...s.many, [entry.reveals]: (s.many?.[entry.reveals] ?? 0) + entry.spreads };
     },
@@ -1658,3 +1702,6 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
 export const operatorOf = (action: Action): Operator<Action> => OPERATORS[action.op] as unknown as Operator<Action>;
 const EVERY_OPERATOR = Object.values(OPERATORS) as unknown as Operator<Action>[];
 export const allOperators = (): Operator<Action>[] => EVERY_OPERATOR;
+
+
+

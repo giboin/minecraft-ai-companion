@@ -1017,3 +1017,24 @@ test('moss is made plenty of with bone meal before it is taken: the last block t
     assert.deepEqual(await cave.run(obtain('moss_block', 16)), ['done']);
     assert.ok(!cave.game.calls.includes('use bone_meal'));
 });
+
+test('a row of water one block wide: every other cell poured first, the ones between after their two sources', async () => {
+    const { game, run } = setup({ water_bucket: 1 }, ['water']);
+    game.groundLevel = 64;
+    game.infiniteWater = true;
+    const order: string[] = [];
+    const pour = game.useOnBlock.bind(game);
+    game.useOnBlock = (tool, target) => {
+        if (tool === 'water_bucket' && 'at' in target) {
+            const { x, y, z } = target.at;
+            const beside = [[1, 0], [-1, 0]].filter(([dx = 0]) => game.placed.get(`${x + dx},${y + 1},${z}`) === 'water').length;
+            order.push(`${x}:${beside}`);
+        }
+        return pour(tool, target);
+    };
+    const row: Task = { type: 'build', shape: { kind: 'boxes', boxes: [{ block: 'water', from: [0, 0, 0], to: [8, 0, 0] }] }, block: null, where: { kind: 'here' }, direction: 'north', cells: null };
+    assert.deepEqual(await run(row), ['done']);
+    // Five poured, the four between filled by the game: one bucket, refilled where the water comes back.
+    assert.equal(order.length, 5, order.join(' '));
+    assert.equal([...game.placed.values()].filter(block => block === 'water').length, 9);
+});

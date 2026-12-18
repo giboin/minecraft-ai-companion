@@ -641,8 +641,27 @@ export class FakeGame implements Skills, WorldView {
                 this.add('water_bucket', -1);
                 this.add('bucket', 1);
                 this.placed.set(`${x},${y + 1},${z}`, 'water');
+                if (this.infiniteWater) this.fillBeside({ x, y: y + 1, z });
             }
         });
+    }
+    /** Whether water poured makes the cells between two sources sources too, as the game does: older tests count every pour. */
+    infiniteWater = false;
+    /** As the game does: an open cell with two sources beside it, over a firm block or water, becomes a source too. */
+    private fillBeside(at: Position) {
+        for (const queue = [at]; queue.length > 0; ) {
+            const cell = queue.shift()!;
+            for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+                const side = { x: cell.x + dx, y: cell.y, z: cell.z + dz };
+                if (this.blockAt(side) !== 'air') continue;
+                const under = { ...side, y: side.y - 1 };
+                if (this.solidCount([under]) === 0 && this.blockAt(under) !== 'water') continue;
+                const sources = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([ex = 0, ez = 0]) => this.placed.get(`${side.x + ex},${side.y},${side.z + ez}`) === 'water');
+                if (sources.length < 2) continue;
+                this.placed.set(`${side.x},${side.y},${side.z}`, 'water');
+                queue.push(side);
+            }
+        }
     }
     useOnEntity(tool: ItemName, kind: string, item: ItemName, count: number) {
         return this.attempt(`use ${tool} on ${kind}`, () => {
