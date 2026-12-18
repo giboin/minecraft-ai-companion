@@ -1422,7 +1422,9 @@ export const work: Rule = {
         if (act.kind !== 'dig') return;
         const p = act.block.position;
         if (!act.byWalk || act.block.boundingBox !== 'block' || underWay.get(bot)?.get(keyOf(p)) === AIR_CELL) return;
-        if (sitesOf(bot).some(site => within(p, site))) breachesOf(bot).set(keyOf(p), act.block.name);
+        if (!sitesOf(bot).some(site => within(p, site))) return;
+        breachesOf(bot).set(keyOf(p), act.block.name);
+        console.log(`[work] a walk dug through the site's ${act.block.name} at ${keyOf(p)}: to be shut once the build stands`);
     },
     movements(bot, movements) {
         const breaks = movements.exclusionAreasBreak as unknown as StepCost[];
