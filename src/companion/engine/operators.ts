@@ -1037,6 +1037,27 @@ function fedBy(at: Pos, s: State, know: Knowledge): Pos[] {
 }
 
 /**
+ * The pours of a plan, the one that makes water come by itself first: next to a source already there with a cell between
+ * them that the two feed, else one of such a pair. Poured first at a lone cell (the source of a channel) and at the end of
+ * a row, the bot had no water that comes back to fill its bucket at, and went off to the surface for more.
+ */
+export function pairsFirst(actions: readonly Action[], s: State, know: Knowledge): readonly Action[] {
+    const pours = actions.filter((action): action is Of<'use'> => action.op === 'use' && action.at !== null && know.uses[action.use]?.change?.cell === 'above' && (know.uses[action.use]?.change?.into.includes('water') ?? false));
+    if (pours.length < 2 || pours[0] !== actions[0]) return actions;
+    const worth = (pour: Of<'use'>): number => {
+        let best = 0;
+        for (const fed of neighbours(pour.at!).filter(p => p.y === pour.at!.y && fillsOnFloor(p, s))) {
+            const feeders = fedBy(fed, s, know);
+            if (!feeders.some(feeder => key(feeder) === key(pour.at!))) continue;
+            best = Math.max(best, feeders.some(feeder => key(feeder) !== key(pour.at!) && cellAt(s, feeder) === 'water') ? 2 : 1);
+        }
+        return best;
+    };
+    const chosen = pours.reduce((best, pour) => (worth(pour) > worth(best) ? pour : best), pours[0]!);
+    return chosen === actions[0] ? actions : [chosen, ...actions.filter(action => action !== chosen)];
+}
+
+/**
  * A cell that only wants water, open, over a floor that is neither air nor water: one of a sheet poured on firm ground, whose
  * cells between two sources come by themselves. A pond's surface over its kelp is left to `fedBy`'s order alone.
  */

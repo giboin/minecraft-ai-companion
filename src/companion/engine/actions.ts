@@ -97,7 +97,7 @@ export function keepCourse(course: readonly Action[], fresh: readonly Action[], 
  * out one action at a time it would pick the table up and put it down for ever. Once a course is
  * taken, `keepCourse` holds it; this covers the first plan of a task. The planner itself should see
  * that taking the table early breaks a step that needs it standing (a threat to a causal link):
- * until it does, this stays, and it is the only reordering of that kind left with `waterFirst`.
+ * until it does, this stays, and it is the only reordering of that kind left with `waterFirst` and `pairsFirst`.
  */
 export function withoutChurn(actions: readonly Action[]): readonly Action[] {
     let plan = actions;

@@ -43,7 +43,7 @@ import type {
 import { ENCHANTING, END_PORTAL, END_VOID, indexOf, knowledgeOf, wallBlocks, POWER_SOURCES, RAID_REACH, shelvesFor, SIMULATION_DEFAULT } from './knowledge.ts';
 import { machineView, readMachine, standFor } from './machine.ts';
 import { type Action, AIR, all, type Atom, type Wish, atoms, type Condition, count, HEALING_FOOD, dist, enchantedHeld, has, held, holds, key, type Knowledge, neighbours, type Pos, type State, unmet } from './model.ts';
-import { ANVIL_ASKED, ENCHANT_ASKED, operatorOf, tradeAsked } from './operators.ts';
+import { ANVIL_ASKED, ENCHANT_ASKED, operatorOf, pairsFirst, tradeAsked } from './operators.ts';
 import { FREE_SLOTS, spareJunk } from '../junk.ts';
 import { families } from '../items.ts';
 /** A pack that could not be loaded (none near, or full) is not tried again for this long. */
@@ -2420,7 +2420,7 @@ export class Engine {
             if (!planned.ok && !partial) return whyStuck(planned.stuck, state, options.subject, this.deps.world, this.know);
             // The order of a field (water before tilling, the seed right after) comes from the knowledge
             // table; sugar cane still waits here for the water running down its channel.
-            const sown = waterFirst(withoutChurn(planned.actions), this.know, at => this.deps.world.blockAt(at));
+            const sown = pairsFirst(waterFirst(withoutChurn(planned.actions), this.know, at => this.deps.world.blockAt(at)), state, this.know);
             const actions = keepCourse(course, sown, state, this.know);
             course = actions;
             this.quarry = quarryOf(actions, this.know);

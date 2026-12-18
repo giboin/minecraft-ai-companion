@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import { createGameData } from '../game_data.ts';
 import { describeAction, keepCourse, waterFirst } from './actions.ts';
 import { knowledgeOf } from './knowledge.ts';
-import { AIR, all, type Atom, type Condition, has, type Pos, type State } from './model.ts';
+import { type Action, AIR, all, type Atom, type Condition, has, type Pos, type State } from './model.ts';
+import { pairsFirst } from './operators.ts';
 import { plan } from './planner.ts';
 
 const know = knowledgeOf(createGameData('1.21.1'));
@@ -549,4 +550,19 @@ test('a horse is tamed with a saddle made first, of leather and iron; a chest go
     const donkey = state({ visible: { donkey: 5 }, inventory: { saddle: 1, chest: 1 } });
     assert.deepEqual(steps({ kind: 'tamed', key: 'tame', mob: 'donkey', count: 1, chest: true }, donkey, recent), ['tame donkey x1']);
     assert.deepEqual(steps({ kind: 'tamed', key: 'tame', mob: 'llama', count: 1, chest: true }, state({ visible: { llama: 5 }, inventory: { chest: 1 } }), recent), ['tame llama x1']);
+});
+
+test('a row of water and a lone source: the pair that makes water come back is poured first, then the cell beside it', () => {
+    const row = [0, 1, 2, 3, 4].map(x => ({ x, y: 64, z: 0 }));
+    const lone = { x: 10, y: 64, z: 0 };
+    const wanted = Object.fromEntries([...row, lone].map(p => [cellKey(p), ['water']]));
+    const s = state({ inventory: { water_bucket: 2 }, cells: ground(...row, lone), wanted });
+    const pour = know.uses.findIndex(entry => entry.tools.includes('water_bucket') && entry.on === 'any');
+    const pours = (cells: Pos[]): Action[] => cells.map(p => ({ op: 'use', use: pour, at: p }));
+    const first = (actions: readonly Action[]) => (actions[0] as { at: Pos }).at.x;
+    // The channel's lone source last: one of the row's pair goes first.
+    assert.notEqual(first(pairsFirst(pours([lone, row[0]!, row[2]!, row[4]!]), s, know)), 10);
+    // One of a pair poured: the other one of it next, before the far end of the row.
+    const after = { ...s, cells: { ...s.cells, [cellKey(row[0]!)]: 'water' } };
+    assert.equal(first(pairsFirst(pours([lone, row[4]!, row[2]!]), after, know)), 2);
 });
