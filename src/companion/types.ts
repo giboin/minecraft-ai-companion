@@ -266,6 +266,8 @@ type Work =
           readonly terrain?: Exclude<Terrain, 'none'>;
           /** The blocks put down only to rest others on, written as soon as they stand: taken down once the build does, after a restart too. */
           readonly scaffold?: readonly Position[];
+          /** The rock of its site its walks dug through, written as soon as it is: shut once the build stands, after a restart too. */
+          readonly breaches?: readonly (Position & { readonly block: string })[];
       }
     /**
      * The imperative way out of a pattern: gestures played in order, wrapped in the condition
@@ -491,6 +493,8 @@ export interface SkillOutcome {
     readonly worked?: boolean;
     /** For a build: what the walks between its cells put down to climb on, to take down once it stands. */
     readonly props?: readonly Position[];
+    /** For a build: the rock of its site its walks dug through, with what stood there, to shut once it stands. */
+    readonly breaches?: readonly (Position & { readonly block: string })[];
 }
 
 /** What one eye of ender thrown showed: where it was let go, which way it flew along the ground (of length one), where it ended. */

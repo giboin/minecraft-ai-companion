@@ -1402,9 +1402,28 @@ const within = (p: { x: number; y: number; z: number }, box: SiteBox) =>
  * mobs came out on the bot. A player goes in by the ways they dug, built or not.
  */
 const SITE_ROCK = 40;
+const AIR_CELL = 'air';
+
+/**
+ * The rock of a site a walk dug through, by "x,y,z", with the block that stood there: no way led round, and the hole is the
+ * builder's to shut once the build stands, as a player patches the wall they cut through. A walk of a farm's lights opened its
+ * pit onto the room of its circuit, and onto the kill spot.
+ */
+const breached = new WeakMap<BrickBot, Map<string, string>>();
+export const breachesOf = (bot: BrickBot): Map<string, string> => {
+    let cells = breached.get(bot);
+    if (!cells) breached.set(bot, (cells = new Map()));
+    return cells;
+};
 
 export const work: Rule = {
     name: 'work',
+    after(bot, act) {
+        if (act.kind !== 'dig') return;
+        const p = act.block.position;
+        if (!act.byWalk || act.block.boundingBox !== 'block' || underWay.get(bot)?.get(keyOf(p)) === AIR_CELL) return;
+        if (sitesOf(bot).some(site => within(p, site))) breachesOf(bot).set(keyOf(p), act.block.name);
+    },
     movements(bot, movements) {
         const breaks = movements.exclusionAreasBreak as unknown as StepCost[];
         const places = movements.exclusionAreasPlace as unknown as StepCost[];

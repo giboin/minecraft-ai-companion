@@ -152,8 +152,9 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         explore: (searchFor, kind) => act('explore', MINUTES.short, () => gestures.explore(bot, searchFor, kind)),
         build: async (cells, space, site) => {
             const props: Position[] = [];
-            const outcome = await act('build', MINUTES.dig, () => gestures.build(bot, cells, props, space, site));
-            return props.length > 0 ? { ...outcome, props } : outcome;
+            const breaches: (Position & { readonly block: string })[] = [];
+            const outcome = await act('build', MINUTES.dig, () => gestures.build(bot, cells, props, space, site, breaches));
+            return { ...outcome, ...(props.length > 0 ? { props } : {}), ...(breaches.length > 0 ? { breaches } : {}) };
         },
         useOnBlock: (tool, target, leftToRun) => act('use', MINUTES.short, () => gestures.useOnBlock(bot, tool, target, leftToRun)),
         useOnEntity: (tool, kind, item, count) => act('use on', MINUTES.short, () => gestures.useOnEntity(bot, tool, kind, item, count)),

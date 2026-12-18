@@ -2099,6 +2099,7 @@ export class Engine {
         if (verdict === 'done' && work === 'building') verdict = this.checkStanding(cells, accepted, goal);
         if (verdict === 'done') verdict = await this.setStraight(cells, run);
         if (verdict === 'done') verdict = await this.takeDown(cells, run);
+        if (verdict === 'done') verdict = await this.shutBreaches(cells, run);
         if (verdict === 'done' && work === 'lighting') verdict = await this.checkLit(run);
         if (verdict !== 'done') return verdict;
         const { places, world } = this.deps;
@@ -2190,6 +2191,35 @@ export class Engine {
         }
         if (left.length > 0) console.log(`[build] props left standing: ${left.map(at => `${at.x},${at.y},${at.z}`).join(' ')}`);
         this.settle<typeof head & { type: 'build' }>('build', { scaffold: undefined });
+        return run.cancelled ? 'cancelled' : 'done';
+    }
+
+    /**
+     * The rock of the site its walks had to dig through, shut again once the build stands, as a player patches the wall they
+     * cut through: with what stood there when it is carried, else the filler carried most. A walk of a farm's lights opened its
+     * pit onto the room of its circuit and the kill spot, and the mobs came out on the bot. What the build itself wants open stays so.
+     */
+    private async shutBreaches(cells: readonly PlannedCell[], run: Run): Promise<Verdict> {
+        const head = this.queue[0];
+        const holes = head?.type === 'build' ? (head.breaches ?? []) : [];
+        if (holes.length === 0) return 'done';
+        const { world, skills, data } = this.deps;
+        const built = new Set(cells.map(key));
+        const open = holes.filter(hole => !built.has(key(hole)) && world.blockAt(hole) === AIR);
+        const inventory = world.inventory();
+        const filler = (was: string) =>
+            (inventory[was] ?? 0) > 0 ? was : (Object.keys(inventory).filter(item => FILLERS.test(item) && data.isBlock(item)).sort((a, b) => (inventory[b] ?? 0) - (inventory[a] ?? 0))[0] ?? null);
+        // From the far side in: the hole nearest the bot last, so that it is not walled in behind the first.
+        const shut = open.flatMap(hole => {
+            const block = filler(hole.block);
+            return block ? [{ x: hole.x, y: hole.y, z: hole.z, block }] : [];
+        });
+        if (shut.length > 0) {
+            const outcome = await skills.build(shut);
+            const left = shut.filter(hole => world.blockAt(hole) === AIR);
+            if (left.length > 0) console.log(`[build] breaches left open: ${left.map(at => `${at.x},${at.y},${at.z}`).join(' ')} (${outcome.code ?? 'done'})`);
+        }
+        this.settle<typeof head & { type: 'build' }>('build', { breaches: undefined });
         return run.cancelled ? 'cancelled' : 'done';
     }
 
@@ -2716,6 +2746,10 @@ export class Engine {
                     const known = new Set((head?.type === 'build' ? (head.scaffold ?? []) : []).map(key));
                     const added = standing.filter(at => !known.has(key(at)));
                     if (head?.type === 'build' && added.length > 0) this.settle<typeof head>('build', { scaffold: [...(head.scaffold ?? []), ...added] });
+                    // The rock its walks dug through, shut once it stands.
+                    const now = this.queue[0];
+                    const holes = (outcome.breaches ?? []).filter(at => !(now?.type === 'build' && (now.breaches ?? []).some(hole => key(hole) === key(at))));
+                    if (now?.type === 'build' && holes.length > 0) this.settle<typeof now>('build', { breaches: [...(now.breaches ?? []), ...holes] });
                     return outcome;
                 });
             }

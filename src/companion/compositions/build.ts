@@ -114,10 +114,19 @@ function fallsInto(bot: CompanionBot, position: Vec3Class): boolean {
 /**
  * Carry out planned cells in the given order: dig those marked air, place the others. While it runs, the walks between
  * cells leave what stands whole (the rule `work`). What a walk put down to climb on, outside the cells, is pushed into
- * `props`: the engine takes it down once the build stands, with its own props.
+ * `props`: the engine takes it down once the build stands, with its own props. The rock of the `site` a walk had to dig
+ * through goes into `breaches`, for the engine to shut.
  */
-export async function build(bot: CompanionBot, cells: readonly PlannedCell[], props?: Position[], space?: ReadonlySet<string>, site?: { readonly min: Position; readonly max: Position }): Promise<FailureCode | undefined> {
+export async function build(
+    bot: CompanionBot,
+    cells: readonly PlannedCell[],
+    props?: Position[],
+    space?: ReadonlySet<string>,
+    site?: { readonly min: Position; readonly max: Position },
+    breaches?: (Position & { readonly block: string })[],
+): Promise<FailureCode | undefined> {
     const before = new Set(bricks.ownBlocksOf(bot));
+    const breachedBefore = new Set(bricks.breachesOf(bot).keys());
     const inCells = new Set(cells.map(cell => `${cell.x},${cell.y},${cell.z}`));
     bricks.building(bot, cells, site);
     try {
@@ -129,6 +138,13 @@ export async function build(bot: CompanionBot, cells: readonly PlannedCell[], pr
             const [x = 0, y = 0, z = 0] = key.split(',').map(Number);
             const block = bot.blockAt(new Vec3Class(x, y, z));
             if (block && block.name !== 'air' && block.boundingBox === 'block') props?.push({ x, y, z });
+        }
+        // The rock of the site its walks dug through, still open: the engine shuts it once the build stands.
+        for (const [key, was] of bricks.breachesOf(bot)) {
+            if (breachedBefore.has(key)) continue;
+            bricks.breachesOf(bot).delete(key);
+            const [x = 0, y = 0, z = 0] = key.split(',').map(Number);
+            if (bot.blockAt(new Vec3Class(x, y, z))?.boundingBox === 'empty') breaches?.push({ x, y, z, block: was });
         }
     }
 }

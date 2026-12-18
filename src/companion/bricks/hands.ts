@@ -26,7 +26,8 @@ export type Movements = InstanceType<typeof pathfinder.Movements>;
 
 /** What the hands are about to do. */
 export type Act =
-    | { readonly kind: 'dig'; readonly block: Block }
+    /** `byWalk`: broken by a walk to get through, not by a gesture that meant it. */
+    | { readonly kind: 'dig'; readonly block: Block; readonly byWalk?: boolean }
     /** Put the held item down against a face of a block. */
     | {
           readonly kind: 'place';
@@ -242,7 +243,7 @@ export function installHands(bot: BrickBot): void {
         owner[name] = ((...args: unknown[]) => {
             const described = describe(...args);
             const marked = described?.kind === 'place' && described.face && overwritten?.key === keyOf(described.against.position.plus(described.face)) ? { ...described, marked: true } : described;
-            const act = marked?.kind === 'place' && (new Error().stack ?? '').includes('mineflayer-pathfinder') ? { ...marked, byWalk: true } : marked;
+            const act = (marked?.kind === 'place' || marked?.kind === 'dig') && (new Error().stack ?? '').includes('mineflayer-pathfinder') ? { ...marked, byWalk: true } : marked;
             const refused = act ? refusal(bot, act) : null;
             if (refused) return settles ? Promise.reject(refused) : undefined;
             // A block is broken with what it calls for, whoever asks: see tools.ts.

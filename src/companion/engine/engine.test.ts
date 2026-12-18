@@ -498,6 +498,27 @@ test('what the walk of the taking down puts up is taken down too: a farm kept a 
     assert.equal(game.blockAt(step), 'air');
 });
 
+test('the rock of its site a walk dug through is shut once the build stands: a farm\'s pit opened onto its circuit', async () => {
+    const { game, executor, reports } = setup();
+    game.inv = { cobblestone: 2, wooden_pickaxe: 1 };
+    game.groundLevel = 64;
+    const at = { x: 3, y: 64, z: 0 };
+    const hole = { x: 5, y: 64, z: 0 };
+    const build = game.build.bind(game);
+    let breached = false;
+    game.build = async cells => {
+        const outcome = await build(cells);
+        if (breached) return outcome;
+        breached = true;
+        return { ...outcome, breaches: [{ ...hole, block: 'stone' }] };
+    };
+    await executor.submit('replace', [{ type: 'build', shape: { kind: 'single' }, block: 'cobblestone', where: { kind: 'here' }, direction: null, cells: [{ ...at, block: 'cobblestone' }] } as Task]);
+    await executor.settled();
+    assert.deepEqual(reports().map(report => report.outcome), ['done'], JSON.stringify(reports()));
+    // No stone carried: the filler carried, cobblestone.
+    assert.equal(game.blockAt(hole), 'cobblestone');
+});
+
 test('building a wall fetches the missing blocks, then places them all', async () => {
     const { game, executor, reports, events } = setup();
     game.inv = { wooden_pickaxe: 1, stick: 2, crafting_table: 1, cobblestone: 4 };

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import minecraftData from 'minecraft-data';
 import { Vec3 } from 'vec3';
 import { installHands, permitted, Refused, refusals } from './hands.ts';
-import { breakingOut, building, BURROW, CLEARING, DESCENT, enforceCaution, HAZARD, keepOwnBlocks, PORTAL, SPAWNER } from './rules.ts';
+import { breachesOf, breakingOut, building, BURROW, CLEARING, DESCENT, enforceCaution, HAZARD, keepOwnBlocks, PORTAL, SPAWNER } from './rules.ts';
 import type { BrickBot } from './types.ts';
 
 enforceCaution();
@@ -263,6 +263,18 @@ test('work: the sites of the patterns built are kept, and gone round after a res
     const before = cost();
     keepOwnBlocks(bot, { load: () => [], save: () => {}, loadSites: () => [site] });
     assert.equal(cost() - before, 40);
+});
+
+test('work: the rock of a site a walk digs through is kept to be shut, what a gesture digs is not', async () => {
+    const { bot, dig } = world({ '2,64,2': 'stone', '3,64,2': 'stone', '9,64,9': 'stone' });
+    building(bot, [{ x: 4, y: 64, z: 2, block: 'air' }], { min: { x: 0, y: 60, z: 0 }, max: { x: 5, y: 66, z: 5 } });
+    building(bot, null);
+    const asWalk = new Function('dig', 'return dig(2, 64, 2);\n//# sourceURL=node_modules/mineflayer-pathfinder/index.js') as (d: typeof dig) => Promise<string | null>;
+    assert.equal(await asWalk(dig), null);
+    assert.equal(await dig(3, 64, 2), null);
+    assert.equal(await (new Function('dig', 'return dig(9, 64, 9);\n//# sourceURL=node_modules/mineflayer-pathfinder/index.js') as typeof asWalk)(dig), null);
+    // A walk of a farm's lights opened its pit onto the room of its circuit.
+    assert.deepEqual([...breachesOf(bot)], [['2,64,2', 'stone']]);
 });
 
 test('belongings: a placement the game did not carry out leaves the bot owning nothing there', async () => {
