@@ -55,6 +55,9 @@ export function shapeOf(cell: PlannedCell): PlannedCell['facing'] | { readonly b
 /** How far from a block under the feet a walk out of the way may end: within a hand's reach of it still. */
 const OUT_OF_THE_WAY = 4;
 
+/** Along what is open already: no block broken nor put down, water swum across. */
+const BY_THE_WAYS: bricks.Gait = { dig: false, build: false, swim: true };
+
 /** Out of a hole without breaking what stands round it (the walls of a farm): up on blocks put down, taken back after. */
 const CLIMBING: bricks.Gait = { dig: false, build: true, swim: true };
 
@@ -197,7 +200,13 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
     // block wide, standing on the hopper still to be put under it, there was no stepping aside and the build stopped.
     const ahead = (index: number, near: Position): Position[] =>
         cells.slice(index + 1).filter(other => Math.abs(other.x - near.x) <= 4 && Math.abs(other.y - near.y) <= 4 && Math.abs(other.z - near.z) <= 4 && bot.blockAt(new Vec3Class(other.x, other.y, other.z))?.name !== other.block);
-    const reach = (index: number, cell: Position) => bricks.goTo(bot, { cell, within: 3, notOn: [cell, ...ahead(index, cell)] });
+    // By the ways there are first, as a player walks round by the stairs before cutting a new way: the walks of a farm's water
+    // dug up from its circuit to the room of its spawner, under the room's floor, and were left there, where the gate was open.
+    const reach = async (index: number, cell: Position) => {
+        const target = { cell, within: 3, notOn: [cell, ...ahead(index, cell)] };
+        const onFoot = await bricks.goTo(bot, target, BY_THE_WAYS);
+        return onFoot.ok || bot.interrupt_code ? onFoot : bricks.goTo(bot, target);
+    };
     for (const [index, cell] of cells.entries()) {
         if (bot.interrupt_code) break;
         const position = new Vec3Class(cell.x, cell.y, cell.z);
