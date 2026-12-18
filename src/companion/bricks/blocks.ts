@@ -267,7 +267,7 @@ export async function placeBlock(bot: BrickBot, item: string, cell: Cell, shape?
     } catch {
         // Left as it is: the failure says how it came.
     }
-    return failed('refused', `it came with ${wrong.join(', ')}`);
+    return failed('refused', `${TAKEN_BACK} ${wrong.join(', ')}`);
 }
 
 const step = (direction: keyof typeof STEPS): Vec3 => {
@@ -281,6 +281,9 @@ const describe = (want: BlockState): string => `with ${Object.entries(want).map(
 interface PlaceWithOptions {
     _placeBlockWithOptions(block: Block, face: Vec3, options: { forceLook?: boolean | 'ignore'; delta?: Vec3 }): Promise<void>;
 }
+
+/** How a block that came in another state, and was taken back, is told: what it dropped is the caller's to pick up. */
+export const TAKEN_BACK = 'it came with';
 
 /** Brick 4: use an item on a block: a hoe on earth, flint and steel on obsidian, a bucket on water. */
 export async function useOnBlock(bot: BrickBot, item: string, cell: Cell, face: Vec3 = TOP): Promise<Done> {

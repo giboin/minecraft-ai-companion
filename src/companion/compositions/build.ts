@@ -162,6 +162,9 @@ export function floodingFrom(cell: Position, liquid: (at: Position) => string | 
     });
 }
 
+const DROP_SETTLE_MS = 400;
+const DROP_RANGE = 5;
+
 async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: ReadonlySet<string>): Promise<FailureCode | undefined> {
     let dug = 0;
     let placed = 0;
@@ -259,6 +262,12 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
             const put = await bricks.placeBlock(bot, cell.with ?? cell.block, cell, shape, cell.against);
             if (put.ok) placed++;
             else skills.log(bot, `Could not put ${cell.block} at x:${cell.x} y:${cell.y} z:${cell.z}: ${put.why}${put.detail ? ` ${put.detail}` : ''}.`);
+            // Come in another state, it was taken back: what it dropped is picked up, or the last of a kind is missing. A farm's
+            // repeater came facing the wrong way, was broken and left on the floor, and the bot went off to make another.
+            if (!put.ok && put.detail?.startsWith(bricks.TAKEN_BACK)) {
+                await bricks.wait(bot, DROP_SETTLE_MS);
+                await bricks.pickUp(bot, DROP_RANGE);
+            }
             continue;
         }
         try {
