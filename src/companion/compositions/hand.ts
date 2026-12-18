@@ -30,7 +30,7 @@ const STILL_WATER = (bot: CompanionBot, cell: Position): boolean => {
 };
 
 /** Does a source of water come back once taken: two sources beside it, and something that holds under it (the game's own rule). */
-function comesBack(bot: CompanionBot, cell: Position): boolean {
+export function comesBack(bot: CompanionBot, cell: Position): boolean {
     const beside = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) => STILL_WATER(bot, { x: cell.x + dx!, y: cell.y, z: cell.z + dz! })).length;
     const under = { ...cell, y: cell.y - 1 };
     return beside >= 2 && (bot.blockAt(at3(under))?.boundingBox === 'block' || STILL_WATER(bot, under));
@@ -131,8 +131,9 @@ const MAX_POURED_SKIPS = 8;
 function waterToFill(bot: CompanionBot): Position | undefined {
     for (let skips = 0; skips < MAX_POURED_SKIPS; skips++) {
         const cell = nearestInSight(bot, workable('water'), SCAN_RANGE);
-        // Not the water of a field or a pond: taken from one, it runs off the cells beside it, which are poured again.
-        const own = cell !== undefined && (bricks.fieldWater(bot, at3(cell)) || (pouredBy(bot).has(`${cell.x},${cell.y},${cell.z}`) && !comesBack(bot, cell)));
+        // Not the water of a field or a pond: taken from one, it runs off the cells beside it, which are poured again. Unless it
+        // comes back: the middle of three sources in a row is where a player fills their bucket while they pour the rest.
+        const own = cell !== undefined && !comesBack(bot, cell) && (bricks.fieldWater(bot, at3(cell)) || pouredBy(bot).has(`${cell.x},${cell.y},${cell.z}`));
         if (!own) return cell;
         markUnreachable(bot, cell);
     }
