@@ -118,6 +118,9 @@ test('a farm dug round a spawner is waited for where its things are struck, with
         lightParts: () => ({ sky: 0, block: 0 }),
     };
     const kill = { x: 0, y: 41 - 7, z: -6 };
+    // The chest its hoppers fill, under the walkway one block over from the kill spot: waited for on it, the bot had the
+    // farm's button out of reach.
+    blocks.set(at(-1, -8, -6), 'chest');
     const machine = readMachine(view, kill, 'overworld');
     assert.ok(machine);
     assert.deepEqual(machine.spawners, [{ x: 0, y: 40, z: 0 }]);

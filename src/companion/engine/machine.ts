@@ -135,8 +135,8 @@ export type Stand =
 /**
  * Where to wait for the machine to run: a spot one can stand on, in the dark of no farm floor, from which every chunk of it is
  * run (`simulation` chunks round, square) and the most of its monster floors are within reach and out of the ring where none is
- * made, and within reach of the spawners it is built round; among the best, the one nearest what its yield ends up in, else the
- * spot shown (a place the player gave, where they strike what comes down), else its middle.
+ * made, and within reach of the spawners it is built round; among the best, the spot shown (a place the player gave, where they
+ * strike what comes down), else the one nearest what its yield ends up in, else its middle.
  */
 export function standFor(view: MachineView, machine: Machine, simulation: number, dimension: string, shown?: Position): Stand {
     const chunk = (v: number) => Math.floor(v / 16);
@@ -175,7 +175,9 @@ export function standFor(view: MachineView, machine: Machine, simulation: number
         const weigh = (at: Position) => {
             if (!runs(at) || !woken(at) || !standable(at)) return;
             const spawning = share(at);
-            const far = Math.hypot(at.x - target.x, at.y - target.y, at.z - target.z);
+            // The spot the player showed comes before the nearest the yield: it is where they strike what comes down, by the
+            // button they work the farm with. Waited for on its chest one block over, the bot had the button out of reach.
+            const far = shown && keyOf(at) === keyOf(shown) ? -1 : Math.hypot(at.x - target.x, at.y - target.y, at.z - target.z);
             // More of the floors in reach first, by tenths: past that, the nearer the yield the better.
             const tenths = (value: number | null) => Math.round((value ?? 1) * 10);
             if (!best || tenths(spawning) > tenths(best.spawning) || (tenths(spawning) === tenths(best.spawning) && far < best.far)) best = { at, spawning, far };
