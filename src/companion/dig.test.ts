@@ -110,7 +110,7 @@ test('a build at a mark of a pattern whose steps are put aside is refused, and t
     game.inv = { torch: 16 };
     const purpose = { pattern: 'spawner_xp_farm', part: 'spawner_xp_farm_parts', asked: 'make an xp farm', by: 'louis', nth: 10, of: 13 };
     // The steps of a pattern are laid out in its frame, not at a mark.
-    const lights: Task = { type: 'build', shape: { kind: 'single' }, block: 'torch', where: { kind: 'here' }, direction: null, purpose, id: 10 };
+    const lights: Task = { type: 'build', shape: { kind: 'single' }, block: 'torch', where: { kind: 'here' }, direction: null, cells: [], purpose, id: 10 };
     const water: Task = { ...lights, block: 'water', purpose: { ...purpose, nth: 11 }, id: 11 };
     const torch: Turn = { queue: 'replace', tasks: [{ type: 'build', shape: 'single', block: 'torch', width: 1, length: 1, height: 1, at: 'spawner_xp_farm_parts.kill', direction: null, boxes: [] } as never], stance: 'keep', remember: [], reply: '' };
     const validation = validateTurn(torch, { data, world: game, player: 'louis', knownPlaces: ['spawner_xp_farm_parts.kill'], hasRoom: false, numbered: [lights, water] });
