@@ -8,7 +8,7 @@ import { canShoot, flightClear, inSight, shoot } from './archery.ts';
 import { dodging } from './breath.ts';
 import { reachTo, STRIKE_REACH } from './shelter.ts';
 import { handsFree, lowerShield, raiseShield } from './shield.ts';
-import { type CompanionBot, bestBlade, goals, leap, lootingBlade, lootingOf, metadataOf, sweepsWrongly, wait } from './shared.ts';
+import { type CompanionBot, bestBlade, goals, hurtSince, leap, lootingBlade, lootingOf, metadataOf, sweepsWrongly, wait } from './shared.ts';
 
 // The fight the engine asks for when it decides to stand (defense.ts): the monsters within a range, the
 // nearest first, until none is left. As a player fights: what is still far off is shot when a bow is carried,
@@ -52,7 +52,6 @@ function swingMs(blade: string | null): number {
 }
 
 /** The health of a creature, as its metadata tells it (mineflayer keeps none for anyone but the bot); undefined when unknown. */
-const healthOf = (bot: CompanionBot, entity: Entity): number | undefined => metadataOf(bot, entity, 'health');
 
 const alive = (bot: CompanionBot, entity: Entity) => bot.entities[entity.id] !== undefined;
 const eyes = (bot: CompanionBot) => bot.entity.position.offset(0, 1.62, 0);
@@ -315,16 +314,18 @@ export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: 
                     if (!reached) skipped.add(enemy.id);
                     continue;
                 }
-                const health = healthOf(bot, enemy);
+                const loosed = Date.now();
+                hurtSince(bot, enemy, loosed);
                 const shot = await shoot(bot, enemy, { danger: () => pressed(bot, isEnemy) });
                 // Let go because something came close: the blade, at once, for the nearest.
                 if (!shot.ok && shot.why === 'interrupted') continue;
                 if (shot.ok) arrows++;
-                // A hit shows in its health, when the server tells it; a miss in a row too many and it is left to the blade.
-                await wait(300);
-                const after = healthOf(bot, enemy);
-                const hit = !alive(bot, enemy) || (shot.ok && (after === undefined || health === undefined || after < health));
-                console.log(`[fight] arrow at ${enemy.name} ${reachTo(eyes(bot), enemy).toFixed(1)} blocks off: ${shot.ok ? '' : `${shot.why}, `}health ${health ?? '?'} -> ${alive(bot, enemy) ? (after ?? '?') : 'dead'}`);
+                // A hit shows as the creature hurt, its health being the server's alone; a miss in a row too many and it
+                // is left to the blade. An arrow flies about sixty blocks a second.
+                const flight = 300 + (reachTo(eyes(bot), enemy) / 60) * 1000;
+                for (const until = Date.now() + flight; shot.ok && Date.now() < until && alive(bot, enemy) && !hurtSince(bot, enemy, loosed); ) await wait(50);
+                const hit = !alive(bot, enemy) || (shot.ok && hurtSince(bot, enemy, loosed));
+                console.log(`[fight] arrow at ${enemy.name} ${reachTo(eyes(bot), enemy).toFixed(1)} blocks off: ${shot.ok ? '' : `${shot.why}, `}${alive(bot, enemy) ? (hit ? 'hit' : 'missed') : 'dead'}`);
                 const missed = hit ? 0 : (misses.get(enemy.id) ?? 0) + 1;
                 misses.set(enemy.id, missed);
                 if (!shot.ok || missed >= MISSES) {

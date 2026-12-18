@@ -21,6 +21,27 @@ export function metadataOf(bot: CompanionBot, entity: Entity, name: string): num
     return typeof value === 'number' ? value : undefined;
 }
 
+/** When each creature was last seen hurt, by bot: see `hurtSince`. */
+const hurt = new WeakMap<object, Map<number, number>>();
+
+/**
+ * Whether a creature was seen hurt since `since` (ms, `Date.now()`), as a player sees the red flash of a blow or an arrow.
+ * The game tells a client the health of a creature once, when it appears, and not as it changes: a hit shows only in
+ * the hurt the server sends. The first call starts listening, so a caller asks once before what it waits on.
+ */
+export function hurtSince(bot: CompanionBot, entity: Entity, since: number): boolean {
+    let seen = hurt.get(bot);
+    if (!seen) {
+        const fresh = new Map<number, number>();
+        seen = fresh;
+        hurt.set(bot, fresh);
+        bot.on('entityHurt', (struck: Entity) => {
+            fresh.set(struck.id, Date.now());
+        });
+    }
+    return (seen.get(entity.id) ?? -Infinity) >= since;
+}
+
 export const { goals } = pathfinder;
 export const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
