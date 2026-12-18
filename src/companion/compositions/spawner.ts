@@ -69,7 +69,14 @@ export async function unlight(bot: CompanionBot, at: Position): Promise<FailureC
     let taken = 0;
     for (const torch of ownTorches(bot, at)) {
         if (bot.interrupt_code) return undefined;
-        if (await skills.breakBlockAt(bot, torch.x, torch.y, torch.z)) taken++;
+        // A walk that fails is a torch out of reach, not the end of the gesture: thrown out of it, the engine never heard it
+        // fail and took the torches back again and again, eighty times, from below the current of a farm's room.
+        try {
+            if (await skills.breakBlockAt(bot, torch.x, torch.y, torch.z)) taken++;
+        } catch (err) {
+            if (bot.interrupt_code) return undefined;
+            skills.log(bot, `Could not get to the torch at ${torch.x} ${torch.y} ${torch.z}: ${(err as Error).message}`);
+        }
     }
     if (bot.interrupt_code) return undefined;
     const left = ownTorches(bot, at).length;
