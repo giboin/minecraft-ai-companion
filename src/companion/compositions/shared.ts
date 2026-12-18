@@ -6,7 +6,7 @@ import pathfinder from 'mineflayer-pathfinder';
 import { type Crop, cropKind, footSide, ofPlant, type Stage, stageOf } from '../crops.ts';
 import type { BrickBot } from '../bricks/types.ts';
 import { rulesInForce } from '../bricks/hands.ts';
-import { cutsWayBackAt, letsLiquidIn, stepBesideAt, sweepsWrongly as sweptWrongly } from '../bricks/rules.ts';
+import { cutsWayBackAt, fieldWater, letsLiquidIn, stepBesideAt, sweepsWrongly as sweptWrongly } from '../bricks/rules.ts';
 export { torchWall } from '../bricks/blocks.ts';
 import { enchantmentsOf } from '../bricks/items.ts';
 import type { BlockName, ItemName, Position } from '../types.ts';
@@ -144,6 +144,40 @@ export function isUnreachable(bot: CompanionBot, position: { x: number; y: numbe
     return until !== undefined && until > Date.now();
 }
 
+/** The cells each bot poured water into, as "x,y,z": not to be filled from again unless they come back. */
+const poured = new WeakMap<CompanionBot, Set<string>>();
+export const pouredWater = (bot: CompanionBot): Set<string> => {
+    let cells = poured.get(bot);
+    if (!cells) poured.set(bot, (cells = new Set()));
+    return cells;
+};
+
+/** Holds water that stays: a source, or a plant that stands in it for good (kelp). */
+const stillWater = (bot: CompanionBot, cell: Position): boolean => {
+    const block = bot.blockAt(new Vec3Class(cell.x, cell.y, cell.z));
+    if (!block) return false;
+    if (block.name === 'water') return Number(block.getProperties().level ?? 0) === 0;
+    return block.name === 'kelp' || block.name === 'kelp_plant' || block.getProperties().waterlogged === true;
+};
+
+/** Does a source of water come back once taken: two sources beside it, and something that holds under it (the game's own rule). */
+export function comesBack(bot: CompanionBot, cell: Position): boolean {
+    const beside = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) => stillWater(bot, { x: cell.x + dx!, y: cell.y, z: cell.z + dz! })).length;
+    const under = { ...cell, y: cell.y - 1 };
+    return beside >= 2 && (bot.blockAt(new Vec3Class(under.x, under.y, under.z))?.boundingBox === 'block' || stillWater(bot, under));
+}
+
+/**
+ * Water the bot keeps where it is: a source of a field, or one it poured itself, that would not come back once taken. Filled
+ * from the very water it had just poured into a pond, the bot would pour it again, and take it back, for ever. Judged as the
+ * water stands now, for the gestures and the plans alike: put out of sight for minutes instead, the first source of a channel
+ * stayed hidden once a second one beside it made the middle one come back, and the plan walked off to the surface for water.
+ */
+export function keptWater(bot: CompanionBot, cell: Position): boolean {
+    if (comesBack(bot, cell)) return false;
+    return pouredWater(bot).has(`${cell.x},${cell.y},${cell.z}`) || fieldWater(bot as unknown as BrickBot, new Vec3Class(cell.x, cell.y, cell.z));
+}
+
 /** Nearest block of a kind that the bot can be said to see: one with a face in the open, or one right next to it, and not one it failed to get to lately. */
 /** The suffix of a liquid kind that only its sources answer to: `water:source`. */
 export const SOURCE = 'source';
@@ -264,7 +298,8 @@ export function nearestOfEach(bot: CompanionBot, kinds: readonly BlockName[], ra
             // keep it from being broken are no reason to pass it over. Judged on how it is mined, a trial spawner beside the bot
             // was never in sight, and neither were the chambers.
             const kept = bot.registry.blocksByName[kind.split(':')[0]!]?.drops?.length === 0;
-            if (!isUnreachable(bot, position) && !lidded && (liquid || kept || safeToMine(bot, position))) {
+            const ours = kind === workable('water') && keptWater(bot, position);
+            if (!isUnreachable(bot, position) && !lidded && !ours && (liquid || kept || safeToMine(bot, position))) {
                 held.at = position.clone();
                 held.distance = distance;
             }

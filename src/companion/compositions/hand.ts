@@ -2,7 +2,8 @@ import { Vec3 as Vec3Class } from 'vec3';
 import * as skills from '../../agent/library/skills.js';
 import * as bricks from '../bricks/index.ts';
 import type { BlockName, ItemName, MobName, Position } from '../types.ts';
-import { type CompanionBot, SCAN_RANGE, besideCell, workable, held, isLiquid, markUnreachable, nearestInSight } from './shared.ts';
+import { type CompanionBot, SCAN_RANGE, besideCell, workable, held, isLiquid, markUnreachable, nearestInSight, pouredWater } from './shared.ts';
+export { comesBack } from './shared.ts';
 import { remember } from './sightings.ts';
 import { walk } from './sail.ts';
 import { HUNT_RANGE, nearestMob } from './hunt.ts';
@@ -12,29 +13,6 @@ import { handsFree } from './shield.ts';
 // ---- using what is in hand: bricks 4, 7 and 9, with the walk that brings them within reach ----
 
 const at3 = (cell: Position) => new Vec3Class(cell.x, cell.y, cell.z);
-
-/** The cells each bot poured water into, as "x,y,z": not to be filled from again unless they come back. */
-const poured = new WeakMap<CompanionBot, Set<string>>();
-const pouredBy = (bot: CompanionBot): Set<string> => {
-    let cells = poured.get(bot);
-    if (!cells) poured.set(bot, (cells = new Set()));
-    return cells;
-};
-
-/** Holds water that stays: a source, or a plant that stands in it for good (kelp). */
-const STILL_WATER = (bot: CompanionBot, cell: Position): boolean => {
-    const block = bot.blockAt(at3(cell));
-    if (!block) return false;
-    if (block.name === 'water') return Number(block.getProperties().level ?? 0) === 0;
-    return block.name === 'kelp' || block.name === 'kelp_plant' || block.getProperties().waterlogged === true;
-};
-
-/** Does a source of water come back once taken: two sources beside it, and something that holds under it (the game's own rule). */
-export function comesBack(bot: CompanionBot, cell: Position): boolean {
-    const beside = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) => STILL_WATER(bot, { x: cell.x + dx!, y: cell.y, z: cell.z + dz! })).length;
-    const under = { ...cell, y: cell.y - 1 };
-    return beside >= 2 && (bot.blockAt(at3(under))?.boundingBox === 'block' || STILL_WATER(bot, under));
-}
 
 /** Nothing grows on it: air over the block. */
 const openOnTop = (bot: CompanionBot, cell: Position): boolean => bot.blockAt(at3(cell).offset(0, 1, 0))?.name === 'air';
@@ -120,34 +98,13 @@ function firstSolid(bot: CompanionBot, from: InstanceType<typeof Vec3Class>, to:
     return hit ? hit.position : null;
 }
 
-/** Gone after this many water sources the bot poured itself before one that does not is found. */
-const MAX_POURED_SKIPS = 8;
-
-/**
- * The water a bucket is filled from: the nearest source in sight, but never one the bot poured itself that would not come
- * back. Filled from the very water it had just poured into a pond, the bot would pour it again, and take it back, for ever.
- * Such a source is out of its sight for a while (`markUnreachable`), and so out of the plans too.
- */
-function waterToFill(bot: CompanionBot): Position | undefined {
-    for (let skips = 0; skips < MAX_POURED_SKIPS; skips++) {
-        const cell = nearestInSight(bot, workable('water'), SCAN_RANGE);
-        // Not the water of a field or a pond: taken from one, it runs off the cells beside it, which are poured again. Unless it
-        // comes back: the middle of three sources in a row is where a player fills their bucket while they pour the rest.
-        const own = cell !== undefined && !comesBack(bot, cell) && (bricks.fieldWater(bot, at3(cell)) || pouredBy(bot).has(`${cell.x},${cell.y},${cell.z}`));
-        if (!own) return cell;
-        markUnreachable(bot, cell);
-    }
-    return undefined;
-}
-
 /** Use an item on a block: the one in a cell, or the nearest in sight among some kinds. */
 export async function useOnBlock(bot: CompanionBot, tool: ItemName, target: { readonly at: Position } | { readonly kinds: readonly BlockName[] }, leftToRun = false): Promise<void> {
     const emptied = tool.endsWith('bucket') && tool !== 'bucket';
     if (leftToRun && emptied && 'kinds' in target) return quench(bot, tool, target.kinds);
     let cell: Position | undefined;
     if ('at' in target) cell = target.at;
-    else if (tool === 'bucket' && target.kinds.includes('water')) cell = waterToFill(bot);
-    else cell = target.kinds.map(kind => nearestInSight(bot, workable(kind), SCAN_RANGE)).find(found => found !== undefined);
+        else cell = target.kinds.map(kind => nearestInSight(bot, workable(kind), SCAN_RANGE)).find(found => found !== undefined);
     // Not a bucket's: a source is what it wants, not whatever water is open to the sky.
     if (cell && !('at' in target) && !tool.endsWith('bucket') && !openOnTop(bot, cell)) cell = bareNear(bot, cell) ?? cell;
     if (!cell) {
@@ -167,7 +124,7 @@ export async function useOnBlock(bot: CompanionBot, tool: ItemName, target: { re
             const used = await bricks.useOnBlock(bot, tool, cell);
             if (bot.interrupt_code) return;
             if (!used.ok) continue;
-            pouredBy(bot).add(`${into.x},${into.y},${into.z}`);
+            pouredWater(bot).add(`${into.x},${into.y},${into.z}`);
             await bricks.wait(bot, 1500);
             skills.log(bot, `Used ${tool} on ${bot.blockAt(at3(cell))?.name ?? 'it'}.`);
             return;
@@ -198,7 +155,7 @@ export async function useOnBlock(bot: CompanionBot, tool: ItemName, target: { re
     // What was used, chosen among others: where to come back to for more (the river a bucket was filled at).
     if (used.ok && !('at' in target)) remember(bot, workable(before), cell);
     // Water poured into a cell named: remembered, not to be filled from again while it would not come back.
-    if (used.ok && emptied && 'at' in target) pouredBy(bot).add(`${cell.x},${cell.y + 1},${cell.z}`);
+    if (used.ok && emptied && 'at' in target) pouredWater(bot).add(`${cell.x},${cell.y + 1},${cell.z}`);
     // A block picked among others that would not do (out of reach, running water that fills no
     // bucket, hidden from every side): the next look goes past it.
     if (!('at' in target) && !used.ok && !bot.interrupt_code) markUnreachable(bot, cell);
