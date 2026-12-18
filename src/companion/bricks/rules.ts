@@ -1367,6 +1367,8 @@ const keptWhole = new WeakSet<object>();
 export interface SiteBox {
     readonly min: { readonly x: number; readonly y: number; readonly z: number };
     readonly max: { readonly x: number; readonly y: number; readonly z: number };
+    /** The cells its builds dug on purpose, by "x,y,z": its ways, kept clear of what walks put up. */
+    readonly open?: readonly string[];
 }
 
 /**
@@ -1381,11 +1383,15 @@ export function building(bot: BrickBot, cells: readonly { readonly x: number; re
         return;
     }
     underWay.set(bot, new Map(cells.map(cell => [`${cell.x},${cell.y},${cell.z}`, cell.block])));
-    if (site && !sitesOf(bot).some(known => within(site.min, known) && within(site.max, known))) {
-        const sites = [...sitesOf(bot), site].slice(-MAX_SITES);
-        sitesBuilt.set(bot, sites);
-        ownStores.get(bot)?.saveSites?.(sites);
-    }
+    if (!site) return;
+    const dug = cells.filter(cell => cell.block === AIR_CELL).map(cell => `${cell.x},${cell.y},${cell.z}`);
+    const known = sitesOf(bot).findIndex(box => within(site.min, box) && within(site.max, box));
+    const before = known < 0 ? undefined : sitesOf(bot)[known]!;
+    const open = [...new Set([...(before?.open ?? []), ...dug])];
+    if (before && open.length === (before.open?.length ?? 0)) return;
+    const sites = known < 0 ? [...sitesOf(bot), { min: site.min, max: site.max, open }].slice(-MAX_SITES) : sitesOf(bot).map((box, at) => (at === known ? { ...box, open } : box));
+    sitesBuilt.set(bot, sites);
+    ownStores.get(bot)?.saveSites?.(sites);
 }
 
 /** The boxes of the patterns' sites the bot built, oldest first. */
@@ -1410,14 +1416,18 @@ const AIR_CELL = 'air';
  * pit onto the room of its circuit, and onto the kill spot.
  */
 const breached = new WeakMap<BrickBot, Map<string, string>>();
-/** What walks put up to climb or bridge on inside a site's box and that stands still: the props to take down there. */
+/**
+ * What walks put up to climb or bridge on in the ways of a site (the cells its builds dug), and that stands still: the props to
+ * take down there. One shut in the rock where a walk tunnelled is no worse than the rock: dug out, the walks to it cut through a
+ * farm's shaft.
+ */
 export function walkPropsOf(bot: BrickBot): Vec3[] {
     const props: Vec3[] = [];
     for (const key of walkedOn(bot)) {
-        if (!ownOf(bot).has(key)) continue;
+        if (!ownOf(bot).has(key) || !sitesOf(bot).some(site => site.open?.includes(key))) continue;
         const [x = 0, y = 0, z = 0] = key.split(',').map(Number);
         const at = new Vec3(x, y, z);
-        if (sitesOf(bot).some(site => within(at, site)) && bot.blockAt(at)?.boundingBox === 'block') props.push(at);
+        if (bot.blockAt(at)?.boundingBox === 'block') props.push(at);
     }
     return props;
 }

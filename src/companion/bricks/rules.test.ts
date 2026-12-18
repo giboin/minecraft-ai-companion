@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import minecraftData from 'minecraft-data';
 import { Vec3 } from 'vec3';
 import { installHands, permitted, Refused, refusals } from './hands.ts';
-import { breachesOf, breakingOut, building, BURROW, CLEARING, DESCENT, enforceCaution, HAZARD, keepOwnBlocks, PORTAL, SPAWNER } from './rules.ts';
+import { breachesOf, walkPropsOf, breakingOut, building, BURROW, CLEARING, DESCENT, enforceCaution, HAZARD, keepOwnBlocks, PORTAL, SPAWNER } from './rules.ts';
 import type { BrickBot } from './types.ts';
 
 enforceCaution();
@@ -256,7 +256,8 @@ test('work: the sites of the patterns built are kept, and gone round after a res
     keepOwnBlocks(first.bot, { load: () => [], save: () => {}, loadSites: () => [], saveSites: sites => void saved.push(sites) });
     building(first.bot, [{ x: 3, y: 63, z: 2, block: 'air' }], site);
     building(first.bot, [{ x: 3, y: 64, z: 2, block: 'air' }], site);
-    assert.deepEqual(saved, [[site]]);
+    // Remembered with the cells its builds dug: its ways.
+    assert.deepEqual(saved, [[{ ...site, open: ['3,63,2'] }], [{ ...site, open: ['3,63,2', '3,64,2'] }]]);
     const { bot, at } = world({ '2,63,2': 'stone' });
     const movements = { blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>(), exclusionAreasStep: [], exclusionAreasPlace: [], exclusionAreasBreak: [] as ((block: unknown) => number)[] };
     bot.pathfinder.setMovements(movements as never);
@@ -281,6 +282,16 @@ test('work: the rock of a site a walk digs through is kept to be shut, what a ge
     assert.equal(await walk<string | null>('place("cobblestone", [3, 63, 3], [0, 1, 0])')(place, dig), null);
     assert.equal(await walk<string | null>('dig(3, 64, 3)')(place, dig), null);
     assert.deepEqual([...breachesOf(bot)].map(([at]) => at), ['2,64,2']);
+});
+
+test('work: what a walk put up in the ways of a site is a prop to take down, what it put up in the rock is not', async () => {
+    const { bot, place } = world({ '4,63,2': 'stone', '1,63,1': 'stone' });
+    building(bot, [{ x: 4, y: 64, z: 2, block: 'air' }], { min: { x: 0, y: 60, z: 0 }, max: { x: 5, y: 66, z: 5 } });
+    building(bot, null);
+    const walk = new Function('place', 'return Promise.all([place("cobblestone", [4, 63, 2], [0, 1, 0]), place("cobblestone", [1, 63, 1], [0, 1, 0])]);\n//# sourceURL=node_modules/mineflayer-pathfinder/index.js') as (p: typeof place) => Promise<unknown>;
+    await walk(place);
+    // In a farm's stairs, dug by its build: taken down. In a tunnel a walk cut and shut: dug out, the walks to it cut the shaft.
+    assert.deepEqual(walkPropsOf(bot).map(at => `${at.x},${at.y},${at.z}`), ['4,64,2']);
 });
 
 test('belongings: a placement the game did not carry out leaves the bot owning nothing there', async () => {
