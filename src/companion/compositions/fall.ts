@@ -14,7 +14,7 @@ const POUR_WITHIN = 4.4 - 1.62;
 /** How far down the ground is looked for. */
 const GROUND_BELOW = 96;
 /** Times the bucket is used on the water before it is left where it is. */
-const TAKE_BACK_TRIES = 3;
+const TAKE_BACK_TRIES = 5;
 /** Ticks after landing before the water is taken back up: the body has to have stopped in it. */
 const SETTLE_TICKS = 6;
 
@@ -61,12 +61,17 @@ export async function takeBack(bot: CompanionBot, cell: Vec3): Promise<void> {
     try {
         // The look reaches the server with the next tick: used at once, the bucket took the old look and missed the water,
         // and a farm's pit was left with a source in it that stopped its hopper from being put down.
+        // The walk under way turns the head to its way on every tick, and the work round it takes its tool back: both are held
+        // off until the bucket is used, or the look the server got was the walk's and a source was left at the foot of a shaft.
         for (let attempt = 0; attempt < TAKE_BACK_TRIES && bot.blockAt(cell)?.name === 'water'; attempt++) {
             const bucket = carried(bot, 'bucket');
             if (!bucket) return;
+            bot.pathfinder?.setGoal(null);
+            bot.clearControlStates?.();
             await bot.equip(bucket, 'hand');
             await bot.lookAtNow(cell.offset(0.5, 0.5, 0.5));
             await bot.waitForTicks(2);
+            if (bot.heldItem?.name !== 'bucket') continue;
             bot.activateItem();
             await bot.waitForTicks(4);
         }
