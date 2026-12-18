@@ -225,7 +225,7 @@ export function describeTask(task: Task): string {
                       : shape.kind === 'boxes'
                         ? // What a pattern builds is said by its name: a count of boxes tells nobody what it is.
                           task.purpose?.pattern
-                            ? `build the ${readable(task.purpose.part ?? task.purpose.pattern)}`
+                            ? `build the ${task.purpose.part ? `${readable(task.purpose.part)} of the ` : ''}${readable(task.purpose.pattern)}`
                             : `build ${shape.boxes.length} box(es) of blocks`
                         : shape.kind === 'frame'
                           ? `build a ${shape.width}x${shape.height} frame of ${task.block}`

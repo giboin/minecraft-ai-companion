@@ -812,7 +812,7 @@ test('a parameter with no default has to be given: the player is asked for it, a
     const given = asked({ animal: 'cow', count: 4 });
     assert.equal(given.ok, true);
     // What it builds is said by its name, and each task knows which pattern it is part of.
-    assert.deepEqual(given.ok ? given.tasks.map(task => [describeTask(task), task.purpose]) : [], [['build the pen', { pattern: 'paddock', part: 'pen' }]]);
+    assert.deepEqual(given.ok ? given.tasks.map(task => [describeTask(task), task.purpose]) : [], [['build the pen of the paddock', { pattern: 'paddock', part: 'pen' }]]);
 
     // A pattern that calls it has to give it too: said when that pattern is checked, not in the middle of a game.
     const farm = { format: 1, name: 'farm', doc: 'A paddock.', steps: [{ type: 'do', pattern: 'paddock', args: { count: 2 } }] };

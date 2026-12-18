@@ -315,9 +315,11 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
         if (task.type === 'build' && task.shape.kind === 'box' && task.shape.hollow) places.push(INSIDE, OUTSIDE);
     });
     if (errors.length > 0) return { ok: false, errors };
-    // Each task says which pattern it comes from: the one that was called, with the one called inside it as the part.
+    // Each task says which pattern it comes from: the one that was called, with the structure it builds as the part, else
+    // the one called inside it. Every part of a farm built by a pattern called inside another read "build the farm parts":
+    // told four of them were done and the fifth blocked, the model said the farm was working.
     const named = tasks.map(task => {
-        const part = task.purpose?.pattern ?? task.purpose?.part;
+        const part = task.purpose?.part ?? task.purpose?.pattern;
         return { ...task, purpose: { pattern: pattern.name, ...(part !== undefined && part !== pattern.name ? { part } : {}) } };
     });
     return { ok: true, tasks: named, places, left };

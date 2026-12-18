@@ -50,7 +50,7 @@ test('what is said along the way: a step says what it is for, a later task of a 
     const pen: Task = { type: 'build', shape: { kind: 'boxes', boxes: [] }, block: null, where: { kind: 'here' }, direction: null, cells: null, purpose: { pattern: 'paddock', part: 'pen' } };
     progress.onEvent({ type: 'task_started', task: pen });
     progress.onEvent({ type: 'step_started', step: { kind: 'craft', item: 'oak_fence', count: 3 } });
-    assert.equal(describeTask(pen), 'build the pen');
+    assert.equal(describeTask(pen), 'build the pen of the paddock');
     assert.deepEqual(said, ['Getting raw iron for the iron sword.', 'Crafting iron sword.', 'Now: give 1 iron_sword to louis (2 of 2).', 'Crafting oak fence for the pen.']);
     // A profile whose lines were written before {for} existed says them as it always did.
     const plain: string[] = [];
