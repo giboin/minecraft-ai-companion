@@ -1416,11 +1416,25 @@ export const breachesOf = (bot: BrickBot): Map<string, string> => {
     return cells;
 };
 
+/** The blocks of the bot's own a walk is digging: read before the dig, when `belongings` still has them. */
+const ownDug = new WeakMap<BrickBot, Set<string>>();
+
 export const work: Rule = {
     name: 'work',
+    before(bot, act) {
+        if (act.kind === 'dig' && act.byWalk && ownOf(bot).has(keyOf(act.block.position))) {
+            let cells = ownDug.get(bot);
+            if (!cells) ownDug.set(bot, (cells = new Set()));
+            cells.add(keyOf(act.block.position));
+        }
+        return null;
+    },
     after(bot, act) {
         if (act.kind !== 'dig') return;
         const p = act.block.position;
+        // A block of its own (a walk's step, a wall it put up) is no rock of the site: shut again, the prop a walk took down
+        // went back into a farm's stairs and its shaft.
+        if (ownDug.get(bot)?.delete(keyOf(p))) return;
         if (!act.byWalk || act.block.boundingBox !== 'block' || underWay.get(bot)?.get(keyOf(p)) === AIR_CELL) return;
         if (!sitesOf(bot).some(site => within(p, site))) return;
         breachesOf(bot).set(keyOf(p), act.block.name);

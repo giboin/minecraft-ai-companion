@@ -2186,6 +2186,7 @@ export class Engine {
         // In rounds: the walks of the taking down put up props of their own, and a prop out of reach from one side is reached
         // from another once the rest are down. Taken down once, a farm kept a block its walk had put in the middle of its shaft.
         let left = props.filter(standing);
+        console.log(`[build] taking down ${left.length} of ${props.length} prop(s): ${left.map(key).join(' ')}`);
         for (let round = 0; round < TAKE_DOWN_ROUNDS && left.length > 0 && !run.cancelled; round++) {
             const outcome = await skills.build([...left].sort((a, b) => b.y - a.y).map(at => ({ ...at, block: AIR })));
             const more = (outcome.props ?? []).filter(at => !left.some(prop => key(prop) === key(at)));

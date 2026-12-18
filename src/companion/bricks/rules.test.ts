@@ -266,7 +266,7 @@ test('work: the sites of the patterns built are kept, and gone round after a res
 });
 
 test('work: the rock of a site a walk digs through is kept to be shut, what a gesture digs is not', async () => {
-    const { bot, dig } = world({ '2,64,2': 'stone', '3,64,2': 'stone', '9,64,9': 'stone' });
+    const { bot, dig, place } = world({ '2,64,2': 'stone', '3,64,2': 'stone', '9,64,9': 'stone', '3,63,3': 'stone' });
     building(bot, [{ x: 4, y: 64, z: 2, block: 'air' }], { min: { x: 0, y: 60, z: 0 }, max: { x: 5, y: 66, z: 5 } });
     building(bot, null);
     const asWalk = new Function('dig', 'return dig(2, 64, 2);\n//# sourceURL=node_modules/mineflayer-pathfinder/index.js') as (d: typeof dig) => Promise<string | null>;
@@ -275,6 +275,11 @@ test('work: the rock of a site a walk digs through is kept to be shut, what a ge
     assert.equal(await (new Function('dig', 'return dig(9, 64, 9);\n//# sourceURL=node_modules/mineflayer-pathfinder/index.js') as typeof asWalk)(dig), null);
     // A walk of a farm's lights opened its pit onto the room of its circuit.
     assert.deepEqual([...breachesOf(bot)], [['2,64,2', 'stone']]);
+    // A step a walk put up, and a walk took down: no rock of the site. Shut again, it went back into a farm's stairs.
+    const walk = <T>(body: string) => new Function('place', 'dig', `return ${body};\n//# sourceURL=node_modules/mineflayer-pathfinder/index.js`) as (p: typeof place, d: typeof dig) => Promise<T>;
+    assert.equal(await walk<string | null>('place("cobblestone", [3, 63, 3], [0, 1, 0])')(place, dig), null);
+    assert.equal(await walk<string | null>('dig(3, 64, 3)')(place, dig), null);
+    assert.deepEqual([...breachesOf(bot)].map(([at]) => at), ['2,64,2']);
 });
 
 test('belongings: a placement the game did not carry out leaves the bot owning nothing there', async () => {
