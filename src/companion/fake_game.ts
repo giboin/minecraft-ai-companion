@@ -863,6 +863,11 @@ export class FakeGame implements Skills, WorldView {
             }
         });
     }
+    /** The rock of a site a walk dug through: open while its cell is air. */
+    holes: (Position & { block: string })[] = [];
+    breaches() {
+        return this.holes.filter(hole => this.blockAt(hole) === 'air');
+    }
     /** Spawners around: what each makes, and how many of its cells are dark. */
     spawnerList: { at: Position; mob: string | null; dark: number; lit?: number }[] = [];
     spawners(_range: number) {

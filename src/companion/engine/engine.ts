@@ -778,6 +778,8 @@ export class Engine {
             if (armed !== 'calm') return armed;
             const quelled = await this.quell(run);
             if (quelled !== 'calm') return quelled;
+            const patched = await this.patchBreaches(run);
+            if (patched !== 'calm') return patched;
             const dressed = await this.dress(run);
             return dressed === 'calm' ? this.unburden(run) : dressed;
         }
@@ -2203,17 +2205,10 @@ export class Engine {
         const head = this.queue[0];
         const holes = head?.type === 'build' ? (head.breaches ?? []) : [];
         if (holes.length === 0) return 'done';
-        const { world, skills, data } = this.deps;
+        const { world, skills } = this.deps;
         const built = new Set(cells.map(key));
         const open = holes.filter(hole => !built.has(key(hole)) && world.blockAt(hole) === AIR);
-        const inventory = world.inventory();
-        const filler = (was: string) =>
-            (inventory[was] ?? 0) > 0 ? was : (Object.keys(inventory).filter(item => FILLERS.test(item) && data.isBlock(item)).sort((a, b) => (inventory[b] ?? 0) - (inventory[a] ?? 0))[0] ?? null);
-        // From the far side in: the hole nearest the bot last, so that it is not walled in behind the first.
-        const shut = open.flatMap(hole => {
-            const block = filler(hole.block);
-            return block ? [{ x: hole.x, y: hole.y, z: hole.z, block }] : [];
-        });
+        const shut = this.shutting(open);
         if (shut.length > 0) {
             const outcome = await skills.build(shut);
             const left = shut.filter(hole => world.blockAt(hole) === AIR);
@@ -2222,6 +2217,38 @@ export class Engine {
         this.settle<typeof head & { type: 'build' }>('build', { breaches: undefined });
         return run.cancelled ? 'cancelled' : 'done';
     }
+
+    /** The holes to shut, each with what stood there when it is carried, else the filler carried most. */
+    private shutting(holes: readonly (Pos & { readonly block: string })[]): PlannedCell[] {
+        const { world, data } = this.deps;
+        const inventory = world.inventory();
+        const filler = (was: string) =>
+            (inventory[was] ?? 0) > 0 ? was : (Object.keys(inventory).filter(item => FILLERS.test(item) && data.isBlock(item)).sort((a, b) => (inventory[b] ?? 0) - (inventory[a] ?? 0))[0] ?? null);
+        return holes.flatMap(hole => {
+            const block = filler(hole.block);
+            return block ? [{ x: hole.x, y: hole.y, z: hole.z, block }] : [];
+        });
+    }
+
+    /**
+     * With nothing pressing, out of a build: the rock of a site a walk dug through is shut, as the build shuts what its own walks
+     * dug. The walk that took back the torches round a farm's spawner dug down the side of its shaft, and nothing shut it. What
+     * could not be shut is left as it is.
+     */
+    private async patchBreaches(run: Run): Promise<'calm' | 'acted' | 'cancelled'> {
+        const { world, skills } = this.deps;
+        if (this.queue[0]?.type === 'build') return 'calm';
+        const holes = (world.breaches?.() ?? []).filter(hole => !this.leftOpen.has(key(hole)));
+        const shut = this.shutting(holes);
+        if (shut.length === 0) return 'calm';
+        console.log(`[build] shutting what a walk dug through: ${shut.map(key).join(' ')}`);
+        const outcome = await this.gesture(run, () => skills.build(shut));
+        if (!outcome) return 'cancelled';
+        for (const hole of shut) if (world.blockAt(hole) === AIR) this.leftOpen.add(key(hole));
+        return 'acted';
+    }
+    /** Holes a walk dug that could not be shut: not tried again. */
+    private readonly leftOpen = new Set<string>();
 
     /**
      * Torches put down, the space is looked at again as it is now lit: a corner a wall kept in the

@@ -747,6 +747,8 @@ export interface WorldView {
      * put round it (`lit`).
      */
     spawners(range: number): readonly { readonly at: Position; readonly mob: MobName | null; readonly dark: number; readonly lit?: number }[];
+    /** The rock of a site a walk dug through and that stands open still, with what stood there (see the rule `work`). */
+    breaches?(): readonly (Position & { readonly block: string })[];
     /** How many creatures of a kind stand within `within` blocks of a position (of the bot when null), grown and young. */
     creatures(mob: MobName, near: Position | null, within: number): { readonly adults: number; readonly young: number };
     /** The bot's own pets in sight, and whether each sits. */

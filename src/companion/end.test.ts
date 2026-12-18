@@ -228,6 +228,18 @@ test('a spawner near is lit when torches are carried, a silverfish one broken, o
     );
 });
 
+test('the rock of a site a walk dug through is shut between two steps, with what is carried: a farm\'s shaft was left open', async () => {
+    const game = new FakeGame();
+    game.inv = { cobblestone: 4, dirt: 1 };
+    game.groundLevel = 64;
+    game.holes = [{ x: 4, y: 64, z: 1, block: 'stone' }];
+    const { executor } = engine(game);
+    await executor.submit('replace', [{ type: 'obtain', items: ['dirt'], count: 1 }]);
+    await executor.settled();
+    assert.equal(game.blockAt({ x: 4, y: 64, z: 1 }), 'cobblestone');
+    assert.deepEqual(game.breaches(), []);
+});
+
 test('the spawner of what the task hunts is left dark: lit, it would make no more of them', async () => {
     const game = new FakeGame();
     game.inv = { torch: 10, stone_sword: 1 };

@@ -551,6 +551,16 @@ export function createWorldView(agent: AgentHandle): WorldView {
                 return block?.name === 'end_portal_frame' && at.distanceTo(here) <= range ? [{ at: { x: at.x, y: at.y, z: at.z }, eye: String(block.getProperties().eye) === 'true' }] : [];
             });
         },
+        breaches() {
+            // Those shut since (by the bot or anyone) are no business any more.
+            const open: (Position & { readonly block: string })[] = [];
+            for (const [key, block] of bricks.breachesOf(bot)) {
+                const [x = 0, y = 0, z = 0] = key.split(',').map(Number);
+                if (bot.blockAt(new Vec3(x, y, z))?.boundingBox === 'empty') open.push({ x, y, z, block });
+                else bricks.breachesOf(bot).delete(key);
+            }
+            return open;
+        },
         spawners(range) {
             const id = bot.registry.blocksByName.spawner?.id;
             if (id === undefined) return [];
