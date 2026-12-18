@@ -856,3 +856,28 @@ test('a pattern laid on the block the player hits checks out: the checker cannot
     library.set('round_it', round as unknown as Pattern);
     assert.deepEqual(checkPattern(caller, { data, library }).map(problem => problem.message), []);
 });
+
+test('a cell one step digs and a later one fills is left to the later step: a second run does not break what was put there', () => {
+    const workshop: Pattern = {
+        format: 1,
+        name: 'workshop',
+        doc: 'A room with a table in it.',
+        structures: {
+            room: { boxes: [{ block: 'air', from: [0, 0, 0], to: [2, 1, 2] }] },
+            table: { boxes: [{ block: 'crafting_table', from: [1, 0, 1], to: [1, 0, 1] }] },
+        },
+        steps: [
+            { type: 'structure', name: 'room' },
+            { type: 'structure', name: 'table' },
+        ],
+    } as Pattern;
+    const expansion = call(workshop, {}, 'north');
+    assert.ok(expansion.ok, JSON.stringify(expansion));
+    const boxesOf = (part: string) =>
+        expansion.tasks.filter(task => task.type === 'build' && task.purpose?.part === part).flatMap(task => (task.type === 'build' && task.shape.kind === 'boxes' ? task.shape.boxes : []));
+    const dug = boxesOf('room').map(box => box.from.join(','));
+    const [table] = boxesOf('table');
+    assert.equal(table?.block, 'crafting_table');
+    assert.equal(dug.length, 17);
+    assert.ok(!dug.includes(table!.from.join(',')));
+});

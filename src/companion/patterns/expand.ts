@@ -124,6 +124,14 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
     const tasks: Task[] = [];
     const left: LeftOut[] = [];
     let laidOut = false;
+    // A cell one step digs and a later one fills (a circuit put down in a dug room) is left to the later step, as a player
+    // does not dig out what they are about to put back: the second time the pattern was asked for, its circuit was broken.
+    const cellKey = (at: readonly number[]) => at.join(',');
+    const filledBy = new Map<string, number>();
+    pattern.steps.forEach((step, index) => {
+        if (step.type !== 'structure' || typeof step.name !== 'string') return;
+        for (const cell of own(laid.structures, step.name) ?? []) if (cell.block !== 'air' && cell.block !== 'keep') filledBy.set(cellKey(cell.at), index);
+    });
 
     pattern.steps.forEach((written, index) => {
         const path = `/steps/${index}`;
@@ -169,7 +177,8 @@ export function expand(pattern: Pattern, args: Readonly<Record<string, Arg>>, co
 
         if (step.type === 'structure') {
             if (!Value.Check(StructureStep, step)) return fail('a "structure" step has exactly these fields: type, name');
-            const cells = own(laid.structures, step.name);
+            const all = own(laid.structures, step.name);
+            const cells = all?.filter(cell => cell.block !== 'air' || (filledBy.get(cellKey(cell.at)) ?? -1) <= index);
             if (!cells) {
                 const known = Object.keys(laid.structures);
                 return unknown(`${path}/name`, { code: 'unknown_name', name: String(step.name), expected: 'structure', known, message: `"${step.name}" is not a structure of this pattern${known.length > 0 ? ` (structures: ${known.join(', ')})` : ''}` });
