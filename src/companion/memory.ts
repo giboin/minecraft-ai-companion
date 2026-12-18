@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { findPlace, type PlaceFound, placeKey, placesView, SAME_LANDMARK, type Site, siteAt, siteByKey, siteLabel, sitesOf } from './places.ts';
+import { findPlace, type PlaceFound, placeKey, placesView, SAME_LANDMARK, type Site, siteAt, siteByKey, siteLabel, sitesOf, XP_FARM } from './places.ts';
 import { ENDER, itemsOf, mayTake as mayTakeFrom, withOpened, withPlaced } from './chests.ts';
-import type { AccessRule, ContainerRecord, ContainerSeen, Containers, ExecutorState, Landmark, Places, Position, RoomRecord, Rooms, Task, TaskReport, Whereabouts } from './types.ts';
+import type { AccessRule, ContainerRecord, ContainerSeen, Containers, ExecutorState, Landmark, MachineStep, Places, Position, RoomRecord, Rooms, Task, TaskReport, Whereabouts } from './types.ts';
 
 export const MAX_FACTS = 30;
 export const CONSOLIDATED_FACTS = 15;
@@ -213,10 +213,10 @@ export class Memory implements Places, Rooms, Containers {
     }
 
     /** Name a spot: a spot of the same name is moved here. A name the player gives names the site it is in. */
-    set(name: string, position: Position, where: Whereabouts = { dimension: OLD_DIMENSION, biome: null }, source: Landmark['source'] = 'player', kind = 'mark'): void {
+    set(name: string, position: Position, where: Whereabouts = { dimension: OLD_DIMENSION, biome: null }, source: Landmark['source'] = 'player', kind = 'mark', use?: readonly MachineStep[]): void {
         const key = placeKey(name);
         const landmarks = this.data.landmarks.filter(landmark => landmark.name !== key);
-        landmarks.push({ id: key, kind, name: key, at: position, dimension: where.dimension, biome: where.biome, source, since: new Date().toISOString() });
+        landmarks.push({ id: key, kind, name: key, at: position, dimension: where.dimension, biome: where.biome, source, since: new Date().toISOString(), ...(use ? { use } : {}) });
         this.data.landmarks = landmarks;
         this.write();
     }
@@ -238,6 +238,14 @@ export class Memory implements Places, Rooms, Containers {
         }
         this.data.landmarks = landmarks;
         this.write();
+    }
+
+    /** How the xp farm whose spot is here is worked from it: the one marked nearest, within a step. */
+    machine(at: Position, dimension: string): readonly MachineStep[] | undefined {
+        const near = (landmark: Landmark) => Math.hypot(landmark.at.x - at.x, landmark.at.y - at.y, landmark.at.z - at.z);
+        return this.data.landmarks
+            .filter(landmark => landmark.kind === XP_FARM && landmark.dimension === dimension && near(landmark) <= 2)
+            .sort((a, b) => near(a) - near(b))[0]?.use;
     }
 
     /** Where the landmarks of a kind are, in a world. */

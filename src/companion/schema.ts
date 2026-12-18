@@ -38,7 +38,26 @@ export const TASK_REQUESTS = [
     Type.Object({ type: Type.Literal('come') }, strict),
     Type.Object({ type: Type.Literal('goto'), place: Type.String() }, strict),
     // "kind": what the spot is, when the player says it is something the bot can use there (an xp farm: mobs come to be killed for their experience).
-    Type.Object({ type: Type.Literal('mark'), place: Type.String(), at: Type.Union([Type.String(), Type.Null()]), kind: Type.Union([Type.Literal('xp_farm'), Type.Null()]) }, strict),
+    // "use": how an xp farm is worked from that spot, as the player says it: gestures done in order each time mobs come.
+    Type.Object(
+        {
+            type: Type.Literal('mark'),
+            place: Type.String(),
+            at: Type.Union([Type.String(), Type.Null()]),
+            kind: Type.Union([Type.Literal('xp_farm'), Type.Null()]),
+            use: Type.Optional(
+                Type.Array(
+                    Type.Union([
+                        Type.Object({ do: Type.Literal('press') }, strict),
+                        Type.Object({ do: Type.Literal('wait'), seconds: Type.Integer({ minimum: 1, maximum: 120 }) }, strict),
+                        Type.Object({ do: Type.Literal('strike'), with: Type.Union([Type.Literal('hand'), Type.Literal('blade')]) }, strict),
+                    ]),
+                    { maxItems: 8 },
+                ),
+            ),
+        },
+        strict,
+    ),
     // A machine the player built (a farm) kept running: "place" null for the one the player stands in, "hit", coordinates or a place.
     Type.Object({ type: Type.Literal('tend'), place: Type.Union([Type.String(), Type.Null()]) }, strict),
     // A task in progress or put aside, by the number [STATE] gives it: taken back with what it already did.

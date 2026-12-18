@@ -93,6 +93,16 @@ test('a spot the player called an xp farm is known as one after a restart', () =
     assert.deepEqual(memory.get('ferme'), at);
 });
 
+test('how an xp farm is worked is kept with its spot, and found from where the bot stands at it', () => {
+    const path = file();
+    const use = [{ do: 'press' as const }, { do: 'wait' as const, seconds: 6 }, { do: 'strike' as const, with: 'hand' as const }, { do: 'press' as const }];
+    new Memory(path).set('ferme', at, { dimension: 'overworld', biome: null }, 'player', 'xp_farm', use);
+    const memory = new Memory(path);
+    assert.deepEqual(memory.machine({ ...at, x: at.x + 0.5 }, 'overworld'), use);
+    assert.equal(memory.machine({ ...at, x: at.x + 10 }, 'overworld'), undefined);
+    assert.equal(memory.machine(at, 'the_nether'), undefined);
+});
+
 test('a normal launch keeps a post the bot was told to mind, and lets go of a player it followed', () => {
     const path = file();
     const post = { kind: 'stay' as const, at: { x: 6100, y: 35, z: 146 }, dimension: 'overworld' };

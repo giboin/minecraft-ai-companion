@@ -15,7 +15,7 @@ import { isChoice, isScript, type Pattern, rangeOf } from './patterns/schema.ts'
 import { chooseSite, CLEAR_LIMIT, terrainCells } from './site.ts';
 import { coversOf, liquidBeside, openGroundProblem, roomProblem, underGround } from './room.ts';
 import { type Box, BUILD_LIMITS, type Shape, shapeCells, shapeProblem, toWorld } from './shapes.ts';
-import { type PlaceFound, placeKey } from './places.ts';
+import { type PlaceFound, placeKey, XP_FARM } from './places.ts';
 import type { TaskRequest, Turn } from './schema.ts';
 import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type DigLocation, type GameData, type ItemName, type Containers, type Position, type Seed, type Stance, type SummonShape, type Task, type Whereabouts, type WorldView } from './types.ts';
 import { describeTask } from './progress.ts';
@@ -1152,7 +1152,14 @@ function resolveRequest(request: PlainRequest, context: ValidationContext): Task
         case 'mark': {
             const place = placeKey(request.place);
             if (place.length === 0) return 'mark needs a place name.';
-            const kind = request.kind ? { kind: request.kind } : {};
+            if (request.use && request.use.length > 0 && request.kind !== XP_FARM) return '"use" says how an xp farm is worked: it only goes with "kind":"xp_farm". Send the mark without it.';
+            // How the player works the farm from that spot is theirs to tell, not to guess: a button pressed at the wrong time
+            // kills the mobs where they stand, and a death by a machine drops no experience.
+            if (request.kind === XP_FARM && request.use === undefined) {
+                const who = context.player ?? 'the player';
+                return `Before marking this xp farm, ask ${who} how they work it from that spot: whether something is pressed (a button, a lever) and when, how many seconds to wait, whether the mobs are struck by hand or with a sword. Then send the mark again with "use", those gestures in order, from {"do":"press"}, {"do":"wait","seconds":n} and {"do":"strike","with":"hand" or "blade"}; "use":[] when they only strike what comes down.`;
+            }
+            const kind = { ...(request.kind ? { kind: request.kind } : {}), ...(request.use ? { use: request.use } : {}) };
             if (request.at === null) return { type: 'mark', place, ...kind };
             const where = resolveDigLocation(request.at, context);
             if (typeof where === 'string') return where;

@@ -1023,11 +1023,12 @@ export class Companion {
                 tasks.push({ type: 'tend', place: args.join(' ') || null });
                 break;
             case 'mark':
-                // !mark <name> [player|hit|x y z] [xp_farm]
+                // !mark <name> [player|hit|x y z] [xp_farm [press|wait<seconds>|hand|blade ...]]: the gestures that work the farm after it.
                 {
                     const rest = args.slice(1);
-                    const kind = rest.at(-1) === 'xp_farm' ? (rest.pop(), 'xp_farm' as const) : null;
-                    tasks.push({ type: 'mark', place: first, at: rest.join(' ') || null, kind });
+                    const farm = rest.indexOf('xp_farm');
+                    const use = farm < 0 ? [] : rest.splice(farm).slice(1).map(word => (word === 'press' ? { do: 'press' as const } : word.startsWith('wait') ? { do: 'wait' as const, seconds: Number(word.slice(4)) || 1 } : { do: 'strike' as const, with: word === 'blade' ? ('blade' as const) : ('hand' as const) }));
+                    tasks.push({ type: 'mark', place: first, at: rest.join(' ') || null, kind: farm < 0 ? null : 'xp_farm', ...(farm < 0 ? {} : { use }) });
                 }
                 break;
             case 'resume':

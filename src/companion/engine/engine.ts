@@ -474,7 +474,7 @@ export class Engine {
                 const farm = at && this.xpFarms().some(found => found.dimension === dimension && dist(found.at, at) <= GRIND_OWNS);
                 if (!at || !farm) return skills.stay(at);
                 this.grinding = true;
-                return skills.grind(at, Number.POSITIVE_INFINITY).finally(() => {
+                return skills.grind(at, Number.POSITIVE_INFINITY, this.deps.places.machine?.(at, dimension)).finally(() => {
                     this.grinding = false;
                 });
             }
@@ -1497,7 +1497,7 @@ export class Engine {
             case 'mark': {
                 const at = task.of !== undefined ? places.get(task.of) : (task.at ?? world.position());
                 if (!at) return Promise.resolve(blocked('unknown_place', task.of ?? task.place));
-                places.set(task.place, at, world.whereabouts(at), 'player', task.kind);
+                places.set(task.place, at, world.whereabouts(at), 'player', task.kind, task.use);
                 // A farm marked changes what is done with the spawner round it (its torches taken back): looked at again at once.
                 if (task.kind === XP_FARM) this.nextSpawnerLook = 0;
                 return Promise.resolve('done');
@@ -2830,7 +2830,7 @@ export class Engine {
             }
             case 'grind':
                 this.grinding = true;
-                return skills.grind(action.at, action.level).finally(() => {
+                return skills.grind(action.at, action.level, this.deps.places.machine?.(action.at, this.deps.world.whereabouts().dimension)).finally(() => {
                     this.grinding = false;
                 });
             case 'enchant': {

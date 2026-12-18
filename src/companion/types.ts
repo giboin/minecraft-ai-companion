@@ -155,7 +155,7 @@ type Work =
     /** `at`: the spot named, when it is not where the bot stands at the time (the player's, a block they hit, coordinates). */
     /** `kind`: a landmark the player says the spot is, which the engine can use (an xp farm). */
     /** `of`: a place known by then whose spot it takes (a mark of a pattern, named as a landmark once it is built). */
-    | { readonly type: 'mark'; readonly place: string; readonly at?: Position; readonly of?: string; readonly kind?: string }
+    | { readonly type: 'mark'; readonly place: string; readonly at?: Position; readonly of?: string; readonly kind?: string; readonly use?: readonly MachineStep[] }
     /**
      * A rule on what may be taken out of chests (see chests.ts): an item anywhere, the chests around
      * a place, or both. `player` is whoever said it, for "this chest" (the one at their side).
@@ -569,7 +569,7 @@ export interface Skills {
      * At the xp farm whose killing spot is `at`: walk there and strike what comes down it by hand, a tool's wear being
      * no price for a mob the farm left at a heart, until the experience reaches `level`. Fails when nothing comes, or when hurt.
      */
-    grind(at: Position, level: number): Promise<SkillOutcome>;
+    grind(at: Position, level: number, use?: readonly MachineStep[]): Promise<SkillOutcome>;
     /**
      * At the anvil nearby, put `item` with `other` beside it: an enchanted book (one bearing `enchantments`, when given), the
      * item's own material (the most worn one is repaired) or another of the same item. `worked` once it is done; `asked`, the
@@ -839,6 +839,13 @@ export interface Whereabouts {
  * Something at a spot that means something to a player: a bed, a chest, a field, a portal, a spot
  * the player named. Landmarks close to one another make a site (see places.ts).
  */
+/**
+ * One gesture of the way a machine is worked from where the player stands at it, as they told it or as the pattern that
+ * built it says: a button or lever in reach pressed, a wait, what is in reach struck until none is left (by hand first, a
+ * fist wearing nothing out, the blade for what stands up to it; or with the blade). Done in order each time mobs come.
+ */
+export type MachineStep = { readonly do: 'press' } | { readonly do: 'wait'; readonly seconds: number } | { readonly do: 'strike'; readonly with: 'hand' | 'blade' };
+
 export interface Landmark extends Whereabouts {
     /** Stable key: the name for a named spot, "<kind>_<n>" for the others. */
     readonly id: string;
@@ -851,6 +858,8 @@ export interface Landmark extends Whereabouts {
     readonly detail?: string;
     /** Who made it known: the player naming a spot, a pattern placing a spot of its own, the bot building it. */
     readonly source: 'player' | 'pattern' | 'built';
+    /** For an xp farm: how it is worked from this spot. */
+    readonly use?: readonly MachineStep[];
     readonly since: string;
 }
 
@@ -949,7 +958,9 @@ export interface Places {
     /** A named spot, a landmark by id, or a site by key (see places.ts). */
     get(name: string): Position | undefined;
     /** Name a spot. `source` is "player" for a spot the player asked to remember; `kind`, what the player said it is (an xp farm). */
-    set(name: string, position: Position, where?: Whereabouts, source?: Landmark['source'], kind?: string): void;
+    set(name: string, position: Position, where?: Whereabouts, source?: Landmark['source'], kind?: string, use?: readonly MachineStep[]): void;
+    /** How the xp farm whose spot this is is worked from it, when the player or its pattern said. */
+    machine?(at: Position, dimension: string): readonly MachineStep[] | undefined;
     /** Something meaningful was built here (a bed, a chest, a field...). */
     note?(kind: string, position: Position, where: Whereabouts, detail?: string): void;
     /** Where the landmarks of a kind are, in a world (the portals known, to go through one). */

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { data, FakeContainers, FakeGame } from '../fake_game.ts';
-import type { ExecutorEvent, ExecutorState, Position, Task, TaskReport } from '../types.ts';
+import type { ExecutorEvent, ExecutorState, MachineStep, Position, Task, TaskReport } from '../types.ts';
 import { describeReport } from '../progress.ts';
 import { validateTurn } from '../validate.ts';
 import { Engine } from './engine.ts';
@@ -277,8 +277,14 @@ test('a farm where nothing comes down: the task stops and says so', async () => 
 
 test('a spot the player calls an xp farm is remembered as one, and the spawner of the farm is left as it is', async () => {
     const game = new FakeGame();
-    const mark = validateTurn({ queue: 'append', tasks: [{ type: 'mark', place: 'ferme xp', at: null, kind: 'xp_farm' }], stance: 'keep', remember: [], reply: '' }, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
+    const turn = (use?: MachineStep[]) => validateTurn({ queue: 'append', tasks: [{ type: 'mark', place: 'ferme xp', at: null, kind: 'xp_farm', ...(use ? { use } : {}) }], stance: 'keep', remember: [], reply: '' }, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
+    // How it is worked is the player's to tell: asked before it is marked.
+    const asked = turn();
+    assert.ok(!asked.ok && /ask louis how they work it/.test(JSON.stringify(asked)), JSON.stringify(asked));
+    const use: MachineStep[] = [{ do: 'press' }, { do: 'wait', seconds: 6 }, { do: 'strike', with: 'hand' }, { do: 'press' }];
+    const mark = turn(use);
     assert.ok(mark.ok && mark.tasks[0]?.type === 'mark' && mark.tasks[0].kind === 'xp_farm', JSON.stringify(mark));
+    assert.deepEqual(mark.ok && mark.tasks[0]?.type === 'mark' ? mark.tasks[0].use : null, use);
     game.inv = { torch: 10, dirt: 1 };
     game.spawnerList = [{ at: { x: FARM.x, y: FARM.y + 4, z: FARM.z }, mob: 'zombie', dark: 14 }];
     const engine = new Engine({ data, world: game, skills: game, places: withFarm(FARM), rooms: { last: () => undefined, save: () => {} }, containers: new FakeContainers(), emit: () => {}, persist: () => {}, sleep: () => new Promise(resolve => setImmediate(resolve)) });

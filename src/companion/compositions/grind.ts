@@ -1,9 +1,9 @@
-// Levels had at an xp farm: what comes down it struck by hand where the player strikes it.
+// Levels had at an xp farm: what comes down it struck where the player strikes it, the farm worked as they said.
 import type { Entity } from 'prismarine-entity';
 import * as skills from '../../agent/library/skills.js';
 import * as bricks from '../bricks/index.ts';
 import { HOSTILE_ANYWAY } from '../threats.ts';
-import type { FailureCode, Position } from '../types.ts';
+import type { FailureCode, MachineStep, Position } from '../types.ts';
 import { type CompanionBot, bestBlade } from './shared.ts';
 import { walk } from './sail.ts';
 
@@ -26,34 +26,22 @@ const IDLE_MS = 90_000;
 const HURT = 10;
 /** Pushed this far off the spot, the bot walks back onto it. */
 const ASTRAY = 1.5;
-/** A button this close to the spot works the farm's crusher: a block pushed into the heads of what came down. */
-const BUTTON_NEAR = 3;
-/** The block a press sends into the heads shows within this long, or the press did nothing. */
-const CRUSH_SHOWS_MS = 2000;
-/** The longest a crushing is waited for. */
-const CRUSH_MS = 20_000;
+/** How far from the eyes a button or lever the farm is worked with is pressed: an arm's reach for a block. */
+const PRESS_REACH = 4.5;
+/** The longest the mobs in reach are struck for in one turn of the way a farm is worked: one that cannot be reached is left. */
+const STRIKE_MS = 60_000;
 
 /** The blade once a mob stood up to the fist blows a weakened one dies of, the fist before. */
 export const bladeFor = (blows: number) => blows >= FIST_TRIES;
 
 /**
- * What to do next at a farm whose button crushes what came down to half a heart, as a player works it: what was in it
- * during the last crushing is finished by hand (a fist wears nothing out, and the blade comes out for one that stands
- * up to it); what came down since waits for the button, pressed only once none of those is left: the next crushing
- * would kill them, and a death by suffocation drops no experience.
+ * Stand on the spot the player kills from at an xp farm and work it as they said (`use`, from their words or the pattern
+ * that built it), each time mobs come within reach: a button or lever pressed, a wait, what is in reach struck until none
+ * is left. Told nothing, what comes within reach is struck, a fist first: a farm leaves its mobs at a heart or two, and a
+ * fist wears nothing out. Until the experience reaches `level`; nothing coming for a while is `idle`, and the bot steps
+ * back when hurt (the engine eats, then sends it again).
  */
-export function atCrusher(mobs: readonly number[], crushed: ReadonlySet<number>, blows: ReadonlyMap<number, number>): { readonly act: 'fist' | 'blade' | 'press' | 'wait'; readonly id?: number } {
-    const weak = mobs.find(id => crushed.has(id));
-    if (weak !== undefined) return { act: bladeFor(blows.get(weak) ?? 0) ? 'blade' : 'fist', id: weak };
-    return mobs.length > 0 ? { act: 'press' } : { act: 'wait' };
-}
-
-/**
- * Stand on the spot the player kills from at an xp farm and strike what comes within reach, empty-handed: a farm leaves
- * its mobs at a heart or two, and a fist wears nothing out. Until the experience reaches `level`; nothing coming for a
- * while is `idle`, and the bot steps back when hurt (the engine eats, then sends it again).
- */
-export async function grind(bot: CompanionBot, at: Position, level: number): Promise<FailureCode | undefined> {
+export async function grind(bot: CompanionBot, at: Position, level: number, use: readonly MachineStep[] = []): Promise<FailureCode | undefined> {
     const spot = { x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) };
     const back = async () => {
         const walked = await walk(bot, { cell: spot, within: 1 });
@@ -64,11 +52,10 @@ export async function grind(bot: CompanionBot, at: Position, level: number): Pro
     const before = bot.experience.level;
     let idle = 0;
     let struck = 0;
-    // What was in the farm during the last crushing, and the fist blows each mob took.
-    const crushed = new Set<number>();
+    // The fist blows each mob took: the game does not say how hurt it is.
     const blows = new Map<number, number>();
-    const strike = async (target: Entity) => {
-        const blade = bladeFor(blows.get(target.id) ?? 0) ? bestBlade(bot) : null;
+    const strike = async (target: Entity, hand: boolean) => {
+        const blade = !hand || bladeFor(blows.get(target.id) ?? 0) ? bestBlade(bot) : null;
         if (blade) {
             if (bot.heldItem?.name !== blade) await bricks.hold(bot, blade);
         } else if (bot.heldItem) await bot.unequip('hand').catch(() => undefined);
@@ -78,14 +65,15 @@ export async function grind(bot: CompanionBot, at: Position, level: number): Pro
         }
         await bricks.wait(bot, blade ? BLADE_MS : BLOW_MS);
     };
+    const hurt = () => bot.health < HURT;
     while (!bot.interrupt_code && bot.experience.level < level) {
-        if (bot.health < HURT) {
+        if (hurt()) {
             skills.log(bot, `Hurt at the xp farm (health ${Math.round(bot.health)}): stepping back to heal.`);
             return undefined;
         }
         const here = bot.entity.position;
         if (Math.hypot(here.x - (spot.x + 0.5), here.z - (spot.z + 0.5)) > ASTRAY) await back();
-        const target = nearestInReach(bot);
+        const target = inReach(bot)[0];
         if (!target) {
             idle += LOOK_MS;
             if (idle >= IDLE_MS) {
@@ -96,29 +84,23 @@ export async function grind(bot: CompanionBot, at: Position, level: number): Pro
             continue;
         }
         idle = 0;
-        const button = buttonNear(bot, spot);
-        if (button) {
-            const mobs = inReach(bot);
-            const next = atCrusher(mobs.map(entity => entity.id), crushed, blows);
-            if (next.act === 'press') {
-                crushed.clear();
-                for (const id of await crush(bot, button)) crushed.add(id);
-                continue;
-            }
-            const one = mobs.find(entity => entity.id === next.id);
-            if (one) await strike(one);
+        if (use.length === 0) {
+            await strike(target, true);
             continue;
         }
-        // A fist for what a fall left at a heart or two (it wears nothing out); the blade for what stands up to it.
-        await strike(target);
+        // One turn of the way the player works it, whole: a press left halfway (a gate shut, never opened again) stops the farm.
+        for (const step of use) {
+            if (bot.interrupt_code) break;
+            if (step.do === 'press') await press(bot);
+            else if (step.do === 'wait') await bricks.wait(bot, step.seconds * 1000);
+            else {
+                const until = Date.now() + STRIKE_MS;
+                for (let one = inReach(bot)[0]; one && Date.now() < until && !bot.interrupt_code && !hurt(); one = inReach(bot)[0]) await strike(one, step.with === 'hand');
+            }
+        }
     }
     if (!bot.interrupt_code) skills.log(bot, `Level ${bot.experience.level} at the xp farm (from ${before}), ${struck} blow(s).`);
     return undefined;
-}
-
-/** The hostile mob nearest the eyes within a blow's reach. */
-function nearestInReach(bot: CompanionBot): Entity | undefined {
-    return inReach(bot)[0];
 }
 
 /** The hostile mobs within a blow's reach, nearest the eyes first. */
@@ -131,46 +113,18 @@ function inReach(bot: CompanionBot): Entity[] {
         .sort((a, b) => distance(a) - distance(b));
 }
 
-/** The button the player works the farm's crusher with, beside the spot they kill from. */
-function buttonNear(bot: CompanionBot, spot: Position): Position | undefined {
-    const found = bot.findBlocks({
-        point: bot.entity.position.offset(0, 1, 0),
-        maxDistance: BUTTON_NEAR + 2,
-        count: 8,
-        matching: block => block.name.endsWith('_button'),
-    });
-    return found
-        .filter(at => Math.max(Math.abs(at.x - spot.x), Math.abs(at.y - spot.y), Math.abs(at.z - spot.z)) <= BUTTON_NEAR)
-        .map(at => ({ x: at.x, y: at.y, z: at.z }))[0];
-}
-
-/**
- * Press the button, then wait as the crusher works, as a player watches it: the block shows in the heads of what came
- * down, and the press is over when it is gone from them. The mobs that were there are its; none of them, the press did
- * nothing, and what is there is struck as it is.
- */
-async function crush(bot: CompanionBot, button: Position): Promise<number[]> {
+/** Press the button or lever the farm is worked with: the one nearest the eyes, within an arm's reach. */
+async function press(bot: CompanionBot): Promise<void> {
     if (bot.heldItem) await bot.unequip('hand').catch(() => undefined);
-    const there = inReach(bot).map(entity => entity.id);
-    const pressed = await bricks.activateBlock(bot, button);
-    if (!pressed.ok) {
-        await bricks.wait(bot, LOOK_MS);
-        return there;
+    const eyes = bot.entity.position.offset(0, bot.entity.height ?? 1.62, 0);
+    const found = bot
+        .findBlocks({ point: eyes, maxDistance: Math.ceil(PRESS_REACH), count: 16, matching: block => block.name.endsWith('_button') || block.name === 'lever' })
+        .filter(at => at.offset(0.5, 0.5, 0.5).distanceTo(eyes) <= PRESS_REACH)
+        .sort((a, b) => a.distanceTo(eyes) - b.distanceTo(eyes))[0];
+    if (!found) {
+        skills.log(bot, 'No button or lever within reach of the xp farm\'s spot: the way it is worked says to press one.');
+        return;
     }
-    const start = Date.now();
-    let shown = false;
-    while (!bot.interrupt_code && Date.now() - start < CRUSH_MS) {
-        await bricks.wait(bot, LOOK_MS);
-        const inHeads = inReach(bot).some(entity => headIn(bot, entity));
-        if (inHeads) shown = true;
-        else if (shown || Date.now() - start > CRUSH_SHOWS_MS) break;
-    }
-    skills.log(bot, shown ? `Crushed ${there.length} at the xp farm.` : 'The xp farm\'s button crushed nothing.');
-    return there;
-}
-
-/** Whether a block that stops a body stands at the eyes of this one. */
-function headIn(bot: CompanionBot, entity: Entity): boolean {
-    const eyes = entity.position.offset(0, (entity.height ?? 1.95) * 0.85, 0);
-    return bot.blockAt(eyes)?.boundingBox === 'block';
+    const pressed = await bricks.activateBlock(bot, { x: found.x, y: found.y, z: found.z });
+    skills.log(bot, pressed.ok ? `Pressed the ${bot.blockAt(found)?.name ?? 'button'} of the xp farm.` : `Could not press the xp farm's button: ${pressed.why}.`);
 }

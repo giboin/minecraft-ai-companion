@@ -196,7 +196,7 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         },
         brew: (from, steps, count) => act('brew', MINUTES.short, () => gestures.brew(bot, from, steps, count)),
         smith: (template, base, addition, count) => act('smith', MINUTES.short, () => gestures.smith(bot, template, base, addition, count)),
-        grind: (at, level) => act('grind', MINUTES.dig, () => gestures.grind(bot, at, level)),
+        grind: (at, level, use) => act('grind', MINUTES.dig, () => gestures.grind(bot, at, level, use)),
         breed: (mob, foods, pairs, near) => act('breed', MINUTES.short, () => gestures.breed(bot, mob, foods, pairs, near)),
         herd: (mob, foods, count, to) => act('herd', MINUTES.long, () => gestures.herd(bot, mob, foods, count, to)),
         consume: item => act('eat', MINUTES.short, () => gestures.consume(bot, item)),
