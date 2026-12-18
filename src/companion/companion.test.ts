@@ -924,6 +924,23 @@ test('a report the model will not let go of does not hold the next message', asy
     await until(() => said.includes('Still here.'), 'the answer to the next message');
 });
 
+test('started afresh, the bot starts nothing of its own: neither the queue of the day before nor what the greeting turn makes up', async () => {
+    // A player saw a fresh bot set off to build a nether portal as soon as it joined: the greeting turn is no request.
+    const portal = { type: 'do' as const, pattern: 'nether_portal', args: {}, at: null, direction: null, site: null, terrain: null };
+    const path = join(mkdtempSync(join(tmpdir(), 'companion-')), 'companion.json');
+    new Memory(path).saveExecutorState({ queue: [portal as never], stance: { kind: 'free' } });
+    const { model, said, memory, companion, events } = setup(30, [], undefined, undefined, { path });
+    assert.deepEqual(memory.executorState().queue, []);
+    // The greeting turn is held to a schema with no task: a portal the model writes all the same is refused, and it says hello.
+    model.script = [turn({ queue: 'replace', tasks: [portal], reply: 'Hello! Let us build a portal.' }), turn({ reply: 'Hello, I am andy.' })];
+    await companion.onGameEvent('Respond with hello world and your name');
+    await until(() => said.includes('Hello, I am andy.'), 'the greeting', () => JSON.stringify(events));
+    assert.equal((model.schemas[0] as { properties: { tasks: { maxItems: number } } }).properties.tasks.maxItems, 0);
+    assert.ok(!said.includes('Hello! Let us build a portal.'));
+    assert.deepEqual(memory.executorState().queue, []);
+    assert.ok(!events.some(event => event.type === 'task_started'));
+});
+
 test('started again the next day, the bot goes back to the post it was told to mind', async () => {
     const path = join(mkdtempSync(join(tmpdir(), 'companion-')), 'companion.json');
     new Memory(path).saveExecutorState({ queue: [{ type: 'come', player: 'louis' } as never], stance: { kind: 'stay', at: { x: 30, y: 64, z: 30 }, dimension: 'overworld' } });
