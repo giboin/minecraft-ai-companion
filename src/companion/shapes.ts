@@ -421,14 +421,19 @@ export function spaceCells(space: readonly Position[], block: BlockName): Planne
 }
 
 /**
- * Working order. Digging comes first, from the top down, so nothing falls on the bot.
+ * Working order. Digging comes first, from the top down, so nothing falls on the bot; begun from the foot of what is dug (a
+ * staircase up out of a pit), from the bottom up, nearest first, as a player digs the steps they climb: top down, the bot
+ * piled pillars to reach the top step and fell down its shaft. What would fall is never dug under (the rule of the hands).
  * Placing goes from the bottom up, so every block has something to rest on, and from the
  * far side towards the bot, so it backs away from what it builds instead of being walled in.
  * What `last` names (what would set a machine going) is put down after all the rest.
  */
 export function orderCells(cells: readonly PlannedCell[], from: Position, last: (block: BlockName) => boolean = () => false): PlannedCell[] {
     const distance = (cell: Position) => Math.hypot(cell.x - from.x, cell.z - from.z);
-    const digs = cells.filter(cell => cell.block === 'air').sort((a, b) => b.y - a.y || distance(a) - distance(b));
+    const digs = cells.filter(cell => cell.block === 'air');
+    const ys = digs.map(cell => cell.y);
+    const upward = digs.length > 0 && from.y < (Math.min(...ys) + Math.max(...ys)) / 2 - 1;
+    digs.sort((a, b) => (upward ? a.y - b.y : b.y - a.y) || distance(a) - distance(b));
     const places = cells.filter(cell => cell.block !== 'air').sort((a, b) => Number(last(a.block)) - Number(last(b.block)) || a.y - b.y || distance(b) - distance(a));
     return [...digs, ...places];
 }
