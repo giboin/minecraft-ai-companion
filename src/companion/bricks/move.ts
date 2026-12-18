@@ -8,7 +8,8 @@ import { type BrickBot, type Cell, type Done, done, failed } from './types.ts';
 const { goals, Movements } = pathfinder;
 
 export type Destination =
-    | { readonly cell: Cell; readonly within: number }
+    /** `notOn`: cells not to end the walk standing on (a block still to dig or put down under the feet). */
+    | { readonly cell: Cell; readonly within: number; readonly notOn?: readonly Cell[] }
     /** Within `within` blocks of a cell, but not in its column: where a block under it is worked on, not stood on. */
     | { readonly beside: Cell; readonly within: number }
     /** Anywhere in this column, whatever the height; within `within` blocks of it when given: for a spot whose height nobody knows. */
@@ -47,7 +48,11 @@ export const DETERMINED: Gait = { dig: true, build: true, swim: true };
 export const DROWNING: Gait = { dig: true, build: true, swim: true, flow: true };
 
 export function goalFor(to: Destination): InstanceType<typeof goals.Goal> {
-    if ('cell' in to) return new goals.GoalNear(to.cell.x, to.cell.y, to.cell.z, to.within);
+    if ('cell' in to) {
+        const near = new goals.GoalNear(to.cell.x, to.cell.y, to.cell.z, to.within);
+        if (!to.notOn?.length) return near;
+        return new goals.GoalCompositeAll([near, ...to.notOn.map(under => new goals.GoalInvert(new goals.GoalBlock(under.x, under.y + 1, under.z)))]);
+    }
     if ('beside' in to) return new goals.GoalCompositeAll([new goals.GoalNear(to.beside.x, to.beside.y, to.beside.z, to.within), new goals.GoalInvert(new goals.GoalXZ(to.beside.x, to.beside.z))]);
     if ('column' in to) return to.within ? new goals.GoalNearXZ(to.column.x, to.column.z, to.within) : new goals.GoalXZ(to.column.x, to.column.z);
     if ('entity' in to) return new goals.GoalFollow(to.entity, to.within);

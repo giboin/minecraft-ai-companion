@@ -54,6 +54,9 @@ export function shapeOf(cell: PlannedCell): PlannedCell['facing'] | { readonly b
 /** How far from a block under the feet a walk out of the way may end: within a hand's reach of it still. */
 const OUT_OF_THE_WAY = 4;
 
+/** Out of a hole without breaking what stands round it (the walls of a farm): up on blocks put down, taken back after. */
+const CLIMBING: bricks.Gait = { dig: false, build: true, swim: true };
+
 async function stepOff(bot: CompanionBot, toDig: ReadonlySet<string>): Promise<boolean> {
     const { x, y, z } = bot.entity.position;
     const feet = { x: Math.floor(x), y: Math.floor(y + 0.01), z: Math.floor(z) };
@@ -71,7 +74,7 @@ async function stepOff(bot: CompanionBot, toDig: ReadonlySet<string>): Promise<b
     // Nothing beside it to step to (the bottom of a shaft one block wide, where a walk to the block under it ended): out by
     // any way, to where that block is still in reach. Stopped there, the farm's hopper under its pit was never put down.
     const under = { x: feet.x, y: feet.y - 1, z: feet.z };
-    await bricks.goTo(bot, { beside: under, within: OUT_OF_THE_WAY }, bricks.DETERMINED);
+    await bricks.goTo(bot, { beside: under, within: OUT_OF_THE_WAY }, CLIMBING);
     const now = bot.entity.position;
     return Math.floor(now.x) !== feet.x || Math.floor(now.z) !== feet.z;
 }
@@ -147,7 +150,12 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
     let placed = 0;
     const toDig = new Set(cells.filter(cell => cell.block === 'air').map(cell => `${cell.x},${cell.y},${cell.z}`));
     const open = space ? new Set([...toDig, ...space]) : toDig;
-    for (const cell of cells) {
+    // The walk up to a cell does not end on one the build still has to dig or put down: at the bottom of a farm's pit one
+    // block wide, standing on the hopper still to be put under it, there was no stepping aside and the build stopped.
+    const ahead = (index: number, near: Position): Position[] =>
+        cells.slice(index + 1).filter(other => Math.abs(other.x - near.x) <= 4 && Math.abs(other.y - near.y) <= 4 && Math.abs(other.z - near.z) <= 4 && bot.blockAt(new Vec3Class(other.x, other.y, other.z))?.name !== other.block);
+    const reach = (index: number, cell: Position) => bricks.goTo(bot, { cell, within: 3, notOn: [cell, ...ahead(index, cell)] });
+    for (const [index, cell] of cells.entries()) {
         if (bot.interrupt_code) break;
         const position = new Vec3Class(cell.x, cell.y, cell.z);
         const present = bot.blockAt(position);
@@ -200,7 +208,7 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
         if (present?.name === cell.block && wrong.length === 0) continue;
         if (present?.name === cell.block && cell.state && (await clickInto(bot, cell, cell.state))) continue;
         if (wrong.length > 0) {
-            await bricks.goTo(bot, { cell, within: 3 });
+            await reach(index, cell);
             if (!(await skills.breakBlockAt(bot, cell.x, cell.y, cell.z))) continue;
         }
         if (held(bot, cell.with ?? cell.block) === 0) {
@@ -210,7 +218,7 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
         // A torch with no hold named hangs on a wall beside it when there is one: a player lights a gallery from its walls.
         const wall = cell.block === 'torch' && cell.against === undefined && cell.facing === undefined && cell.state === undefined ? torchWall(bot, cell) : null;
         if (wall) {
-            await bricks.goTo(bot, { cell, within: 3 });
+            await reach(index, cell);
             if ((await bricks.placeBlock(bot, cell.block, cell, undefined, wall)).ok) {
                 placed++;
                 continue;
@@ -220,7 +228,7 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
         if (cell.with !== undefined || cell.facing !== undefined || cell.state !== undefined || cell.against !== undefined) {
             // Put down with an item of another name (seeds for wheat), facing a given way (a gate) or in a state (stairs upside down):
             // the brick does it, once within reach.
-            await bricks.goTo(bot, { cell, within: 3 });
+            await reach(index, cell);
             if (present && present.name !== 'air' && present.boundingBox === 'empty' && !isLiquid(present)) await bricks.breakBlock(bot, cell);
             const shape = shapeOf(cell);
             const put = await bricks.placeBlock(bot, cell.with ?? cell.block, cell, shape, cell.against);
