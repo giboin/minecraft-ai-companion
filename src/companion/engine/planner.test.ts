@@ -563,6 +563,7 @@ test('a row of water and a lone source: the pair that makes water come back is p
     // The channel's lone source last: one of the row's pair goes first.
     assert.notEqual(first(pairsFirst(pours([lone, row[0]!, row[2]!, row[4]!]), s, know)), 10);
     // One of a pair poured: the other one of it next, before the far end of the row.
-    const after = { ...s, cells: { ...s.cells, [cellKey(row[0]!)]: 'water' } };
+    // The water of the first runs over the floor beside the row: no source of the row for all that.
+    const after = { ...s, cells: { ...s.cells, [cellKey(row[0]!)]: 'water', '0,64,1': 'water', '1,64,1': 'water', '2,64,1': 'water' } };
     assert.equal(first(pairsFirst(pours([lone, row[4]!, row[2]!]), after, know)), 2);
 });

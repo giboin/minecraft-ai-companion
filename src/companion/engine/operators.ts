@@ -1027,9 +1027,9 @@ function fedBy(at: Pos, s: State, know: Knowledge): Pos[] {
     if (!wet(at)) return [];
     const kind = wet({ ...at, y: at.y - 1 }) ? 'wet' : firm({ ...at, y: at.y - 1 }) ? 'firm' : null;
     if (kind === null) return [];
-    // A cell already poured is no longer wanted, and is still part of the sheet (its floor is no longer looked at: the water
-    // standing there says it holds): left out, the distances shifted after each pour.
-    const sheet = sheetAround(at, s, p => (wet(p) && (kind === 'wet' ? wet({ ...p, y: p.y - 1 }) : firm({ ...p, y: p.y - 1 }))) || (kind === 'firm' && cellAt(s, p) === 'water' && (s.wanted[key(p)] ?? ['water']).includes('water')), kind);
+    // A cell already poured is still part of the sheet, its floor no longer looked at (the water standing there says it
+    // holds): left out, the distances shifted after each pour. Only the sheet's own: water running over the floor beside is not.
+    const sheet = sheetAround(at, s, p => (wet(p) && (kind === 'wet' ? wet({ ...p, y: p.y - 1 }) : firm({ ...p, y: p.y - 1 }))) || (kind === 'firm' && cellAt(s, p) === 'water' && (s.wanted[key(p)]?.includes('water') ?? false)), kind);
     const here = sheet.get(key(at));
     if (here === undefined) return [];
     const nearer = neighbours(at).filter(p => p.y === at.y && (sheet.get(key(p)) ?? Infinity) < here);
