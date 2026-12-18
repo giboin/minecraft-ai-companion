@@ -87,3 +87,13 @@ test('a gate turned half round stands right, a stair turned round does not', () 
     assert.deepEqual(unlike({ facing: 'east' }, { facing: 'north' }, 'oak_fence_gate'), ['facing north, not east']);
     assert.deepEqual(unlike({ facing: 'east' }, { facing: 'west' }, 'oak_stairs'), ['facing west, not east']);
 });
+
+test('a torch for a wall is put looking at the wall: looked down at, the game stands it on the floor', () => {
+    const [onWall] = placements('redstone_wall_torch', { facing: 'west' });
+    // Clicked on the west face of the block east of it, the look level enough to the east to be the nearest direction.
+    assert.equal(onWall?.side, 'west');
+    assert.equal(onWall?.yaw, -Math.PI / 2);
+    assert.ok(Math.abs(onWall!.pitch) < Math.PI / 4);
+    // A ladder has no floor form: any look will do.
+    assert.equal(placements('ladder', { facing: 'west' })[0]?.yaw, null);
+});

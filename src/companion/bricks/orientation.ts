@@ -67,6 +67,13 @@ const ORIENTED: readonly (readonly [RegExp, Orientation])[] = [
     [/^(ladder|end_rod|lightning_rod|tripwire_hook|wall_torch|soul_wall_torch|redstone_wall_torch|copper_wall_torch)$|_wall_(sign|hanging_sign|banner|head|skull|fan)$|amethyst_(bud|cluster)$/, 'side'],
 ];
 
+/**
+ * What stands on a wall but whose item stands on the floor too (a torch, a sign, a banner, a head, a coral fan): the game
+ * takes the first of the directions the player looks along that it can stand in, so a look down at a low wall puts it on
+ * the floor. It is put looking at the wall: a redstone torch on the face of a block at the feet came out standing.
+ */
+const BOTH_WAYS = /^(wall_torch|soul_wall_torch|redstone_wall_torch|copper_wall_torch)$|_wall_(sign|banner|head|skull|fan)$/;
+
 export function orientationOf(block: string): Orientation | null {
     return ORIENTED.find(([pattern]) => pattern.test(block))?.[1] ?? null;
 }
@@ -195,7 +202,10 @@ export function placements(block: string, want: BlockState): Placement[] {
                     else look({ yaw: yawToFace(block, facing as Facing), pitch: AHEAD });
                 } else if (orientation === 'toward6') look(lookAlong(OPPOSITE[facing]));
                 else if (orientation === 'look6') look(lookAlong(facing));
-                else if (orientation === 'side') fits &&= side === facing;
+                else if (orientation === 'side') {
+                    fits &&= side === facing;
+                    if (BOTH_WAYS.test(block) && HORIZONTAL.has(facing)) look({ yaw: YAW[OPPOSITE[facing] as Facing], pitch: AHEAD });
+                }
                 else if (orientation === 'funnel') fits &&= facing === 'down' ? !horizontal : horizontal && side === OPPOSITE[facing];
                 else if (orientation === 'attached') {
                     // On a wall it faces away from it; on the floor or the ceiling, the way the player looks.
