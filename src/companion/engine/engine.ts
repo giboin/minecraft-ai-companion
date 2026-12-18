@@ -2048,10 +2048,20 @@ export class Engine {
         const onWalls = new Map<string, string[]>();
         for (const [standing, item] of Object.entries(wallBlocks(this.deps.data))) onWalls.set(item, [...(onWalls.get(item) ?? []), standing]);
         // A fire is a fire, but in a portal frame only the portal it turns into will do.
+        // Where any wood or any colour will do, so does every one of them: the planner makes it of the wood at hand. The one picked
+        // when the task was checked was only the cheapest then: in a pit with no tree in sight, it sent the bot out for cherry logs
+        // past the spruce it had just felled.
+        const kin = kinOf(this.deps.data);
+        const kindred = (block: string) => {
+            const family = kin.get(block);
+            return family === undefined ? [] : [...kin].filter(([member, of]) => of === family && member !== block).map(([member]) => member);
+        };
         const accepted = (planned: PlannedCell) => {
             const block = planned.block;
             if (block === 'fire') return insidePortalFrame(this.deps.world, planned) ? ['nether_portal'] : ['fire', 'nether_portal'];
-            return block === AIR ? inside : block.endsWith('_bed') ? beds : [block, ...(onWalls.get(block) ?? [])];
+            if (block === AIR) return inside;
+            if (block.endsWith('_bed')) return beds;
+            return [block, ...(onWalls.get(block) ?? []), ...(planned.any ? kindred(block) : [])];
         };
         // Ground that is fine as it is stays as it is: grass or sand under sugar cane.
         const goal = all(cells.map(planned => cell(planned, planned.accept ?? accepted(planned), (planned.state || planned.facing) && { ...(planned.facing ? { facing: planned.facing } : {}), ...planned.state })));

@@ -1120,6 +1120,17 @@ test('a gate of any wood is the oak one standing there, a wood the player named 
     assert.ok(last?.outcome === 'blocked' && last.subject === 'cherry_log', JSON.stringify(last));
 });
 
+test('a gate of any wood is made of the wood at hand, not of the one picked when the task was checked', async () => {
+    const { game, executor, reports } = setup();
+    game.groundLevel = 64;
+    game.inv = { spruce_planks: 8, crafting_table: 1 };
+    await executor.submit('replace', [build({ kind: 'boxes', boxes: [{ block: 'cherry_fence_gate', from: [3, 0, 3], to: [3, 0, 3], any: true }] }, 'air')]);
+    await executor.settled();
+    assert.deepEqual(reports().map(r => r.outcome), ['done'], JSON.stringify(reports()));
+    assert.ok([...game.placed.values()].includes('spruce_fence_gate'), [...game.placed.values()].join(', '));
+    assert.ok(!game.calls.some(call => /cherry/.test(call)), game.calls.join(', '));
+});
+
 test('a wall put only where the cell is open leaves the rock in place: what a cave opens into a room is shut, nothing else', async () => {
     const { game, executor, reports } = setup();
     game.groundLevel = 64;
