@@ -41,6 +41,9 @@ export function spotsAside(at: CellView, feet: Position, toDig: ReadonlySet<stri
 }
 
 /** Step off the block the bot stands on (see `spotsAside`). False when there is nowhere to go. */
+/** How far from a block under the feet a walk out of the way may end: within a hand's reach of it still. */
+const OUT_OF_THE_WAY = 4;
+
 async function stepOff(bot: CompanionBot, toDig: ReadonlySet<string>): Promise<boolean> {
     const { x, y, z } = bot.entity.position;
     const feet = { x: Math.floor(x), y: Math.floor(y + 0.01), z: Math.floor(z) };
@@ -55,7 +58,12 @@ async function stepOff(bot: CompanionBot, toDig: ReadonlySet<string>): Promise<b
             if (bot.interrupt_code) return false;
         }
     }
-    return false;
+    // Nothing beside it to step to (the bottom of a shaft one block wide, where a walk to the block under it ended): out by
+    // any way, to where that block is still in reach. Stopped there, the farm's hopper under its pit was never put down.
+    const under = { x: feet.x, y: feet.y - 1, z: feet.z };
+    await bricks.goTo(bot, { beside: under, within: OUT_OF_THE_WAY }, bricks.DETERMINED);
+    const now = bot.entity.position;
+    return Math.floor(now.x) !== feet.x || Math.floor(now.z) !== feet.z;
 }
 
 /**

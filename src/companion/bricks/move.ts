@@ -9,6 +9,8 @@ const { goals, Movements } = pathfinder;
 
 export type Destination =
     | { readonly cell: Cell; readonly within: number }
+    /** Within `within` blocks of a cell, but not in its column: where a block under it is worked on, not stood on. */
+    | { readonly beside: Cell; readonly within: number }
     /** Anywhere in this column, whatever the height; within `within` blocks of it when given: for a spot whose height nobody knows. */
     | { readonly column: { readonly x: number; readonly z: number }; readonly within?: number }
     | { readonly entity: Entity; readonly within: number }
@@ -44,8 +46,9 @@ export const DETERMINED: Gait = { dig: true, build: true, swim: true };
 /** Out of the water to breathe, through whatever holds it in. */
 export const DROWNING: Gait = { dig: true, build: true, swim: true, flow: true };
 
-function goalFor(to: Destination): InstanceType<typeof goals.Goal> {
+export function goalFor(to: Destination): InstanceType<typeof goals.Goal> {
     if ('cell' in to) return new goals.GoalNear(to.cell.x, to.cell.y, to.cell.z, to.within);
+    if ('beside' in to) return new goals.GoalCompositeAll([new goals.GoalNear(to.beside.x, to.beside.y, to.beside.z, to.within), new goals.GoalInvert(new goals.GoalXZ(to.beside.x, to.beside.z))]);
     if ('column' in to) return to.within ? new goals.GoalNearXZ(to.column.x, to.column.z, to.within) : new goals.GoalXZ(to.column.x, to.column.z);
     if ('entity' in to) return new goals.GoalFollow(to.entity, to.within);
     if ('awayFrom' in to) return new goals.GoalInvert(new goals.GoalNear(to.awayFrom.x, to.awayFrom.y, to.awayFrom.z, to.distance));
