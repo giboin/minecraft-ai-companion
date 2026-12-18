@@ -165,6 +165,29 @@ export function floodingFrom(cell: Position, liquid: (at: Position) => string | 
 const DROP_SETTLE_MS = 400;
 const DROP_RANGE = 5;
 
+/** What shuts a hole a walk dug, when the block that stood there is not carried. */
+const FILLERS = ['cobblestone', 'cobbled_deepslate', 'dirt', 'stone', 'deepslate', 'netherrack'];
+
+/**
+ * The floor under a cell, when a walk dug it away and the build does not want it open: put back before the cell, as a player
+ * patches the hole before laying on it. A walk to the far end of a farm's circuit dug the floor under two of its wires, and
+ * they did not take: dust wants a floor, and the hole was only to be shut once the build stood.
+ */
+async function refloor(bot: CompanionBot, cell: Position, toDig: ReadonlySet<string>): Promise<void> {
+    const under = { x: cell.x, y: cell.y - 1, z: cell.z };
+    const key = `${under.x},${under.y},${under.z}`;
+    const was = bricks.breachesOf(bot).get(key);
+    if (was === undefined || toDig.has(key) || bot.blockAt(new Vec3Class(under.x, under.y, under.z))?.boundingBox === 'block') return;
+    const carried = (item: string) => bot.inventory.items().some(stack => stack.name === item);
+    const item = carried(was) ? was : FILLERS.find(carried);
+    if (!item) return;
+    try {
+        if (await skills.placeBlock(bot, item, under.x, under.y, under.z, 'bottom')) bricks.breachesOf(bot).delete(key);
+    } catch {
+        // Left open: the cell is tried as it is, and the hole shut once the build stands.
+    }
+}
+
 async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: ReadonlySet<string>): Promise<FailureCode | undefined> {
     let dug = 0;
     let placed = 0;
@@ -179,6 +202,7 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
         if (bot.interrupt_code) break;
         const position = new Vec3Class(cell.x, cell.y, cell.z);
         const present = bot.blockAt(position);
+        if (cell.block !== 'air') await refloor(bot, cell, toDig);
         if (cell.block === 'air') {
             if (!isDiggable(bot, cell)) continue;
             // Running water that nothing feeds any more (the side that let it in was just filled) dries in a moment: waited out.
