@@ -244,9 +244,9 @@ test('work: the rock of a pattern\'s site is dear to a walk, what the build digs
     assert.equal(cost(3, 63, 2) - dug, 0);
     building(bot, null);
     // Once the farm stands, a walk to its spawner's torches dug from the kill spot to the pit, and the mobs came out on the bot:
-    // its rock is only dug where no way leads.
-    assert.equal(cost(2, 63, 2) - inside, 1000);
-    assert.equal(cost(3, 63, 2) - dug, 1000);
+    // as dear as before, under what the path-finder drops (100 a move): shut in a pocket of it, the bot found no way out.
+    assert.equal(cost(2, 63, 2) - inside, 40);
+    assert.equal(cost(3, 63, 2) - dug, 40);
 });
 
 test('work: the sites of the patterns built are kept, and gone round after a restart', () => {
@@ -264,7 +264,7 @@ test('work: the sites of the patterns built are kept, and gone round after a res
     const cost = () => movements.exclusionAreasBreak.reduce((sum, rule) => sum + rule(at(2, 63, 2)), 0);
     const before = cost();
     keepOwnBlocks(bot, { load: () => [], save: () => {}, loadSites: () => [site] });
-    assert.equal(cost() - before, 1000);
+    assert.equal(cost() - before, 40);
 });
 
 test('work: the rock of a site a walk digs through is kept to be shut, what a gesture digs is not', async () => {

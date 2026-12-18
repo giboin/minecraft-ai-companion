@@ -1402,8 +1402,8 @@ const MAX_SITES = 32;
 const within = (p: { x: number; y: number; z: number }, box: SiteBox) =>
     p.x >= box.min.x && p.x <= box.max.x && p.y >= box.min.y && p.y <= box.max.y && p.z >= box.min.z && p.z <= box.max.z;
 /**
- * What digging a block of a site's rock costs a walk while a build is under way, beyond the dig: dear enough that it goes round
- * by what is dug already, not forbidden, for a site whose ways are not all dug yet. A walk of a farm's circuit dug through to its pit, and its mobs came
+ * What digging a block of a site's rock costs a walk, beyond the dig: dear enough that it goes round by what is dug already, not
+ * forbidden, for a site whose ways are not all dug yet, and for a bot shut in a pocket of it. A walk of a farm's circuit dug through to its pit, and its mobs came
  * down among the repeaters; once the farm stood, the walk to its spawner's torches dug from the kill spot to the pit, and the
  * mobs came out on the bot. A player goes in by the ways they dug, built or not.
  */
@@ -1478,11 +1478,9 @@ export const work: Rule = {
             if (at !== undefined && want !== 'air' && ownOf(bot).has(at) && !walkedOn(bot).has(at)) return NEVER;
             const p = block?.position;
             const inSite = p !== undefined && sitesOf(bot).some(site => within(p, site));
-            if (!inSite || want === 'air' || (at !== undefined && walkedOn(bot).has(at))) return 0;
-            // Out of a build, the site stands with its ways: a walk takes them, and digs only where none leads. Dear at 40 a
-            // block, the walk to a farm's spawner's torches still cut fifteen blocks through it, its shaft among them, rather
-            // than go round by the stairs, and the mobs came out on the bot.
-            return underWay.has(bot) ? SITE_ROCK : NEVER;
+            // Not dearer once the build stands: the path-finder drops a move that costs more than 100, and a pocket of the rock one
+            // block from a farm's stairs had no way out. What made a walk cut through a farm was its stairs blocked by props.
+            return inSite && want !== 'air' && !(at !== undefined && walkedOn(bot).has(at)) ? SITE_ROCK : 0;
         });
         places.push(block => {
             const want = wanted(block);
