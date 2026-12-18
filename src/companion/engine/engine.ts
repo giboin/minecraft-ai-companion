@@ -227,6 +227,8 @@ type CellWork = 'digging' | 'building' | 'lighting' | 'filling';
 const MAX_STEPS_ASIDE = 2;
 /** Rounds of breaking and putting back what stands in the wrong state, before the build is said not to stand right. */
 const STRAIGHTEN_ROUNDS = 2;
+/** Rounds of taking down what a build put up to rest on or climb, the props of the taking down itself among them. */
+const TAKE_DOWN_ROUNDS = 3;
 const cell = (at: Position, blocks: readonly string[], state?: Readonly<Record<string, string>>): Atom => ({ kind: 'block', at: { x: at.x, y: at.y, z: at.z }, blocks, ...(state ? { state } : {}) });
 
 /**
@@ -2158,13 +2160,20 @@ export class Engine {
         const loose = (block: string) =>
             this.know.passable.has(block) || FALLS.test(block) || this.know.growsOn[block] !== undefined || this.know.hangsOn[block] !== undefined ||
             this.know.hangsUnder[block] !== undefined || ['side', 'attached'].includes(orientationOf(block) ?? '') || /_door$|_pressure_plate$|carpet$|rail$/.test(block);
-        const down = props
-            .filter(at => !built.has(key(at)) && world.blockAt(at) !== AIR && !neighbours(at).some(side => {
+        const standing = (at: Position) =>
+            !built.has(key(at)) && world.blockAt(at) !== AIR && !neighbours(at).some(side => {
                 const block = built.get(key(side));
                 return block !== undefined && block !== AIR && loose(block);
-            }))
-            .sort((a, b) => b.y - a.y);
-        if (down.length > 0 && !run.cancelled) await skills.build(down.map(at => ({ ...at, block: AIR })));
+            });
+        // In rounds: the walks of the taking down put up props of their own, and a prop out of reach from one side is reached
+        // from another once the rest are down. Taken down once, a farm kept a block its walk had put in the middle of its shaft.
+        let left = props.filter(standing);
+        for (let round = 0; round < TAKE_DOWN_ROUNDS && left.length > 0 && !run.cancelled; round++) {
+            const outcome = await skills.build([...left].sort((a, b) => b.y - a.y).map(at => ({ ...at, block: AIR })));
+            const more = (outcome.props ?? []).filter(at => !left.some(prop => key(prop) === key(at)));
+            left = [...left, ...more].filter(standing);
+        }
+        if (left.length > 0) console.log(`[build] props left standing: ${left.map(at => `${at.x},${at.y},${at.z}`).join(' ')}`);
         this.settle<typeof head & { type: 'build' }>('build', { scaffold: undefined });
         return run.cancelled ? 'cancelled' : 'done';
     }
