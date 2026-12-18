@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { namesFrom } from './names.ts';
-import { type Activity, activityAfter, describeActivity, describePurpose, describeTask, Progress } from './progress.ts';
+import { type Activity, activityAfter, describeActivity, describePurpose, describeReport, describeTask, Progress } from './progress.ts';
 import type { ExecutorEvent, Task } from './types.ts';
 
 const sword: Task = { type: 'obtain', items: ['iron_sword'], count: 1, purpose: { asked: 'make me an iron sword', by: 'louis', nth: 1, of: 2 } };
@@ -126,4 +126,12 @@ test('an estimate is said at once, whatever was said a moment ago', () => {
     progress.onEvent({ type: 'located', spot: { kind: 'village', x: 1, z: 2, dimension: 'overworld', away: 30 } });
     assert.equal(said.length, 1);
     void now;
+});
+
+test('a part of a pattern that blocks is told by its name, with every part left undone, so that nothing is said to be ready', () => {
+    const part = (name: string): Task => ({ type: 'build', shape: { kind: 'boxes', boxes: [] }, block: null, where: { kind: 'here' }, direction: null, cells: null, purpose: { pattern: 'spawner xp farm', part: name } });
+    const mark: Task = { type: 'mark', place: 'xp farm', kind: 'xp_farm', purpose: { pattern: 'spawner xp farm' } };
+    const text = describeReport({ outcome: 'blocked', task: part('redstone'), reason: 'unreachable', subject: 'repeater', detail: '' }, [part('water'), mark]);
+    assert.match(text, /^TASK BLOCKED: build the redstone of the spawner xp farm\./);
+    assert.match(text, /Abandoned with it: build the water of the spawner xp farm; remember .*xp farm/);
 });
