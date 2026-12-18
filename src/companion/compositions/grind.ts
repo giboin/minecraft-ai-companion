@@ -4,7 +4,7 @@ import * as skills from '../../agent/library/skills.js';
 import * as bricks from '../bricks/index.ts';
 import { HOSTILE_ANYWAY } from '../threats.ts';
 import type { FailureCode, Position } from '../types.ts';
-import { type CompanionBot, bestBlade, metadataOf } from './shared.ts';
+import { type CompanionBot, bestBlade } from './shared.ts';
 import { walk } from './sail.ts';
 
 /** How far a blow reaches, from the eyes to the body struck. */
@@ -13,8 +13,12 @@ const REACH = 3;
 const BLOW_MS = 250;
 /** A blade swings back to full strength in about this long. */
 const BLADE_MS = 650;
-/** What a fist finishes in a blow or two: above it (a farm with no fall to weaken them), the blade. */
-const FIST_KILLS = 4;
+/**
+ * Fist blows a mob takes before the blade comes out: a farm leaves its mobs at a heart or two, and one still standing
+ * after this many came down whole (a baby zombie under a crusher, a farm with no fall). The game does not tell a client
+ * how hurt a mob is (its health is sent once, when it appears, and not as it changes): the blows are counted instead.
+ */
+const FIST_TRIES = 4;
 const LOOK_MS = 250;
 /** Nothing came down for this long: the farm is not working (its chunks not loaded, a mob cap full elsewhere). */
 const IDLE_MS = 90_000;
@@ -24,28 +28,23 @@ const HURT = 10;
 const ASTRAY = 1.5;
 /** A button this close to the spot works the farm's crusher: a block pushed into the heads of what came down. */
 const BUTTON_NEAR = 3;
-/** A crushing ends when no health has dropped for this long: suffocation strikes every half second. */
-const CRUSH_STILL_MS = 1500;
-/** A press that changed nothing for this long crushed nothing (the circuit broken, or nothing in it). */
-const CRUSH_MS = 15_000;
+/** The block a press sends into the heads shows within this long, or the press did nothing. */
+const CRUSH_SHOWS_MS = 2000;
+/** The longest a crushing is waited for. */
+const CRUSH_MS = 20_000;
 
-/** A mob within a blow's reach, at a farm with a crusher. */
-export interface Crushed {
-    readonly id: number;
-    readonly health: number | undefined;
-}
+/** The blade once a mob stood up to the fist blows a weakened one dies of, the fist before. */
+export const bladeFor = (blows: number) => blows >= FIST_TRIES;
 
 /**
- * What to do next at a farm whose button crushes what came down to half a heart, as a player works it: the weakened ones
- * are finished by hand (a fist wears nothing out); one a crushing left whole (a baby zombie, its head under the block)
- * takes the blade; the others wait for the button, pressed only once nothing weakened is left in it, or the next crushing
+ * What to do next at a farm whose button crushes what came down to half a heart, as a player works it: what was in it
+ * during the last crushing is finished by hand (a fist wears nothing out, and the blade comes out for one that stands
+ * up to it); what came down since waits for the button, pressed only once none of those is left: the next crushing
  * would kill them, and a death by suffocation drops no experience.
  */
-export function atCrusher(mobs: readonly Crushed[], spared: ReadonlySet<number>): { readonly act: 'fist' | 'blade' | 'press' | 'wait'; readonly id?: number } {
-    const weak = mobs.find(mob => mob.health !== undefined && mob.health <= FIST_KILLS);
-    if (weak) return { act: 'fist', id: weak.id };
-    const whole = mobs.find(mob => spared.has(mob.id));
-    if (whole) return { act: 'blade', id: whole.id };
+export function atCrusher(mobs: readonly number[], crushed: ReadonlySet<number>, blows: ReadonlyMap<number, number>): { readonly act: 'fist' | 'blade' | 'press' | 'wait'; readonly id?: number } {
+    const weak = mobs.find(id => crushed.has(id));
+    if (weak !== undefined) return { act: bladeFor(blows.get(weak) ?? 0) ? 'blade' : 'fist', id: weak };
     return mobs.length > 0 ? { act: 'press' } : { act: 'wait' };
 }
 
@@ -65,8 +64,20 @@ export async function grind(bot: CompanionBot, at: Position, level: number): Pro
     const before = bot.experience.level;
     let idle = 0;
     let struck = 0;
-    // The ones a crushing left as they were: struck with the blade from then on.
-    const spared = new Set<number>();
+    // What was in the farm during the last crushing, and the fist blows each mob took.
+    const crushed = new Set<number>();
+    const blows = new Map<number, number>();
+    const strike = async (target: Entity) => {
+        const blade = bladeFor(blows.get(target.id) ?? 0) ? bestBlade(bot) : null;
+        if (blade) {
+            if (bot.heldItem?.name !== blade) await bricks.hold(bot, blade);
+        } else if (bot.heldItem) await bot.unequip('hand').catch(() => undefined);
+        if ((await bricks.attack(bot, target)).ok) {
+            struck++;
+            if (!blade) blows.set(target.id, (blows.get(target.id) ?? 0) + 1);
+        }
+        await bricks.wait(bot, blade ? BLADE_MS : BLOW_MS);
+    };
     while (!bot.interrupt_code && bot.experience.level < level) {
         if (bot.health < HURT) {
             skills.log(bot, `Hurt at the xp farm (health ${Math.round(bot.health)}): stepping back to heal.`);
@@ -87,33 +98,19 @@ export async function grind(bot: CompanionBot, at: Position, level: number): Pro
         idle = 0;
         const button = buttonNear(bot, spot);
         if (button) {
-            const mobs = inReach(bot).map(entity => ({ id: entity.id, health: metadataOf(bot, entity, 'health') }));
-            const next = atCrusher(mobs, spared);
+            const mobs = inReach(bot);
+            const next = atCrusher(mobs.map(entity => entity.id), crushed, blows);
             if (next.act === 'press') {
-                await crush(bot, button, mobs, spared);
+                crushed.clear();
+                for (const id of await crush(bot, button)) crushed.add(id);
                 continue;
             }
-            const struckOne = inReach(bot).find(entity => entity.id === next.id);
-            if (struckOne) {
-                const blade = next.act === 'blade' ? bestBlade(bot) : null;
-                if (blade) {
-                    if (bot.heldItem?.name !== blade) await bricks.hold(bot, blade);
-                } else if (bot.heldItem) await bot.unequip('hand').catch(() => undefined);
-                if ((await bricks.attack(bot, struckOne)).ok) struck++;
-                await bricks.wait(bot, blade ? BLADE_MS : BLOW_MS);
-            }
+            const one = mobs.find(entity => entity.id === next.id);
+            if (one) await strike(one);
             continue;
         }
-        // A fist for what a fall left at a heart or two (it wears nothing out); the best blade for what comes down whole: a
-        // farm round a spawner with no fall sends zombies at full health, twenty blows of a fist each.
-        const health = metadataOf(bot, target, 'health');
-        const blade = health === undefined || health > FIST_KILLS ? bestBlade(bot) : null;
-        if (blade) {
-            if (bot.heldItem?.name !== blade) await bricks.hold(bot, blade);
-        } else if (bot.heldItem) await bot.unequip('hand').catch(() => undefined);
-        const blow = await bricks.attack(bot, target);
-        if (blow.ok) struck++;
-        await bricks.wait(bot, blade ? BLADE_MS : BLOW_MS);
+        // A fist for what a fall left at a heart or two (it wears nothing out); the blade for what stands up to it.
+        await strike(target);
     }
     if (!bot.interrupt_code) skills.log(bot, `Level ${bot.experience.level} at the xp farm (from ${before}), ${struck} blow(s).`);
     return undefined;
@@ -148,29 +145,32 @@ function buttonNear(bot: CompanionBot, spot: Position): Position | undefined {
 }
 
 /**
- * Press the button, then wait as the crusher works: until no health has dropped for a while. What it left as it was is
- * `spared`: out of the block's reach (a baby zombie), the blade's from then on.
+ * Press the button, then wait as the crusher works, as a player watches it: the block shows in the heads of what came
+ * down, and the press is over when it is gone from them. The mobs that were there are its; none of them, the press did
+ * nothing, and what is there is struck as it is.
  */
-async function crush(bot: CompanionBot, button: Position, mobs: readonly Crushed[], spared: Set<number>): Promise<void> {
+async function crush(bot: CompanionBot, button: Position): Promise<number[]> {
     if (bot.heldItem) await bot.unequip('hand').catch(() => undefined);
+    const there = inReach(bot).map(entity => entity.id);
     const pressed = await bricks.activateBlock(bot, button);
     if (!pressed.ok) {
         await bricks.wait(bot, LOOK_MS);
-        return;
+        return there;
     }
     const start = Date.now();
-    const health = new Map(mobs.map(mob => [mob.id, mob.health]));
-    let lastDrop = start;
+    let shown = false;
     while (!bot.interrupt_code && Date.now() - start < CRUSH_MS) {
         await bricks.wait(bot, LOOK_MS);
-        for (const entity of inReach(bot)) {
-            const now = metadataOf(bot, entity, 'health');
-            const was = health.get(entity.id);
-            if (now !== undefined && was !== undefined && now < was) lastDrop = Date.now();
-            if (health.has(entity.id)) health.set(entity.id, now);
-        }
-        if (lastDrop > start && Date.now() - lastDrop >= CRUSH_STILL_MS) break;
+        const inHeads = inReach(bot).some(entity => headIn(bot, entity));
+        if (inHeads) shown = true;
+        else if (shown || Date.now() - start > CRUSH_SHOWS_MS) break;
     }
-    for (const mob of mobs) if (health.get(mob.id) === mob.health) spared.add(mob.id);
-    skills.log(bot, `Crushed at the xp farm: ${mobs.length - mobs.filter(mob => spared.has(mob.id)).length} of ${mobs.length} weakened.`);
+    skills.log(bot, shown ? `Crushed ${there.length} at the xp farm.` : 'The xp farm\'s button crushed nothing.');
+    return there;
+}
+
+/** Whether a block that stops a body stands at the eyes of this one. */
+function headIn(bot: CompanionBot, entity: Entity): boolean {
+    const eyes = entity.position.offset(0, (entity.height ?? 1.95) * 0.85, 0);
+    return bot.blockAt(eyes)?.boundingBox === 'block';
 }
