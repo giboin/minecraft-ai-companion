@@ -13,7 +13,7 @@ import { fight } from './fight.ts';
 import { climbDown, climbTo, scaffoldCarried } from './pillar.ts';
 import { eatIfHurt } from './hand.ts';
 import { lowerShield, raiseShield } from './shield.ts';
-import { type CompanionBot, bestBlade, dimensionOf, goals, leap, metadataOf, sweepsWrongly, wait } from './shared.ts';
+import { type CompanionBot, bestBlade, bossHealth, dimensionOf, goals, leap, metadataOf, sweepsWrongly, wait } from './shared.ts';
 
 // The dragon of the End, fought as players fight it. Its crystals heal it while it flies near them: those an arrow can reach are
 // shot first, from the foot of their pillar. Then the dragon: shot while it flies, when a bow is carried, and struck on the head
@@ -94,7 +94,8 @@ const eyes = (bot: CompanionBot) => bot.entity.position.offset(0, 1.62, 0);
 const flat = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
 
 const phaseOf = (bot: CompanionBot, dragon: Entity) => metadataOf(bot, dragon, 'phase');
-const healthOf = (bot: CompanionBot, dragon: Entity) => metadataOf(bot, dragon, 'health');
+/** Its health off its bar: two hundred when whole. */
+const healthOf = (bot: CompanionBot, _dragon: Entity) => bossHealth(bot, DRAGON, 200);
 
 /**
  * Where the head is: ahead of the middle along the way the dragon looks. The yaw the game sends for the dragon is turned

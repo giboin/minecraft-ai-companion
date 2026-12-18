@@ -42,6 +42,16 @@ export function hurtSince(bot: CompanionBot, entity: Entity, since: number): boo
     return (seen.get(entity.id) ?? -Infinity) >= since;
 }
 
+/**
+ * A boss's health as its bar shows it: `max` times what the bar holds, as a player reads it at the top of the screen. Its
+ * metadata is no help (`hurtSince`). Undefined with no bar of that creature (too far for the game to show it).
+ */
+export function bossHealth(bot: CompanionBot, kind: string, max: number): number | undefined {
+    const bars = ((bot as unknown as { bossBars?: readonly { title?: unknown; health?: number }[] }).bossBars ?? []);
+    const bar = bars.find(one => JSON.stringify(one.title ?? '').includes(`entity.minecraft.${kind}"`));
+    return bar?.health !== undefined ? bar.health * max : undefined;
+}
+
 export const { goals } = pathfinder;
 export const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 

@@ -121,7 +121,9 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   piglins in sight and a piece of gold to wear (`wears` of the entity use). Armor carried is put on while idle too.
 - **A fight is a blade, a shield and a bow.** The fight the engine asks for is `compositions/fight.ts`: what is far off is
   shot when a bow and arrows are carried (`archery.ts` works the aim out from the game's rules of flight), what comes close
-  is struck with the best blade, the shield up between blows. The shield is shared (`shield.ts`): the fight, the reflex
+  is struck with the best blade, the shield up between blows. The game never tells a client how hurt a creature is (its health is sent once,
+  when it appears): a hit is the hurt the server sends (`hurtSince` in `compositions/shared.ts`), a boss's health its bar
+  (`bossHealth`), and what a farm left of a mob the blows it stood up to. The shield is shared (`shield.ts`): the fight, the reflex
   against what flies and the one against a swelling creeper each ask for it by name, and the hands lower it to draw or strike.
   With a bow, a creeper or a witch (`shot` in `threats.ts`) is shot from afar instead of making the bot dig in; an
   enderman or a breeze is `arrowproof`. What shoots and with what is the `launchers` table of `knowledge.ts`. Something

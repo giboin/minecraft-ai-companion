@@ -8,7 +8,7 @@ import { loot } from './fight.ts';
 import { consume, eatIfHurt } from './hand.ts';
 import { reachTo, STRIKE_REACH } from './shelter.ts';
 import { handsFree, lowerShield, missileComing, raiseShield } from './shield.ts';
-import { type CompanionBot, bestBlade, goals, metadataOf, wait } from './shared.ts';
+import { type CompanionBot, bestBlade, bossHealth, goals, metadataOf, wait } from './shared.ts';
 
 // The wither, fought as players fight it, most often two together: it wakes swelling for ten seconds, untouchable, then blows
 // up; the bot stands off until then. Above half its health it hovers five blocks over whoever it goes for, out of a blade's reach,
@@ -53,7 +53,7 @@ const MISSES = 4;
 
 const alive = (bot: CompanionBot, entity: Entity) => bot.entities[entity.id] !== undefined;
 const eyes = (bot: CompanionBot) => bot.entity.position.offset(0, 1.62, 0);
-const healthOf = (bot: CompanionBot, wither: Entity) => metadataOf(bot, wither, 'health');
+const healthOf = (bot: CompanionBot, _wither: Entity) => bossHealth(bot, WITHER, FULL);
 /** How long it swells once it is there: two hundred and twenty ticks, and a moment more for the blast. */
 const SWELL_MS = 12_000;
 /** When each wither was first seen: one just built swells for a while, whatever its metadata says. */
