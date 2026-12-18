@@ -507,6 +507,8 @@ test('a hole is dug with a pickaxe, and a build is laid out once and survives a 
     second.executor.restore(saved);
     await second.executor.settled();
     assert.deepEqual([...second.game.dug].sort(), ['4,68,3', '4,69,3', '5,68,3', '5,69,3']);
+    // Told as what it is: a build that only digs is digging, never blocks to put down.
+    assert.ok(second.events.some(event => event.type === 'digging') && !second.events.some(event => event.type === 'building'));
 });
 
 test('lighting and filling a space the bot perceives, without having dug it', async () => {

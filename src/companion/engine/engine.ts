@@ -2038,7 +2038,8 @@ export class Engine {
         // The planner only knows which block goes where: which way it faces, and the state it stands in, are handed to the hands
         // from the layout.
         this.shapes = new Map(cells.flatMap(planned => (planned.facing || planned.state ? [[key(planned), { facing: planned.facing, state: planned.state }] as const] : [])));
-        const work: CellWork = task.shape.kind !== 'space' ? 'building' : task.shape.mode === 'light' ? 'lighting' : 'filling';
+        // A build that only digs (the room of a pattern) is told as digging: told "blocks to put down", the model spoke of bricks and walls.
+        const work: CellWork = task.shape.kind === 'space' ? (task.shape.mode === 'light' ? 'lighting' : 'filling') : cells.every(planned => planned.block === AIR) ? 'digging' : 'building';
         // Inside a frame the cells are empty, until a fire lit in an obsidian one fills them: both are fine.
         const inside = task.shape.kind === 'frame' ? [AIR, 'nether_portal'] : [AIR];
         // A bed is a bed, whatever the colour of the wool that was at hand.
@@ -2411,7 +2412,7 @@ export class Engine {
             if (!planned.ok && !partial && notSold) return blocked('not_sold', notSold.item, notSold.log);
             // Standing in the last cells of a build with no spot beside to step to (on a pillar in the middle of a room): back to
             // where it began, and the cells are seen from there.
-            if (!planned.ok && !partial && planned.stuck.kind === 'off' && options.work === 'building' && this.aside && steppedAside < MAX_STEPS_ASIDE) {
+            if (!planned.ok && !partial && planned.stuck.kind === 'off' && (options.work === 'building' || options.work === 'digging') && this.aside && steppedAside < MAX_STEPS_ASIDE) {
                 steppedAside++;
                 const aside = this.aside;
                 if (!(await this.gesture(run, () => this.deps.skills.goTo(aside, 1)))) return 'cancelled';
