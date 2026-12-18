@@ -71,11 +71,16 @@ const POUR_STANCE_RANGE = 4;
  * a pond dug two deep, the one face of the surface is the rim's inner side, which the bot standing on the rim cannot see,
  * and a bucket aimed at the kelp under it is emptied into the kelp and lost. Seen from across the pond, it can.
  */
-function pourStances(bot: CompanionBot, into: Position): Position[] {
+export function pourStances(bot: CompanionBot, into: Position): Position[] {
     const solid = (p: Position) => bot.blockAt(at3(p))?.boundingBox === 'block';
     const free = (p: Position) => {
         const block = bot.blockAt(at3(p));
         return block !== null && block.boundingBox === 'empty' && !isLiquid(block);
+    };
+    // Water running over a floor is stood in as a player does: the first bucket of a row runs over the room's floor.
+    const wadeable = (p: Position) => {
+        const block = bot.blockAt(at3(p));
+        return free(p) || (block?.name === 'water' && Number(block.getProperties?.().level ?? 0) > 0);
     };
     const faces = [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]
         .map(([dx, dy, dz]) => ({ block: { x: into.x + dx!, y: into.y + dy!, z: into.z + dz! }, normal: new Vec3Class(-dx!, -dy!, -dz!) }))
@@ -84,10 +89,12 @@ function pourStances(bot: CompanionBot, into: Position): Position[] {
     const spots: { feet: Position; far: number }[] = [];
     for (let dx = -POUR_STANCE_RANGE; dx <= POUR_STANCE_RANGE; dx++) {
         for (let dz = -POUR_STANCE_RANGE; dz <= POUR_STANCE_RANGE; dz++) {
-            for (let dy = 1; dy <= 2; dy++) {
+            // On the same floor beside it too: water poured on a room's floor from where the bot stands in the room.
+            for (let dy = 0; dy <= 2; dy++) {
+                if (dy === 0 && dx === 0 && dz === 0) continue;
                 const feet = { x: into.x + dx, y: into.y + dy, z: into.z + dz };
                 const ground = { ...feet, y: feet.y - 1 };
-                if (!solid(ground) || !free(feet) || !free({ ...feet, y: feet.y + 1 })) continue;
+                if (!solid(ground) || !wadeable(feet) || !free({ ...feet, y: feet.y + 1 })) continue;
                 const eye = at3(feet).offset(0.5, 1.62, 0.5);
                 const seen = faces.some(face => {
                     if (face.block.x === ground.x && face.block.y === ground.y && face.block.z === ground.z) return false;

@@ -2420,8 +2420,10 @@ export class Engine {
             if (!planned.ok && !partial) return whyStuck(planned.stuck, state, options.subject, this.deps.world, this.know);
             // The order of a field (water before tilling, the seed right after) comes from the knowledge
             // table; sugar cane still waits here for the water running down its channel.
-            const sown = pairsFirst(waterFirst(withoutChurn(planned.actions), this.know, at => this.deps.world.blockAt(at)), state, this.know);
-            const actions = keepCourse(course, sown, state, this.know);
+            const sown = waterFirst(withoutChurn(planned.actions), this.know, at => this.deps.world.blockAt(at));
+            // The pour that makes water come back goes first even against the course taken: the course's next pour was the lone
+            // source of a channel, and the bot had nothing to fill its bucket at after it.
+            const actions = pairsFirst(keepCourse(course, sown, state, this.know), state, this.know);
             course = actions;
             this.quarry = quarryOf(actions, this.know);
             this.wanted = wantedBy(goal, actions, state, this.know);

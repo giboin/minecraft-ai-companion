@@ -1723,6 +1723,3 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
 export const operatorOf = (action: Action): Operator<Action> => OPERATORS[action.op] as unknown as Operator<Action>;
 const EVERY_OPERATOR = Object.values(OPERATORS) as unknown as Operator<Action>[];
 export const allOperators = (): Operator<Action>[] => EVERY_OPERATOR;
-
-
-
