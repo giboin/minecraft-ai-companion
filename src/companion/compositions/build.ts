@@ -41,6 +41,16 @@ export function spotsAside(at: CellView, feet: Position, toDig: ReadonlySet<stri
 }
 
 /** Step off the block the bot stands on (see `spotsAside`). False when there is nowhere to go. */
+/**
+ * What the place brick is told of a cell: the block and its state when it is put down with an item of another name or in
+ * a state, else the way it faces. Told only "west" and handed a redstone torch, the brick knew of no way a torch faces and
+ * stood it on the floor, where the plan had it on a wall.
+ */
+export function shapeOf(cell: PlannedCell): PlannedCell['facing'] | { readonly block: string; readonly state: Readonly<Record<string, string>> } {
+    if (!cell.state && (cell.with === undefined || cell.with === cell.block)) return cell.facing;
+    return { block: cell.block, state: { ...(cell.facing ? { facing: cell.facing } : {}), ...cell.state } };
+}
+
 /** How far from a block under the feet a walk out of the way may end: within a hand's reach of it still. */
 const OUT_OF_THE_WAY = 4;
 
@@ -212,7 +222,7 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
             // the brick does it, once within reach.
             await bricks.goTo(bot, { cell, within: 3 });
             if (present && present.name !== 'air' && present.boundingBox === 'empty' && !isLiquid(present)) await bricks.breakBlock(bot, cell);
-            const shape = cell.state ? { block: cell.block, state: { ...(cell.facing ? { facing: cell.facing } : {}), ...cell.state } } : cell.facing;
+            const shape = shapeOf(cell);
             const put = await bricks.placeBlock(bot, cell.with ?? cell.block, cell, shape, cell.against);
             if (put.ok) placed++;
             else skills.log(bot, `Could not put ${cell.block} at x:${cell.x} y:${cell.y} z:${cell.z}: ${put.why}${put.detail ? ` ${put.detail}` : ''}.`);

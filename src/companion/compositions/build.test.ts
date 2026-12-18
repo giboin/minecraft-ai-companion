@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { data, FakeGame } from '../fake_game.ts';
 import type { Position } from '../types.ts';
-import { floodingFrom, spotsAside } from './build.ts';
+import { floodingFrom, shapeOf, spotsAside } from './build.ts';
 
 /**
  * The fake game's rock, with cells dug out of it. Its bot stands far away: the fake game keeps
@@ -73,4 +73,11 @@ test('in a pool a block deep, the way aside is the water beside, the head out of
     // Water over the head is no spot to stand in.
     const deep = (cell: Position) => (cell.y < 64 ? { name: 'stone', boundingBox: 'block' } : cell.x === 0 && cell.z === 0 && cell.y === 64 ? { name: 'cobblestone', boundingBox: 'block' } : { name: 'water', boundingBox: 'empty' });
     assert.ok(!spotsAside(deep, { x: 0, y: 65, z: 0 }, new Set()).some(spot => spot.y === 64));
+});
+
+test('a block put down with an item of another name is told to the brick by its own name: a torch on a wall is no torch on the floor', () => {
+    const at = { x: 0, y: 64, z: 0 };
+    assert.deepEqual(shapeOf({ ...at, block: 'redstone_wall_torch', with: 'redstone_torch', facing: 'west' }), { block: 'redstone_wall_torch', state: { facing: 'west' } });
+    // Its own item, facing a way: the way is enough.
+    assert.equal(shapeOf({ ...at, block: 'oak_fence_gate', facing: 'east' }), 'east');
 });
