@@ -43,8 +43,9 @@ export const bladeFor = (blows: number) => blows >= FIST_TRIES;
  */
 export async function grind(bot: CompanionBot, at: Position, level: number, use: readonly MachineStep[] = []): Promise<FailureCode | undefined> {
     const spot = { x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) };
+    // On the spot itself: the button the farm is worked with is in reach from there, and one block over it was not.
     const back = async () => {
-        const walked = await walk(bot, { cell: spot, within: 1 });
+        const walked = await walk(bot, { cell: spot, within: 0 });
         if (!walked.ok && !bot.interrupt_code) await walk(bot, { cell: spot, within: 1 }, bricks.LIGHT_FOOTED);
     };
     await back();
