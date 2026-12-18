@@ -243,7 +243,26 @@ test('work: the rock of a pattern\'s site is dear to a walk, what the build digs
     assert.equal(cost(9, 63, 9) - outside, 0);
     assert.equal(cost(3, 63, 2) - dug, 0);
     building(bot, null);
-    assert.equal(cost(2, 63, 2), inside);
+    // Once the farm stands, a walk to its spawner's torches dug from the kill spot to the pit, and the mobs came out on the bot.
+    assert.equal(cost(2, 63, 2) - inside, 40);
+    assert.equal(cost(3, 63, 2) - dug, 40);
+});
+
+test('work: the sites of the patterns built are kept, and gone round after a restart', () => {
+    const site = { min: { x: 0, y: 60, z: 0 }, max: { x: 5, y: 66, z: 5 } };
+    const saved: unknown[] = [];
+    const first = world({ '2,63,2': 'stone' });
+    keepOwnBlocks(first.bot, { load: () => [], save: () => {}, loadSites: () => [], saveSites: sites => void saved.push(sites) });
+    building(first.bot, [{ x: 3, y: 63, z: 2, block: 'air' }], site);
+    building(first.bot, [{ x: 3, y: 64, z: 2, block: 'air' }], site);
+    assert.deepEqual(saved, [[site]]);
+    const { bot, at } = world({ '2,63,2': 'stone' });
+    const movements = { blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>(), exclusionAreasStep: [], exclusionAreasPlace: [], exclusionAreasBreak: [] as ((block: unknown) => number)[] };
+    bot.pathfinder.setMovements(movements as never);
+    const cost = () => movements.exclusionAreasBreak.reduce((sum, rule) => sum + rule(at(2, 63, 2)), 0);
+    const before = cost();
+    keepOwnBlocks(bot, { load: () => [], save: () => {}, loadSites: () => [site] });
+    assert.equal(cost() - before, 40);
 });
 
 test('belongings: a placement the game did not carry out leaves the bot owning nothing there', async () => {

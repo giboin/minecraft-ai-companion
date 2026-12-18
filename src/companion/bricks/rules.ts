@@ -428,12 +428,16 @@ const ownOf = (bot: BrickBot): Set<string> => {
 export interface OwnStore {
     load(): readonly string[];
     save(keys: readonly string[]): void;
+    /** The sites of the patterns it built (see `building`). */
+    loadSites?(): readonly SiteBox[];
+    saveSites?(sites: readonly SiteBox[]): void;
 }
 
 export function keepOwnBlocks(bot: BrickBot, store: OwnStore): void {
     const own = ownOf(bot);
     for (const key of store.load()) own.add(key);
     ownStores.set(bot, store);
+    sitesBuilt.set(bot, [...(store.loadSites?.() ?? [])]);
 }
 
 /** Water the bot poured itself is its own too, like a block it put down: the water of a pond it is making. */
@@ -1359,32 +1363,43 @@ const underWay = new WeakMap<BrickBot, ReadonlyMap<string, string>>();
 /** The rules of movement already told about the build under way. */
 const keptWhole = new WeakSet<object>();
 
+/** A box of the world, by its two corners. */
+export interface SiteBox {
+    readonly min: { readonly x: number; readonly y: number; readonly z: number };
+    readonly max: { readonly x: number; readonly y: number; readonly z: number };
+}
+
 /**
  * Tells the rules which build is under way, or (`null`) that none is: what it already stands is not dug through by a walk
  * between two of its cells, and no block of the walk's own goes into a cell still to fill (a player does not knock a hole
- * in the wall they just raised to reach the roof, nor stand a pillar of dirt where the lantern goes).
+ * in the wall they just raised to reach the roof, nor stand a pillar of dirt where the lantern goes). The site of a pattern
+ * is remembered once its build starts, and for good (see `SITE_ROCK`).
  */
-export function building(
-    bot: BrickBot,
-    cells: readonly { readonly x: number; readonly y: number; readonly z: number; readonly block: string }[] | null,
-    site?: { readonly min: { x: number; y: number; z: number }; readonly max: { x: number; y: number; z: number } },
-): void {
+export function building(bot: BrickBot, cells: readonly { readonly x: number; readonly y: number; readonly z: number; readonly block: string }[] | null, site?: SiteBox): void {
     if (cells === null) {
         underWay.delete(bot);
-        siteOf.delete(bot);
         return;
     }
     underWay.set(bot, new Map(cells.map(cell => [`${cell.x},${cell.y},${cell.z}`, cell.block])));
-    if (site) siteOf.set(bot, site);
-    else siteOf.delete(bot);
+    if (site && !sitesOf(bot).some(known => within(site.min, known) && within(site.max, known))) {
+        const sites = [...sitesOf(bot), site].slice(-MAX_SITES);
+        sitesBuilt.set(bot, sites);
+        ownStores.get(bot)?.saveSites?.(sites);
+    }
 }
 
-/** The box of the pattern's site being built: its rock is the walls of what stands and is to come. */
-const siteOf = new WeakMap<BrickBot, { readonly min: { x: number; y: number; z: number }; readonly max: { x: number; y: number; z: number } }>();
+/** The boxes of the patterns' sites the bot built, oldest first. */
+const sitesBuilt = new WeakMap<BrickBot, SiteBox[]>();
+const sitesOf = (bot: BrickBot): readonly SiteBox[] => sitesBuilt.get(bot) ?? [];
+/** The sites remembered: the oldest are forgotten first, likely far behind. */
+const MAX_SITES = 32;
+const within = (p: { x: number; y: number; z: number }, box: SiteBox) =>
+    p.x >= box.min.x && p.x <= box.max.x && p.y >= box.min.y && p.y <= box.max.y && p.z >= box.min.z && p.z <= box.max.z;
 /**
  * What digging a block of a site's rock costs a walk, beyond the dig: dear enough that it goes round by what is dug already, not
  * forbidden, for a site whose ways are not all dug yet. A walk of a farm's circuit dug through to its pit, and its mobs came
- * down among the repeaters.
+ * down among the repeaters; once the farm stood, the walk to its spawner's torches dug from the kill spot to the pit, and the
+ * mobs came out on the bot. A player goes in by the ways they dug, built or not.
  */
 const SITE_ROCK = 40;
 
@@ -1404,9 +1419,8 @@ export const work: Rule = {
             // A block of the build under way that is to be dug is dug on purpose, and what a walk put up is the walk's to break.
             const at = block?.position ? keyOf(block.position) : undefined;
             if (at !== undefined && want !== 'air' && ownOf(bot).has(at) && !walkedOn(bot).has(at)) return NEVER;
-            const site = siteOf.get(bot);
             const p = block?.position;
-            const inSite = site && p && p.x >= site.min.x && p.x <= site.max.x && p.y >= site.min.y && p.y <= site.max.y && p.z >= site.min.z && p.z <= site.max.z;
+            const inSite = p !== undefined && sitesOf(bot).some(site => within(p, site));
             return inSite && want !== 'air' && !(at !== undefined && walkedOn(bot).has(at)) ? SITE_ROCK : 0;
         });
         places.push(block => {

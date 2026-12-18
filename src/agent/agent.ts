@@ -205,7 +205,7 @@ export class Agent {
         }
         const memory = new Memory(`./bots/${this.name}/companion.json`, { chestsOpen: settings.bot_takes_from_chests !== false });
         // What the bot put down stays its own across restarts: it may break it again.
-        keepOwnBlocks(this.bot as unknown as BrickBot, { load: () => memory.ownBlocks(), save: keys => memory.saveOwnBlocks(keys) });
+        keepOwnBlocks(this.bot as unknown as BrickBot, { load: () => memory.ownBlocks(), save: keys => memory.saveOwnBlocks(keys), loadSites: () => memory.builtSites(), saveSites: sites => memory.saveBuiltSites(sites) });
         // So do the creatures it tamed: its own horse is the one it rides.
         keepMounts(this.bot as unknown as CompanionBot, { load: () => memory.mounts(), save: records => memory.saveMounts(records) });
         // What it has seen of the world (the blocks worth coming back to, the ground a search went over) is not seen again after a restart.

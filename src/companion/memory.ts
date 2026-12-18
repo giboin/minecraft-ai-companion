@@ -52,6 +52,12 @@ export interface AsideEntry {
     readonly note?: string;
 }
 
+/** A box of the world, by its two corners. */
+interface SiteBox {
+    readonly min: Position;
+    readonly max: Position;
+}
+
 interface Stored {
     facts: Record<string, string[]>;
     landmarks: Landmark[];
@@ -64,6 +70,8 @@ interface Stored {
     executor: ExecutorState;
     /** Blocks the bot put down itself ("x,y,z"): its own to break again after a restart. */
     own: string[];
+    /** The boxes of the patterns' sites it built: their rock is the walls of what stands, gone round by a walk for good. */
+    sites: SiteBox[];
     /** The creatures the bot tamed, by the game's id of each (a uuid, which a restart does not change): its own to ride, and what each carries. */
     mounts: MountRecord[];
     /** The containers it has opened, or put down, and what they held (see chests.ts). */
@@ -95,6 +103,7 @@ const empty = (): Stored => ({
     room: null,
     executor: { queue: [], stance: { kind: 'free' } },
     own: [],
+    sites: [],
     mounts: [],
     containers: [],
     ender: {},
@@ -347,6 +356,15 @@ export class Memory implements Places, Rooms, Containers {
 
     saveOwnBlocks(keys: readonly string[]): void {
         this.data.own = [...keys];
+        this.write();
+    }
+
+    builtSites(): readonly SiteBox[] {
+        return this.data.sites;
+    }
+
+    saveBuiltSites(sites: readonly SiteBox[]): void {
+        this.data.sites = [...sites];
         this.write();
     }
 
