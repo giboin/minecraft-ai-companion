@@ -34,6 +34,8 @@ export type Act =
           readonly face: Vec3;
           /** The path-finder wrote its placeholder (stone, state 1) into the cell first: that is not the block coming. */
           readonly marked?: boolean;
+          /** Put down by a walk to climb or bridge on, not by a gesture that meant it. */
+          readonly byWalk?: boolean;
       }
     /** Click a block: a door, a lever, a chest, or the held item applied to it. */
     | { readonly kind: 'activate'; readonly block: Block }
@@ -239,7 +241,8 @@ export function installHands(bot: BrickBot): void {
         if (typeof original !== 'function') return;
         owner[name] = ((...args: unknown[]) => {
             const described = describe(...args);
-            const act = described?.kind === 'place' && described.face && overwritten?.key === keyOf(described.against.position.plus(described.face)) ? { ...described, marked: true } : described;
+            const marked = described?.kind === 'place' && described.face && overwritten?.key === keyOf(described.against.position.plus(described.face)) ? { ...described, marked: true } : described;
+            const act = marked?.kind === 'place' && (new Error().stack ?? '').includes('mineflayer-pathfinder') ? { ...marked, byWalk: true } : marked;
             const refused = act ? refusal(bot, act) : null;
             if (refused) return settles ? Promise.reject(refused) : undefined;
             // A block is broken with what it calls for, whoever asks: see tools.ts.

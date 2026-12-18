@@ -465,14 +465,30 @@ export const belongings: Rule = {
                 put,
                 () => {
                     ownOf(bot).add(keyOf(put));
+                    if (act.byWalk) walkedOn(bot).add(keyOf(put));
+                    else walkedOn(bot).delete(keyOf(put));
                     saveOwn(bot);
                 },
                 'belongings',
                 act.marked,
             );
         }
-        if (act.kind === 'dig' && ownOf(bot).delete(keyOf(act.block.position))) saveOwn(bot);
+        if (act.kind === 'dig' && ownOf(bot).delete(keyOf(act.block.position))) {
+            walkedOn(bot).delete(keyOf(act.block.position));
+            saveOwn(bot);
+        }
     },
+};
+
+/**
+ * What a walk put down to climb or bridge on: its own to break again on the way. Kept in memory only: after a restart such a
+ * block counts as built, and a walk goes round it (the build that put it up still takes it down, on purpose).
+ */
+const walked = new WeakMap<BrickBot, Set<string>>();
+const walkedOn = (bot: BrickBot): Set<string> => {
+    let cells = walked.get(bot);
+    if (!cells) walked.set(bot, (cells = new Set()));
+    return cells;
 };
 
 /** Breaking a spawner on purpose: the reflex that does it for the kinds `BROKEN_SPAWNERS` names. */
@@ -1363,7 +1379,12 @@ export const work: Rule = {
         const wanted = (block: { position?: Vec3 } | null | undefined) => (block?.position ? underWay.get(bot)?.get(keyOf(block.position)) : undefined);
         breaks.push(block => {
             const want = wanted(block);
-            return want !== undefined && want !== 'air' && (block as { name?: string }).name === want ? NEVER : 0;
+            if (want !== undefined && want !== 'air' && (block as { name?: string }).name === want) return NEVER;
+            // What the bot built and stands (a farm's circuit, the block of its crusher) is not dug through by a later walk: the
+            // walks of a farm's lights and water broke its repeaters, its comparator and the slabs of its window, each part said done.
+            // A block of the build under way that is to be dug is dug on purpose, and what a walk put up is the walk's to break.
+            const at = block?.position ? keyOf(block.position) : undefined;
+            return at !== undefined && want !== 'air' && ownOf(bot).has(at) && !walkedOn(bot).has(at) ? NEVER : 0;
         });
         places.push(block => {
             const want = wanted(block);

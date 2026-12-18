@@ -217,6 +217,20 @@ test('belongings: what the bot put down stays its own after a restart', async ()
     assert.deepEqual(kept.at(-1), ['2,64,2']);
 });
 
+test('work: a walk goes round what the bot built, and breaks what a walk of its own put up', async () => {
+    const { place, bot, at } = world({ '2,63,2': 'stone', '3,63,2': 'stone' });
+    const movements = { blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>(), exclusionAreasStep: [], exclusionAreasPlace: [], exclusionAreasBreak: [] as ((block: unknown) => number)[] };
+    bot.pathfinder.setMovements(movements as never);
+    const cost = (x: number, y: number, z: number) => movements.exclusionAreasBreak.reduce((sum, rule) => sum + rule(at(x, y, z)), 0);
+    // A repeater of a farm's circuit, put down on purpose: its walks broke it on the way to the lights and the water.
+    assert.equal(await place('repeater', [2, 63, 2], [0, 1, 0]), null);
+    assert.equal(cost(2, 64, 2), 1000);
+    // A block the path-finder stood up to climb on is the walk's own to break.
+    const asWalk = new Function('place', 'return place("cobblestone", [3, 63, 2], [0, 1, 0]);\n//# sourceURL=node_modules/mineflayer-pathfinder/index.js') as (put: typeof place) => Promise<string | null>;
+    assert.equal(await asWalk(place), null);
+    assert.equal(cost(3, 64, 2), 0);
+});
+
 test('belongings: a placement the game did not carry out leaves the bot owning nothing there', async () => {
     const { place, bot, refusedByGame } = world({ '2,63,2': 'stone', '3,63,2': 'stone' });
     const kept: string[][] = [];
