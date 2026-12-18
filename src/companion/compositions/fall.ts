@@ -13,6 +13,8 @@ const HURTS_PAST = 5;
 const POUR_WITHIN = 4.4 - 1.62;
 /** How far down the ground is looked for. */
 const GROUND_BELOW = 96;
+/** Times the bucket is used on the water before it is left where it is. */
+const TAKE_BACK_TRIES = 3;
 /** Ticks after landing before the water is taken back up: the body has to have stopped in it. */
 const SETTLE_TICKS = 6;
 
@@ -55,14 +57,20 @@ function groundUnder(bot: CompanionBot): Vec3 | null {
 const carried = (bot: CompanionBot, name: string) => bot.inventory.items().find(stack => stack.name === name);
 
 /** The water poured below taken back into the empty bucket, as a player does once down. */
-async function takeBack(bot: CompanionBot, cell: Vec3): Promise<void> {
+export async function takeBack(bot: CompanionBot, cell: Vec3): Promise<void> {
     try {
-        const bucket = carried(bot, 'bucket');
-        if (!bucket || bot.blockAt(cell)?.name !== 'water') return;
-        await bot.equip(bucket, 'hand');
-        await bot.lookAtNow(cell.offset(0.5, 0.5, 0.5));
-        bot.activateItem();
-        console.log(`[fall] the water at ${cell} taken back`);
+        // The look reaches the server with the next tick: used at once, the bucket took the old look and missed the water,
+        // and a farm's pit was left with a source in it that stopped its hopper from being put down.
+        for (let attempt = 0; attempt < TAKE_BACK_TRIES && bot.blockAt(cell)?.name === 'water'; attempt++) {
+            const bucket = carried(bot, 'bucket');
+            if (!bucket) return;
+            await bot.equip(bucket, 'hand');
+            await bot.lookAtNow(cell.offset(0.5, 0.5, 0.5));
+            await bot.waitForTicks(2);
+            bot.activateItem();
+            await bot.waitForTicks(4);
+        }
+        console.log(`[fall] the water at ${cell} ${bot.blockAt(cell)?.name === 'water' ? 'left: the bucket did not take it' : 'taken back'}`);
     } catch (err) {
         console.log(`[fall] the water at ${cell} left: ${(err as Error).message}`);
     }
