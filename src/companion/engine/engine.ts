@@ -1475,7 +1475,7 @@ export class Engine {
         const view = machineView(world, data);
         const machine = readMachine(view, shown, dimension);
         if (!machine) return blocked('no_machine', 'machine');
-        const stand = standFor(view, machine, world.simulationDistance?.() ?? SIMULATION_DEFAULT, dimension, shown);
+        const stand = standFor(view, machine, world.simulationDistance?.() ?? SIMULATION_DEFAULT, dimension, shown, !task.at && task.place !== null);
         if (!stand.ok) return stand.why === 'too_wide' ? blocked('machine_too_wide', String(stand.chunks), `${stand.most} at most`) : blocked('no_stand', 'machine');
         console.log(`[tend] ${machine.blocks} blocks, ${machine.spawns.length} cells where monsters are made, waiting at ${stand.at.x} ${stand.at.y} ${stand.at.z}`);
         const arrived = await this.pursue({ kind: 'near', to: { pos: stand.at }, within: 1 }, run, { subject: 'machine' });
