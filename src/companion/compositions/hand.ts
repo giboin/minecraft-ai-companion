@@ -117,8 +117,13 @@ export async function useOnBlock(bot: CompanionBot, tool: ItemName, target: { re
     // Emptied: from the first spot of those a face is seen from that the bot gets to.
     if (emptied && 'at' in target) {
         const into = { ...cell, y: cell.y + 1 };
-        for (const stance of pourStances(bot, into).slice(0, MAX_POUR_STANCES)) {
-            await walk(bot, { cell: stance, within: 0 }, bricks.LIGHT_FOOTED);
+        const stances = pourStances(bot, into).slice(0, MAX_POUR_STANCES);
+        // On foot first; then, none reached, to the first through what is in the way, as a player digs out of a hole: a
+        // walk had left the bot at the bottom of a shaft one block wide, under the room of a farm's water, and no stance
+        // led anywhere without a dig. What a walk digs through a site is shut again after (the rule `work`).
+        const tries = stances.length > 0 ? [...stances.map(stance => ({ stance, gait: bricks.LIGHT_FOOTED })), { stance: stances[0]!, gait: undefined }] : [];
+        for (const { stance, gait } of tries) {
+            await walk(bot, { cell: stance, within: 0 }, gait);
             if (bot.interrupt_code) return;
             if (!bot.entity.position.floored().equals(at3(stance))) continue;
             const used = await bricks.useOnBlock(bot, tool, cell);
