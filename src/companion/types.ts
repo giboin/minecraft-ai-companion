@@ -550,7 +550,8 @@ export interface Skills {
      * Carry out planned cells in order: dig those marked air, place the others. `space`: every cell of the whole build to be
      * left open, as "x,y,z", those already open included: water already in it is no flood to stop a dig for.
      */
-    build(cells: readonly PlannedCell[], space?: ReadonlySet<string>): Promise<SkillOutcome>;
+    /** `site`: the box of the pattern's site the cells belong to, whose rock a walk keeps out of (it is the walls of what is built). */
+    build(cells: readonly PlannedCell[], space?: ReadonlySet<string>, site?: { readonly min: Position; readonly max: Position }): Promise<SkillOutcome>;
     /** Use an item on a block: the one in this cell, or the nearest in sight among these kinds. With `leftToRun`, a liquid poured onto the nearest of the kinds is poured from a niche and left running. */
     useOnBlock(tool: ItemName, target: { readonly at: Position } | { readonly kinds: readonly BlockName[] }, leftToRun?: boolean): Promise<SkillOutcome>;
     /** Use an item on creatures of a kind until `count` more of `item` is held. */

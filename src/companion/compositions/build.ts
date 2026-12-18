@@ -116,10 +116,10 @@ function fallsInto(bot: CompanionBot, position: Vec3Class): boolean {
  * cells leave what stands whole (the rule `work`). What a walk put down to climb on, outside the cells, is pushed into
  * `props`: the engine takes it down once the build stands, with its own props.
  */
-export async function build(bot: CompanionBot, cells: readonly PlannedCell[], props?: Position[], space?: ReadonlySet<string>): Promise<FailureCode | undefined> {
+export async function build(bot: CompanionBot, cells: readonly PlannedCell[], props?: Position[], space?: ReadonlySet<string>, site?: { readonly min: Position; readonly max: Position }): Promise<FailureCode | undefined> {
     const before = new Set(bricks.ownBlocksOf(bot));
     const inCells = new Set(cells.map(cell => `${cell.x},${cell.y},${cell.z}`));
-    bricks.building(bot, cells);
+    bricks.building(bot, cells, site);
     try {
         return await lay(bot, cells, space);
     } finally {

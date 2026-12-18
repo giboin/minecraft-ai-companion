@@ -150,9 +150,9 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         orderPets: (mob, sit, player) => act('pet', MINUTES.short, () => gestures.orderPets(bot, mob, sit, player)),
         tunnel: (searchFor, level) => act('tunnel', MINUTES.long, () => gestures.tunnel(bot, searchFor, level)),
         explore: (searchFor, kind) => act('explore', MINUTES.short, () => gestures.explore(bot, searchFor, kind)),
-        build: async (cells, space) => {
+        build: async (cells, space, site) => {
             const props: Position[] = [];
-            const outcome = await act('build', MINUTES.dig, () => gestures.build(bot, cells, props, space));
+            const outcome = await act('build', MINUTES.dig, () => gestures.build(bot, cells, props, space, site));
             return props.length > 0 ? { ...outcome, props } : outcome;
         },
         useOnBlock: (tool, target, leftToRun) => act('use', MINUTES.short, () => gestures.useOnBlock(bot, tool, target, leftToRun)),

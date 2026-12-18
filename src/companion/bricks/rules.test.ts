@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import minecraftData from 'minecraft-data';
 import { Vec3 } from 'vec3';
 import { installHands, permitted, Refused, refusals } from './hands.ts';
-import { breakingOut, BURROW, CLEARING, DESCENT, enforceCaution, HAZARD, keepOwnBlocks, PORTAL, SPAWNER } from './rules.ts';
+import { breakingOut, building, BURROW, CLEARING, DESCENT, enforceCaution, HAZARD, keepOwnBlocks, PORTAL, SPAWNER } from './rules.ts';
 import type { BrickBot } from './types.ts';
 
 enforceCaution();
@@ -229,6 +229,21 @@ test('work: a walk goes round what the bot built, and breaks what a walk of its 
     const asWalk = new Function('place', 'return place("cobblestone", [3, 63, 2], [0, 1, 0]);\n//# sourceURL=node_modules/mineflayer-pathfinder/index.js') as (put: typeof place) => Promise<string | null>;
     assert.equal(await asWalk(place), null);
     assert.equal(cost(3, 64, 2), 0);
+});
+
+test('work: the rock of a pattern\'s site is dear to a walk, what the build digs is not', () => {
+    const { bot, at } = world({ '2,63,2': 'stone', '2,62,2': 'stone', '9,63,9': 'stone', '9,62,9': 'stone', '3,63,2': 'stone', '3,62,2': 'stone' });
+    const movements = { blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>(), exclusionAreasStep: [], exclusionAreasPlace: [], exclusionAreasBreak: [] as ((block: unknown) => number)[] };
+    bot.pathfinder.setMovements(movements as never);
+    const cost = (x: number, y: number, z: number) => movements.exclusionAreasBreak.reduce((sum, rule) => sum + rule(at(x, y, z)), 0);
+    const [inside, outside, dug] = [cost(2, 63, 2), cost(9, 63, 9), cost(3, 63, 2)];
+    building(bot, [{ x: 3, y: 63, z: 2, block: 'air' }], { min: { x: 0, y: 60, z: 0 }, max: { x: 5, y: 66, z: 5 } });
+    // A walk of a farm's circuit dug through the rock round its pit, and its mobs came down among the repeaters.
+    assert.equal(cost(2, 63, 2) - inside, 40);
+    assert.equal(cost(9, 63, 9) - outside, 0);
+    assert.equal(cost(3, 63, 2) - dug, 0);
+    building(bot, null);
+    assert.equal(cost(2, 63, 2), inside);
 });
 
 test('belongings: a placement the game did not carry out leaves the bot owning nothing there', async () => {

@@ -242,6 +242,14 @@ const cell = (at: Position, blocks: readonly string[], state?: Readonly<Record<s
 export const vitalAlarm = (breath: boolean, state: { readonly air: number; readonly food: number }): string =>
     breath ? `out of breath (${state.air}/20)` : `hungry (food ${state.food}/20), to eat something from the bags`;
 
+/** The box a pattern's site takes in the world, from its frame and footprint: the rock in it is the walls of what is built. */
+export function siteBox(task: Extract<Task, { type: 'build' }>): { min: Position; max: Position } | undefined {
+    const { frame, footprint } = task.site ?? {};
+    if (!frame || !footprint) return undefined;
+    const [a, b] = [toWorld(frame, ...footprint.min), toWorld(frame, ...footprint.max)];
+    return { min: { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), z: Math.min(a.z, b.z) }, max: { x: Math.max(a.x, b.x), y: Math.max(a.y, b.y), z: Math.max(a.z, b.z) } };
+}
+
 /** Each block of a family (any wood, any colour) by its family's name: what one of them stands for, the others do too. */
 const kinCache = new WeakMap<object, ReadonlyMap<string, string>>();
 function kinOf(data: GameData): ReadonlyMap<string, string> {
@@ -2701,7 +2709,7 @@ export class Engine {
                 // The whole build's open space, what is open already included: the water a farm's room holds is no flood to stop at.
                 const building = this.queue[0];
                 const space = building?.type === 'build' && building.cells ? new Set(building.cells.filter(planned => planned.block === AIR).map(key)) : undefined;
-                return skills.build(cells, space).then(outcome => {
+                return skills.build(cells, space, building?.type === 'build' ? siteBox(building) : undefined).then(outcome => {
                     // Its own props, and what the walks put down to climb on: both taken down once the build stands.
                     const head = this.queue[0];
                     const standing = [...shored.filter(prop => this.deps.world.blockAt(prop.at) === prop.block).map(prop => prop.at), ...(outcome.props ?? [])];

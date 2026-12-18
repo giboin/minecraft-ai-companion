@@ -1364,10 +1364,29 @@ const keptWhole = new WeakSet<object>();
  * between two of its cells, and no block of the walk's own goes into a cell still to fill (a player does not knock a hole
  * in the wall they just raised to reach the roof, nor stand a pillar of dirt where the lantern goes).
  */
-export function building(bot: BrickBot, cells: readonly { readonly x: number; readonly y: number; readonly z: number; readonly block: string }[] | null): void {
-    if (cells === null) underWay.delete(bot);
-    else underWay.set(bot, new Map(cells.map(cell => [`${cell.x},${cell.y},${cell.z}`, cell.block])));
+export function building(
+    bot: BrickBot,
+    cells: readonly { readonly x: number; readonly y: number; readonly z: number; readonly block: string }[] | null,
+    site?: { readonly min: { x: number; y: number; z: number }; readonly max: { x: number; y: number; z: number } },
+): void {
+    if (cells === null) {
+        underWay.delete(bot);
+        siteOf.delete(bot);
+        return;
+    }
+    underWay.set(bot, new Map(cells.map(cell => [`${cell.x},${cell.y},${cell.z}`, cell.block])));
+    if (site) siteOf.set(bot, site);
+    else siteOf.delete(bot);
 }
+
+/** The box of the pattern's site being built: its rock is the walls of what stands and is to come. */
+const siteOf = new WeakMap<BrickBot, { readonly min: { x: number; y: number; z: number }; readonly max: { x: number; y: number; z: number } }>();
+/**
+ * What digging a block of a site's rock costs a walk, beyond the dig: dear enough that it goes round by what is dug already, not
+ * forbidden, for a site whose ways are not all dug yet. A walk of a farm's circuit dug through to its pit, and its mobs came
+ * down among the repeaters.
+ */
+const SITE_ROCK = 40;
 
 export const work: Rule = {
     name: 'work',
@@ -1384,7 +1403,11 @@ export const work: Rule = {
             // walks of a farm's lights and water broke its repeaters, its comparator and the slabs of its window, each part said done.
             // A block of the build under way that is to be dug is dug on purpose, and what a walk put up is the walk's to break.
             const at = block?.position ? keyOf(block.position) : undefined;
-            return at !== undefined && want !== 'air' && ownOf(bot).has(at) && !walkedOn(bot).has(at) ? NEVER : 0;
+            if (at !== undefined && want !== 'air' && ownOf(bot).has(at) && !walkedOn(bot).has(at)) return NEVER;
+            const site = siteOf.get(bot);
+            const p = block?.position;
+            const inSite = site && p && p.x >= site.min.x && p.x <= site.max.x && p.y >= site.min.y && p.y <= site.max.y && p.z >= site.min.z && p.z <= site.max.z;
+            return inSite && want !== 'air' && !(at !== undefined && walkedOn(bot).has(at)) ? SITE_ROCK : 0;
         });
         places.push(block => {
             const want = wanted(block);
