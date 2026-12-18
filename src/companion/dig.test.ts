@@ -104,3 +104,17 @@ test('a room sent again on the spot of one begun is refused, and the way to go o
     // Elsewhere, it is another room.
     assert.equal(typeof resolved(game, digAt('2 40 -3'), [begun]), 'object');
 });
+
+test('a build at a mark of a pattern whose steps are put aside is refused, and their resumes are said', () => {
+    const game = new FakeGame();
+    game.inv = { torch: 16 };
+    const purpose = { pattern: 'spawner_xp_farm', part: 'spawner_xp_farm_parts', asked: 'make an xp farm', by: 'louis', nth: 10, of: 13 };
+    // The steps of a pattern are laid out in its frame, not at a mark.
+    const lights: Task = { type: 'build', shape: { kind: 'single' }, block: 'torch', where: { kind: 'here' }, direction: null, purpose, id: 10 };
+    const water: Task = { ...lights, block: 'water', purpose: { ...purpose, nth: 11 }, id: 11 };
+    const torch: Turn = { queue: 'replace', tasks: [{ type: 'build', shape: 'single', block: 'torch', width: 1, length: 1, height: 1, at: 'spawner_xp_farm_parts.kill', direction: null, boxes: [] } as never], stance: 'keep', remember: [], reply: '' };
+    const validation = validateTurn(torch, { data, world: game, player: 'louis', knownPlaces: ['spawner_xp_farm_parts.kill'], hasRoom: false, numbered: [lights, water] });
+    // Asked to go on with the farm, the model put a torch at its kill spot and said the farm was ready.
+    assert.equal(validation.ok, false);
+    assert.match(validation.ok ? '' : validation.errors.join(' '), /spawner_xp_farm_parts\.kill is a mark of spawner_xp_farm, whose steps are waiting, put aside: #10 .*; #11 .*\. To go on with it, send \{"type":"resume","task":10\}, \{"type":"resume","task":11\} in its place, in that order/);
+});

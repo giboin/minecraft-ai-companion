@@ -1456,6 +1456,15 @@ function sentAgain(tasks: readonly Task[], numbered: readonly Task[]): string | 
         if (spot === null) continue;
         const same = numbered.find(other => other.id !== undefined && other.type === task.type && fixedSpot(other) === spot);
         if (same) return `#${same.id} ${describeTask(same)} is already there, begun or waiting: sending it again would start another one over it. To go on with it, send {"type":"resume","task":${same.id}} in its place, and the rest of the answer as it was.`;
+        // Something put at a mark of a pattern whose steps wait, put aside: the model asked to go on with a farm sent a torch at its
+        // kill spot, said the farm was ready, and its lights, water and use were never done.
+        const place = spot.startsWith('place:') ? spot.slice('place:'.length) : null;
+        const part = place?.includes('.') ? place.slice(0, place.lastIndexOf('.')) : null;
+        const steps = part ? numbered.filter(other => other.id !== undefined && other.purpose?.part === part) : [];
+        if (steps.length > 0) {
+            const resumes = steps.map(step => `{"type":"resume","task":${step.id}}`).join(', ');
+            return `${place} is a mark of ${steps[0]!.purpose!.pattern}, whose steps are waiting, put aside: ${steps.map(step => `#${step.id} ${describeTask(step)}`).join('; ')}. To go on with it, send ${resumes} in its place, in that order, and the rest of the answer as it was.`;
+        }
     }
     return null;
 }
