@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { data, FakeContainers, FakeGame } from '../fake_game.ts';
 import type { ExecutorEvent, ExecutorState, ItemName, Position, RoomRecord, Task, Whereabouts } from '../types.ts';
-import { Engine } from './engine.ts';
+import { Engine, vitalAlarm } from './engine.ts';
 import { spotBeside } from './spots.ts';
 
 function setup(nap: (ms: number) => void = () => {}) {
@@ -1059,6 +1059,11 @@ test('a nether portal out of two bricks: an obsidian frame, then a fire lit at i
     assert.equal(game.inv.obsidian, undefined);
     // The fire became a portal: that is what is remembered, not the obsidian around it.
     assert.deepEqual(noted.map(landmark => landmark.kind), ['nether_portal']);
+});
+
+test('a want of food or breath is told as it is, never as an item eaten', () => {
+    assert.equal(vitalAlarm(false, { air: 20, food: 13 }), 'hungry (food 13/20), to eat something from the bags');
+    assert.equal(vitalAlarm(true, { air: 4, food: 20 }), 'out of breath (4/20)');
 });
 
 test('a hungry bot eats before going on with its task', async () => {

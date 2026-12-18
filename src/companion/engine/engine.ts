@@ -235,6 +235,13 @@ const cell = (at: Position, blocks: readonly string[], state?: Readonly<Record<s
  * Runs a queue of tasks with no LLM in the loop. Every turn it plans again from what it
  * perceives, so a task that was interrupted, restarted or half done simply continues.
  */
+/**
+ * Why a want of breath or food cuts the work short, as the player hears it: "fed 13/20" had the model tell of apples eaten,
+ * by a bot that only carried beef.
+ */
+export const vitalAlarm = (breath: boolean, state: { readonly air: number; readonly food: number }): string =>
+    breath ? `out of breath (${state.air}/20)` : `hungry (food ${state.food}/20), to eat something from the bags`;
+
 /** Each block of a family (any wood, any colour) by its family's name: what one of them stands for, the others do too. */
 const kinCache = new WeakMap<object, ReadonlyMap<string, string>>();
 function kinOf(data: GameData): ReadonlyMap<string, string> {
@@ -655,7 +662,7 @@ export class Engine {
         // seventeen of hunger, the waves of an ominous spawner were left twice in a minute.
         const eatsItself = this.trialing || this.callingRaid || this.inLair();
         const broken = VITALS.find(goal => !holds(goal, state, this.know) && (goal.kind === 'breath' || (!eatsItself && !pressed())));
-        if (broken) return broken.kind === 'breath' ? `breath ${state.air}/20` : `${broken.kind} ${state.food}/20`;
+        if (broken) return vitalAlarm(broken.kind === 'breath', state);
         const response = respond(this.situation());
         if (response.do === 'nothing') {
             if (this.standsBack()) return `standing back to mend, health ${this.deps.world.vitals().health}`;
