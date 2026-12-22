@@ -72,28 +72,69 @@ export async function bridgeTo(bot: CompanionBot, to: Vec3, within: number): Pro
 
 
 /**
- * Back along a bridge of its own to `to` (the top of the column it was laid from), crouched, each block of it broken once stepped
- * off, as a player takes their bridge up behind them: left in the air, it waited for a column of its own to be taken down from.
- * Along one axis then the other, the reverse of `bridgeTo`. True once on `to`.
+ * A bridge of its own taken up, as a player takes theirs up behind them, crouched, back to `to` (the top of the column it was laid
+ * from): from the block the bot stands on, every block of it joined to it at that height, branches too, each broken once stepped
+ * off, the far ends first. Several bridges laid one from the end of another wind about: gone back along a straight line, the bot
+ * left most of them in the air. True once on `to`.
  */
 export async function bridgeBack(bot: CompanionBot, to: Vec3, ours: (cell: Vec3) => boolean): Promise<boolean> {
+    const key = (cell: Vec3) => `${cell.x},${cell.z}`;
+    const top = new Vec3(Math.floor(to.x), Math.floor(to.y) - 1, Math.floor(to.z));
+    const sides = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
     try {
-        for (const axis of ['z', 'x'] as const) {
-            for (let step = 0; step < MAX_BRIDGE && !bot.interrupt_code; step++) {
-                const here = bot.entity.position.floored();
-                const delta = Math.floor(to[axis]) - here[axis];
-                if (delta === 0) break;
-                const next = here.offset(axis === 'x' ? Math.sign(delta) : 0, 0, axis === 'z' ? Math.sign(delta) : 0);
-                if (!solid(bot, next.offset(0, -1, 0)) || !(await creep(bot, next))) return false;
-                const left = here.offset(0, -1, 0);
-                if (ours(left)) await bricks.breakBlock(bot, left);
+        for (let step = 0; step < MAX_BRIDGE * 4 && !bot.interrupt_code; step++) {
+            const under = bot.entity.position.floored().offset(0, -1, 0);
+            // The bridge as it stands: its blocks joined to the one under the feet, the column's top left out.
+            const bridge = new Map<string, Vec3>();
+            const queue = [under, ...sides.map(side => top.plus(side))].filter(cell => ours(cell) && cell.y === top.y && key(cell) !== key(top));
+            while (queue.length > 0) {
+                const cell = queue.shift()!;
+                if (bridge.has(key(cell)) || bridge.size > MAX_BRIDGE * 4) continue;
+                bridge.set(key(cell), cell);
+                for (const side of sides) {
+                    const next = cell.plus(side);
+                    if (key(next) !== key(top) && ours(next) && !bridge.has(key(next))) queue.push(next);
+                }
             }
+            if (bridge.size === 0) break;
+            const joined = (cell: Vec3) => sides.map(side => cell.plus(side)).filter(next => bridge.has(key(next)) || key(next) === key(top));
+            // Standing on an end: onto the block it is joined by, and the end broken. Else on to the farthest end, by the bridge.
+            if (key(under) !== key(top) && bridge.has(key(under)) && joined(under).length <= 1) {
+                const [back] = joined(under);
+                if (!back || !(await creep(bot, back.offset(0, 1, 0)))) return false;
+                await bricks.breakBlock(bot, under);
+                continue;
+            }
+            const from = key(under) === key(top) ? top : under;
+            const path = farthestEnd(from, cell => joined(cell), key, bridge);
+            if (!path || path.length === 0) break;
+            for (const cell of path) if (!(await creep(bot, cell.offset(0, 1, 0)))) return false;
         }
-        const here = bot.entity.position.floored();
-        return here.x === Math.floor(to.x) && here.z === Math.floor(to.z);
+        if (key(bot.entity.position.floored()) !== key(top) && !(await creep(bot, top.offset(0, 1, 0)))) return false;
+        return key(bot.entity.position.floored()) === key(top);
     } finally {
         bot.setControlState('sneak', false);
     }
+}
+
+/** The way along the bridge from `from` to the end of it farthest by the bridge: the cells stepped onto, in order. */
+function farthestEnd(from: Vec3, joined: (cell: Vec3) => Vec3[], key: (cell: Vec3) => string, bridge: Map<string, Vec3>): Vec3[] | null {
+    const came = new Map<string, Vec3 | null>([[key(from), null]]);
+    const queue = [from];
+    let last = from;
+    while (queue.length > 0) {
+        const cell = queue.shift()!;
+        last = cell;
+        for (const next of joined(cell)) {
+            if (came.has(key(next)) || !bridge.has(key(next))) continue;
+            came.set(key(next), cell);
+            queue.push(next);
+        }
+    }
+    if (key(last) === key(from)) return null;
+    const path: Vec3[] = [];
+    for (let cell: Vec3 | null = last; cell && key(cell) !== key(from); cell = came.get(key(cell)) ?? null) path.unshift(cell);
+    return path;
 }
 
 /** A drop the feet take without harm. */

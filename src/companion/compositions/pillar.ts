@@ -188,11 +188,11 @@ export async function climbDown(bot: CompanionBot, before: ReadonlySet<string> =
             // The foot of the column may be gone under it (the dragon flies through blocks, and left a bot on a block in the air for
             // so long that it bridged its way out across the sky, in its breath): the block is broken all the same when the fall is
             // one the bot lives through, or one the water bucket breaks. Over the void, never.
-            // On a block of its own the path-finder bridged off the column's top (a walk that set out from up there before any
-            // descent): back onto the column, along the bridge, and down from there.
-            if (down === 0 && !ours(under.x, under.y - 1, under.z)) {
-                const top = columnTop(under, ours);
-                if (top && (await bridgeBack(bot, new Vec3(top.x, top.y + 1, top.z), cell => ours(cell.x, cell.y, cell.z)))) continue;
+            // On a bridge of its own laid off the column's top, or on the top with one laid off it: the bridge taken up first, back
+            // to the top, and down from there.
+            if (down === 0) {
+                const top = ours(under.x, under.y - 1, under.z) ? under : columnTop(under, ours);
+                if (top && (await bridgeBack(bot, new Vec3(top.x, top.y + 1, top.z), cell => ours(cell.x, cell.y, cell.z))) && top !== under) continue;
             }
             const height = dropUnder(bot, under);
             if (height === null || (height - SAFE_FALL >= bot.health - FALL_SPARE && !breaksFalls(bot))) return;
