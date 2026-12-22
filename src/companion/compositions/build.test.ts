@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { data, FakeGame } from '../fake_game.ts';
 import type { Position } from '../types.ts';
-import { floodingFrom, shapeOf, spotsAside, wantedState } from './build.ts';
+import { climbColumns, floodingFrom, shapeOf, spotsAside, wantedState } from './build.ts';
 
 /**
  * The fake game's rock, with cells dug out of it. Its bot stands far away: the fake game keeps
@@ -88,4 +88,20 @@ test('the way a cell faces is a part of the state it stands in, the state given 
     assert.deepEqual(wantedState({ ...at, block: 'repeater', facing: 'east', state: { delay: '4' } }), { facing: 'east', delay: '4' });
     assert.deepEqual(wantedState({ ...at, block: 'stone_button', facing: 'east', state: { facing: 'north', face: 'floor' } }), { facing: 'north', face: 'floor' });
     assert.equal(wantedState({ ...at, block: 'cobblestone' }), undefined);
+});
+
+test('a cell too high to reach is put down from a column climbed from a whole block beside it, never from a slab', () => {
+    // An enderman farm: a floor of slabs round the bot, one whole block in it, and the tower going up over the bot's head.
+    const at = (cell: { x: number; y: number; z: number }) => {
+        if (cell.y === -1 && Math.abs(cell.x) <= 3 && Math.abs(cell.z) <= 3) return { open: false, whole: cell.x === 2 && cell.z === 0 };
+        if (cell.x === 0 && cell.z === 0 && cell.y >= 2 && cell.y < 20) return { open: false, whole: true };
+        return { open: true, whole: false };
+    };
+    const tower = new Set(['0,20,0', '0,21,0']);
+    assert.deepEqual(climbColumns(at, { x: 0, y: 20, z: 0 }, { x: 0.5, y: -0.5, z: 0.5 }, tower, 4.5), [{ x: 2, z: 0, ground: 0, feet: 18 }]);
+    // Up there already: on from the top of its own column, whatever the nearer ones.
+    const pillar = (cell: { x: number; y: number; z: number }) => (cell.x === 1 && cell.z === 1 && cell.y >= 0 && cell.y < 18 ? { open: false, whole: true } : at(cell));
+    assert.deepEqual(climbColumns(pillar, { x: 0, y: 21, z: 0 }, { x: 1.5, y: 18, z: 1.5 }, tower, 4.5)[0], { x: 1, z: 1, ground: 18, feet: 19 });
+    // Nothing whole to stand on: no column.
+    assert.deepEqual(climbColumns(cell => (cell.y === -1 ? { open: false, whole: false } : { open: true, whole: false }), { x: 0, y: 20, z: 0 }, { x: 0.5, y: 0, z: 0.5 }, tower, 4.5), []);
 });

@@ -6,7 +6,7 @@ import type { FailureCode, Position } from '../types.ts';
 import { type CompanionBot, NEIGHBOURS, held, isLiquid, torchWall } from './shared.ts';
 import { isDiggable } from './dig.ts';
 import { FALLS } from '../bricks/rules.ts';
-import { climbDown, SCAFFOLD } from './pillar.ts';
+import { climbDown, climbTo, SCAFFOLD, scaffoldCarried, towerUp } from './pillar.ts';
 
 // ---- build -----------------------------------------------------------------------
 
@@ -41,6 +41,80 @@ export function spotsAside(at: CellView, feet: Position, toDig: ReadonlySet<stri
     return [...lasting, ...spots.filter(spot => !lasting.includes(spot))];
 }
 
+/** What a cell holds, for a column climbed beside a cell: whether it is open, and whether it is a whole block one towers up from. */
+type ClimbView = (cell: Position) => { readonly open: boolean; readonly whole: boolean } | null;
+
+/** How far round a cell too high to reach a column is looked for, and how far down its foot. */
+const CLIMB_AROUND = 3;
+const CLIMB_DEPTH = 64;
+/** The feet this far under a cell put up from a column: the eyes level with it, the arm over it. */
+const CLIMB_UNDER = 2;
+
+/**
+ * The columns to climb to put down `cell`, too high to reach from the ground: beside it, open from a whole block (a slab is no foot:
+ * a jump from it does not lift the feet out of the cell above) up to the head on top, through no cell the build still has to fill
+ * (`planned`), and within `reach` of the cell from the top. The one the bot stands on first, then the nearest the cell.
+ */
+export function climbColumns(at: ClimbView, cell: Position, from: Position, planned: ReadonlySet<string>, reach: number): { readonly x: number; readonly z: number; readonly ground: number; readonly feet: number }[] {
+    const feet = cell.y - CLIMB_UNDER;
+    const found: { x: number; z: number; ground: number; feet: number; far: number }[] = [];
+    for (let dx = -CLIMB_AROUND; dx <= CLIMB_AROUND; dx++) {
+        for (let dz = -CLIMB_AROUND; dz <= CLIMB_AROUND; dz++) {
+            if (dx === 0 && dz === 0) continue;
+            const x = cell.x + dx;
+            const z = cell.z + dz;
+            if (Math.hypot(dx, feet - cell.y, dz) > reach) continue;
+            let ground: number | null = null;
+            for (let y = feet + 1; y > feet - CLIMB_DEPTH; y--) {
+                const held = at({ x, y, z });
+                if (held === null) break;
+                if (held.open) continue;
+                ground = held.whole ? y + 1 : null;
+                break;
+            }
+            if (ground === null || ground > feet) continue;
+            let clear = true;
+            for (let y = ground; y <= feet + 1 && clear; y++) clear = !planned.has(`${x},${y},${z}`);
+            if (!clear) continue;
+            const mine = Math.floor(from.x) === x && Math.floor(from.z) === z && Math.floor(from.y) >= ground;
+            found.push({ x, z, ground, feet, far: mine ? -1 : Math.hypot(dx, dz) });
+        }
+    }
+    return found.sort((a, b) => a.far - b.far).map(({ x, z, ground, feet }) => ({ x, z, ground, feet }));
+}
+
+/**
+ * Up a column of scaffolding beside a cell too high to reach, as a player builds a tower: from the ground beside it, or on from the
+ * top of the column the bot already stands on. Whether the bot stands within reach of the cell.
+ */
+async function climbFor(bot: CompanionBot, cell: Position, planned: ReadonlySet<string>): Promise<boolean> {
+    const view: ClimbView = at => {
+        const block = bot.blockAt(new Vec3Class(at.x, at.y, at.z));
+        if (!block) return null;
+        const shapes = (block as unknown as { shapes?: number[][] }).shapes ?? [];
+        const whole = shapes.length === 1 && shapes[0]!.join() === '0,0,0,1,1,1';
+        return { open: block.boundingBox === 'empty' && !isLiquid(block), whole };
+    };
+    const columns = climbColumns(view, cell, bot.entity.position, planned, PLACE_REACH);
+    // A foot that cannot be walked to (a block left in the air) is passed over for the next column: one such, left by an earlier
+    // try, held the tower of an enderman farm up.
+    for (const column of columns) {
+        if (bot.interrupt_code) return false;
+        const here = bot.entity.position.floored();
+        const on = here.x === column.x && here.z === column.z && here.y >= column.ground;
+        const needed = column.feet - (on ? here.y : column.ground);
+        if (scaffoldCarried(bot) < needed) {
+            skills.log(bot, `Out of ${SCAFFOLD.join(' or ')} to climb ${needed} blocks to x:${cell.x} y:${cell.y} z:${cell.z}.`);
+            return false;
+        }
+        if (on) await towerUp(bot, needed);
+        else await climbTo(bot, { x: column.x, y: column.feet, z: column.z }, column.ground);
+        if (bot.entity.position.distanceTo(new Vec3Class(cell.x, cell.y, cell.z)) <= PLACE_REACH) return true;
+    }
+    skills.log(bot, `Nowhere beside x:${cell.x} y:${cell.y} z:${cell.z} to put up a column and reach it from.`);
+    return false;
+}
+
 /** Step off the block the bot stands on (see `spotsAside`). False when there is nowhere to go. */
 /**
  * What the place brick is told of a cell: the block and its state when it is put down with an item of another name or in
@@ -61,6 +135,9 @@ export function wantedState(cell: PlannedCell): Readonly<Record<string, string>>
     if (!cell.state && !cell.facing) return undefined;
     return { ...(cell.facing && !cell.state?.facing ? { facing: cell.facing } : {}), ...cell.state };
 }
+
+/** How far from the feet a block is put down without a walk first, as Mindcraft's placing measures it. */
+const PLACE_REACH = 4.5;
 
 /** How far from a block under the feet a walk out of the way may end: within a hand's reach of it still. */
 const OUT_OF_THE_WAY = 4;
@@ -217,6 +294,23 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
         const onFoot = await bricks.goTo(bot, target, BY_THE_WAYS);
         return onFoot.ok || bot.interrupt_code ? onFoot : bricks.goTo(bot, target);
     };
+    // Too high to reach from the ground, a cell is put down from a column climbed beside it: the walk that does anything to get
+    // there bridged out over the void beside an enderman farm's tower, and fell.
+    const approach = async (index: number, cell: Position): Promise<boolean> => {
+        if (bot.entity.position.distanceTo(new Vec3Class(cell.x, cell.y, cell.z)) <= PLACE_REACH) return true;
+        if (cell.y - bot.entity.position.y <= CLIMB_UNDER + 1) {
+            await reach(index, cell);
+            return true;
+        }
+        const planned = new Set(cells.slice(index).filter(other => bot.blockAt(new Vec3Class(other.x, other.y, other.z))?.name !== other.block).map(other => `${other.x},${other.y},${other.z}`));
+        return climbFor(bot, cell, planned);
+    };
+    // Too high and no column to reach it from: the build stops there and says so. Left to Mindcraft's placing, the walk it tried put
+    // a block down at the foot of the tower and broke it again, for minutes.
+    const outOfReach = (cell: Position): 'unreachable' => {
+        skills.log(bot, `Could not get within reach of x:${cell.x} y:${cell.y} z:${cell.z}.`);
+        return 'unreachable';
+    };
     for (const [index, cell] of cells.entries()) {
         if (bot.interrupt_code) break;
         const position = new Vec3Class(cell.x, cell.y, cell.z);
@@ -244,23 +338,32 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
                 skills.log(bot, `Stopped digging: x:${cell.x} y:${cell.y} z:${cell.z} is under my feet and there is nowhere to step aside.`);
                 return 'unsafe';
             };
-            if (standsOn(bot, cell) && !(await stepOff(bot, toDig))) {
-                // Perched on a column of its own blocks with nowhere to step: down it, as a player comes down their pillar, block
-                // by block from under the feet. Taking down its props, a farm's build was left on top of one in its kill spot.
-                if (!bricks.ownBlocksOf(bot).has(`${cell.x},${cell.y},${cell.z}`) || !SCAFFOLD.includes(present?.name ?? '')) return nowhere();
+            // Perched on a column of its own blocks: down it, as a player comes down their pillar, block by block from under the
+            // feet. Taking down its props, a farm's build was left on top of one in its kill spot; and stepping aside first, off the
+            // top of the column an enderman farm's tower was put up from, the walk put a block down in the air to stand on, and left it
+            // there, thirty blocks up, out of reach.
+            const scaffold = bricks.ownBlocksOf(bot).has(`${cell.x},${cell.y},${cell.z}`) && SCAFFOLD.includes(present?.name ?? '');
+            if (standsOn(bot, cell) && scaffold) {
                 await climbDown(bot);
                 if (bot.blockAt(position)?.boundingBox !== 'empty') return nowhere();
                 dug++;
                 continue;
             }
+            if (standsOn(bot, cell) && !(await stepOff(bot, toDig))) return nowhere();
             // Sand or gravel resting on the cell comes down into it once it is open.
             const loose = fallsInto(bot, position);
             let broken: boolean;
             try {
                 broken = await skills.breakBlockAt(bot, cell.x, cell.y, cell.z);
             } catch (err) {
-                if (!(err instanceof bricks.Refused) || err.rule !== 'footing') throw err;
-                if (!(await stepOff(bot, toDig))) return nowhere();
+                if (!(err instanceof bricks.Refused) || (err.rule !== 'footing' && err.rule !== 'chasm')) throw err;
+                if (err.rule === 'footing' && !(await stepOff(bot, toDig))) return nowhere();
+                // A floor over a drop is dug from a step further back, as a player takes up the end of their bridge over the
+                // void: from beside it, the slab of an enderman farm that was to replace its last block was refused for ever.
+                if (err.rule === 'chasm' && !(await bricks.goTo(bot, { beside: cell, within: OUT_OF_THE_WAY, clear: true })).ok) {
+                    skills.log(bot, `Stopped digging: x:${cell.x} y:${cell.y} z:${cell.z} is a floor over a drop, and there is nowhere a step off it to dig it from.`);
+                    return 'unsafe';
+                }
                 broken = await skills.breakBlockAt(bot, cell.x, cell.y, cell.z);
             }
             if (!broken) break;
@@ -303,7 +406,7 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
         if (cell.with !== undefined || cell.facing !== undefined || cell.state !== undefined || cell.against !== undefined) {
             // Put down with an item of another name (seeds for wheat), facing a given way (a gate) or in a state (stairs upside down):
             // the brick does it, once within reach.
-            await reach(index, cell);
+            if (!(await approach(index, cell))) return outOfReach(cell);
             if (present && present.name !== 'air' && present.boundingBox === 'empty' && !isLiquid(present)) await bricks.breakBlock(bot, cell);
             const shape = shapeOf(cell);
             const put = await bricks.placeBlock(bot, cell.with ?? cell.block, cell, shape, cell.against);
@@ -317,6 +420,9 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
             }
             continue;
         }
+        // Out of reach, the build's own way there comes first: Mindcraft's walk gives up its search after a second, and a tower over
+        // the void stopped eight blocks up, its top out of reach from the floor.
+        if (!(await approach(index, cell))) return outOfReach(cell);
         try {
             if (await skills.placeBlock(bot, cell.block, cell.x, cell.y, cell.z, 'bottom')) placed++;
         } catch (err) {

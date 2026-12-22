@@ -10,8 +10,11 @@ const { goals, Movements } = pathfinder;
 export type Destination =
     /** `notOn`: cells not to end the walk standing on (a block still to dig or put down under the feet). */
     | { readonly cell: Cell; readonly within: number; readonly notOn?: readonly Cell[] }
-    /** Within `within` blocks of a cell, but not in its column: where a block under it is worked on, not stood on. */
-    | { readonly beside: Cell; readonly within: number }
+    /**
+     * Within `within` blocks of a cell, but not in its column: where a block under it is worked on, not stood on. `clear`: not
+     * within a step of the column either, where a floor over a drop is dug from (the rule `chasm`).
+     */
+    | { readonly beside: Cell; readonly within: number; readonly clear?: boolean }
     /** Anywhere in this column, whatever the height; within `within` blocks of it when given: for a spot whose height nobody knows. */
     | { readonly column: { readonly x: number; readonly z: number }; readonly within?: number }
     | { readonly entity: Entity; readonly within: number }
@@ -53,7 +56,11 @@ export function goalFor(to: Destination): InstanceType<typeof goals.Goal> {
         if (!to.notOn?.length) return near;
         return new goals.GoalCompositeAll([near, ...to.notOn.map(under => new goals.GoalInvert(new goals.GoalBlock(under.x, under.y + 1, under.z)))]);
     }
-    if ('beside' in to) return new goals.GoalCompositeAll([new goals.GoalNear(to.beside.x, to.beside.y, to.beside.z, to.within), new goals.GoalInvert(new goals.GoalXZ(to.beside.x, to.beside.z))]);
+    if ('beside' in to) {
+        // A step off, diagonals included, is within one and a half of the column.
+        const off = to.clear ? new goals.GoalNearXZ(to.beside.x, to.beside.z, 1.5) : new goals.GoalXZ(to.beside.x, to.beside.z);
+        return new goals.GoalCompositeAll([new goals.GoalNear(to.beside.x, to.beside.y, to.beside.z, to.within), new goals.GoalInvert(off)]);
+    }
     if ('column' in to) return to.within ? new goals.GoalNearXZ(to.column.x, to.column.z, to.within) : new goals.GoalXZ(to.column.x, to.column.z);
     if ('entity' in to) return new goals.GoalFollow(to.entity, to.within);
     if ('awayFrom' in to) return new goals.GoalInvert(new goals.GoalNear(to.awayFrom.x, to.awayFrom.y, to.awayFrom.z, to.distance));
