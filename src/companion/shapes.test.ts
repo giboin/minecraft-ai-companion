@@ -92,6 +92,13 @@ test('working order: digs from the top, then placements from the bottom and from
     assert.deepEqual(ordered.map(c => `${c.block}@${c.y},${c.z}`), ['air@3,2', 'air@-1,2', 'stone@0,5', 'stone@0,1', 'stone@1,1']);
 });
 
+test('working order: two pillars apart are each raised whole, and what rests on one put down before going to the other', () => {
+    const pillar = (x: number) => Array.from({ length: 4 }, (_, y) => ({ x, y, z: 0, block: 'stone' }));
+    const cells = [...pillar(4), ...pillar(-4), { x: 4, y: 3, z: 1, block: 'stone' }, { x: -4, y: 3, z: 1, block: 'stone' }];
+    const ordered = orderCells(cells, { x: -8, y: 0, z: 0 });
+    assert.deepEqual(ordered.map(c => `${c.x},${c.y},${c.z}`), ['4,0,0', '4,1,0', '4,2,0', '4,3,0', '4,3,1', '-4,0,0', '-4,1,0', '-4,2,0', '-4,3,0', '-4,3,1']);
+});
+
 test('working order: a staircase begun from its foot is dug from the bottom up, the nearest step first', () => {
     const steps = Array.from({ length: 6 }, (_, k) => ({ x: k, y: k, z: 0, block: 'air' }));
     assert.deepEqual(orderCells(steps, { x: -1, y: 0, z: 0 }).map(c => c.y), [0, 1, 2, 3, 4, 5]);

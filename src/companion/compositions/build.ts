@@ -87,9 +87,6 @@ export function climbColumns(at: ClimbView, cell: Position, from: Position, plan
  * Up a column of scaffolding beside a cell too high to reach, as a player builds a tower: from the ground beside it, or on from the
  * top of the column the bot already stands on. Whether the bot stands within reach of the cell.
  */
-/** How far down the ground under a cell is looked for, to tell a cell reached on foot from one reached from a column. */
-const GROUND_DEPTH = 64;
-
 async function climbFor(bot: CompanionBot, cell: Position, planned: ReadonlySet<string>): Promise<boolean> {
     const view: ClimbView = at => {
         const block = bot.blockAt(new Vec3Class(at.x, at.y, at.z));
@@ -304,18 +301,14 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
     };
     // Too high to reach from the ground, a cell is put down from a column climbed beside it: the walk that does anything to get
     // there bridged out over the void beside an enderman farm's tower, and fell.
-    const groundUnder = (cell: Position): number => {
-        for (let y = cell.y - 1; y > cell.y - GROUND_DEPTH; y--) {
-            const block = bot.blockAt(new Vec3Class(cell.x, y, cell.z));
-            if (block && (block.boundingBox !== 'empty' || isLiquid(block))) return y + 1;
-        }
-        return cell.y - GROUND_DEPTH;
-    };
+    // The foot of what is built, where the bot stands to build it: a cell well above it is put down from a column.
+    const base = Math.min(...cells.map(cell => cell.y));
     const approach = async (index: number, cell: Position): Promise<boolean> => {
         if (bot.entity.position.distanceTo(new Vec3Class(cell.x, cell.y, cell.z)) <= PLACE_REACH) return true;
-        // Low is low over the ground under the cell, not under the bot: level with a bot up a column, a cell over a drop is still
-        // reached from a column of its own, never by a walk along what stands up there.
-        if (cell.y - groundUnder(cell) <= CLIMB_UNDER + 1) {
+        // Low is low over the foot of the build, not under the bot: level with a bot up a column, a cell high over its foot is still
+        // reached from a column of its own, never by a walk along what stands up there (the rows of an enderman farm, forty blocks
+        // up: the bot fell off them). A floor laid out over the void is low, and walked out on as it is laid.
+        if (cell.y - base <= CLIMB_UNDER + 1) {
             await reach(index, cell);
             return true;
         }

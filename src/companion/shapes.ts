@@ -438,6 +438,38 @@ export function orderCells(cells: readonly PlannedCell[], from: Position, last: 
     const ys = digs.map(cell => cell.y);
     const upward = digs.length > 0 && from.y < (Math.min(...ys) + Math.max(...ys)) / 2 - 1;
     digs.sort((a, b) => (upward ? a.y - b.y : b.y - a.y) || distance(a) - distance(b));
-    const places = cells.filter(cell => cell.block !== 'air').sort((a, b) => Number(last(a.block)) - Number(last(b.block)) || a.y - b.y || distance(b) - distance(a));
-    return [...digs, ...places];
+    const places = cells.filter(cell => cell.block !== 'air');
+    return [...digs, ...placingOrder(places.filter(cell => !last(cell.block)), distance), ...placingOrder(places.filter(cell => last(cell.block)), distance)];
+}
+
+/**
+ * Placements one after the other, each the nearest of those resting on what is already down: a block with nothing planned under
+ * it that is on the lowest level, or touches one already put down. Laid level by level, the two pillars of an enderman farm, eight
+ * blocks apart, were raised a block at a time each, the bot climbing a column beside one, coming down it and climbing the other,
+ * for every block. With none resting (a block on the ground of the world, higher than the lowest), the lowest, the far side first.
+ */
+function placingOrder(cells: readonly PlannedCell[], distance: (cell: Position) => number): PlannedCell[] {
+    const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
+    const planned = new Set(cells.map(cell => key(cell.x, cell.y, cell.z)));
+    const down = new Set<string>();
+    const lowest = Math.min(...cells.map(cell => cell.y));
+    const rests = (cell: PlannedCell) => {
+        if (planned.has(key(cell.x, cell.y - 1, cell.z))) return down.has(key(cell.x, cell.y - 1, cell.z));
+        if (cell.y === lowest) return true;
+        return [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]].some(([dx, dy, dz]) => down.has(key(cell.x + dx!, cell.y + dy!, cell.z + dz!)));
+    };
+    const left = [...cells];
+    const order: PlannedCell[] = [];
+    let previous: PlannedCell | undefined;
+    while (left.length > 0) {
+        const near = (cell: PlannedCell) => (previous ? Math.hypot(cell.x - previous.x, cell.y - previous.y, cell.z - previous.z) : -distance(cell));
+        const resting = left.filter(rests);
+        const pool = resting.length > 0 ? resting : left.filter(cell => cell.y === Math.min(...left.map(other => other.y)));
+        const next = pool.reduce((best, cell) => (near(cell) < near(best) || (near(cell) === near(best) && cell.y < best.y) ? cell : best));
+        left.splice(left.indexOf(next), 1);
+        down.add(key(next.x, next.y, next.z));
+        order.push(next);
+        previous = next;
+    }
+    return order;
 }
