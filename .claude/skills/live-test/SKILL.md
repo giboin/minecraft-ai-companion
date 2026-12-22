@@ -142,7 +142,12 @@ node scripts/scout.ts find "iron_ore|log$" --radius 12   # around the bot, neare
 node scripts/scout.ts layers --radius 3 --height 2 # the blocks around the bot, one grid per level
 node scripts/scout.ts entities cow --radius 24     # mobs, players, items on the ground
 node scripts/scout.ts run "/time set day" "/tp andy 0 80 0"   # server commands, without the bot
+node scripts/scout.ts built                        # the last build the bot set out to lay, against the world, level by level
 ```
+
+`built` draws the cells the build was handed (its `laying` record: what was left to put down when the try started), `#` as
+planned, `o` missing, `x` wrong, `c` cobblestone (scaffolding left), with the bot as `@`. Look at it whenever a build stalls,
+before reading the trace: a missing pillar or a column left standing shows there at a glance.
 
 `find`, `layers` and `entities` are centred on the bot, or on `--around <x> <y> <z>` (with
 `--in the_nether`) or `--around <player>`. `--json` on all of them. The light of a solid block is
@@ -195,8 +200,6 @@ Fix at the layer where the fault is (see CLAUDE.md), then try again from a clean
 
 - A periodic vitals record in the journal (position, health, food, held item, task), not only in
   the context of warnings.
-- Checking a build from outside: `scripts/scout.ts` reads the real blocks; comparing them to the
-  expected shape of the pattern is still done by eye.
 - Replayable scenarios: a setup of `/tp` and `/give` commands plus a message, rerun with `ask.ts`
   as live regression tests beside `fake_game.ts`.
 - A live panel in the MindServer UI fed by `companion-event`; `render_bot_view: true` in

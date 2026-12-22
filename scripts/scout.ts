@@ -8,6 +8,7 @@
 //   node scripts/scout.ts bot                            where the bot is, what it stands in and holds
 //   node scripts/scout.ts entities [<regex>] [--radius 16]  mobs, players and items on the ground, by name, type or item
 //   node scripts/scout.ts run "/command" ["/command"...] server commands, without going through the bot
+//   node scripts/scout.ts built                          the last build the bot set out to lay, against the world, one grid per level
 //
 //   --around <x> <y> <z> | <player>   the centre for find, layers and entities (default: the bot)
 //   --in <dimension>                  overworld (default), the_nether, the_end; with coordinates only
@@ -22,10 +23,11 @@
 import mineflayer from 'mineflayer';
 import type { Bot } from 'mineflayer';
 import { Vec3 } from 'vec3';
+import { readFileSync } from 'node:fs';
 import settings from '../settings.js';
 import { lane } from './lane.ts';
 
-const USAGE = 'Usage: node scripts/scout.ts at|find|layers|bot|entities|run ... (see the head of the file)';
+const USAGE = 'Usage: node scripts/scout.ts at|find|layers|bot|entities|run|built ... (see the head of the file)';
 const ABOVE = 4;
 const NEIGHBOURS = [['above', 0, 1, 0], ['below', 0, -1, 0], ['east', 1, 0, 0], ['west', -1, 0, 0], ['south', 0, 0, 1], ['north', 0, 0, -1]] as const;
 
@@ -51,7 +53,7 @@ const companion = option('bot')?.[0] ?? ours?.bot ?? 'andy';
 const username = option('as')?.[0] ?? ours?.scout ?? 'scout';
 const host = option('host')?.[0] ?? String(settings.host);
 const port = Number(option('port')?.[0] ?? ours?.game ?? settings.port);
-const dimension = (option('in')?.[0] ?? 'overworld').replace(/^minecraft:/, '');
+let dimension = (option('in')?.[0] ?? 'overworld').replace(/^minecraft:/, '');
 const radiusOption = option('radius')?.[0];
 const heightOption = option('height')?.[0];
 const limit = Number(option('limit')?.[0] ?? 40);
@@ -71,7 +73,7 @@ function toPoint(values: string[]): Vec3 {
 }
 const around = readAround();
 const [command, ...rest] = args;
-const COMMANDS: Record<string, () => Promise<void>> = { at, find, layers, bot, entities, run };
+const COMMANDS: Record<string, () => Promise<void>> = { at, find, layers, bot, entities, run, built };
 const chosen = COMMANDS[command ?? ''] ?? fail(command ? `Unknown command "${command}". ${USAGE}` : USAGE);
 
 const scout: Bot = mineflayer.createBot({
@@ -262,3 +264,76 @@ scout.once('spawn', async () => {
     scout.quit();
     process.exit(0);
 });
+
+// The last build the bot set out to lay (its `laying` record in the journal), set against what the game holds: what is done,
+// missing, wrong, and what stands round it that is no part of it (scaffolding left, a stray block), with the bot where it is.
+// Levels the same as the one above are told as such, so that a tower forty blocks high reads in a screen.
+async function built(): Promise<void> {
+    const lines = readFileSync(`bots/${companion}/events.jsonl`, 'utf8').split('\n');
+    let laying: { dimension: string; cells: string[]; t: string } | undefined;
+    for (let index = lines.length - 1; index >= 0 && !laying; index--) {
+        if (!lines[index]!.includes('"laying"')) continue;
+        const record = JSON.parse(lines[index]!) as { type: string; dimension: string; cells: string[]; t: string };
+        if (record.type === 'laying') laying = record;
+    }
+    if (!laying) fail(`No build laid by ${companion} in its journal yet.`);
+    const plan = new Map<string, string>();
+    for (const line of laying.cells) {
+        const [at, block] = line.split(' ');
+        plan.set(at!, block!);
+    }
+    const points = [...plan.keys()].map(key => key.split(',').map(Number) as [number, number, number]);
+    const low = [0, 1, 2].map(axis => Math.min(...points.map(point => point[axis]!)) - (axis === 1 ? 0 : 1));
+    const high = [0, 1, 2].map(axis => Math.max(...points.map(point => point[axis]!)) + (axis === 1 ? 0 : 1));
+    const centre = new Vec3(Math.floor((low[0]! + high[0]!) / 2), low[1]!, Math.floor((low[2]! + high[2]!) / 2));
+    const reach = Math.max(high[0]! - centre.x, high[2]! - centre.z, centre.x - low[0]!, centre.z - low[2]!);
+    dimension = laying.dimension;
+    await travel({ point: centre }, reach);
+    const botAt = scout.players[companion]?.entity?.position.floored();
+    let done = 0;
+    const missing: string[] = [];
+    const wrong: string[] = [];
+    const levels: string[] = [];
+    let previous = '';
+    let same: number[] = [];
+    const flush = () => {
+        if (same.length > 0) levels.push(same.length === 1 ? `y=${same[0]} the same` : `y=${same[0]}..${same[same.length - 1]} the same`);
+        same = [];
+    };
+    for (let y = high[1]!; y >= low[1]!; y--) {
+        const rows: string[] = [];
+        for (let z = low[2]!; z <= high[2]!; z++) {
+            let row = '';
+            for (let x = low[0]!; x <= high[0]!; x++) {
+                const key = `${x},${y},${z}`;
+                const wanted = plan.get(key);
+                const there = scout.blockAt(new Vec3(x, y, z))?.name ?? 'unloaded';
+                const open = there === 'air' || there === 'cave_air' || there === 'void_air';
+                let mark: string;
+                if (botAt && botAt.x === x && botAt.z === z && (botAt.y === y || botAt.y + 1 === y)) mark = '@';
+                else if (wanted === undefined) mark = open ? '.' : there === 'unloaded' ? '?' : there === 'cobblestone' ? 'c' : '+';
+                else if (wanted === there || (wanted === 'air' && open)) { mark = wanted === 'air' ? '_' : '#'; done++; }
+                else if (open) { mark = 'o'; missing.push(`${key} ${wanted}`); }
+                else { mark = 'x'; wrong.push(`${key} ${there}, ${wanted} wanted`); }
+                row += mark;
+            }
+            rows.push(row);
+        }
+        const drawn = rows.join('\n');
+        if (drawn === previous) {
+            same.push(y);
+            continue;
+        }
+        flush();
+        levels.push(`y=${y}`, ...rows.map(row => `  ${row}`));
+        previous = drawn;
+    }
+    flush();
+    answer({ dimension: laying.dimension, laid: laying.t, total: plan.size, done, missing, wrong, bot: botAt ? rounded(botAt) : null }, [
+        `The build laid ${laying.t} in ${laying.dimension}: ${done}/${plan.size} as planned, ${missing.length} missing, ${wrong.length} wrong. x ${low[0]}..${high[0]} left to right, z ${low[2]}..${high[2]} top to bottom`,
+        '  # as planned  o missing  x wrong block  _ dug as planned  c cobblestone (scaffolding?)  + another block (or one laid before this try)  . air  @ the bot',
+        ...levels,
+        ...(missing.length > 0 ? [`missing: ${missing.slice(0, 12).join('; ')}${missing.length > 12 ? ' ...' : ''}`] : []),
+        ...(wrong.length > 0 ? [`wrong: ${wrong.slice(0, 12).join('; ')}${wrong.length > 12 ? ' ...' : ''}`] : []),
+    ]);
+}

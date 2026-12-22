@@ -90,6 +90,8 @@ export function describeRecord(event: MonitorRecord): string | null {
             return `shield raised against a ${event.missile} ${event.distance} blocks away`;
         case 'placed':
             return `placed ${event.item} at ${event.at} (was ${event.was})`;
+        case 'laying':
+            return `laying ${event.cells.length} cells in ${event.dimension}`;
         case 'dug':
             return `dug ${event.block} at ${event.at} holding ${event.holding}`;
         case 'refused':

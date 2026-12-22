@@ -112,6 +112,7 @@ export function levelOf(payload: MonitorPayload): Level {
         case 'ball':
         case 'dug':
         case 'plan':
+        case 'laying':
             return 'debug';
         default:
             return 'info';

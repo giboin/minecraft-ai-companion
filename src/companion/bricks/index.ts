@@ -15,7 +15,7 @@ import { traced } from './trace.ts';
 
 export { addRule, hasPermit, installHands, permitted, Refused, refusals, rulesInForce, type Act, type Rule } from './hands.ts';
 export { BURROW, DESCENT, PORTAL, SPAWNER, enforceCaution, CAUTION, CLEARING, HAZARD, MAX_DROP, fieldWater, breachesOf, walkPropsOf, building, keepOwnBlocks, ownBlocksOf, penned, spared, displayed, type OwnStore, type SiteBox } from './rules.ts';
-export { traceTo, type Trace } from './trace.ts';
+export { trace, traceTo, type Trace } from './trace.ts';
 export { halt, movementsFor, DETERMINED, DROWNING, LIGHT_FOOTED, type Destination, type Gait } from './move.ts';
 export { TAKEN_BACK, TOP } from './blocks.ts';
 export { boatOf } from './row.ts';

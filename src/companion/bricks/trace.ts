@@ -15,6 +15,8 @@ export type Trace =
     | { readonly type: 'rule_failed'; readonly rule: string; readonly act: Act['kind']; readonly error: string }
     /** A block put down, whoever asked for it (a brick, the path-finder bridging, an old skill). */
     | { readonly type: 'placed'; readonly item: string; readonly at: string; readonly was: string; readonly by: string }
+    /** The cells a build is about to lay, in its working order (`x,y,z block`): what `scripts/scout.ts built` sets against the world. */
+    | { readonly type: 'laying'; readonly dimension: string; readonly cells: readonly string[] }
     /** A block broken, whoever asked for it, and what was held for it: a tool worn for nothing shows up here. */
     | { readonly type: 'dug'; readonly block: string; readonly at: string; readonly holding: string }
     /** A fireball in flight at the bot was struck, towards what shot it: how far it was, and where that is. */

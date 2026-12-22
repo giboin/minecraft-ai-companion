@@ -289,6 +289,7 @@ async function refloor(bot: CompanionBot, cell: Position, toDig: ReadonlySet<str
 }
 
 async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: ReadonlySet<string>): Promise<FailureCode | undefined> {
+    bricks.trace(bot, { type: 'laying', dimension: bot.game.dimension.replace(/^minecraft:/, ''), cells: cells.map(cell => `${cell.x},${cell.y},${cell.z} ${cell.block}`) });
     let dug = 0;
     let placed = 0;
     const toDig = new Set(cells.filter(cell => cell.block === 'air').map(cell => `${cell.x},${cell.y},${cell.z}`));
