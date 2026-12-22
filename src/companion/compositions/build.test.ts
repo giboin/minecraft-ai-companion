@@ -102,6 +102,13 @@ test('a cell too high to reach is put down from a column climbed from a whole bl
     // Up there already: on from the top of its own column, whatever the nearer ones.
     const pillar = (cell: { x: number; y: number; z: number }) => (cell.x === 1 && cell.z === 1 && cell.y >= 0 && cell.y < 18 ? { open: false, whole: true } : at(cell));
     assert.deepEqual(climbColumns(pillar, { x: 0, y: 21, z: 0 }, { x: 1.5, y: 18, z: 1.5 }, tower, 4.5)[0], { x: 1, z: 1, ground: 18, feet: 19 });
+    // The top of a wall a block thick, a pit beside it, comes after the floor of the corridor, though nearer the cell.
+    const walled = (cell: { x: number; y: number; z: number }) => {
+        if (cell.y === -1 && cell.x <= 2) return { open: false, whole: true };
+        if (cell.x === 2 && cell.y >= 0 && cell.y <= 1) return { open: false, whole: true };
+        return { open: true, whole: false };
+    };
+    assert.deepEqual(climbColumns(walled, { x: 4, y: 5, z: 0 }, { x: 0.5, y: 0, z: 0.5 }, new Set(), 4.5)[0], { x: 1, z: 0, ground: 0, feet: 3 });
     // Nothing whole to stand on: no column.
     assert.deepEqual(climbColumns(cell => (cell.y === -1 ? { open: false, whole: false } : { open: true, whole: false }), { x: 0, y: 20, z: 0 }, { x: 0.5, y: 0, z: 0.5 }, tower, 4.5), []);
 });

@@ -47,6 +47,8 @@ type ClimbView = (cell: Position) => { readonly open: boolean; readonly whole: b
 /** How far round a cell too high to reach a column is looked for, and how far down its foot. */
 const CLIMB_AROUND = 3;
 const CLIMB_DEPTH = 64;
+/** What a foot on a ledge counts as further off than it is. */
+const LEDGE = 10;
 /** The feet this far under a cell put up from a column: the eyes level with it, the arm over it. */
 const CLIMB_UNDER = 2;
 
@@ -77,7 +79,10 @@ export function climbColumns(at: ClimbView, cell: Position, from: Position, plan
             for (let y = ground; y <= feet + 1 && clear; y++) clear = !planned.has(`${x},${y},${z}`);
             if (!clear) continue;
             const mine = Math.floor(from.x) === x && Math.floor(from.z) === z && Math.floor(from.y) >= ground;
-            found.push({ x, z, ground, feet, far: mine ? -1 : Math.hypot(dx, dz) });
+            // A foot on a ledge, a drop beside it (the top of a wall a block thick), comes after the others: climbed onto, the bot
+            // stepped off it into the pit of an enderman farm, and could not get out.
+            const ledge = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([sx, sz]) => at({ x: x + sx!, y: ground - 1, z: z + sz! })?.open && at({ x: x + sx!, y: ground - 2, z: z + sz! })?.open);
+            found.push({ x, z, ground, feet, far: mine ? -1 : Math.hypot(dx, dz) + (ledge ? LEDGE : 0) });
         }
     }
     return found.sort((a, b) => a.far - b.far).map(({ x, z, ground, feet }) => ({ x, z, ground, feet }));
