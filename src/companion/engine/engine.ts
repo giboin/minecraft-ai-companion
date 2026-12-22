@@ -2065,6 +2065,9 @@ export class Engine {
             if (!Array.isArray(laidOut)) return laidOut as Verdict;
             cells = laidOut as readonly PlannedCell[];
             this.settle<typeof task>('build', { cells });
+            // Kept as soon as it is decided, not once it stands: a build cut short is still what the player asked for, and a look
+            // over it finishes it. A farm's water was blocked, and the farm looked over later had no water to put in.
+            this.noteBuilt(task, cells);
         }
         // The planner only knows which block goes where: which way it faces, and the state it stands in, are handed to the hands
         // from the layout.
@@ -2107,7 +2110,6 @@ export class Engine {
             places.note?.('shelter', inside, world.whereabouts(inside));
         }
         this.noteLandmarks(cells);
-        this.noteBuilt(task, cells);
         return verdict;
     }
 
@@ -2185,7 +2187,7 @@ export class Engine {
             return 'done';
         }
         const told = wrong.slice(0, CHECK_TOLD).map(({ cell, what }) => `${what} at ${cell.x} ${cell.y} ${cell.z}`);
-        this.made.push(`${wrong.length} of the ${seen} blocks of the ${name} were not as planned (${told.join('; ')}${wrong.length > CHECK_TOLD ? '...' : ''}), put right`);
+        this.made.push(`${wrong.length} of the ${seen} blocks of the ${name} ${wrong.length === 1 ? "was" : "were"} not as planned (${told.join('; ')}${wrong.length > CHECK_TOLD ? '...' : ''}), put right`);
         const cells = orderCells(wrong.map(({ cell }) => cell), world.position(), block => POWER_SOURCES.has(block));
         const repair: Extract<Task, { type: 'build' }> = {
             type: 'build',
@@ -2205,7 +2207,7 @@ export class Engine {
     }
 
     /**
-     * Keep the plan of what was just built, to look it over later: the builds of one pattern make one record, the cells of the
+     * Keep the plan of what is being built, to look it over later: the builds of one pattern make one record, the cells of the
      * last one laid over those before it. Not what lights or fills a space, nor what makes room: those are no structure.
      */
     private noteBuilt(task: Extract<Task, { type: 'build' }>, cells: readonly PlannedCell[]): void {

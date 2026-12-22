@@ -1467,10 +1467,21 @@ test('what the bot built is looked over against its plan, and what is not as pla
     assert.match(report.outcome === 'done' ? (report.result ?? '') : '', /2 of the 3 blocks of the farm were not as planned \(cobblestone missing at .*; dirt instead of cobblestone at .*\), put right/);
     for (const cell of [first!, second!, third!]) assert.equal(game.placed.get(`${cell.x},${cell.y},${cell.z}`), 'cobblestone');
     // Standing as planned, nothing is touched and the player is told so.
+    // A build that could not be finished is still kept as planned: the look over it finishes it.
+    game.inv.cobblestone = 0;
+    await executor.submit('replace', [{ ...build({ kind: 'boxes', boxes: [{ block: 'cobblestone', from: [3, 1, 3], to: [3, 1, 3] }] }, 'air'), site } as Task]);
+    await executor.settled();
+    assert.equal(reports().at(-1)?.outcome, 'blocked');
+    assert.equal(built()[0]?.cells.length, 4);
+    game.inv.cobblestone = 2;
+    await executor.submit('replace', [{ type: 'check', structure: 'farm#t.1' }]);
+    await executor.settled();
+    const finished = reports().at(-1)!;
+    assert.ok(finished.outcome === 'done' && /1 of the 4 blocks of the farm was not as planned \(cobblestone missing/.test(finished.result ?? ''), JSON.stringify(finished));
     const calls = game.calls.length;
     await executor.submit('replace', [{ type: 'check', structure: 'farm#t.1' }]);
     await executor.settled();
     const again = reports().at(-1)!;
-    assert.ok(again.outcome === 'done' && again.result === 'all 3 blocks of the farm stand as planned', JSON.stringify(again));
+    assert.ok(again.outcome === 'done' && again.result === 'all 4 blocks of the farm stand as planned', JSON.stringify(again));
     assert.ok(!game.calls.slice(calls).includes('build'), game.calls.slice(calls).join(', '));
 });
