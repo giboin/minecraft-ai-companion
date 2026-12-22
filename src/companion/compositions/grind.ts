@@ -30,6 +30,15 @@ const ASTRAY = 1.5;
 const PRESS_REACH = 4.5;
 /** The longest the mobs in reach are struck for in one turn of the way a farm is worked: one that cannot be reached is left. */
 const STRIKE_MS = 60_000;
+/**
+ * How far from its spot the bot walks to what came down, by the floors alone: a farm that drops its mobs along a corridor is
+ * worked walking up and down it, as a player does. Within this height of the spot, above or below: what is higher still is
+ * up where they are made.
+ */
+const ALONG = 16;
+const ALONG_HEIGHT = 3;
+/** How close a walk to a mob that came down ends: a blow reaches it from there. */
+const WALK_UP = 2;
 
 /** The blade once a mob stood up to the fist blows a weakened one dies of, the fist before. */
 export const bladeFor = (blows: number) => blows >= FIST_TRIES;
@@ -38,7 +47,7 @@ export const bladeFor = (blows: number) => blows >= FIST_TRIES;
  * Stand on the spot the player kills from at an xp farm and work it as they said (`use`, from their words or the pattern
  * that built it), each time mobs come within reach: a button or lever pressed, a wait, what is in reach struck until none
  * is left. Told nothing, what comes within reach is struck, a fist first: a farm leaves its mobs at a heart or two, and a
- * fist wears nothing out. Until the experience reaches `level`; nothing coming for a while is `idle`, and the bot steps
+ * fist wears nothing out; and what came down further along the farm is walked to, by its floors. Until the experience reaches `level`; nothing coming for a while is `idle`, and the bot steps
  * back when hurt (the engine eats, then sends it again).
  */
 export async function grind(bot: CompanionBot, at: Position, level: number, use: readonly MachineStep[] = []): Promise<FailureCode | undefined> {
@@ -57,9 +66,13 @@ export async function grind(bot: CompanionBot, at: Position, level: number, use:
     const blows = new Map<number, number>();
     const strike = async (target: Entity, hand: boolean) => {
         const blade = !hand || bladeFor(blows.get(target.id) ?? 0) ? bestBlade(bot) : null;
+        const before = bot.heldItem?.name ?? null;
         if (blade) {
-            if (bot.heldItem?.name !== blade) await bricks.hold(bot, blade);
-        } else if (bot.heldItem) await bot.unequip('hand').catch(() => undefined);
+            if (before !== blade) await bricks.hold(bot, blade);
+        } else if (before) await bot.unequip('hand').catch(() => undefined);
+        // What the hand holds changed, the swing starts again from nothing, and a blow struck at once lands at a fifth of its
+        // strength: an enderman left at one heart by its fall took two punches, the first just after the cobblestone was put away.
+        if ((bot.heldItem?.name ?? null) !== before) await bricks.wait(bot, blade ? BLADE_MS : BLOW_MS);
         if ((await bricks.attack(bot, target)).ok) {
             struck++;
             if (!blade) blows.set(target.id, (blows.get(target.id) ?? 0) + 1);
@@ -67,15 +80,27 @@ export async function grind(bot: CompanionBot, at: Position, level: number, use:
         await bricks.wait(bot, blade ? BLADE_MS : BLOW_MS);
     };
     const hurt = () => bot.health < HURT;
+    // Mobs a walk did not get within reach of (behind a wall, across a pit): left to come within reach by themselves.
+    const beyond = new Set<number>();
+    // A farm worked with a button is worked from beside it: only one struck by hand alone is walked along.
+    const walks = !use.some(step => step.do === 'press');
     while (!bot.interrupt_code && bot.experience.level < level) {
         if (hurt()) {
             skills.log(bot, `Hurt at the xp farm (health ${Math.round(bot.health)}): stepping back to heal.`);
             return undefined;
         }
-        const here = bot.entity.position;
-        if (Math.hypot(here.x - (spot.x + 0.5), here.z - (spot.z + 0.5)) > ASTRAY) await back();
         const target = inReach(bot)[0];
         if (!target) {
+            const down = walks ? cameDown(bot, spot).find(mob => !beyond.has(mob.id)) : undefined;
+            if (down) {
+                const walked = await walk(bot, { entity: down, within: WALK_UP }, bricks.LIGHT_FOOTED);
+                if (!walked.ok || !inReach(bot).some(mob => mob.id === down.id)) beyond.add(down.id);
+                idle = 0;
+                continue;
+            }
+            // Nothing in reach nor along: back on the spot, where the player said to wait.
+            const here = bot.entity.position;
+            if (Math.hypot(here.x - (spot.x + 0.5), here.z - (spot.z + 0.5)) > ASTRAY) await back();
             idle += LOOK_MS;
             if (idle >= IDLE_MS) {
                 skills.log(bot, `Nothing came down the xp farm for ${IDLE_MS / 1000} s: level ${bot.experience.level}, ${level} wanted.`);
@@ -104,10 +129,20 @@ export async function grind(bot: CompanionBot, at: Position, level: number, use:
     return undefined;
 }
 
+/** The hostile mobs that came down the farm round its spot, out of reach: nearest the bot first. */
+function cameDown(bot: CompanionBot, spot: Position): Entity[] {
+    const here = bot.entity.position;
+    return (Object.values(bot.entities) as Entity[])
+        .filter(entity => entity !== (bot.entity as unknown) && hostile(entity))
+        .filter(entity => Math.hypot(entity.position.x - (spot.x + 0.5), entity.position.z - (spot.z + 0.5)) <= ALONG && Math.abs(entity.position.y - spot.y) <= ALONG_HEIGHT)
+        .sort((a, b) => a.position.distanceTo(here) - b.position.distanceTo(here));
+}
+
+const hostile = (entity: Entity) => entity.type === 'hostile' || (entity.name !== undefined && HOSTILE_ANYWAY.has(entity.name));
+
 /** The hostile mobs within a blow's reach, nearest the eyes first. */
 function inReach(bot: CompanionBot): Entity[] {
     const eyes = bot.entity.position.offset(0, bot.entity.height ?? 1.62, 0);
-    const hostile = (entity: Entity) => entity.type === 'hostile' || (entity.name !== undefined && HOSTILE_ANYWAY.has(entity.name));
     const distance = (entity: Entity) => eyes.distanceTo(entity.position.offset(0, (entity.height ?? 1) / 2, 0));
     return (Object.values(bot.entities) as Entity[])
         .filter(entity => entity !== (bot.entity as unknown) && hostile(entity) && distance(entity) <= REACH)
