@@ -7,6 +7,7 @@ import { type CompanionBot, NEIGHBOURS, held, isLiquid, torchWall } from './shar
 import { isDiggable } from './dig.ts';
 import { FALLS } from '../bricks/rules.ts';
 import { climbDown, climbTo, SCAFFOLD, scaffoldCarried, towerUp } from './pillar.ts';
+import { bridgeTo } from './skyway.ts';
 
 // ---- build -----------------------------------------------------------------------
 
@@ -100,6 +101,9 @@ async function climbFor(bot: CompanionBot, cell: Position, planned: ReadonlySet<
         const whole = shapes.length === 1 && shapes[0]!.join() === '0,0,0,1,1,1';
         return { open: block.boundingBox === 'empty' && !isLiquid(block), whole };
     };
+    // Up a column of its own already, high enough: along a bridge laid at that height to a spot within reach of the cell, as a
+    // player does, rather than down and up another column for every few blocks of a row.
+    if (await bridgeFor(bot, cell, planned)) return true;
     const columns = climbColumns(view, cell, bot.entity.position, planned, PLACE_REACH);
     // A foot that cannot be walked to (a block left in the air) is passed over for the next column: one such, left by an earlier
     // try, held the tower of an enderman farm up.
@@ -123,6 +127,57 @@ async function climbFor(bot: CompanionBot, cell: Position, planned: ReadonlySet<
     }
     skills.log(bot, `Nowhere beside x:${cell.x} y:${cell.y} z:${cell.z} to put up a column and reach it from.`);
     return false;
+}
+
+/** How far a bridge from the top of a column goes at most, in steps. */
+const BRIDGE_STEPS = 16;
+
+/**
+ * Where to stand, level with the feet, to reach `cell`, and the way there along one axis then the other: through open cells only,
+ * none the build still has to fill, over nothing it has to fill either. The nearest first.
+ */
+export function bridgeSpots(open: (cell: Position) => boolean, from: Position, cell: Position, planned: ReadonlySet<string>, reach: number): Position[] {
+    const feet = { x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) };
+    const free = (x: number, z: number) =>
+        [0, 1].every(up => open({ x, y: feet.y + up, z }) && !planned.has(`${x},${feet.y + up},${z}`)) && !planned.has(`${x},${feet.y - 1},${z}`);
+    const spots: { spot: Position; steps: number }[] = [];
+    for (let dx = -BRIDGE_STEPS; dx <= BRIDGE_STEPS; dx++) {
+        for (let dz = -BRIDGE_STEPS; dz <= BRIDGE_STEPS; dz++) {
+            const steps = Math.abs(dx) + Math.abs(dz);
+            if (steps === 0 || steps > BRIDGE_STEPS) continue;
+            const spot = { x: feet.x + dx, y: feet.y, z: feet.z + dz };
+            if (Math.hypot(spot.x + 0.5 - (cell.x + 0.5), spot.y + 1.62 - (cell.y + 0.5), spot.z + 0.5 - (cell.z + 0.5)) > reach) continue;
+            // The way: along x, then along z, as `bridgeTo` lays it.
+            let clear = true;
+            for (let x = feet.x; clear && x !== spot.x; ) {
+                x += Math.sign(dx);
+                clear = free(x, feet.z);
+            }
+            for (let z = feet.z; clear && z !== spot.z; ) {
+                z += Math.sign(dz);
+                clear = free(spot.x, z);
+            }
+            if (clear) spots.push({ spot, steps });
+        }
+    }
+    return spots.sort((a, b) => a.steps - b.steps).map(({ spot }) => spot);
+}
+
+/** On top of a column of its own, a bridge laid at that height to a spot within reach of `cell`. Whether the bot got there. */
+async function bridgeFor(bot: CompanionBot, cell: Position, planned: ReadonlySet<string>): Promise<boolean> {
+    const feet = bot.entity.position.floored();
+    const under = `${feet.x},${feet.y - 1},${feet.z}`;
+    if (!bricks.ownBlocksOf(bot).has(under) || !SCAFFOLD.includes(bot.blockAt(feet.offset(0, -1, 0))?.name ?? '')) return false;
+    const open = (at: Position) => {
+        const block = bot.blockAt(new Vec3Class(at.x, at.y, at.z));
+        return block !== null && block.boundingBox === 'empty' && !isLiquid(block);
+    };
+    const [spot] = bridgeSpots(open, bot.entity.position, cell, planned, PLACE_REACH);
+    if (!spot) return false;
+    const steps = Math.abs(spot.x - feet.x) + Math.abs(spot.z - feet.z);
+    if (scaffoldCarried(bot) < steps) return false;
+    await bridgeTo(bot, new Vec3Class(spot.x + 0.5, spot.y, spot.z + 0.5), 0.3);
+    return bot.entity.position.distanceTo(new Vec3Class(cell.x + 0.5, cell.y + 0.5, cell.z + 0.5)) <= PLACE_REACH + 0.5;
 }
 
 /** Step off the block the bot stands on (see `spotsAside`). False when there is nowhere to go. */

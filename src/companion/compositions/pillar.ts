@@ -2,6 +2,7 @@ import { Vec3 } from 'vec3';
 import * as bricks from '../bricks/index.ts';
 import { dodging } from './breath.ts';
 import { breaksFalls } from './fall.ts';
+import { bridgeBack } from './skyway.ts';
 import type { Cell } from '../bricks/types.ts';
 import type { CompanionBot } from './shared.ts';
 
@@ -150,7 +151,7 @@ function dropUnder(bot: CompanionBot, under: { x: number; y: number; z: number }
 }
 
 /** How far along a bridge of its own the top of the column it came off is looked for. */
-const BRIDGED = 4;
+const BRIDGED = 16;
 
 /** The top of one of the bot's own columns, level with the block it stands on, nearest first: one of its own blocks on another. */
 function columnTop(under: Cell, ours: (x: number, y: number, z: number) => boolean): Cell | undefined {
@@ -191,7 +192,7 @@ export async function climbDown(bot: CompanionBot, before: ReadonlySet<string> =
             // descent): back onto the column, along the bridge, and down from there.
             if (down === 0 && !ours(under.x, under.y - 1, under.z)) {
                 const top = columnTop(under, ours);
-                if (top && (await bricks.goTo(bot, { cell: { x: top.x, y: top.y + 1, z: top.z }, within: 0 }, bricks.LIGHT_FOOTED)).ok) continue;
+                if (top && (await bridgeBack(bot, new Vec3(top.x, top.y + 1, top.z), cell => ours(cell.x, cell.y, cell.z)))) continue;
             }
             const height = dropUnder(bot, under);
             if (height === null || (height - SAFE_FALL >= bot.health - FALL_SPARE && !breaksFalls(bot))) return;

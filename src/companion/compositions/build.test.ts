@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { data, FakeGame } from '../fake_game.ts';
 import type { Position } from '../types.ts';
-import { climbColumns, floodingFrom, shapeOf, spotsAside, wantedState } from './build.ts';
+import { bridgeSpots, climbColumns, floodingFrom, shapeOf, spotsAside, wantedState } from './build.ts';
 
 /**
  * The fake game's rock, with cells dug out of it. Its bot stands far away: the fake game keeps
@@ -111,4 +111,15 @@ test('a cell too high to reach is put down from a column climbed from a whole bl
     assert.deepEqual(climbColumns(walled, { x: 4, y: 5, z: 0 }, { x: 0.5, y: 0, z: 0.5 }, new Set(), 4.5)[0], { x: 1, z: 0, ground: 0, feet: 3 });
     // Nothing whole to stand on: no column.
     assert.deepEqual(climbColumns(cell => (cell.y === -1 ? { open: false, whole: false } : { open: true, whole: false }), { x: 0, y: 20, z: 0 }, { x: 0.5, y: 0, z: 0.5 }, tower, 4.5), []);
+});
+
+test('up a column, a row out of reach is reached along a bridge at that height, never through what the build has to fill', () => {
+    // The top of a column at x 1, the feet at 18; a row at y 20 along x 4, from z -8 to 8, with its trapdoors at x 3.
+    const row = new Set<string>();
+    for (let z = -8; z <= 8; z++) row.add(`4,20,${z}`).add(`3,20,${z}`);
+    const spots = bridgeSpots(() => true, { x: 1.5, y: 18, z: 0.5 }, { x: 4, y: 20, z: 7 }, row, 4.5);
+    assert.deepEqual(spots[0], { x: 1, y: 18, z: 4 });
+    // A spot whose way crosses a cell to fill is not offered.
+    const wall = new Set([...row, '1,18,2']);
+    assert.ok(bridgeSpots(() => true, { x: 1.5, y: 18, z: 0.5 }, { x: 4, y: 20, z: 7 }, wall, 4.5).every(spot => spot.x !== 1 || spot.z < 2));
 });

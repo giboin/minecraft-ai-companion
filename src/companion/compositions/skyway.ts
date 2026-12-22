@@ -19,7 +19,7 @@ const STEP_MS = 3000;
 const CENTRED = 0.2;
 
 /** One block forward, crouched: a crouched body does not walk off an edge, whatever the lag. True when it got there. */
-async function creep(bot: CompanionBot, cell: Vec3): Promise<boolean> {
+export async function creep(bot: CompanionBot, cell: Vec3): Promise<boolean> {
     const until = Date.now() + STEP_MS;
     try {
         while (Date.now() < until && !bot.interrupt_code) {
@@ -70,6 +70,31 @@ export async function bridgeTo(bot: CompanionBot, to: Vec3, within: number): Pro
     }
 }
 
+
+/**
+ * Back along a bridge of its own to `to` (the top of the column it was laid from), crouched, each block of it broken once stepped
+ * off, as a player takes their bridge up behind them: left in the air, it waited for a column of its own to be taken down from.
+ * Along one axis then the other, the reverse of `bridgeTo`. True once on `to`.
+ */
+export async function bridgeBack(bot: CompanionBot, to: Vec3, ours: (cell: Vec3) => boolean): Promise<boolean> {
+    try {
+        for (const axis of ['z', 'x'] as const) {
+            for (let step = 0; step < MAX_BRIDGE && !bot.interrupt_code; step++) {
+                const here = bot.entity.position.floored();
+                const delta = Math.floor(to[axis]) - here[axis];
+                if (delta === 0) break;
+                const next = here.offset(axis === 'x' ? Math.sign(delta) : 0, 0, axis === 'z' ? Math.sign(delta) : 0);
+                if (!solid(bot, next.offset(0, -1, 0)) || !(await creep(bot, next))) return false;
+                const left = here.offset(0, -1, 0);
+                if (ours(left)) await bricks.breakBlock(bot, left);
+            }
+        }
+        const here = bot.entity.position.floored();
+        return here.x === Math.floor(to.x) && here.z === Math.floor(to.z);
+    } finally {
+        bot.setControlState('sneak', false);
+    }
+}
 
 /** A drop the feet take without harm. */
 const SAFE_DROP = 3;
