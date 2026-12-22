@@ -299,6 +299,9 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
                 // With a boat in the pack, a lake on the way is rowed across, not swum.
                 await gestures.ferry(bot, position, within);
                 if (gestures.dimensionOf(bot) === 'the_end' && acrossVoid(bot.entity.position, position)) return 'unreachable';
+                // On top of a column of its own (a build cut short by a restart, thirty-nine blocks up the rows of an enderman farm): down
+                // it first, block by block, as a player comes down their pillar. No walk finds a way off it.
+                if (position.y < bot.entity.position.y - 1) await gestures.climbDown(bot);
                 // Far below: down a staircase, as a player digs to a cave or a portal room, then the rest of the way.
                 if (position.y < bot.entity.position.y - DEEP_BELOW && (await gestures.reachDeep(bot, position, Math.max(within, 1)))) return undefined;
                 if (bot.interrupt_code) return undefined;

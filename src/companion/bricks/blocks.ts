@@ -249,6 +249,10 @@ export async function placeBlock(bot: BrickBot, item: string, cell: Cell, shape?
     // What putting down does not set (a door open, a repeater's delay, a lever thrown) is set by using what came, as a player does.
     for (const [key, value] of Object.entries(want)) {
         const clicks = clicksTo(block, key, String(placed.getProperties?.()[key]), value) ?? 0;
+        // With the hand empty, as the click brick does: crouched, a click with something in hand puts it down instead of using the
+        // block. Crouched at the edge of the rows of an enderman farm, forty blocks up, its trapdoors never opened, and each one
+        // taken back fell to the bottom.
+        if (clicks > 0) await bot.unequip('hand').catch(() => undefined);
         try {
             for (let click = 0; click < clicks; click++) {
                 await bot.activateBlock(placed);

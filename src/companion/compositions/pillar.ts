@@ -2,6 +2,7 @@ import { Vec3 } from 'vec3';
 import * as bricks from '../bricks/index.ts';
 import { dodging } from './breath.ts';
 import { breaksFalls } from './fall.ts';
+import type { Cell } from '../bricks/types.ts';
 import type { CompanionBot } from './shared.ts';
 
 // Up a column of one's own blocks and down it again, as a player reaches what is too high from the ground (the top of a tree,
@@ -148,6 +149,22 @@ function dropUnder(bot: CompanionBot, under: { x: number; y: number; z: number }
     return null;
 }
 
+/** How far along a bridge of its own the top of the column it came off is looked for. */
+const BRIDGED = 4;
+
+/** The top of one of the bot's own columns, level with the block it stands on, nearest first: one of its own blocks on another. */
+function columnTop(under: Cell, ours: (x: number, y: number, z: number) => boolean): Cell | undefined {
+    let best: Cell | undefined;
+    for (let dx = -BRIDGED; dx <= BRIDGED; dx++) {
+        for (let dz = -BRIDGED; dz <= BRIDGED; dz++) {
+            const x = under.x + dx, z = under.z + dz;
+            if (!ours(x, under.y, z) || !ours(x, under.y - 1, z)) continue;
+            if (!best || Math.abs(dx) + Math.abs(dz) < Math.abs(best.x - under.x) + Math.abs(best.z - under.z)) best = { x, y: under.y, z };
+        }
+    }
+    return best;
+}
+
 /**
  * Down the column the bot stands on, block by block, as long as what is under the feet is one of its own scaffolding blocks
  * (and not one of `before`, put down for something else).
@@ -170,6 +187,12 @@ export async function climbDown(bot: CompanionBot, before: ReadonlySet<string> =
             // The foot of the column may be gone under it (the dragon flies through blocks, and left a bot on a block in the air for
             // so long that it bridged its way out across the sky, in its breath): the block is broken all the same when the fall is
             // one the bot lives through, or one the water bucket breaks. Over the void, never.
+            // On a block of its own the path-finder bridged off the column's top (a walk that set out from up there before any
+            // descent): back onto the column, along the bridge, and down from there.
+            if (down === 0 && !ours(under.x, under.y - 1, under.z)) {
+                const top = columnTop(under, ours);
+                if (top && (await bricks.goTo(bot, { cell: { x: top.x, y: top.y + 1, z: top.z }, within: 0 }, bricks.LIGHT_FOOTED)).ok) continue;
+            }
             const height = dropUnder(bot, under);
             if (height === null || (height - SAFE_FALL >= bot.health - FALL_SPARE && !breaksFalls(bot))) return;
             if (!(await bricks.breakBlock(bot, under)).ok) return;
