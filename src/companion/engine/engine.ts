@@ -2170,7 +2170,7 @@ export class Engine {
     private async check(task: Extract<Task, { type: 'check' }>, run: Run): Promise<Verdict> {
         const { world } = this.deps;
         const record = this.deps.built?.builtStructures().find(built => built.id === task.structure);
-        const name = builtName(task.structure);
+        const name = record?.name ?? task.name ?? builtName(task.structure);
         if (!record) return blocked('not_built', name);
         // Close enough that all of it is loaded and seen as it stands.
         const mid = (pick: (planned: PlannedCell) => number) => Math.round(record.cells.reduce((sum, planned) => sum + pick(planned), 0) / record.cells.length);
@@ -2197,7 +2197,7 @@ export class Engine {
             direction: null,
             cells,
             site: record.site ? { ...record.site } : { key: record.id, frame: null },
-            checking: record.id,
+            checking: name,
             ...(task.id !== undefined ? { id: task.id } : {}),
             ...(task.purpose !== undefined ? { purpose: task.purpose } : {}),
         };
@@ -2219,7 +2219,8 @@ export class Engine {
         const merged = new Map((before?.cells ?? []).map(planned => [key(planned), planned]));
         for (const planned of cells) merged.set(key(planned), planned);
         const site = before?.site ?? (task.site ? { key: task.site.key, frame: task.site.frame, ...(task.site.footprint ? { footprint: task.site.footprint } : {}) } : undefined);
-        built.saveBuilt({ id, name: builtName(id), dimension: world.whereabouts().dimension, cells: [...merged.values()], ...(site ? { site } : {}) });
+        // Named as the player asked for it: the pattern they called, not the one it calls for its parts.
+        built.saveBuilt({ id, name: before?.name ?? task.purpose?.pattern?.replaceAll('_', ' ') ?? builtName(id), dimension: world.whereabouts().dimension, cells: [...merged.values()], ...(site ? { site } : {}) });
     }
 
     /**

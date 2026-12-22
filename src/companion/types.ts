@@ -153,7 +153,7 @@ type Work =
      * Look over something the bot built (`structure`, the id of its record in `Builds`) block by block against its plan, and
      * put right what is not as planned: a block missing, another in its place, one standing the wrong way, rock in a way dug.
      */
-    | { readonly type: 'check'; readonly structure: string }
+    | { readonly type: 'check'; readonly structure: string; /** What it is, in words, as its record names it. */ readonly name?: string }
     /** Go to another world (the nether, the overworld, the End) through a portal. */
     /** `far`: the player agreed to a long search for what the way there lacks (what the eyes of the End portal are made of). */
     | { readonly type: 'travel'; readonly dimension: string; readonly far?: true }
@@ -273,7 +273,7 @@ type Work =
           readonly scaffold?: readonly Position[];
           /** The rock of its site its walks dug through, written as soon as it is: shut once the build stands, after a restart too. */
           readonly breaches?: readonly (Position & { readonly block: string })[];
-          /** Set when the build puts right what a look over something built found (`check`): the id of its record. */
+          /** Set when the build puts right what a look over something built found (`check`): what that is, in words. */
           readonly checking?: string;
       }
     /**

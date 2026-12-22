@@ -18,7 +18,7 @@ import { type Box, BUILD_LIMITS, type Shape, shapeCells, shapeProblem, toWorld }
 import { type PlaceFound, placeKey, XP_FARM } from './places.ts';
 import type { TaskRequest, Turn } from './schema.ts';
 import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type BuiltRecord, type DigLocation, type GameData, type ItemName, type Containers, type Position, type Seed, type Stance, type SummonShape, type Task, type Whereabouts, type WorldView } from './types.ts';
-import { builtName, describeTask } from './progress.ts';
+import { describeTask } from './progress.ts';
 import { KILL_SECONDS, slowPart } from './engine/actions.ts';
 import { isProblem, type Problem } from './problems.ts';
 
@@ -1449,7 +1449,7 @@ const CHECK_REACH = 16;
  */
 function resolveCheck(place: string | null, context: ValidationContext): Task | string {
     const built = (context.built ?? []).filter(record => record.dimension === context.world.whereabouts().dimension && record.cells.length > 0);
-    const listed = built.length === 0 ? 'I have built nothing that I remember the plan of.' : `What I built here: ${built.map(record => `the ${builtName(record.id)} around ${centreOf(record.cells)}`).join('; ')}.`;
+    const listed = built.length === 0 ? 'I have built nothing that I remember the plan of.' : `What I built here: ${built.map(record => `the ${record.name} around ${centreOf(record.cells)}`).join('; ')}.`;
     if (built.length === 0) return `${listed} Send no task: tell the player that only what you built yourself can be looked over against its plan.`;
     const where = place === null ? (context.player ? ({ kind: 'player', player: context.player } as const) : ({ kind: 'here' } as const)) : resolveDigLocation(place, context);
     if (typeof where === 'string') return where;
@@ -1464,7 +1464,7 @@ function resolveCheck(place: string | null, context: ValidationContext): Task | 
         case 'player':
             // Out of sight, the player means what the bot built last.
             at = context.world.playerPosition(where.player) ?? undefined;
-            if (!at) return { type: 'check', structure: built[built.length - 1]!.id };
+            if (!at) return { type: 'check', structure: built[built.length - 1]!.id, name: built[built.length - 1]!.name };
             break;
         case 'place':
             at = context.placeAt?.(where.place);
@@ -1479,7 +1479,7 @@ function resolveCheck(place: string | null, context: ValidationContext): Task | 
     const distance = (record: BuiltRecord) => Math.min(...record.cells.map(planned => Math.max(Math.abs(planned.x - spot.x), Math.abs(planned.y - spot.y), Math.abs(planned.z - spot.z))));
     const nearest = [...built].sort((a, b) => distance(a) - distance(b))[0]!;
     if (distance(nearest) > CHECK_REACH) return `I built nothing near ${Math.floor(spot.x)} ${Math.floor(spot.y)} ${Math.floor(spot.z)}. ${listed} Send no task: ask the player which one they mean, or to stand by it.`;
-    return { type: 'check', structure: nearest.id };
+    return { type: 'check', structure: nearest.id, name: nearest.name };
 }
 
 const centreOf = (cells: readonly Position[]): string => {

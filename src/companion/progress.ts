@@ -182,7 +182,7 @@ export function describeTask(task: Task): string {
         case 'goto':
             return `go to ${task.place}`;
         case 'check':
-            return `look over the ${builtName(task.structure)} I built against its plan and put it right`;
+            return `look over the ${task.name ?? builtName(task.structure)} I built against its plan and put it right`;
         case 'tend':
             return `keep the machine ${task.at ? `at ${task.at.x} ${task.at.y} ${task.at.z}` : task.place ? `at ${task.place}` : 'here'} running`;
         case 'travel':
@@ -219,7 +219,7 @@ export function describeTask(task: Task): string {
         case 'recover':
             return `go back for what was dropped at x:${task.at.x} y:${task.at.y} z:${task.at.z}`;
         case 'build': {
-            if (task.checking) return `put right what was not as planned in the ${builtName(task.checking)} I built`;
+            if (task.checking) return `put right what was not as planned in the ${task.checking} I built`;
             if (task.terrain) return task.terrain === 'level' ? 'level the ground for what comes next' : 'clear the ground for what comes next';
             const { shape } = task;
             const what =
