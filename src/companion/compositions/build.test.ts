@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { data, FakeGame } from '../fake_game.ts';
 import type { Position } from '../types.ts';
-import { floodingFrom, shapeOf, spotsAside } from './build.ts';
+import { floodingFrom, shapeOf, spotsAside, wantedState } from './build.ts';
 
 /**
  * The fake game's rock, with cells dug out of it. Its bot stands far away: the fake game keeps
@@ -80,4 +80,12 @@ test('a block put down with an item of another name is told to the brick by its 
     assert.deepEqual(shapeOf({ ...at, block: 'redstone_wall_torch', with: 'redstone_torch', facing: 'west' }), { block: 'redstone_wall_torch', state: { facing: 'west' } });
     // Its own item, facing a way: the way is enough.
     assert.equal(shapeOf({ ...at, block: 'oak_fence_gate', facing: 'east' }), 'east');
+});
+
+test('the way a cell faces is a part of the state it stands in, the state given winning', () => {
+    const at = { x: 0, y: 64, z: 0 };
+    assert.deepEqual(wantedState({ ...at, block: 'sticky_piston', facing: 'east' }), { facing: 'east' });
+    assert.deepEqual(wantedState({ ...at, block: 'repeater', facing: 'east', state: { delay: '4' } }), { facing: 'east', delay: '4' });
+    assert.deepEqual(wantedState({ ...at, block: 'stone_button', facing: 'east', state: { facing: 'north', face: 'floor' } }), { facing: 'north', face: 'floor' });
+    assert.equal(wantedState({ ...at, block: 'cobblestone' }), undefined);
 });

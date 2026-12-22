@@ -52,6 +52,16 @@ export function shapeOf(cell: PlannedCell): PlannedCell['facing'] | { readonly b
     return { block: cell.block, state: { ...(cell.facing ? { facing: cell.facing } : {}), ...cell.state } };
 }
 
+/**
+ * The state a planned cell is to stand in, the way it faces among it; undefined when the plan says nothing of it. A piston the
+ * plan turned east, standing west, was taken as it should stand, for only its state was looked at: a look over the farm found it
+ * and the build left it so.
+ */
+export function wantedState(cell: PlannedCell): Readonly<Record<string, string>> | undefined {
+    if (!cell.state && !cell.facing) return undefined;
+    return { ...(cell.facing && !cell.state?.facing ? { facing: cell.facing } : {}), ...cell.state };
+}
+
 /** How far from a block under the feet a walk out of the way may end: within a hand's reach of it still. */
 const OUT_OF_THE_WAY = 4;
 
@@ -265,9 +275,10 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
         }
         // In its place already, and as it should stand: a block of that name in another state (stairs upside down) is broken
         // and put back, unless clicks on it set what is wrong (a repeater's delay, a lever thrown).
-        const wrong = present?.name === cell.block && cell.state ? bricks.unlike(cell.state, present.getProperties(), cell.block) : [];
+        const want = wantedState(cell);
+        const wrong = present?.name === cell.block && want ? bricks.unlike(want, present.getProperties(), cell.block) : [];
         if (present?.name === cell.block && wrong.length === 0) continue;
-        if (present?.name === cell.block && cell.state && (await clickInto(bot, cell, cell.state))) continue;
+        if (present?.name === cell.block && want && (await clickInto(bot, cell, want))) continue;
         if (wrong.length > 0) {
             await reach(index, cell);
             if (!(await skills.breakBlockAt(bot, cell.x, cell.y, cell.z))) continue;
