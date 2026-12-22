@@ -306,14 +306,21 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
     };
     // Too high to reach from the ground, a cell is put down from a column climbed beside it: the walk that does anything to get
     // there bridged out over the void beside an enderman farm's tower, and fell.
-    // The foot of what is built, where the bot stands to build it: a cell well above it is put down from a column.
-    const base = Math.min(...cells.map(cell => cell.y));
+    // The ground the bot walks on: under its feet, or the foot of the column of its own it stands on. A cell well above it is put
+    // down from a column. Measured from the cells left to put down, a pillar half up was taken for low, and walked at.
+    const walkedOn = (): number => {
+        const { x, y, z } = bot.entity.position.floored();
+        let ground = y;
+        const own = bricks.ownBlocksOf(bot);
+        while (own.has(`${x},${ground - 1},${z}`) && SCAFFOLD.includes(bot.blockAt(new Vec3Class(x, ground - 1, z))?.name ?? '')) ground--;
+        return ground;
+    };
     const approach = async (index: number, cell: Position): Promise<boolean> => {
         if (bot.entity.position.distanceTo(new Vec3Class(cell.x, cell.y, cell.z)) <= PLACE_REACH) return true;
-        // Low is low over the foot of the build, not under the bot: level with a bot up a column, a cell high over its foot is still
-        // reached from a column of its own, never by a walk along what stands up there (the rows of an enderman farm, forty blocks
-        // up: the bot fell off them). A floor laid out over the void is low, and walked out on as it is laid.
-        if (cell.y - base <= CLIMB_UNDER + 1) {
+        // Low is low over the ground, not under the bot: level with a bot up a column, a cell high over the ground is still reached
+        // from a column of its own, never by a walk along what stands up there (the rows of an enderman farm, forty blocks up: the
+        // bot fell off them). A floor laid out over the void is low, and walked out on as it is laid.
+        if (cell.y - walkedOn() <= CLIMB_UNDER + 1) {
             await reach(index, cell);
             return true;
         }
