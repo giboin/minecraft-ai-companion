@@ -2091,8 +2091,9 @@ export class Engine {
             this.aside = null;
         }
         // A space filled leaves open the two cells the bot stands in; anything else is built whole.
-        if (verdict === 'done' && work === 'building') verdict = this.checkStanding(cells, accepted, goal);
         if (verdict === 'done') verdict = await this.setStraight(cells, run);
+        // After the blocks were set straight too: one turned round is broken to be put back, and it may not have been.
+        if (verdict === 'done' && work === 'building') verdict = this.checkStanding(cells, accepted, goal);
         if (verdict === 'done') verdict = await this.takeDown(cells, run);
         if (verdict === 'done') verdict = await this.shutBreaches(cells, run);
         if (verdict === 'done' && work === 'lighting') verdict = await this.checkLit(run);

@@ -282,6 +282,9 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
         if (wrong.length > 0) {
             await reach(index, cell);
             if (!(await skills.breakBlockAt(bot, cell.x, cell.y, cell.z))) continue;
+            // What it dropped is put back the right way: a farm's piston turned the wrong way was broken, and the bot was out of pistons.
+            await bricks.wait(bot, DROP_SETTLE_MS);
+            await bricks.pickUp(bot, DROP_RANGE);
         }
         if (held(bot, cell.with ?? cell.block) === 0) {
             skills.log(bot, `Out of ${cell.with ?? cell.block}.`);
