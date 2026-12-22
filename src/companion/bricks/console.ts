@@ -10,7 +10,7 @@ import { blockAt, creatures, look, say, wait, write } from './senses.ts';
 import type { BrickBot, Cell, Done } from './types.ts';
 
 export const BRICK_USAGE =
-    'goto x y z [within] | away distance | row x z | break x y z | place item x y z | use item x y z | activate x y z | attack kind | ' +
+    'goto x y z [within] [ways] | away distance | row x z | break x y z | place item x y z | use item x y z | activate x y z | attack kind | ' +
     'useon item|hand kind | trade give get [count] | hold item [where] | eat | press [ms] | craft item [times] [x y z] | put item count x y z [slot] | ' +
     'take item count x y z [slot] | brew bottles count ingredient x y z | toss item [count] | pickup | wait ms | look | light x y z | block x y z | creatures kind [range] | say text | write x y z text';
 
@@ -29,7 +29,8 @@ export async function runBrick(bot: BrickBot, words: readonly string[]): Promise
     switch (name) {
         case 'goto': {
             const to = cell(0);
-            return to ? report(await goTo(bot, { cell: to, within: number(3, 1) })) : missing;
+            // "ways": along what is open already, nothing broken nor put down, as a build walks first.
+            return to ? report(await goTo(bot, { cell: to, within: number(3, 1) }, args[4] === 'ways' ? { dig: false, build: false, swim: true } : undefined)) : missing;
         }
         case 'away': {
             const { x, y, z } = bot.entity.position;
