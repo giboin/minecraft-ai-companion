@@ -22,7 +22,6 @@ export const BRICKS = [
     'craft', 'put', 'take', 'toss', 'pickup', 'wait', 'say', 'write',
 ] as const;
 
-const MAX_COORDINATE = 32;
 const MAX_PARAM = 64;
 
 export interface CheckContext {
@@ -111,8 +110,8 @@ export function sizeProblems(name: string, cells: readonly LocalCell[], env: Env
     const add = (path: string, limit: 'cells' | 'reach', max: number, reason: string) =>
         found.push({ path, code: 'too_big', structure: name, limit, max, reason, key: `${name} ${limit}`, message: `${reason}${valued ? ` with ${JSON.stringify(env)}` : ''}`, ...(valued ? { with: env } : {}) });
     if (cells.length > BUILD_LIMITS.cells) add(root, 'cells', BUILD_LIMITS.cells, `has ${cells.length} cells: the bot takes on ${BUILD_LIMITS.cells} at most`);
-    const far = new Set(cells.filter(cell => cell.at.some(n => Math.abs(n) > MAX_COORDINATE)).map(cell => cell.box));
-    for (const box of far) add(box === undefined ? root : `${root}/boxes/${box}`, 'reach', MAX_COORDINATE, `reaches further than ${MAX_COORDINATE} blocks from the builder`);
+    const far = new Set(cells.filter(cell => cell.at.some(n => Math.abs(n) > BUILD_LIMITS.reach)).map(cell => cell.box));
+    for (const box of far) add(box === undefined ? root : `${root}/boxes/${box}`, 'reach', BUILD_LIMITS.reach, `reaches further than ${BUILD_LIMITS.reach} blocks from the builder`);
     return found;
 }
 

@@ -219,7 +219,11 @@ function fieldCells(crop: Crop, frame: Frame, width: number, length: number, irr
     return cells;
 }
 
-export const BUILD_LIMITS = { size: 16, cells: 600 } as const;
+/**
+ * How big a build the bot takes on. `reach` is how far a box goes from the spot it is laid out at, any way: a drop that
+ * leaves an enderman at one heart is 41 blocks and a half, from a tower's top to the slabs it lands on.
+ */
+export const BUILD_LIMITS = { size: 16, cells: 600, reach: 48 } as const;
 
 const FORWARD: Readonly<Record<Facing, { x: number; z: number }>> = {
     north: { x: 0, z: -1 },
@@ -280,7 +284,7 @@ export function shapeProblem(shape: Shape): string | null {
     if (shape.kind === 'boxes') {
         if (shape.boxes.length === 0) return 'a "boxes" build needs at least one box.';
         const numbers = shape.boxes.flatMap(box => [...box.from, ...box.to]);
-        if (numbers.some(n => !Number.isInteger(n) || Math.abs(n) > 32)) return 'box coordinates must be whole numbers between -32 and 32.';
+        if (numbers.some(n => !Number.isInteger(n) || Math.abs(n) > BUILD_LIMITS.reach)) return `box coordinates must be whole numbers between -${BUILD_LIMITS.reach} and ${BUILD_LIMITS.reach}.`;
     }
     return null;
 }

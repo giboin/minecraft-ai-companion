@@ -272,7 +272,7 @@ test('the checker says where and what', () => {
     const coop = known('pen');
     const pen = { type: 'structure', name: 'pen' };
     // A step is a task of a turn: same kinds, same fields, same messages.
-    assert.match(messages({ ...coop, steps: [pen, { type: 'dance' }] })[0] ?? '', /^\/steps\/1\/type: "dance" is not a kind of step; it is one of: obtain, give, store, come, goto, mark, tend, locate, explore, sleep, search, breed, kill, herd, tame, pet, enchant, combine, build, do, dig, structure, script$/);
+    assert.match(messages({ ...coop, steps: [pen, { type: 'dance' }] })[0] ?? '', /^\/steps\/1\/type: "dance" is not a kind of step; it is one of: obtain, give, store, come, goto, mark, tend, check, locate, explore, sleep, search, breed, kill, herd, tame, pet, enchant, combine, build, do, dig, structure, script$/);
     assert.match(messages({ ...coop, steps: [pen, { type: 'obtain', item: 'wheat_seeds', amount: 4 }] })[0] ?? '', /^\/steps\/1\/amount: Unexpected property \(a "obtain" has exactly these fields: type, item, count\)$/);
     assert.match(messages({ ...coop, steps: [pen, { type: 'obtain', item: 'wheat_seeds', count: 'four' }] })[0] ?? '', /^\/steps\/1\/count: /);
     assert.match(messages({ ...coop, steps: [pen, { type: 'obtain', item: 'weat_seeds' }] })[0] ?? '', /^\/steps\/1: "weat_seeds" is not an item\. Closest names: wheat_seeds/);
@@ -297,16 +297,16 @@ test('the checker says where and what', () => {
         '/steps/0/do/0: "gate" is known only once a structure is built: put a "structure" step before',
     ]);
 
-    // Sizes, said where they are made: cells to dig out count as work too, 40 by 40 is 1600 cells, which only both bounds
-    // together make; 40 long reaches too far by itself.
-    assert.deepEqual(messages({ ...coop, params: { width: { default: 5, min: 3, max: 40 }, length: { default: 5, min: 3, max: 40 } } }), [
-        '/params/length/max: with length 40, "pen" reaches further than 32 blocks from the builder',
-        '/params/width/max: with width 40 and length 40, "pen" has 1600 cells: the bot takes on 600 at most',
-        '/params/length/max: with width 40 and length 40, "pen" has 1600 cells: the bot takes on 600 at most',
+    // Sizes, said where they are made: cells to dig out count as work too, 60 by 60 is 3600 cells, which only both bounds
+    // together make; 60 long reaches too far by itself.
+    assert.deepEqual(messages({ ...coop, params: { width: { default: 5, min: 3, max: 60 }, length: { default: 5, min: 3, max: 60 } } }), [
+        '/params/length/max: with length 60, "pen" reaches further than 48 blocks from the builder',
+        '/params/width/max: with width 60 and length 60, "pen" has 3600 cells: the bot takes on 600 at most',
+        '/params/length/max: with width 60 and length 60, "pen" has 3600 cells: the bot takes on 600 at most',
     ]);
     // With the usual values, on the box that reaches too far.
-    assert.deepEqual(messages({ ...coop, structures: { pen: { boxes: [{ block: 'oak_fence', from: [0, 0, 0], to: [1, 0, 0] }, { block: 'oak_fence', from: [0, 0, 40], to: [0, 0, 40] }] } }, steps: [pen] }), [
-        '/structures/pen/boxes/1: reaches further than 32 blocks from the builder with {"width":5,"length":5}',
+    assert.deepEqual(messages({ ...coop, structures: { pen: { boxes: [{ block: 'oak_fence', from: [0, 0, 0], to: [1, 0, 0] }, { block: 'oak_fence', from: [0, 0, 60], to: [0, 0, 60] }] } }, steps: [pen] }), [
+        '/structures/pen/boxes/1: reaches further than 48 blocks from the builder with {"width":5,"length":5}',
     ]);
     // A bound, on the field that has it wrong.
     assert.deepEqual(messages({ ...coop, params: { width: { default: 5, min: 3, max: 100 }, length: { default: 5, min: 6, max: 4 } } }), [
