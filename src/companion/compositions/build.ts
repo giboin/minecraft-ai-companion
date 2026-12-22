@@ -329,7 +329,10 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
     };
     // Too high and no column to reach it from: the build stops there and says so. Left to Mindcraft's placing, the walk it tried put
     // a block down at the foot of the tower and broke it again, for minutes.
-    const outOfReach = (cell: Position): 'unreachable' => {
+    // Cut short (the engine took the bot away to eat, halfway up a column), the build is not out of reach: it ends as interrupted,
+    // and is taken up again. Told unreachable, it was dropped, and the bot left up its column.
+    const outOfReach = (cell: Position): 'unreachable' | undefined => {
+        if (bot.interrupt_code) return undefined;
         skills.log(bot, `Could not get within reach of x:${cell.x} y:${cell.y} z:${cell.z}.`);
         return 'unreachable';
     };
