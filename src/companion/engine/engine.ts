@@ -20,6 +20,7 @@ import { BIOME_RADIUS, compass, LOCATE_RADIUS } from '../seed.ts';
 import type {
     AccessRule,
     BuildLocation,
+    Builds,
     Containers,
     DigLocation,
     ExecutorEvent,
@@ -55,6 +56,7 @@ import { plan } from './planner.ts';
 import { armorPoints, nextPiece } from '../armor.ts';
 import { endPortalOf, freeSpot, hearth, insidePortalFrame, spotBeside } from './spots.ts';
 import { blocked, type Verdict, whyStuck } from './verdict.ts';
+import { builtName } from '../progress.ts';
 
 export interface EngineDeps {
     readonly data: GameData;
@@ -64,6 +66,8 @@ export interface EngineDeps {
     readonly rooms: Rooms;
     /** The containers the bot knows and the rules on what it may take from them. */
     readonly containers: Containers;
+    /** What the bot built and remembers the plan of, to look it over again (`check`); left out, nothing is kept. */
+    readonly built?: Builds;
     /** What the seed tells, when the player turned it on and gave it; null otherwise. */
     readonly seed?: Seed | null;
     readonly emit: (event: ExecutorEvent) => void;
@@ -114,6 +118,10 @@ const MAX_STUCK_STRETCHES = 4;
 const ARRIVAL_DISTANCE = 4;
 /** How near a machine the bot goes before it reads it: within that, what it is made of is in the loaded chunks. */
 const MACHINE_SEEN = 48;
+/** Farther than this from the middle of what it built, the bot walks up to it before looking it over: its far chunks may not be loaded. */
+const CHECK_SEEN = 32;
+/** How many of the blocks not as planned are told by name: the rest by their number. */
+const CHECK_TOLD = 6;
 /** Nearer than this, a habitat is just where the search spirals to: no walk of its own, nothing to announce. */
 const HEADING_MIN = 60;
 /** How many times a search heads for its habitat: a spot that is not quite in the biome is not walked to for ever. */
@@ -1515,6 +1523,8 @@ export class Engine {
             }
             case 'tend':
                 return this.tend(task, run);
+            case 'check':
+                return this.check(task, run);
             case 'mark': {
                 const at = task.of !== undefined ? places.get(task.of) : (task.at ?? world.position());
                 if (!at) return Promise.resolve(blocked('unknown_place', task.of ?? task.place));
@@ -2061,29 +2071,7 @@ export class Engine {
         this.shapes = new Map(cells.flatMap(planned => (planned.facing || planned.state ? [[key(planned), { facing: planned.facing, state: planned.state }] as const] : [])));
         // A build that only digs (the room of a pattern) is told as digging: told "blocks to put down", the model spoke of bricks and walls.
         const work: CellWork = task.shape.kind === 'space' ? (task.shape.mode === 'light' ? 'lighting' : 'filling') : cells.every(planned => planned.block === AIR) ? 'digging' : 'building';
-        // Inside a frame the cells are empty, until a fire lit in an obsidian one fills them: both are fine.
-        const inside = task.shape.kind === 'frame' ? [AIR, 'nether_portal'] : [AIR];
-        // A bed is a bed, whatever the colour of the wool that was at hand.
-        const beds = this.deps.data.itemNames().filter(item => item.endsWith('_bed'));
-        // A torch is a torch, on the floor or on a wall: the hands put it where it holds, a wall beside before a floor.
-        const onWalls = new Map<string, string[]>();
-        for (const [standing, item] of Object.entries(wallBlocks(this.deps.data))) onWalls.set(item, [...(onWalls.get(item) ?? []), standing]);
-        // A fire is a fire, but in a portal frame only the portal it turns into will do.
-        // Where any wood or any colour will do, so does every one of them: the planner makes it of the wood at hand. The one picked
-        // when the task was checked was only the cheapest then: in a pit with no tree in sight, it sent the bot out for cherry logs
-        // past the spruce it had just felled.
-        const kin = kinOf(this.deps.data);
-        const kindred = (block: string) => {
-            const family = kin.get(block);
-            return family === undefined ? [] : [...kin].filter(([member, of]) => of === family && member !== block).map(([member]) => member);
-        };
-        const accepted = (planned: PlannedCell) => {
-            const block = planned.block;
-            if (block === 'fire') return insidePortalFrame(this.deps.world, planned) ? ['nether_portal'] : ['fire', 'nether_portal'];
-            if (block === AIR) return inside;
-            if (block.endsWith('_bed')) return beds;
-            return [block, ...(onWalls.get(block) ?? []), ...(planned.any ? kindred(block) : [])];
-        };
+        const accepted = this.acceptance(task.shape.kind === 'frame');
         // Ground that is fine as it is stays as it is: grass or sand under sugar cane.
         const goal = all(cells.map(planned => cell(planned, planned.accept ?? accepted(planned), (planned.state || planned.facing) && { ...(planned.facing ? { facing: planned.facing } : {}), ...planned.state })));
         // Where to step back to when it stands in the last cells, as a player steps back off the roof: where it began, or (begun
@@ -2119,7 +2107,117 @@ export class Engine {
             places.note?.('shelter', inside, world.whereabouts(inside));
         }
         this.noteLandmarks(cells);
+        this.noteBuilt(task, cells);
         return verdict;
+    }
+
+    /**
+     * The blocks that will do in a planned cell, as a player looks at what they built. `frame`: the cells inside a portal frame,
+     * empty until a fire lit in it fills them, and both are fine.
+     */
+    private acceptance(frame: boolean): (planned: PlannedCell) => readonly string[] {
+        const inside = frame ? [AIR, 'nether_portal'] : [AIR];
+        // A bed is a bed, whatever the colour of the wool that was at hand.
+        const beds = this.deps.data.itemNames().filter(item => item.endsWith('_bed'));
+        // A torch is a torch, on the floor or on a wall: the hands put it where it holds, a wall beside before a floor.
+        const onWalls = new Map<string, string[]>();
+        for (const [standing, item] of Object.entries(wallBlocks(this.deps.data))) onWalls.set(item, [...(onWalls.get(item) ?? []), standing]);
+        // Where any wood or any colour will do, so does every one of them: the planner makes it of the wood at hand. The one picked
+        // when the task was checked was only the cheapest then: in a pit with no tree in sight, it sent the bot out for cherry logs
+        // past the spruce it had just felled.
+        const kin = kinOf(this.deps.data);
+        const kindred = (block: string) => {
+            const family = kin.get(block);
+            return family === undefined ? [] : [...kin].filter(([member, of]) => of === family && member !== block).map(([member]) => member);
+        };
+        return (planned: PlannedCell) => {
+            const block = planned.block;
+            // A fire is a fire, but in a portal frame only the portal it turns into will do.
+            if (block === 'fire') return insidePortalFrame(this.deps.world, planned) ? ['nether_portal'] : ['fire', 'nether_portal'];
+            if (block === AIR) return inside;
+            if (block.endsWith('_bed')) return beds;
+            return [block, ...(onWalls.get(block) ?? []), ...(planned.any ? kindred(block) : [])];
+        };
+    }
+
+    /**
+     * What is not as planned among cells, in words ("cobblestone where it is open", "repeater facing north, not west"), by cell;
+     * a cell out of the loaded world is left out. The rules of `checkStanding` and `setStraight`: open is open (water, a torch in
+     * a way dug out), and of a block's state only what a player sets, by putting it down or using it.
+     */
+    private unlikePlan(cells: readonly PlannedCell[], accepted: (planned: PlannedCell) => readonly string[]): { readonly cell: PlannedCell; readonly what: string }[] {
+        const { world } = this.deps;
+        return cells.flatMap(planned => {
+            const seen = world.blockAt(planned);
+            if (seen === null) return [];
+            const wanted = planned.accept ?? accepted(planned);
+            if (wanted.includes(AIR)) return world.solidCount([planned]) === 0 ? [] : [{ cell: planned, what: `${seen} where it is to be open` }];
+            if (!wanted.includes(seen)) return [{ cell: planned, what: seen === AIR || world.solidCount([planned]) === 0 ? `${planned.block} missing` : `${seen} instead of ${planned.block}` }];
+            const want = { ...(planned.facing && !planned.state?.facing ? { facing: planned.facing } : {}), ...planned.state };
+            const has = seen === planned.block && Object.keys(want).length > 0 ? world.stateAt?.(planned) : null;
+            const off = has ? unlike(want, has, planned.block) : [];
+            return off.length === 0 ? [] : [{ cell: planned, what: `${planned.block} with ${off.join(', ')}` }];
+        });
+    }
+
+    /**
+     * Look over something built against its plan, as a player walks round their farm after a creeper: what is not as planned is
+     * told, and the task becomes the build of those cells alone, with all a build does (props taken down, holes shut). In the
+     * same place in the queue, so that a restart carries on with the repair.
+     */
+    private async check(task: Extract<Task, { type: 'check' }>, run: Run): Promise<Verdict> {
+        const { world } = this.deps;
+        const record = this.deps.built?.builtStructures().find(built => built.id === task.structure);
+        const name = builtName(task.structure);
+        if (!record) return blocked('not_built', name);
+        // Close enough that all of it is loaded and seen as it stands.
+        const mid = (pick: (planned: PlannedCell) => number) => Math.round(record.cells.reduce((sum, planned) => sum + pick(planned), 0) / record.cells.length);
+        const centre = { x: mid(planned => planned.x), y: mid(planned => planned.y), z: mid(planned => planned.z) };
+        if (Math.hypot(centre.x - world.position().x, centre.z - world.position().z) > CHECK_SEEN) {
+            const near = await this.pursue({ kind: 'near', to: { pos: centre }, within: ARRIVAL_DISTANCE }, run, { subject: name });
+            if (near !== 'done') return near;
+        }
+        const wrong = this.unlikePlan(record.cells, this.acceptance(false));
+        const seen = record.cells.filter(planned => world.blockAt(planned) !== null).length;
+        console.log(`[check] ${name}: ${seen} of ${record.cells.length} cells seen, ${wrong.length} not as planned${wrong.length > 0 ? `: ${wrong.slice(0, 8).map(({ cell, what }) => `${what} at ${cell.x} ${cell.y} ${cell.z}`).join('; ')}` : ''}`);
+        if (wrong.length === 0) {
+            this.made.push(`all ${seen} blocks of the ${name} stand as planned`);
+            return 'done';
+        }
+        const told = wrong.slice(0, CHECK_TOLD).map(({ cell, what }) => `${what} at ${cell.x} ${cell.y} ${cell.z}`);
+        this.made.push(`${wrong.length} of the ${seen} blocks of the ${name} were not as planned (${told.join('; ')}${wrong.length > CHECK_TOLD ? '...' : ''}), put right`);
+        const cells = orderCells(wrong.map(({ cell }) => cell), world.position(), block => POWER_SOURCES.has(block));
+        const repair: Extract<Task, { type: 'build' }> = {
+            type: 'build',
+            shape: { kind: 'boxes', boxes: [] },
+            block: null,
+            where: { kind: 'here' },
+            direction: null,
+            cells,
+            site: record.site ? { ...record.site } : { key: record.id, frame: null },
+            checking: record.id,
+            ...(task.id !== undefined ? { id: task.id } : {}),
+            ...(task.purpose !== undefined ? { purpose: task.purpose } : {}),
+        };
+        if (this.queue[0] === task) this.queue[0] = repair;
+        this.deps.persist(this.state());
+        return this.build(repair, run);
+    }
+
+    /**
+     * Keep the plan of what was just built, to look it over later: the builds of one pattern make one record, the cells of the
+     * last one laid over those before it. Not what lights or fills a space, nor what makes room: those are no structure.
+     */
+    private noteBuilt(task: Extract<Task, { type: 'build' }>, cells: readonly PlannedCell[]): void {
+        const { built, world } = this.deps;
+        if (!built || task.terrain || task.shape.kind === 'space' || cells.length === 0) return;
+        const first = cells[0]!;
+        const id = task.site?.key ?? `${task.shape.kind}@${first.x},${first.y},${first.z}`;
+        const before = built.builtStructures().find(record => record.id === id);
+        const merged = new Map((before?.cells ?? []).map(planned => [key(planned), planned]));
+        for (const planned of cells) merged.set(key(planned), planned);
+        const site = before?.site ?? (task.site ? { key: task.site.key, frame: task.site.frame, ...(task.site.footprint ? { footprint: task.site.footprint } : {}) } : undefined);
+        built.saveBuilt({ id, name: builtName(id), dimension: world.whereabouts().dimension, cells: [...merged.values()], ...(site ? { site } : {}) });
     }
 
     /**

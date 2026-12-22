@@ -298,6 +298,7 @@ export class Companion {
             places: options.memory,
             rooms: options.memory,
             containers: options.memory,
+            built: options.memory,
             seed: options.seed ?? null,
             emit: event => this.onExecutorEvent(event),
             persist: state => options.memory.saveExecutorState(state),
@@ -826,6 +827,7 @@ export class Companion {
             containers: memory,
             placeAt: place => memory.get(place),
             numbered: [...this.executor.state().queue, ...memory.aside().map(entry => entry.task)],
+            built: memory.builtStructures(),
             ...(typed ? {} : { searches: { agreed: item => memory.searchAgreed(item), offered: item => memory.offerSearch(item), told: item => memory.searchTold(item) }, risks: { told: mob => memory.riskAgreed(mob) } }),
             ...(patterns ? { patterns } : {}),
         });
@@ -1018,6 +1020,10 @@ export class Companion {
             case 'goto':
                 tasks.push({ type: command, place: first });
                 break;
+            case 'check':
+                // !check [place|hit|x y z]: what the bot built by the player when nothing is said.
+                tasks.push({ type: 'check', place: args.join(' ') || null });
+                break;
             case 'tend':
                 // !tend [place|hit|x y z]: the machine the player stands in when nothing is said.
                 tasks.push({ type: 'tend', place: args.join(' ') || null });
@@ -1172,7 +1178,7 @@ export class Companion {
                 if (first !== 'never' && first !== 'with_players') queue = 'replace';
                 break;
             default:
-                this.say('Commands: !obtain !search !kill !breed !herd !give !store !come !goto !tend !mark !resume !explore !sleep !dig !build !do !stance !stop !plan !state !say !brick');
+                this.say('Commands: !obtain !search !kill !breed !herd !give !store !come !goto !tend !check !mark !resume !explore !sleep !dig !build !do !stance !stop !plan !state !say !brick');
                 return;
         }
 

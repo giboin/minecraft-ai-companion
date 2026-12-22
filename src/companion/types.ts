@@ -149,6 +149,11 @@ type Work =
      * the bot knows, gone to first; neither, where the bot stands.
      */
     | { readonly type: 'tend'; readonly at: Position | null; readonly place: string | null }
+    /**
+     * Look over something the bot built (`structure`, the id of its record in `Builds`) block by block against its plan, and
+     * put right what is not as planned: a block missing, another in its place, one standing the wrong way, rock in a way dug.
+     */
+    | { readonly type: 'check'; readonly structure: string }
     /** Go to another world (the nether, the overworld, the End) through a portal. */
     /** `far`: the player agreed to a long search for what the way there lacks (what the eyes of the End portal are made of). */
     | { readonly type: 'travel'; readonly dimension: string; readonly far?: true }
@@ -268,6 +273,8 @@ type Work =
           readonly scaffold?: readonly Position[];
           /** The rock of its site its walks dug through, written as soon as it is: shut once the build stands, after a restart too. */
           readonly breaches?: readonly (Position & { readonly block: string })[];
+          /** Set when the build puts right what a look over something built found (`check`): the id of its record. */
+          readonly checking?: string;
       }
     /**
      * The imperative way out of a pattern: gestures played in order, wrapped in the condition
@@ -288,6 +295,26 @@ type Work =
           readonly direction: Facing | null;
           readonly site: Site | null;
       };
+
+/**
+ * Something the bot built, as it was planned: every cell of it, those dug out too, so that it can be looked over later and put
+ * right. The builds of one pattern make one record (`id` is the pattern's site key); a build of its own makes one too.
+ */
+export interface BuiltRecord {
+    readonly id: string;
+    /** What it is, as the player would name it: the pattern's name, or the shape built. */
+    readonly name: string;
+    readonly dimension: string;
+    readonly cells: readonly PlannedCell[];
+    /** The pattern's site, for the walks of a repair: its rock is the walls of what stands. */
+    readonly site?: { readonly key: string; readonly frame: Frame | null; readonly footprint?: Footprint };
+}
+
+/** What the bot built, kept to be looked over again: a file of its own, as a plan is hundreds of cells long. */
+export interface Builds {
+    builtStructures(): readonly BuiltRecord[];
+    saveBuilt(record: BuiltRecord): void;
+}
 
 export interface BuildMark {
     readonly place: string;
@@ -409,6 +436,8 @@ export type TaskBlockReason =
     | 'unknown_place'
     /** Nothing built where the machine was to be. */
     | 'no_machine'
+    /** What was to be looked over is no longer among what the bot remembers building. */
+    | 'not_built'
     /** The machine is wider than the chunks the server runs round one player. */
     | 'machine_too_wide'
     /** Nowhere round the machine to stand where it runs. */

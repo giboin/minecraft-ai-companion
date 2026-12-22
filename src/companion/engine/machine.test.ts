@@ -144,3 +144,19 @@ test('a farm dug round a spawner is waited for where its things are struck, with
     const deep = standFor(view, machine, 10, 'overworld', { x: 0, y: 10, z: 0 });
     assert.ok(deep.ok && Math.hypot(deep.at.x, deep.at.y + 1.62 - 40.5, deep.at.z) <= 16, JSON.stringify(deep));
 });
+
+test('a look over what the bot built is of the build nearest the player, and of nothing when it built nothing there', () => {
+    const game = new FakeGame();
+    game.groundLevel = 64;
+    const turn = (place: string | null) => ({ queue: 'replace', tasks: [{ type: 'check', place }], stance: 'keep', remember: [], reply: '' }) as const;
+    const record = (id: string, x: number) => ({ id, name: id, dimension: 'overworld', cells: [{ x, y: 64, z: 30, block: 'cobblestone' }] });
+    const context = (built: readonly ReturnType<typeof record>[]) => ({ data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, built });
+    const none = validateTurn(turn(null) as never, context([]));
+    assert.ok(!none.ok && /built nothing that I remember/.test(none.errors.join('\n')), JSON.stringify(none));
+    // The player stands at 30 64 30: the wall beside them, not the farm far off.
+    const both = validateTurn(turn(null) as never, context([record('wall@32,64,30', 32), record('xp_farm#a.1', 200)]));
+    assert.ok(both.ok, JSON.stringify(both));
+    assert.deepEqual(both.tasks, [{ type: 'check', structure: 'wall@32,64,30' }]);
+    const far = validateTurn(turn(null) as never, context([record('xp_farm#a.1', 200)]));
+    assert.ok(!far.ok && /built nothing near 30 64 30.*the xp farm around 200 64 30/.test(far.errors.join('\n')), JSON.stringify(far));
+});

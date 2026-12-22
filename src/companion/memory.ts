@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname } from 'node:path';
 import { findPlace, type PlaceFound, placeKey, placesView, SAME_LANDMARK, type Site, siteAt, siteByKey, siteLabel, sitesOf, XP_FARM } from './places.ts';
 import { ENDER, itemsOf, mayTake as mayTakeFrom, withOpened, withPlaced } from './chests.ts';
-import type { AccessRule, ContainerRecord, ContainerSeen, Containers, ExecutorState, Landmark, MachineStep, Places, Position, RoomRecord, Rooms, Task, TaskReport, Whereabouts } from './types.ts';
+import type { AccessRule, Builds, BuiltRecord, ContainerRecord, ContainerSeen, Containers, ExecutorState, Landmark, MachineStep, Places, Position, RoomRecord, Rooms, Task, TaskReport, Whereabouts } from './types.ts';
 
 export const MAX_FACTS = 30;
 export const CONSOLIDATED_FACTS = 15;
@@ -19,6 +19,8 @@ const MAX_SEARCHES = 50;
 const MAX_UNREPORTED = 30;
 /** Tasks put aside beyond this many: the oldest is dropped, a player rarely comes back to the sixth thing they cut short. */
 const MAX_ASIDE = 5;
+/** What the bot built, kept to be looked over: past this many, the oldest is forgotten. A farm's plan is some 600 cells. */
+const MAX_BUILT = 20;
 /** Where a place written before dimensions were remembered most likely is. */
 const OLD_DIMENSION = 'overworld';
 
@@ -150,13 +152,17 @@ export interface MemoryOptions {
     readonly chestsOpen?: boolean;
 }
 
-export class Memory implements Places, Rooms, Containers {
+export class Memory implements Places, Rooms, Containers, Builds {
     private readonly path: string;
+    /** What the bot built, beside companion.json: rewritten only when a build ends, not on every change of the rest. */
+    private readonly builtPath: string;
+    private built: BuiltRecord[] | null = null;
     private data: Stored;
     private readonly chestsOpen: boolean;
 
     constructor(path: string, options: MemoryOptions = {}) {
         this.path = path;
+        this.builtPath = `${dirname(path)}/built.json`;
         this.chestsOpen = options.chestsOpen !== false;
         this.data = empty();
         if (existsSync(path)) {
@@ -366,6 +372,31 @@ export class Memory implements Places, Rooms, Containers {
     saveBuiltSites(sites: readonly SiteBox[]): void {
         this.data.sites = [...sites];
         this.write();
+    }
+
+    // ---- what the bot built, as planned ------------------------------------------------
+
+    builtStructures(): readonly BuiltRecord[] {
+        if (this.built === null) {
+            this.built = [];
+            if (existsSync(this.builtPath)) {
+                try {
+                    this.built = JSON.parse(readFileSync(this.builtPath, 'utf8')) as BuiltRecord[];
+                } catch (err) {
+                    console.error(`Could not read ${this.builtPath}, forgetting what was built:`, err);
+                }
+            }
+        }
+        return this.built;
+    }
+
+    /** A record of the same id (the builds of one pattern) is replaced, and comes last: the most recent. */
+    saveBuilt(record: BuiltRecord): void {
+        this.built = [...this.builtStructures().filter(other => other.id !== record.id), record].slice(-MAX_BUILT);
+        mkdirSync(dirname(this.builtPath), { recursive: true });
+        const temporary = `${this.builtPath}.tmp`;
+        writeFileSync(temporary, JSON.stringify(this.built));
+        renameSync(temporary, this.builtPath);
     }
 
     // ---- the creatures the bot tamed ------------------------------------------------

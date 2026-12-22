@@ -17,8 +17,8 @@ import { coversOf, liquidBeside, openGroundProblem, roomProblem, underGround } f
 import { type Box, BUILD_LIMITS, type Shape, shapeCells, shapeProblem, toWorld } from './shapes.ts';
 import { type PlaceFound, placeKey, XP_FARM } from './places.ts';
 import type { TaskRequest, Turn } from './schema.ts';
-import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type DigLocation, type GameData, type ItemName, type Containers, type Position, type Seed, type Stance, type SummonShape, type Task, type Whereabouts, type WorldView } from './types.ts';
-import { describeTask } from './progress.ts';
+import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type BuiltRecord, type DigLocation, type GameData, type ItemName, type Containers, type Position, type Seed, type Stance, type SummonShape, type Task, type Whereabouts, type WorldView } from './types.ts';
+import { builtName, describeTask } from './progress.ts';
 import { KILL_SECONDS, slowPart } from './engine/actions.ts';
 import { isProblem, type Problem } from './problems.ts';
 
@@ -57,6 +57,8 @@ export interface ValidationContext {
     readonly risks?: { told(mob: string): boolean };
     /** The tasks [STATE] numbers, in progress and put aside: what "resume" may take back. Left out, none. */
     readonly numbered?: readonly Task[];
+    /** What the bot built and remembers the plan of: what "check" looks over. Left out, nothing. */
+    readonly built?: readonly BuiltRecord[];
 }
 
 export type Validation =
@@ -1181,6 +1183,8 @@ function resolveRequest(request: PlainRequest, context: ValidationContext): Task
         }
         case 'tend':
             return resolveTend(request.place, context);
+        case 'check':
+            return resolveCheck(request.place, context);
         case 'resume': {
             const numbered = context.numbered ?? [];
             const task = numbered.find(candidate => candidate.id === request.task);
@@ -1435,6 +1439,53 @@ function resolveTend(place: string | null, context: ValidationContext): Task | s
     if (!stand.ok) return `There is nowhere round that machine to stand where it all runs: a farm of monsters wants a spot more than 24 blocks from its dark floors and within 128 of them, with ground to stand on. Send no task: tell the player, who may build a spot to wait on.`;
     return { type: 'tend', at, place: null };
 }
+
+/** How far from what the bot built the spot shown may be, for that to be what the player means. */
+const CHECK_REACH = 16;
+
+/**
+ * What the bot built that the player means: the nearest of its records to the spot shown (where the player stands when nothing
+ * is said, a block they hit, coordinates, a place known), in this world. Nothing built there is said, with what was built.
+ */
+function resolveCheck(place: string | null, context: ValidationContext): Task | string {
+    const built = (context.built ?? []).filter(record => record.dimension === context.world.whereabouts().dimension && record.cells.length > 0);
+    const listed = built.length === 0 ? 'I have built nothing that I remember the plan of.' : `What I built here: ${built.map(record => `the ${builtName(record.id)} around ${centreOf(record.cells)}`).join('; ')}.`;
+    if (built.length === 0) return `${listed} Send no task: tell the player that only what you built yourself can be looked over against its plan.`;
+    const where = place === null ? (context.player ? ({ kind: 'player', player: context.player } as const) : ({ kind: 'here' } as const)) : resolveDigLocation(place, context);
+    if (typeof where === 'string') return where;
+    let at: Position | undefined;
+    switch (where.kind) {
+        case 'here':
+            at = context.world.position();
+            break;
+        case 'spot':
+            at = where.at;
+            break;
+        case 'player':
+            // Out of sight, the player means what the bot built last.
+            at = context.world.playerPosition(where.player) ?? undefined;
+            if (!at) return { type: 'check', structure: built[built.length - 1]!.id };
+            break;
+        case 'place':
+            at = context.placeAt?.(where.place);
+            if (!at) return `I do not know where ${where.place} is.`;
+            break;
+        case 'block':
+            at = context.world.nearestBlock(where.blocks) ?? undefined;
+            if (!at) return `I see no ${where.blocks[0]} here.`;
+            break;
+    }
+    const spot = at!;
+    const distance = (record: BuiltRecord) => Math.min(...record.cells.map(planned => Math.max(Math.abs(planned.x - spot.x), Math.abs(planned.y - spot.y), Math.abs(planned.z - spot.z))));
+    const nearest = [...built].sort((a, b) => distance(a) - distance(b))[0]!;
+    if (distance(nearest) > CHECK_REACH) return `I built nothing near ${Math.floor(spot.x)} ${Math.floor(spot.y)} ${Math.floor(spot.z)}. ${listed} Send no task: ask the player which one they mean, or to stand by it.`;
+    return { type: 'check', structure: nearest.id };
+}
+
+const centreOf = (cells: readonly Position[]): string => {
+    const mid = (pick: (cell: Position) => number) => Math.round(cells.reduce((sum, cell) => sum + pick(cell), 0) / cells.length);
+    return `${mid(cell => cell.x)} ${mid(cell => cell.y)} ${mid(cell => cell.z)}`;
+};
 
 /** Check a turn against the game before anything is said or done. No LLM involved. */
 /** Where a room or a build goes, when it names one spot whatever the bot does meanwhile: a block shown, coordinates, a place. */

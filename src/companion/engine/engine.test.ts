@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { data, FakeContainers, FakeGame } from '../fake_game.ts';
-import type { ExecutorEvent, ExecutorState, ItemName, Position, RoomRecord, Task, Whereabouts } from '../types.ts';
+import type { BuiltRecord, ExecutorEvent, ExecutorState, ItemName, Position, RoomRecord, Task, Whereabouts } from '../types.ts';
 import { Engine, vitalAlarm } from './engine.ts';
 import { spotBeside } from './spots.ts';
 
@@ -15,6 +15,7 @@ function setup(nap: (ms: number) => void = () => {}) {
     });
     const rooms: RoomRecord[] = [];
     let saved: ExecutorState = { queue: [], stance: { kind: 'free' } };
+    let built: BuiltRecord[] = [];
     const executor = new Engine({
         data,
         world: game,
@@ -22,6 +23,7 @@ function setup(nap: (ms: number) => void = () => {}) {
         places,
         rooms: { last: () => rooms.at(-1), save: record => void rooms.push(record) },
         containers: new FakeContainers(),
+        built: { builtStructures: () => built, saveBuilt: record => void (built = [...built.filter(other => other.id !== record.id), record]) },
         emit: event => events.push(event),
         persist: state => {
             saved = state;
@@ -32,7 +34,7 @@ function setup(nap: (ms: number) => void = () => {}) {
         },
     });
     const reports = () => events.flatMap(event => (event.type === 'task_finished' ? [event.report] : []));
-    return { game, events, places, noted, rooms, executor, reports, saved: () => saved };
+    return { game, events, places, noted, rooms, executor, reports, saved: () => saved, built: () => built };
 }
 
 const obtain = (item: ItemName, count = 1): Task => ({ type: 'obtain', items: [item], count });
@@ -1441,4 +1443,34 @@ test('dug in by day among more monsters than it takes on, and they never leave: 
     await executor.settled();
     assert.deepEqual(game.calls.slice(0, 3), ['shelter', 'unshelter', 'flee']);
     assert.deepEqual(reports().map(report => [report.outcome, report.outcome === 'blocked' ? report.reason : '']), [['blocked', 'outnumbered']]);
+});
+
+test('what the bot built is looked over against its plan, and what is not as planned is put right', async () => {
+    const { game, executor, reports, built } = setup();
+    game.groundLevel = 64;
+    game.inv = { cobblestone: 8, stone_pickaxe: 1 };
+    const site = { key: 'farm#t.1', frame: null };
+    await executor.submit('replace', [{ ...build({ kind: 'boxes', boxes: [{ block: 'cobblestone', from: [3, 0, 3], to: [5, 0, 3] }] }, 'air'), site } as Task]);
+    await executor.settled();
+    assert.deepEqual(reports().map(r => r.outcome), ['done']);
+    const [record] = built();
+    assert.equal(record?.id, 'farm#t.1');
+    assert.equal(record?.cells.length, 3);
+    // A creeper went by: one block gone, another of dirt in its place.
+    const [first, second, third] = record!.cells;
+    game.placed.delete(`${first!.x},${first!.y},${first!.z}`);
+    game.placed.set(`${second!.x},${second!.y},${second!.z}`, 'dirt');
+    await executor.submit('replace', [{ type: 'check', structure: 'farm#t.1' }]);
+    await executor.settled();
+    const report = reports().at(-1)!;
+    assert.equal(report.outcome, "done", JSON.stringify(report) + game.calls.join(", "));
+    assert.match(report.outcome === 'done' ? (report.result ?? '') : '', /2 of the 3 blocks of the farm were not as planned \(cobblestone missing at .*; dirt instead of cobblestone at .*\), put right/);
+    for (const cell of [first!, second!, third!]) assert.equal(game.placed.get(`${cell.x},${cell.y},${cell.z}`), 'cobblestone');
+    // Standing as planned, nothing is touched and the player is told so.
+    const calls = game.calls.length;
+    await executor.submit('replace', [{ type: 'check', structure: 'farm#t.1' }]);
+    await executor.settled();
+    const again = reports().at(-1)!;
+    assert.ok(again.outcome === 'done' && again.result === 'all 3 blocks of the farm stand as planned', JSON.stringify(again));
+    assert.ok(!game.calls.slice(calls).includes('build'), game.calls.slice(calls).join(', '));
 });

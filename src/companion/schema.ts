@@ -60,6 +60,8 @@ export const TASK_REQUESTS = [
     ),
     // A machine the player built (a farm) kept running: "place" null for the one the player stands in, "hit", coordinates or a place.
     Type.Object({ type: Type.Literal('tend'), place: Type.Union([Type.String(), Type.Null()]) }, strict),
+    // Something the bot built, looked over against its plan and put right: "place" null for the one the player stands by, "hit", coordinates or a place.
+    Type.Object({ type: Type.Literal('check'), place: Type.Union([Type.String(), Type.Null()]) }, strict),
     // A task in progress or put aside, by the number [STATE] gives it: taken back with what it already did.
     Type.Object({ type: Type.Literal('resume'), task: Type.Integer({ minimum: 1 }) }, strict),
     Type.Object({ type: Type.Literal('locate'), what: Type.String(), go: Type.Boolean(), y: Count }, strict),

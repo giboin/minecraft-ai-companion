@@ -35,7 +35,7 @@ which prints the world's name and version. No `java` line: the world is not open
 ## Every try starts from a clean slate
 
 Before **each** try, not only the first one: the bot stopped, delete `bots/<name>/memory.json`
-`bots/<name>/companion.json` and `bots/<name>/seen.json` (`andy` by default). Otherwise the LLM summary, the facts, the
+`bots/<name>/companion.json`, `bots/<name>/seen.json` and `bots/<name>/built.json` (`andy` by default). Otherwise the LLM summary, the facts, the
 journal of past tasks and a persisted queue from the previous try leak into this one, and the bot
 resumes old work or answers from stale memory; and an exploration skips the ground the last try went over.
 
@@ -44,7 +44,7 @@ session is testing:
 
 ```sh
 kill $(lsof -tiTCP:8080 -sTCP:LISTEN); sleep 2        # your MindServer, by its port; the agent dies with it
-rm -f bots/andy/memory.json bots/andy/companion.json bots/andy/seen.json  # never events.jsonl: it is the record
+rm -f bots/andy/memory.json bots/andy/companion.json bots/andy/seen.json bots/andy/built.json  # never events.jsonl: it is the record
 MINECRAFT_PORT=<port> node main.js                    # the port found above; run in the background, keep its output
 ```
 

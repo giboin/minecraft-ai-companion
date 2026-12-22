@@ -118,6 +118,7 @@ const REASONS: Readonly<Record<TaskBlockReason, string>> = {
     unreachable: 'could not reach {subject}',
     nothing_to_give: 'no {subject} in the inventory',
     unknown_place: 'the place {subject} is not known',
+    not_built: 'I no longer remember the plan of the {subject} I built, so I cannot look it over',
     no_machine: 'there is nothing built where the machine was to be: the player has to stand in it, or show a block of it, when they ask',
     machine_too_wide: 'the machine is {subject} chunks across, more than the server keeps running round one player: from any one spot, a part of it stands still',
     no_stand: 'there is nowhere round the machine to stand where it all runs: a farm of monsters needs a spot more than 24 blocks from where they are made, within 128, and somewhere to stand there',
@@ -164,6 +165,9 @@ function locationWords(where: DigLocation): string {
     }
 }
 
+/** What a record of the bot's builds is, in words: the pattern's name, or the shape built. */
+export const builtName = (id: string): string => (id.split(/[#@]/)[0] ?? id).replaceAll('_', ' ');
+
 export function describeTask(task: Task): string {
     switch (task.type) {
         case 'obtain':
@@ -177,6 +181,8 @@ export function describeTask(task: Task): string {
             return `come to ${task.player}`;
         case 'goto':
             return `go to ${task.place}`;
+        case 'check':
+            return `look over the ${builtName(task.structure)} I built against its plan and put it right`;
         case 'tend':
             return `keep the machine ${task.at ? `at ${task.at.x} ${task.at.y} ${task.at.z}` : task.place ? `at ${task.place}` : 'here'} running`;
         case 'travel':
@@ -213,6 +219,7 @@ export function describeTask(task: Task): string {
         case 'recover':
             return `go back for what was dropped at x:${task.at.x} y:${task.at.y} z:${task.at.z}`;
         case 'build': {
+            if (task.checking) return `put right what was not as planned in the ${builtName(task.checking)} I built`;
             if (task.terrain) return task.terrain === 'level' ? 'level the ground for what comes next' : 'clear the ground for what comes next';
             const { shape } = task;
             const what =
