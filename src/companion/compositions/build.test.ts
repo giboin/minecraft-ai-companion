@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { data, FakeGame } from '../fake_game.ts';
 import type { Position } from '../types.ts';
-import { bridgeSpots, climbColumns, floodingFrom, shapeOf, spotsAside, wantedState } from './build.ts';
+import { bridgeSpots, climbColumns, floodingFrom, shapeOf, spotsAside, standingOwn, wantedState } from './build.ts';
 
 /**
  * The fake game's rock, with cells dug out of it. Its bot stands far away: the fake game keeps
@@ -125,4 +125,10 @@ test('up a column, a row out of reach is reached along a bridge at that height, 
     // Nor one over an open trapdoor (neither open nor whole): a body falls through it.
     const trapdoors = (cell: { x: number; y: number; z: number }) => !(cell.x === 3 && cell.y === 17);
     assert.ok(bridgeSpots(trapdoors, () => false, { x: 1.5, y: 18, z: 0.5 }, { x: 4, y: 20, z: 7 }, row, 4.5).every(spot => spot.x < 3));
+});
+
+test('a cell of its own another hand emptied is no block standing before a build: the bridge a walk put there again is taken down', () => {
+    const names: Record<string, string> = { '0,101,0': 'cobblestone', '0,101,1': 'air' };
+    const before = standingOwn(['0,101,0', '0,101,1', '9,64,9'], at => names[`${at.x},${at.y},${at.z}`] ?? null);
+    assert.deepEqual([...before].sort(), ['0,101,0', '9,64,9']);
 });

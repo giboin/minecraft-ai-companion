@@ -300,6 +300,19 @@ function fallsInto(bot: CompanionBot, position: Vec3Class): boolean {
 }
 
 /**
+ * Its own blocks standing as a build begins. A cell of its own another hand emptied is no block standing: a walk that put one there
+ * again had it counted as there before, and a bridge forty blocks up an enderman farm was left standing. A cell out of the loaded
+ * world (no name) is taken at its word.
+ */
+export function standingOwn(own: Iterable<string>, nameAt: (at: Position) => string | null): Set<string> {
+    return new Set([...own].filter(key => {
+        const [x = 0, y = 0, z = 0] = key.split(',').map(Number);
+        const name = nameAt({ x, y, z });
+        return name === null || !/(^|_)air$/.test(name);
+    }));
+}
+
+/**
  * Carry out planned cells in the given order: dig those marked air, place the others. While it runs, the walks between
  * cells leave what stands whole (the rule `work`). What a walk put down to climb on, outside the cells, is pushed into
  * `props`: the engine takes it down once the build stands, with its own props. The rock of the `site` a walk had to dig
@@ -313,7 +326,7 @@ export async function build(
     site?: { readonly min: Position; readonly max: Position },
     breaches?: (Position & { readonly block: string })[],
 ): Promise<FailureCode | undefined> {
-    const before = new Set(bricks.ownBlocksOf(bot));
+    const before = standingOwn(bricks.ownBlocksOf(bot), at => bot.blockAt(new Vec3Class(at.x, at.y, at.z))?.name ?? null);
     const breachedBefore = new Set(bricks.breachesOf(bot).keys());
     const inCells = new Set(cells.map(cell => `${cell.x},${cell.y},${cell.z}`));
     bricks.building(bot, cells, site);
