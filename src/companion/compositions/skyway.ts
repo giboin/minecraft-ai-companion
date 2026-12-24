@@ -129,9 +129,10 @@ export async function bridgeBack(bot: CompanionBot, to: Vec3, ours: (cell: Vec3)
                 await bricks.breakBlock(bot, under);
                 continue;
             }
-            // Else on to the nearest of the farthest, by the bridge.
+            // Else on to the nearest of the farthest, by the bridge, over the column's top if need be: left out of the way, the
+            // bot went to and fro on the side of the top away from them.
             const from = key(under) === key(top) || !here ? top : under;
-            const path = farthestEnd(from, cell => joined(cell), key, new Map(reached.map(cell => [key(cell), cell])), cell => steps.get(key(cell))?.far === farthest);
+            const path = farthestEnd(from, cell => joined(cell), key, new Map([...reached, top].map(cell => [key(cell), cell])), cell => steps.get(key(cell))?.far === farthest);
             if (!path || path.length === 0) break;
             for (const cell of path) if (!(await creep(bot, cell.offset(0, 1, 0)))) return false;
         }
@@ -158,7 +159,7 @@ function farthestEnd(from: Vec3, joined: (cell: Vec3) => Vec3[], key: (cell: Vec
             queue.push(next);
         }
     }
-    if (key(last) === key(from)) return null;
+    if (key(last) === key(from) || (goal && !goal(last))) return null;
     const path: Vec3[] = [];
     for (let cell: Vec3 | null = last; cell && key(cell) !== key(from); cell = came.get(key(cell)) ?? null) path.unshift(cell);
     return path;
