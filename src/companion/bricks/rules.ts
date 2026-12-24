@@ -1440,6 +1440,7 @@ const AIR_CELL = 'air';
  * pit onto the room of its circuit, and onto the kill spot.
  */
 const breached = new WeakMap<BrickBot, Map<string, string>>();
+const SIDES_AND_UPDOWN = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1), new Vec3(0, 1, 0), new Vec3(0, -1, 0)];
 /**
  * What walks put up to climb or bridge on in the ways of a site (the cells its builds dug), and that stands still: the props to
  * take down there. One shut in the rock where a walk tunnelled is no worse than the rock: dug out, the walks to it cut through a
@@ -1448,9 +1449,17 @@ const breached = new WeakMap<BrickBot, Map<string, string>>();
 export function walkPropsOf(bot: BrickBot): Vec3[] {
     const props: Vec3[] = [];
     for (const key of walkedOn(bot)) {
-        if (!ownOf(bot).has(key) || !sitesOf(bot).some(site => site.open?.includes(key))) continue;
+        if (!ownOf(bot).has(key)) continue;
         const [x = 0, y = 0, z = 0] = key.split(',').map(Number);
         const at = new Vec3(x, y, z);
+        // In the site's box out in the open too, not only in what its builds dug: two blocks the item collector's walk stood in an
+        // enderman farm's corridor were left there. Against rock that is not the bot's own, it is a tunnel a walk shut: left alone.
+        const inBox = (site: SiteBox) => x >= site.min.x && x <= site.max.x && y >= site.min.y && y <= site.max.y && z >= site.min.z && z <= site.max.z;
+        const inRock = SIDES_AND_UPDOWN.some(side => {
+            const next = at.plus(side);
+            return bot.blockAt(next)?.boundingBox === 'block' && !ownOf(bot).has(keyOf(next));
+        });
+        if (!sitesOf(bot).some(site => site.open?.includes(key) || (inBox(site) && !inRock))) continue;
         if (bot.blockAt(at)?.boundingBox === 'block') props.push(at);
     }
     return props;

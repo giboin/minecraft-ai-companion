@@ -294,6 +294,16 @@ test('work: what a walk put up in the ways of a site is a prop to take down, wha
     assert.deepEqual(walkPropsOf(bot).map(at => `${at.x},${at.y},${at.z}`), ['4,64,2']);
 });
 
+test('work: what a walk put up out in the open in a site\'s box is a prop too: the corridor of an enderman farm', async () => {
+    const { bot, place } = world({ '2,63,2': 'end_stone_bricks' });
+    keepOwnBlocks(bot, { load: () => ['2,63,2'], save: () => {} });
+    building(bot, [{ x: 0, y: 63, z: 0, block: 'end_stone_bricks' }], { min: { x: 0, y: 60, z: 0 }, max: { x: 5, y: 66, z: 5 } });
+    building(bot, null);
+    const walk = new Function('place', 'return place("cobblestone", [2, 63, 2], [0, 1, 0]);\n//# sourceURL=node_modules/mineflayer-pathfinder/index.js') as (p: typeof place) => Promise<unknown>;
+    await walk(place);
+    assert.deepEqual(walkPropsOf(bot).map(at => `${at.x},${at.y},${at.z}`), ['2,64,2']);
+});
+
 test('belongings: a placement the game did not carry out leaves the bot owning nothing there', async () => {
     const { place, bot, refusedByGame } = world({ '2,63,2': 'stone', '3,63,2': 'stone' });
     const kept: string[][] = [];
