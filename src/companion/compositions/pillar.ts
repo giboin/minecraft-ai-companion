@@ -144,6 +144,8 @@ export async function climbTo(bot: CompanionBot, feet: { x: number; y: number; z
 
 /** How far from a foot up on a ledge the place to climb onto it is looked for. */
 const LEDGE_AROUND = 16;
+/** How many places to climb from are walked to before giving up: the nearest may be down a pit. */
+const LEDGE_TRIES = 8;
 
 /**
  * Onto the ledge `feet` stands on, as a player climbs onto a roof: a column put up from the ground the bot walks on, beside an edge
@@ -151,7 +153,11 @@ const LEDGE_AROUND = 16;
  */
 async function ontoLedge(bot: CompanionBot, feet: { x: number; y: number; z: number }): Promise<boolean> {
     const open = (x: number, y: number, z: number) => bot.blockAt(new Vec3(x, y, z))?.boundingBox === 'empty';
-    const solid = (x: number, y: number, z: number) => bot.blockAt(new Vec3(x, y, z))?.boundingBox === 'block';
+    // Whole blocks: a slab at the bottom of a pit is no foot for a column (a jump from it does not lift the feet out of the cell).
+    const solid = (x: number, y: number, z: number) => {
+        const shapes = (bot.blockAt(new Vec3(x, y, z)) as unknown as { shapes?: number[][] } | null)?.shapes ?? [];
+        return shapes.length === 1 && shapes[0]!.join() === '0,0,0,1,1,1';
+    };
     const walked = bot.entity.position.floored().y;
     const here = bot.entity.position;
     const ways: { from: Vec3; onto: Vec3; far: number }[] = [];
@@ -171,7 +177,7 @@ async function ontoLedge(bot: CompanionBot, feet: { x: number; y: number; z: num
         }
     }
     ways.sort((a, b) => a.far - b.far);
-    for (const way of ways.slice(0, 3)) {
+    for (const way of ways.slice(0, LEDGE_TRIES)) {
         if (bot.interrupt_code) return false;
         if (!(await bricks.goTo(bot, { cell: way.from, within: 0 }, bricks.LIGHT_FOOTED)).ok) continue;
         await towerUp(bot, feet.y - way.from.y);
