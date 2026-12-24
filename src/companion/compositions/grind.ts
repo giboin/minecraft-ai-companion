@@ -5,6 +5,7 @@ import * as bricks from '../bricks/index.ts';
 import { HOSTILE_ANYWAY } from '../threats.ts';
 import type { FailureCode, MachineStep, Position } from '../types.ts';
 import { type CompanionBot, bestBlade } from './shared.ts';
+import { climbDown } from './pillar.ts';
 import { walk } from './sail.ts';
 
 /** How far a blow reaches, from the eyes to the body struck. */
@@ -57,6 +58,9 @@ export async function grind(bot: CompanionBot, at: Position, level: number, use:
     const spot = { x: Math.floor(at.x), y: Math.floor(at.y), z: Math.floor(at.z) };
     // On the spot itself: the button the farm is worked with is in reach from there, and one block over it was not.
     const back = async () => {
+        // Up a column or a bridge of its own (a build of the farm cut short by a restart): down it first, as every other walk
+        // does. Walked off straight, forty blocks up an enderman farm's rows, the bot fell into a pit.
+        if (spot.y < bot.entity.position.y - 1) await climbDown(bot);
         const walked = await walk(bot, { cell: spot, within: 0 });
         if (!walked.ok && !bot.interrupt_code) await walk(bot, { cell: spot, within: 1 }, bricks.LIGHT_FOOTED);
     };
