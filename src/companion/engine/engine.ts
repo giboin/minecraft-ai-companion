@@ -2095,6 +2095,10 @@ export class Engine {
         // After the blocks were set straight too: one turned round is broken to be put back, and it may not have been.
         if (verdict === 'done' && work === 'building') verdict = this.checkStanding(cells, accepted, goal);
         if (verdict === 'done') verdict = await this.takeDown(cells, run);
+        // A build that stops short still takes its props down, as a player who gives up takes their scaffolding with them: the
+        // list goes with the task, and an enderman farm given up on kept two columns of cobblestone forty blocks high. One cut short
+        // (a stop, a danger) keeps them: it is taken back where it stood.
+        else if (verdict !== 'cancelled' && !run.cancelled) await this.takeDown(cells, run);
         if (verdict === 'done') verdict = await this.shutBreaches(cells, run);
         if (verdict === 'done' && work === 'lighting') verdict = await this.checkLit(run);
         if (verdict !== 'done') return verdict;

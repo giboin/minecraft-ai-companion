@@ -472,6 +472,25 @@ test('what the walks of a build put down to climb on is taken down once the buil
     assert.equal(game.blockAt(pillar), 'air');
 });
 
+test('what a build put up to climb on is taken down when the build stops short: an enderman farm kept two columns forty blocks high', async () => {
+    const { game, executor, reports } = setup();
+    game.inv = { cobblestone: 1, wooden_pickaxe: 1 };
+    game.groundLevel = 64;
+    const at = { x: 3, y: 64, z: 0 };
+    const pillar = { x: 5, y: 64, z: 0 };
+    const build = game.build.bind(game);
+    // The walk stands a block on the way, and the cell is never reached.
+    game.build = async cells => {
+        if (cells.every(cell => cell.block === 'air')) return build(cells);
+        game.placed.set('5,64,0', 'dirt');
+        return { interrupted: false, log: 'out of reach', code: 'unreachable' as const, props: [pillar] };
+    };
+    await executor.submit('replace', [{ type: 'build', shape: { kind: 'single' }, block: 'cobblestone', where: { kind: 'here' }, direction: null, cells: [{ ...at, block: 'cobblestone' }] } as Task]);
+    await executor.settled();
+    assert.deepEqual(reports().map(report => report.outcome), ['blocked'], JSON.stringify(reports()));
+    assert.equal(game.blockAt(pillar), 'air');
+});
+
 test('what the walk of the taking down puts up is taken down too: a farm kept a block in the middle of its shaft', async () => {
     const { game, executor, reports } = setup();
     game.inv = { cobblestone: 1, wooden_pickaxe: 1 };
