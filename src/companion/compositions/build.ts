@@ -420,6 +420,13 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
         // bot fell off them). A floor laid out over the void is low, and walked out on as it is laid.
         // What is under the feet is laid from where the bot stands, a floor out over the void as well.
         if (cell.y < Math.floor(bot.entity.position.y) || cell.y - walkedOn() <= CLIMB_UNDER + 1) {
+            // Up a column of its own over the ground, the cell further down: down the column first. No walk finds a way off it, and
+            // the ladder of an enderman farm was walked to from the top of one, fourteen seconds a rung, for nothing.
+            const ground = walkedOn();
+            if (ground !== Number.NEGATIVE_INFINITY && Math.floor(bot.entity.position.y) > ground + 1 && cell.y < Math.floor(bot.entity.position.y) - 1) {
+                await climbDown(bot);
+                if (reaches(bot, cell)) return true;
+            }
             await reach(index, cell);
             return true;
         }
