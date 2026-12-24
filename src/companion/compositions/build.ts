@@ -527,6 +527,14 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
         // Out of reach, the build's own way there comes first: Mindcraft's walk gives up its search after a second, and a tower over
         // the void stopped eight blocks up, its top out of reach from the floor.
         if (!(await approach(index, cell))) return outOfReach(cell);
+        // Up a column or on a bridge, the brick alone: Mindcraft's placing walks off on its own when it finds the cell out of its
+        // reach, and it walked a bot off its bridge over the void. On the ground, it still has the last word.
+        if (walkedOn() !== Math.floor(bot.entity.position.y)) {
+            const put = await bricks.placeBlock(bot, cell.with ?? cell.block, cell, shapeOf(cell));
+            if (put.ok) placed++;
+            else skills.log(bot, `Could not put ${cell.block} at x:${cell.x} y:${cell.y} z:${cell.z}: ${put.why}${put.detail ? ` ${put.detail}` : ''}.`);
+            continue;
+        }
         try {
             if (await skills.placeBlock(bot, cell.block, cell.x, cell.y, cell.z, 'bottom')) placed++;
         } catch (err) {
