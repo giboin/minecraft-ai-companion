@@ -46,7 +46,7 @@ export function spotsAside(at: CellView, feet: Position, toDig: ReadonlySet<stri
 type ClimbView = (cell: Position) => { readonly open: boolean; readonly whole: boolean } | null;
 
 /** How far round a cell too high to reach a column is looked for, and how far down its foot. */
-const CLIMB_AROUND = 3;
+const CLIMB_AROUND = 4;
 const CLIMB_DEPTH = 64;
 /** What a foot on a ledge counts as further off than it is. */
 const LEDGE = 10;

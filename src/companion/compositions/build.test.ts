@@ -108,7 +108,7 @@ test('a cell too high to reach is put down from a column climbed from a whole bl
         if (cell.x === 2 && cell.y >= 0 && cell.y <= 1) return { open: false, whole: true };
         return { open: true, whole: false };
     };
-    assert.deepEqual(climbColumns(walled, { x: 4, y: 5, z: 0 }, { x: 0.5, y: 0, z: 0.5 }, new Set(), 4.5)[0], { x: 1, z: 0, ground: 0, feet: 3 });
+    assert.deepEqual(climbColumns(walled, { x: 4, y: 5, z: 0 }, { x: -2.5, y: 0, z: 0.5 }, new Set(), 4.5)[0], { x: 1, z: 0, ground: 0, feet: 3 });
     // Nothing whole to stand on: no column.
     assert.deepEqual(climbColumns(cell => (cell.y === -1 ? { open: false, whole: false } : { open: true, whole: false }), { x: 0, y: 20, z: 0 }, { x: 0.5, y: 0, z: 0.5 }, tower, 4.5), []);
 });
