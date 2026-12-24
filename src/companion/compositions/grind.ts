@@ -4,7 +4,7 @@ import * as skills from '../../agent/library/skills.js';
 import * as bricks from '../bricks/index.ts';
 import { HOSTILE_ANYWAY } from '../threats.ts';
 import type { FailureCode, MachineStep, Position } from '../types.ts';
-import { type CompanionBot, bestBlade } from './shared.ts';
+import { type CompanionBot, bestBlade, hurtSince } from './shared.ts';
 import { climbDown } from './pillar.ts';
 import { walk } from './sail.ts';
 
@@ -12,6 +12,9 @@ import { walk } from './sail.ts';
 const REACH = 3;
 /** A fist strikes four times a second at full strength. */
 const BLOW_MS = 250;
+/** How long a mob takes no harm once hurt: ten ticks. */
+const IMMUNE_MS = 500;
+const IMMUNE_STEP_MS = 50;
 /** A blade swings back to full strength in about this long. */
 const BLADE_MS = 650;
 /**
@@ -71,7 +74,13 @@ export async function grind(bot: CompanionBot, at: Position, level: number, use:
     let struck = 0;
     // The fist blows each mob took: the game does not say how hurt it is.
     const blows = new Map<number, number>();
+    // Listened to from now on: what is hurt is told once, as it happens.
+    hurtSince(bot, bot.entity as unknown as Entity, Date.now());
+    dead(bot);
     const strike = async (target: Entity, hand: boolean) => {
+        // Just hurt (by its fall, as it lands), a mob takes no blow for half a second: struck at once, an enderman at half a heart
+        // took three punches, two of them lost.
+        for (let waited = 0; waited < IMMUNE_MS && hurtSince(bot, target, Date.now() - IMMUNE_MS); waited += IMMUNE_STEP_MS) await bricks.wait(bot, IMMUNE_STEP_MS);
         const blade = !hand || bladeFor(blows.get(target.id) ?? 0) ? bestBlade(bot) : null;
         const before = bot.heldItem?.name ?? null;
         if (blade) {
@@ -140,19 +149,38 @@ export async function grind(bot: CompanionBot, at: Position, level: number, use:
 function cameDown(bot: CompanionBot, spot: Position): Entity[] {
     const here = bot.entity.position;
     return (Object.values(bot.entities) as Entity[])
-        .filter(entity => entity !== (bot.entity as unknown) && hostile(entity))
+        .filter(entity => prey(bot, entity))
         .filter(entity => Math.hypot(entity.position.x - (spot.x + 0.5), entity.position.z - (spot.z + 0.5)) <= ALONG && Math.abs(entity.position.y - spot.y) <= ALONG_HEIGHT)
         .sort((a, b) => a.position.distanceTo(here) - b.position.distanceTo(here));
 }
 
 const hostile = (entity: Entity) => entity.type === 'hostile' || (entity.name !== undefined && HOSTILE_ANYWAY.has(entity.name));
 
+/**
+ * The mobs the game said died, by bot: one stays in the world a second, falling over, before it is gone, and was struck all that
+ * time (an enderman farm's kills took three blows each, two of them on the dead).
+ */
+const deadOnes = new WeakMap<CompanionBot, Set<number>>();
+function dead(bot: CompanionBot): Set<number> {
+    let ids = deadOnes.get(bot);
+    if (!ids) {
+        const fresh = new Set<number>();
+        deadOnes.set(bot, (ids = fresh));
+        bot.on('entityDead', (entity: Entity) => void fresh.add(entity.id));
+        bot.on('entityGone', (entity: Entity) => void fresh.delete(entity.id));
+    }
+    return ids;
+}
+
+/** A mob that comes down the farm, alive. */
+const prey = (bot: CompanionBot, entity: Entity) => entity !== (bot.entity as unknown) && hostile(entity) && !dead(bot).has(entity.id);
+
 /** The hostile mobs within a blow's reach, nearest the eyes first. */
 function inReach(bot: CompanionBot): Entity[] {
     const eyes = bot.entity.position.offset(0, bot.entity.height ?? 1.62, 0);
     const distance = (entity: Entity) => eyes.distanceTo(entity.position.offset(0, (entity.height ?? 1) / 2, 0));
     return (Object.values(bot.entities) as Entity[])
-        .filter(entity => entity !== (bot.entity as unknown) && hostile(entity) && distance(entity) <= REACH)
+        .filter(entity => prey(bot, entity) && distance(entity) <= REACH)
         .sort((a, b) => distance(a) - distance(b));
 }
 
