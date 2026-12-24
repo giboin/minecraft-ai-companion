@@ -580,7 +580,7 @@ index 0b8b9de..7a71845 100644
      }
  
 diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/mineflayer-pathfinder/lib/movements.js
-index a7e3505..a439bc1 100644
+index a7e3505..a96e68b 100644
 --- a/node_modules/mineflayer-pathfinder/lib/movements.js
 +++ b/node_modules/mineflayer-pathfinder/lib/movements.js
 @@ -15,6 +15,29 @@ const diagonalDirections = [
@@ -668,7 +668,7 @@ index a7e3505..a439bc1 100644
  
      this.exclusionAreasStep = []
      this.exclusionAreasBreak = []
-@@ -230,8 +267,13 @@ class Movements {
+@@ -230,8 +267,15 @@ class Movements {
        }
      }
      b.climbable = this.climbables.has(b.type)
@@ -680,11 +680,13 @@ index a7e3505..a439bc1 100644
 +    const isClosedTrapdoor = this.openable.has(b.type) && b.name.includes('trapdoor') && b._properties?.open !== true
 +    
 +    b.safe = (b.boundingBox === 'empty' || b.climbable || this.carpets.has(b.type) || isOpenTrapdoor) && !this.blocksToAvoid.has(b.type)
-+    b.physical = (b.boundingBox === 'block' && !this.fences.has(b.type)) || isClosedTrapdoor
++    // An open trapdoor is a leaf against one side of its cell: no floor to stand on (a bot walked onto a farm's trapdoors forty
++    // blocks up, taking them for ground as the mobs the farm lures do, and fell).
++    b.physical = (b.boundingBox === 'block' && !this.fences.has(b.type) && !isOpenTrapdoor) || isClosedTrapdoor
      b.replaceable = this.replaceables.has(b.type) && !b.physical
      b.liquid = this.liquids.has(b.type)
      b.height = pos.y + dy
-@@ -284,6 +326,18 @@ class Movements {
+@@ -284,6 +328,18 @@ class Movements {
      cost += this.exclusionStep(block) // Is excluded so can't move or break
      cost += this.getNumEntitiesAt(block.position, 0, 0, 0) * this.entityCost
      if (block.safe) return cost
@@ -703,7 +705,7 @@ index a7e3505..a439bc1 100644
      if (!this.safeToBreak(block)) return 100 // Can't break, so can't move
      toBreak.push(block.position)
  
-@@ -346,7 +400,10 @@ class Movements {
+@@ -346,7 +402,10 @@ class Movements {
      }
  
      const block0 = this.getBlock(node, 0, -1, 0)
@@ -715,7 +717,7 @@ index a7e3505..a439bc1 100644
  
      cost += this.safeOrBreak(blockA, toBreak)
      if (cost > 100) return
-@@ -387,8 +444,8 @@ class Movements {
+@@ -387,8 +446,8 @@ class Movements {
      cost += this.safeOrBreak(blockB, toBreak)
      if (cost > 100) return
  
@@ -726,7 +728,7 @@ index a7e3505..a439bc1 100644
        toPlace.push({ x: node.x + dir.x, y: node.y, z: node.z + dir.z, dx: 0, dy: 0, dz: 0, useOne: true }) // Indicate that a block should be used on this block not placed
      } else {
        cost += this.safeOrBreak(blockC, toBreak)
-@@ -441,7 +498,13 @@ class Movements {
+@@ -441,7 +500,13 @@ class Movements {
      cost += this.safeOrBreak(this.getBlock(node, dir.x, y + 1, dir.z), toBreak)
      if (cost > 100) return
  
@@ -741,7 +743,7 @@ index a7e3505..a439bc1 100644
  
      const blockD = this.getBlock(node, dir.x, -1, dir.z)
      if (y === 1) { // Case jump up by 1
-@@ -485,6 +548,8 @@ class Movements {
+@@ -485,6 +550,8 @@ class Movements {
      const blockLand = this.getLandingBlock(node, dir)
      if (!blockLand) return
      if (!this.infiniteLiquidDropdownDistance && ((node.y - blockLand.position.y) > this.maxDropDown)) return // Don't drop down into water
@@ -750,7 +752,7 @@ index a7e3505..a439bc1 100644
  
      cost += this.safeOrBreak(blockB, toBreak)
      if (cost > 100) return
-@@ -509,6 +574,8 @@ class Movements {
+@@ -509,6 +576,8 @@ class Movements {
  
      const blockLand = this.getLandingBlock(node, { x: 0, z: 0 })
      if (!blockLand) return
@@ -759,7 +761,7 @@ index a7e3505..a439bc1 100644
  
      cost += this.safeOrBreak(block0, toBreak)
      if (cost > 100) return
-@@ -554,6 +621,77 @@ class Movements {
+@@ -554,6 +623,77 @@ class Movements {
      neighbors.push(new Move(node.x, node.y + 1, node.z, node.remainingBlocks - toPlace.length, cost, toBreak, toPlace))
    }
  
@@ -837,7 +839,7 @@ index a7e3505..a439bc1 100644
    // Jump up, down or forward over a 1 block gap
    getMoveParkourForward (node, dir, neighbors) {
      const block0 = this.getBlock(node, 0, -1, 0)
-@@ -655,9 +793,38 @@ class Movements {
+@@ -655,9 +795,38 @@ class Movements {
  
      this.getMoveDown(node, neighbors)
      this.getMoveUp(node, neighbors)
