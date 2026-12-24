@@ -143,7 +143,7 @@ export async function climbTo(bot: CompanionBot, feet: { x: number; y: number; z
 }
 
 /** How far from a foot up on a ledge the place to climb onto it is looked for. */
-const LEDGE_AROUND = 8;
+const LEDGE_AROUND = 16;
 
 /**
  * Onto the ledge `feet` stands on, as a player climbs onto a roof: a column put up from the ground the bot walks on, beside an edge
