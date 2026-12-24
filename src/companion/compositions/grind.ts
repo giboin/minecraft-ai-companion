@@ -37,8 +37,11 @@ const STRIKE_MS = 60_000;
  */
 const ALONG = 16;
 const ALONG_HEIGHT = 3;
-/** How close a walk to a mob that came down ends: a blow reaches it from there. */
-const WALK_UP = 2;
+/**
+ * How close a walk to a mob that came down ends: a blow (REACH, from the eyes) reaches it from there. Two blocks was nearer than
+ * the edge of an enderman farm's corridor gets to a mob in the pit beside it (2.06): no way there, and the mob was left.
+ */
+const WALK_UP = 2.5;
 
 /** The blade once a mob stood up to the fist blows a weakened one dies of, the fist before. */
 export const bladeFor = (blows: number) => blows >= FIST_TRIES;
