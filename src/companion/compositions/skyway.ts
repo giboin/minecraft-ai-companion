@@ -126,7 +126,8 @@ export async function bridgeBack(bot: CompanionBot, to: Vec3, ours: (cell: Vec3)
             const here = steps.get(key(under));
             if (key(under) !== key(top) && here && here.far === farthest) {
                 if (!here.back || !(await creep(bot, here.back.offset(0, 1, 0)))) return false;
-                await bricks.breakBlock(bot, under);
+                // Refused (a rule of caution): given up, or the bot went back and forth between that block and the one before.
+                if (!(await bricks.breakBlock(bot, under)).ok) return false;
                 continue;
             }
             // Else on to the nearest of the farthest, by the bridge, over the column's top if need be: left out of the way, the
@@ -141,6 +142,34 @@ export async function bridgeBack(bot: CompanionBot, to: Vec3, ours: (cell: Vec3)
     } finally {
         bot.setControlState('sneak', false);
     }
+}
+
+/**
+ * Where a bridge of its own high over a drop is taken up from when no column of its own holds it: a floor beside it at its height
+ * that is no block of the bridge (the walkway at the top of a farm's ladder, which the path-finder bridged off), the nearest to `from`.
+ * A player walks back onto their bridge from where they laid it; walked up to block by block, it was out of reach from below, and a
+ * bridge forty blocks up an enderman farm was left in the air.
+ */
+export function bridgeAnchor(cell: Vec3, ours: (cell: Vec3) => boolean, floor: (cell: Vec3) => boolean, from: Vec3): Vec3 | null {
+    const key = (at: Vec3) => `${at.x},${at.z}`;
+    const sides = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
+    const bridge = new Map<string, Vec3>();
+    const queue = [cell];
+    while (queue.length > 0 && bridge.size <= MAX_BRIDGE * 4) {
+        const at = queue.shift()!;
+        if (bridge.has(key(at)) || !ours(at)) continue;
+        bridge.set(key(at), at);
+        for (const side of sides) queue.push(at.plus(side));
+    }
+    let best: Vec3 | null = null;
+    for (const at of bridge.values()) {
+        for (const side of sides) {
+            const next = at.plus(side);
+            if (bridge.has(key(next)) || ours(next) || !floor(next)) continue;
+            if (!best || next.distanceTo(from) < best.distanceTo(from)) best = next;
+        }
+    }
+    return best;
 }
 
 /** The way along the bridge from `from` to the end of it farthest by the bridge: the cells stepped onto, in order. */

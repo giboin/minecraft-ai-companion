@@ -7,7 +7,7 @@ import { type CompanionBot, NEIGHBOURS, held, isLiquid, torchWall } from './shar
 import { isDiggable } from './dig.ts';
 import { FALLS } from '../bricks/rules.ts';
 import { climbDown, climbTo, SCAFFOLD, scaffoldCarried, towerUp } from './pillar.ts';
-import { bridgeTo, creep } from './skyway.ts';
+import { bridgeAnchor, bridgeBack, bridgeTo, creep } from './skyway.ts';
 
 // ---- build -----------------------------------------------------------------------
 
@@ -60,6 +60,25 @@ const EYES = 1.62;
  */
 function reaches(bot: CompanionBot, cell: Position): boolean {
     return bot.entity.position.offset(0, EYES, 0).distanceTo(new Vec3Class(cell.x + 0.5, cell.y + 0.5, cell.z + 0.5)) <= PLACE_REACH;
+}
+
+/**
+ * A bridge of its own over a drop that no column of its own holds, taken up as a player takes theirs: walked to from the floor it
+ * was laid off (without putting down or breaking anything on the way), then stepped onto crouched and taken up back to that floor.
+ * True once back there.
+ */
+async function takeUpBridge(bot: CompanionBot, cell: Vec3Class): Promise<boolean> {
+    const ours = (at: Vec3Class) => bricks.ownBlocksOf(bot).has(`${at.x},${at.y},${at.z}`) && SCAFFOLD.includes(bot.blockAt(at)?.name ?? '');
+    const empty = (at: Vec3Class) => bot.blockAt(at)?.boundingBox === 'empty';
+    const floor = (at: Vec3Class) => bot.blockAt(at)?.boundingBox === 'block' && empty(at.offset(0, 1, 0)) && empty(at.offset(0, 2, 0));
+    const anchor = bridgeAnchor(cell, ours, floor, bot.entity.position.floored());
+    if (!anchor) return false;
+    await bricks.goTo(bot, { cell: anchor.offset(0, 1, 0), within: 0 }, bricks.LIGHT_FOOTED);
+    const { x, y, z } = bot.entity.position;
+    if (Math.floor(x) !== anchor.x || Math.floor(z) !== anchor.z || Math.floor(y - 0.01) !== anchor.y || bot.interrupt_code) return false;
+    // Each block broken from the one beside it, a floor over the drop within a step of the feet: what the rule `chasm` refuses,
+    // and let through for its own bridge as for its own column.
+    return bricks.permitted(bot, bricks.DESCENT, () => bridgeBack(bot, anchor.offset(0, 1, 0), ours));
 }
 
 /** Whether a block has a drop under it that hurts: more open cells than `MAX_DROP_UNDER` straight down. */
@@ -472,6 +491,7 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
                     continue;
                 }
                 if (walkedOn() !== Number.NEGATIVE_INFINITY && reaches(bot, cell) && (await bricks.breakBlock(bot, cell)).ok) dug++;
+                else if ((await takeUpBridge(bot, position)) && bot.blockAt(position)?.boundingBox === 'empty') dug++;
                 else skills.log(bot, `Left x:${cell.x} y:${cell.y} z:${cell.z} standing: a block of mine high over a drop, out of reach.`);
                 continue;
             }
