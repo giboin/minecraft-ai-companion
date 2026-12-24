@@ -62,6 +62,14 @@ function reaches(bot: CompanionBot, cell: Position): boolean {
     return bot.entity.position.offset(0, EYES, 0).distanceTo(new Vec3Class(cell.x + 0.5, cell.y + 0.5, cell.z + 0.5)) <= PLACE_REACH;
 }
 
+/** Whether a block has a drop under it that hurts: more open cells than `MAX_DROP_UNDER` straight down. */
+function overDropOf(bot: CompanionBot, cell: Position): boolean {
+    for (let under = 1; under <= MAX_DROP_UNDER + 1; under++) {
+        if (bot.blockAt(new Vec3Class(cell.x, cell.y - under, cell.z))?.boundingBox !== 'empty') return false;
+    }
+    return true;
+}
+
 /** How far round a cell too high to reach a column is looked for, and how far down its foot. */
 const CLIMB_AROUND = 4;
 const CLIMB_DEPTH = 64;
@@ -388,6 +396,7 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
     // there bridged out over the void beside an enderman farm's tower, and fell.
     // The ground the bot walks on: under its feet, or the foot of the column of its own it stands on. A cell well above it is put
     // down from a column. Measured from the cells left to put down, a pillar half up was taken for low, and walked at.
+    const overDrop = (cell: Position) => overDropOf(bot, cell);
     const walkedOn = (): number => {
         const { x, y, z } = bot.entity.position.floored();
         let ground = y;
@@ -433,6 +442,19 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
         if (cell.block !== 'air') await refloor(bot, cell, toDig);
         if (cell.block === 'air') {
             if (!isDiggable(bot, cell)) continue;
+            // Its own scaffolding over a drop (a bridge forty blocks up an enderman farm), as a player takes theirs down: from the
+            // bridge itself, all of it back to the column and down that, else only what is in reach from where it stands. Walked up
+            // to one block at a time like any other, the bridge was stepped off twice, into a pit.
+            if (bricks.ownBlocksOf(bot).has(`${cell.x},${cell.y},${cell.z}`) && SCAFFOLD.includes(present?.name ?? '') && overDrop(cell)) {
+                if (walkedOn() === Number.NEGATIVE_INFINITY) await climbDown(bot);
+                if (bot.blockAt(position)?.boundingBox === 'empty') {
+                    dug++;
+                    continue;
+                }
+                if (walkedOn() !== Number.NEGATIVE_INFINITY && reaches(bot, cell) && (await bricks.breakBlock(bot, cell)).ok) dug++;
+                else skills.log(bot, `Left x:${cell.x} y:${cell.y} z:${cell.z} standing: a block of mine high over a drop, out of reach.`);
+                continue;
+            }
             // Running water that nothing feeds any more (the side that let it in was just filled) dries in a moment: waited out.
             const wet = () => {
                 const at = floodingFrom(cell, around => {
