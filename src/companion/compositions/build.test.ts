@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { data, FakeGame } from '../fake_game.ts';
 import type { Position } from '../types.ts';
-import { bridgeSpots, climbColumns, floodingFrom, shapeOf, spotsAside, standingOwn, wantedState } from './build.ts';
+import { bridgeSpots, climbColumns, floodingFrom, floorAllRound, shapeOf, spotsAside, standingOwn, wantedState } from './build.ts';
 
 /**
  * The fake game's rock, with cells dug out of it. Its bot stands far away: the fake game keeps
@@ -131,4 +131,12 @@ test('a cell of its own another hand emptied is no block standing before a build
     const names: Record<string, string> = { '0,101,0': 'cobblestone', '0,101,1': 'air' };
     const before = standingOwn(['0,101,0', '0,101,1', '9,64,9'], at => names[`${at.x},${at.y},${at.z}`] ?? null);
     assert.deepEqual([...before].sort(), ['0,101,0', '9,64,9']);
+});
+
+test('a floor wide all round is ground over the void too, a row a block wide is not', () => {
+    // A corridor five wide at y 59 from x -2 to 2, the rest the void; the row is the line x = 4 alone.
+    const corridor = (at: Position) => (at.y === 59 && Math.abs(at.x) <= 2 ? 'block' : 'empty');
+    assert.equal(floorAllRound(corridor, { x: 0, y: 60, z: 0 }), true);
+    const row = (at: Position) => (at.y === 59 && at.x === 4 ? 'block' : 'empty');
+    assert.equal(floorAllRound(row, { x: 4, y: 60, z: 0 }), false);
 });

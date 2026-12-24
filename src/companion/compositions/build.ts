@@ -81,6 +81,21 @@ async function takeUpBridge(bot: CompanionBot, cell: Vec3Class): Promise<boolean
     return bricks.permitted(bot, bricks.DESCENT, () => bridgeBack(bot, anchor.offset(0, 1, 0), ours));
 }
 
+/**
+ * Whether every cell round the feet (`feet`, the cell over the floor) has a floor under it or a block in it: a platform, where a
+ * step any way lands on something, rather than a row a block wide, with a drop either side.
+ */
+export function floorAllRound(box: (at: Position) => string | null, feet: Position): boolean {
+    for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -1; dz <= 1; dz++) {
+            if (dx === 0 && dz === 0) continue;
+            const at = { x: feet.x + dx, y: feet.y, z: feet.z + dz };
+            if (box({ ...at, y: at.y - 1 }) !== 'block' && box(at) !== 'block') return false;
+        }
+    }
+    return true;
+}
+
 /** Whether a block has a drop under it that hurts: more open cells than `MAX_DROP_UNDER` straight down. */
 function overDropOf(bot: CompanionBot, cell: Position): boolean {
     for (let under = 1; under <= MAX_DROP_UNDER + 1; under++) {
@@ -442,7 +457,9 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
         // into the pit as they would an enderman.
         let under = 1;
         while (under <= MAX_DROP_UNDER && bot.blockAt(new Vec3Class(x, ground - 1 - under, z))?.boundingBox === 'empty') under++;
-        if (under > MAX_DROP_UNDER) return Number.NEGATIVE_INFINITY;
+        // A floor wide all round is ground all the same, over the void as well: the corridor of an enderman farm, laid out in the
+        // sky. Taken for a row, its walls were out of reach from it, and the build stopped.
+        if (under > MAX_DROP_UNDER && !floorAllRound(at => bot.blockAt(new Vec3Class(at.x, at.y, at.z))?.boundingBox ?? null, { x, y: ground, z })) return Number.NEGATIVE_INFINITY;
         return ground;
     };
     const approach = async (index: number, cell: Position): Promise<boolean> => {
