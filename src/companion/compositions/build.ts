@@ -546,6 +546,9 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
         // Up a column or on a bridge, the brick alone: Mindcraft's placing walks off on its own when it finds the cell out of its
         // reach, and it walked a bot off its bridge over the void. On the ground, it still has the last word.
         if (walkedOn() !== Math.floor(bot.entity.position.y)) {
+            // What stands in the cell is broken first, as Mindcraft's placing does: the dust left on an enderman farm's pistons,
+            // where the line of blocks under the new dust goes, was clicked against for ever.
+            if (present && present.name !== 'air' && !isLiquid(present)) await bricks.breakBlock(bot, cell);
             const put = await bricks.placeBlock(bot, cell.with ?? cell.block, cell, shapeOf(cell));
             if (put.ok) placed++;
             else skills.log(bot, `Could not put ${cell.block} at x:${cell.x} y:${cell.y} z:${cell.z}: ${put.why}${put.detail ? ` ${put.detail}` : ''}.`);
