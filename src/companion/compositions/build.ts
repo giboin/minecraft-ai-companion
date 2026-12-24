@@ -45,6 +45,9 @@ export function spotsAside(at: CellView, feet: Position, toDig: ReadonlySet<stri
 /** What a cell holds, for a column climbed beside a cell: whether it is open, and whether it is a whole block one towers up from. */
 type ClimbView = (cell: Position) => { readonly open: boolean; readonly whole: boolean } | null;
 
+/** Open cells under the block stood on past which it is no ground but a perch: a fall from there hurts. */
+const MAX_DROP_UNDER = 3;
+
 /** The eyes over the feet, from where a block is reached. */
 const EYES = 1.62;
 
@@ -390,6 +393,12 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
         // On a bridge of its own, over a drop: no ground here, and nothing is low. Taken for the ground, the bridge made the string
         // of an enderman farm's rows low, walked to, and the bot fell into a pit.
         if (ground < y && bot.blockAt(new Vec3Class(x, ground - 1, z))?.boundingBox !== 'block') return Number.NEGATIVE_INFINITY;
+        // On a block with a long drop under it (the row of an enderman farm, forty blocks up): no ground either. Taken for ground,
+        // the row was walked along to put the dust on its pistons, the bot's feet in the string set them off, and they pushed it
+        // into the pit as they would an enderman.
+        let under = 1;
+        while (under <= MAX_DROP_UNDER && bot.blockAt(new Vec3Class(x, ground - 1 - under, z))?.boundingBox === 'empty') under++;
+        if (under > MAX_DROP_UNDER) return Number.NEGATIVE_INFINITY;
         return ground;
     };
     const approach = async (index: number, cell: Position): Promise<boolean> => {
@@ -397,7 +406,8 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
         // Low is low over the ground, not under the bot: level with a bot up a column, a cell high over the ground is still reached
         // from a column of its own, never by a walk along what stands up there (the rows of an enderman farm, forty blocks up: the
         // bot fell off them). A floor laid out over the void is low, and walked out on as it is laid.
-        if (cell.y - walkedOn() <= CLIMB_UNDER + 1) {
+        // What is under the feet is laid from where the bot stands, a floor out over the void as well.
+        if (cell.y < Math.floor(bot.entity.position.y) || cell.y - walkedOn() <= CLIMB_UNDER + 1) {
             await reach(index, cell);
             return true;
         }
