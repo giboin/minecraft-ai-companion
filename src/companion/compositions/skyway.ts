@@ -90,7 +90,8 @@ export async function bridgeBack(bot: CompanionBot, to: Vec3, ours: (cell: Vec3)
     const top = new Vec3(Math.floor(to.x), Math.floor(to.y) - 1, Math.floor(to.z));
     const sides = [new Vec3(1, 0, 0), new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 0, -1)];
     try {
-        for (let step = 0; step < MAX_BRIDGE * 4 && !bot.interrupt_code; step++) {
+        // A walk and a block broken for each block of the bridge, at most.
+        for (let step = 0; step < MAX_BRIDGE * 8 * 2 && !bot.interrupt_code; step++) {
             const under = bot.entity.position.floored().offset(0, -1, 0);
             // The bridge as it stands: its blocks joined to the one under the feet, the column's top left out.
             const bridge = new Map<string, Vec3>();
@@ -106,15 +107,31 @@ export async function bridgeBack(bot: CompanionBot, to: Vec3, ours: (cell: Vec3)
             }
             if (bridge.size === 0) break;
             const joined = (cell: Vec3) => sides.map(side => cell.plus(side)).filter(next => bridge.has(key(next)) || key(next) === key(top));
-            // Standing on an end: onto the block it is joined by, and the end broken. Else on to the farthest end, by the bridge.
-            if (key(under) !== key(top) && bridge.has(key(under)) && joined(under).length <= 1) {
-                const [back] = joined(under);
-                if (!back || !(await creep(bot, back.offset(0, 1, 0)))) return false;
+            // How far each block is from the column's top, along the bridge. The farthest one goes first, from the block it is
+            // joined to nearer the top: taken away, it cuts none of the others off from the column. Ends alone were taken first
+            // before, and two lines of bridge joined in many places, which has none, were walked round for minutes.
+            const steps = new Map<string, { cell: Vec3; far: number; back: Vec3 | null }>([[key(top), { cell: top, far: 0, back: null }]]);
+            const queue2 = [top];
+            while (queue2.length > 0) {
+                const cell = queue2.shift()!;
+                for (const next of joined(cell)) {
+                    if (steps.has(key(next))) continue;
+                    steps.set(key(next), { cell: next, far: steps.get(key(cell))!.far + 1, back: cell });
+                    queue2.push(next);
+                }
+            }
+            const reached = [...bridge.values()].filter(cell => steps.has(key(cell)));
+            if (reached.length === 0) break;
+            const farthest = Math.max(...reached.map(cell => steps.get(key(cell))!.far));
+            const here = steps.get(key(under));
+            if (key(under) !== key(top) && here && here.far === farthest) {
+                if (!here.back || !(await creep(bot, here.back.offset(0, 1, 0)))) return false;
                 await bricks.breakBlock(bot, under);
                 continue;
             }
-            const from = key(under) === key(top) ? top : under;
-            const path = farthestEnd(from, cell => joined(cell), key, bridge);
+            // Else on to the nearest of the farthest, by the bridge.
+            const from = key(under) === key(top) || !here ? top : under;
+            const path = farthestEnd(from, cell => joined(cell), key, new Map(reached.map(cell => [key(cell), cell])), cell => steps.get(key(cell))?.far === farthest);
             if (!path || path.length === 0) break;
             for (const cell of path) if (!(await creep(bot, cell.offset(0, 1, 0)))) return false;
         }
@@ -126,13 +143,15 @@ export async function bridgeBack(bot: CompanionBot, to: Vec3, ours: (cell: Vec3)
 }
 
 /** The way along the bridge from `from` to the end of it farthest by the bridge: the cells stepped onto, in order. */
-function farthestEnd(from: Vec3, joined: (cell: Vec3) => Vec3[], key: (cell: Vec3) => string, bridge: Map<string, Vec3>): Vec3[] | null {
+function farthestEnd(from: Vec3, joined: (cell: Vec3) => Vec3[], key: (cell: Vec3) => string, bridge: Map<string, Vec3>, goal?: (cell: Vec3) => boolean): Vec3[] | null {
     const came = new Map<string, Vec3 | null>([[key(from), null]]);
     const queue = [from];
     let last = from;
     while (queue.length > 0) {
         const cell = queue.shift()!;
         last = cell;
+        // A goal named: the nearest cell that meets it, rather than the farthest of all.
+        if (goal && key(cell) !== key(from) && goal(cell)) break;
         for (const next of joined(cell)) {
             if (came.has(key(next)) || !bridge.has(key(next))) continue;
             came.set(key(next), cell);
