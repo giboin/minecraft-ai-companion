@@ -32,11 +32,11 @@ const PRESS_REACH = 4.5;
 const STRIKE_MS = 60_000;
 /**
  * How far from its spot the bot walks to what came down, by the floors alone: a farm that drops its mobs along a corridor is
- * worked walking up and down it, as a player does. Within this height of the spot, above or below: what is higher still is
- * up where they are made.
+ * worked walking up and down it, as a player does. Within this height of the spot, above or below: what is higher stands
+ * where no walk goes (on the roof of an enderman farm's corridor: the bot went after one there and fell off the end).
  */
 const ALONG = 16;
-const ALONG_HEIGHT = 3;
+const ALONG_HEIGHT = 1.5;
 /**
  * How close a walk to a mob that came down ends: a blow (REACH, from the eyes) reaches it from there. Two blocks was nearer than
  * the edge of an enderman farm's corridor gets to a mob in the pit beside it (2.06): no way there, and the mob was left.
