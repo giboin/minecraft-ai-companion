@@ -369,6 +369,9 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
         let ground = y;
         const own = bricks.ownBlocksOf(bot);
         while (own.has(`${x},${ground - 1},${z}`) && SCAFFOLD.includes(bot.blockAt(new Vec3Class(x, ground - 1, z))?.name ?? '')) ground--;
+        // On a bridge of its own, over a drop: no ground here, and nothing is low. Taken for the ground, the bridge made the string
+        // of an enderman farm's rows low, walked to, and the bot fell into a pit.
+        if (ground < y && bot.blockAt(new Vec3Class(x, ground - 1, z))?.boundingBox !== 'block') return Number.NEGATIVE_INFINITY;
         return ground;
     };
     const approach = async (index: number, cell: Position): Promise<boolean> => {
