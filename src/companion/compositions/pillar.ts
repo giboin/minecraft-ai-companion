@@ -2,7 +2,7 @@ import { Vec3 } from 'vec3';
 import * as bricks from '../bricks/index.ts';
 import { dodging } from './breath.ts';
 import { breaksFalls } from './fall.ts';
-import { bridgeBack } from './skyway.ts';
+import { bridgeBack, creep } from './skyway.ts';
 import type { Cell } from '../bricks/types.ts';
 import type { CompanionBot } from './shared.ts';
 
@@ -120,6 +120,13 @@ export async function climbTo(bot: CompanionBot, feet: { x: number; y: number; z
     // A walk cut short (a reflex that took the legs for a moment) is taken up again once the reflex is done, for as long as it takes:
     // in the End the dodges of the dragon's breath come every few seconds, and three tries left a crystal for want of its column.
     // One with no way is not.
+    // A foot up on something the bot does not walk onto (the roof of a corridor): climbed onto from a column beside it. The walk that
+    // does anything to get there went round the end of the corridor, out over the void, and fell.
+    const walked = bot.entity.position.floored().y;
+    if (bot.entity.onGround && ground > walked + 1 && !(await ontoLedge(bot, { x: cell.x, y: ground, z: cell.z }))) {
+        console.log(`[pillar] no way up onto ${cell.x},${ground},${cell.z} from ${walked}`);
+        return false;
+    }
     const until = Date.now() + FOOT_PATIENCE_MS;
     while (!bot.interrupt_code && Date.now() < until) {
         while (dodging(bot)) await bot.waitForTicks(1);
@@ -133,6 +140,48 @@ export async function climbTo(bot: CompanionBot, feet: { x: number; y: number; z
     }
     await towerUp(bot, cell.y - at.y, stop);
     return bot.entity.position.floored().y === cell.y;
+}
+
+/** How far from a foot up on a ledge the place to climb onto it is looked for. */
+const LEDGE_AROUND = 8;
+
+/**
+ * Onto the ledge `feet` stands on, as a player climbs onto a roof: a column put up from the ground the bot walks on, beside an edge
+ * of it, then a crouched step across, and a walk on it to `feet`. Whether the bot stands on `feet`.
+ */
+async function ontoLedge(bot: CompanionBot, feet: { x: number; y: number; z: number }): Promise<boolean> {
+    const open = (x: number, y: number, z: number) => bot.blockAt(new Vec3(x, y, z))?.boundingBox === 'empty';
+    const solid = (x: number, y: number, z: number) => bot.blockAt(new Vec3(x, y, z))?.boundingBox === 'block';
+    const walked = bot.entity.position.floored().y;
+    const here = bot.entity.position;
+    const ways: { from: Vec3; onto: Vec3; far: number }[] = [];
+    for (let dx = -LEDGE_AROUND; dx <= LEDGE_AROUND; dx++) {
+        for (let dz = -LEDGE_AROUND; dz <= LEDGE_AROUND; dz++) {
+            const x = feet.x + dx, z = feet.z + dz;
+            // The column: its foot on the ground the bot walks on, open up to the head once level with the ledge.
+            if (!solid(x, walked - 1, z)) continue;
+            let clear = true;
+            for (let y = walked; y <= feet.y + 1 && clear; y++) clear = open(x, y, z);
+            if (!clear) continue;
+            for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+                const ox = x + sx, oz = z + sz;
+                if (!solid(ox, feet.y - 1, oz) || !open(ox, feet.y, oz) || !open(ox, feet.y + 1, oz)) continue;
+                ways.push({ from: new Vec3(x, walked, z), onto: new Vec3(ox, feet.y, oz), far: here.distanceTo(new Vec3(x, walked, z)) });
+            }
+        }
+    }
+    ways.sort((a, b) => a.far - b.far);
+    for (const way of ways.slice(0, 3)) {
+        if (bot.interrupt_code) return false;
+        if (!(await bricks.goTo(bot, { cell: way.from, within: 0 }, bricks.LIGHT_FOOTED)).ok) continue;
+        await towerUp(bot, feet.y - way.from.y);
+        if (bot.entity.position.floored().y !== feet.y || !(await creep(bot, way.onto))) return false;
+        bot.setControlState('sneak', false);
+        await bricks.goTo(bot, { cell: feet, within: 0 }, bricks.LIGHT_FOOTED);
+        const at = bot.entity.position.floored();
+        return at.x === feet.x && at.y === feet.y && at.z === feet.z;
+    }
+    return false;
 }
 
 /** Blocks a fall takes before it hurts (a point of health a block after that), and the health it is to leave. */
