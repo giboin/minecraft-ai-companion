@@ -45,6 +45,17 @@ export function spotsAside(at: CellView, feet: Position, toDig: ReadonlySet<stri
 /** What a cell holds, for a column climbed beside a cell: whether it is open, and whether it is a whole block one towers up from. */
 type ClimbView = (cell: Position) => { readonly open: boolean; readonly whole: boolean } | null;
 
+/** The eyes over the feet, from where a block is reached. */
+const EYES = 1.62;
+
+/**
+ * Whether the bot reaches `cell` from where it stands: its eyes to the middle of the cell, as every check of a build measures it.
+ * A column chosen by one measure and checked by another (the feet to the corner) was turned down from its top though it reached.
+ */
+function reaches(bot: CompanionBot, cell: Position): boolean {
+    return bot.entity.position.offset(0, EYES, 0).distanceTo(new Vec3Class(cell.x + 0.5, cell.y + 0.5, cell.z + 0.5)) <= PLACE_REACH;
+}
+
 /** How far round a cell too high to reach a column is looked for, and how far down its foot. */
 const CLIMB_AROUND = 4;
 const CLIMB_DEPTH = 64;
@@ -66,7 +77,7 @@ export function climbColumns(at: ClimbView, cell: Position, from: Position, plan
             if (dx === 0 && dz === 0) continue;
             const x = cell.x + dx;
             const z = cell.z + dz;
-            if (Math.hypot(dx, feet - cell.y, dz) > reach) continue;
+            if (Math.hypot(dx, feet + EYES - (cell.y + 0.5), dz) > reach) continue;
             let ground: number | null = null;
             for (let y = feet + 1; y > feet - CLIMB_DEPTH; y--) {
                 const held = at({ x, y, z });
@@ -123,7 +134,7 @@ async function climbFor(bot: CompanionBot, cell: Position, planned: ReadonlySet<
             await climbDown(bot);
             await climbTo(bot, { x: column.x, y: column.feet, z: column.z }, column.ground);
         }
-        if (bot.entity.position.distanceTo(new Vec3Class(cell.x, cell.y, cell.z)) <= PLACE_REACH) return true;
+        if (reaches(bot, cell)) return true;
     }
     skills.log(bot, `Nowhere beside x:${cell.x} y:${cell.y} z:${cell.z} to put up a column and reach it from.`);
     return false;
@@ -149,7 +160,7 @@ export function bridgeSpots(open: (cell: Position) => boolean, whole: (cell: Pos
             const steps = Math.abs(dx) + Math.abs(dz);
             if (steps === 0 || steps > BRIDGE_STEPS) continue;
             const spot = { x: feet.x + dx, y: feet.y, z: feet.z + dz };
-            if (Math.hypot(spot.x + 0.5 - (cell.x + 0.5), spot.y + 1.62 - (cell.y + 0.5), spot.z + 0.5 - (cell.z + 0.5)) > reach) continue;
+            if (Math.hypot(spot.x - cell.x, spot.y + EYES - (cell.y + 0.5), spot.z - cell.z) > reach) continue;
             // The way: along x, then along z, as `bridgeTo` lays it.
             let clear = true;
             for (let x = feet.x; clear && x !== spot.x; ) {
@@ -184,7 +195,7 @@ async function bridgeFor(bot: CompanionBot, cell: Position, planned: ReadonlySet
     const steps = Math.abs(spot.x - feet.x) + Math.abs(spot.z - feet.z);
     if (scaffoldCarried(bot) < steps) return false;
     await bridgeTo(bot, new Vec3Class(spot.x + 0.5, spot.y, spot.z + 0.5), 0.3);
-    return bot.entity.position.distanceTo(new Vec3Class(cell.x + 0.5, cell.y + 0.5, cell.z + 0.5)) <= PLACE_REACH + 0.5;
+    return reaches(bot, cell);
 }
 
 /** Step off the block the bot stands on (see `spotsAside`). False when there is nowhere to go. */
@@ -382,7 +393,7 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
         return ground;
     };
     const approach = async (index: number, cell: Position): Promise<boolean> => {
-        if (bot.entity.position.distanceTo(new Vec3Class(cell.x, cell.y, cell.z)) <= PLACE_REACH) return true;
+        if (reaches(bot, cell)) return true;
         // Low is low over the ground, not under the bot: level with a bot up a column, a cell high over the ground is still reached
         // from a column of its own, never by a walk along what stands up there (the rows of an enderman farm, forty blocks up: the
         // bot fell off them). A floor laid out over the void is low, and walked out on as it is laid.
