@@ -117,9 +117,12 @@ test('up a column, a row out of reach is reached along a bridge at that height, 
     // The top of a column at x 1, the feet at 18; a row at y 20 along x 4, from z -8 to 8, with its trapdoors at x 3.
     const row = new Set<string>();
     for (let z = -8; z <= 8; z++) row.add(`4,20,${z}`).add(`3,20,${z}`);
-    const spots = bridgeSpots(() => true, { x: 1.5, y: 18, z: 0.5 }, { x: 4, y: 20, z: 7 }, row, 4.5);
+    const spots = bridgeSpots(() => true, () => false, { x: 1.5, y: 18, z: 0.5 }, { x: 4, y: 20, z: 7 }, row, 4.5);
     assert.deepEqual(spots[0], { x: 1, y: 18, z: 4 });
     // A spot whose way crosses a cell to fill is not offered.
     const wall = new Set([...row, '1,18,2']);
-    assert.ok(bridgeSpots(() => true, { x: 1.5, y: 18, z: 0.5 }, { x: 4, y: 20, z: 7 }, wall, 4.5).every(spot => spot.x !== 1 || spot.z < 2));
+    assert.ok(bridgeSpots(() => true, () => false, { x: 1.5, y: 18, z: 0.5 }, { x: 4, y: 20, z: 7 }, wall, 4.5).every(spot => spot.x !== 1 || spot.z < 2));
+    // Nor one over an open trapdoor (neither open nor whole): a body falls through it.
+    const trapdoors = (cell: { x: number; y: number; z: number }) => !(cell.x === 3 && cell.y === 17);
+    assert.ok(bridgeSpots(trapdoors, () => false, { x: 1.5, y: 18, z: 0.5 }, { x: 4, y: 20, z: 7 }, row, 4.5).every(spot => spot.x < 3));
 });

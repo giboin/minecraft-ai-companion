@@ -7,7 +7,15 @@ import type { CompanionBot } from './shared.ts';
 // step by step. The path-finder bridges at one height and drops a few blocks at most: high over the void (an End ship, the top of
 // a gateway) it turned on itself in the air and fell, or stood still where every way off was a long drop.
 
-const solid = (bot: CompanionBot, at: Vec3) => bot.blockAt(at)?.boundingBox === 'block';
+/**
+ * A floor a body stands on: a whole block. An open trapdoor has a box too, a thin one on its side: taken for a floor, a bridge
+ * stepped onto one forty blocks up an enderman farm, and the bot fell through.
+ */
+const solid = (bot: CompanionBot, at: Vec3) => {
+    const block = bot.blockAt(at);
+    const shapes = (block as unknown as { shapes?: number[][] } | null)?.shapes ?? [];
+    return block?.boundingBox === 'block' && shapes.length === 1 && shapes[0]!.join() === '0,0,0,1,1,1';
+};
 const clear = (bot: CompanionBot, at: Vec3) => bot.blockAt(at)?.boundingBox === 'empty';
 const scaffold = (bot: CompanionBot) => SCAFFOLD.find(name => bot.inventory.items().some(stack => stack.name === name));
 

@@ -136,10 +136,13 @@ const BRIDGE_STEPS = 16;
  * Where to stand, level with the feet, to reach `cell`, and the way there along one axis then the other: through open cells only,
  * none the build still has to fill, over nothing it has to fill either. The nearest first.
  */
-export function bridgeSpots(open: (cell: Position) => boolean, from: Position, cell: Position, planned: ReadonlySet<string>, reach: number): Position[] {
+export function bridgeSpots(open: (cell: Position) => boolean, whole: (cell: Position) => boolean, from: Position, cell: Position, planned: ReadonlySet<string>, reach: number): Position[] {
     const feet = { x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) };
+    // Under each step a block to lay, or one to stand on whole: an open trapdoor is neither.
     const free = (x: number, z: number) =>
-        [0, 1].every(up => open({ x, y: feet.y + up, z }) && !planned.has(`${x},${feet.y + up},${z}`)) && !planned.has(`${x},${feet.y - 1},${z}`);
+        [0, 1].every(up => open({ x, y: feet.y + up, z }) && !planned.has(`${x},${feet.y + up},${z}`)) &&
+        !planned.has(`${x},${feet.y - 1},${z}`) &&
+        (open({ x, y: feet.y - 1, z }) || whole({ x, y: feet.y - 1, z }));
     const spots: { spot: Position; steps: number }[] = [];
     for (let dx = -BRIDGE_STEPS; dx <= BRIDGE_STEPS; dx++) {
         for (let dz = -BRIDGE_STEPS; dz <= BRIDGE_STEPS; dz++) {
@@ -172,7 +175,11 @@ async function bridgeFor(bot: CompanionBot, cell: Position, planned: ReadonlySet
         const block = bot.blockAt(new Vec3Class(at.x, at.y, at.z));
         return block !== null && block.boundingBox === 'empty' && !isLiquid(block);
     };
-    const [spot] = bridgeSpots(open, bot.entity.position, cell, planned, PLACE_REACH);
+    const whole = (at: Position) => {
+        const shapes = (bot.blockAt(new Vec3Class(at.x, at.y, at.z)) as unknown as { shapes?: number[][] } | null)?.shapes ?? [];
+        return shapes.length === 1 && shapes[0]!.join() === '0,0,0,1,1,1';
+    };
+    const [spot] = bridgeSpots(open, whole, bot.entity.position, cell, planned, PLACE_REACH);
     if (!spot) return false;
     const steps = Math.abs(spot.x - feet.x) + Math.abs(spot.z - feet.z);
     if (scaffoldCarried(bot) < steps) return false;
