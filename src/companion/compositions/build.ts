@@ -7,14 +7,17 @@ import { type CompanionBot, NEIGHBOURS, held, isLiquid, torchWall } from './shar
 import { isDiggable } from './dig.ts';
 import { FALLS } from '../bricks/rules.ts';
 import { climbDown, climbTo, SCAFFOLD, scaffoldCarried, towerUp } from './pillar.ts';
-import { bridgeTo } from './skyway.ts';
+import { bridgeTo, creep } from './skyway.ts';
 
 // ---- build -----------------------------------------------------------------------
 
 /** True when the cell holds the block that carries the bot. */
 function standsOn(bot: CompanionBot, cell: Position): boolean {
     const { x, y, z } = bot.entity.position;
-    return bot.entity.onGround && Math.floor(x) === cell.x && Math.floor(z) === cell.z && Math.floor(y - 0.01) === cell.y;
+    if (!bot.entity.onGround) return false;
+    // The block under its middle, or the last one under its edge: the bot on the end of a block of its bridge, its middle over the
+    // one dug before, dug that one too and fell.
+    return (Math.floor(x) === cell.x && Math.floor(z) === cell.z && Math.floor(y - 0.01) === cell.y) || bricks.lastCarrier(bot, new Vec3Class(cell.x, cell.y, cell.z));
 }
 
 /** What a cell holds, as far as standing in it goes. */
@@ -456,6 +459,9 @@ async function lay(bot: CompanionBot, cells: readonly PlannedCell[], space?: Rea
             // there, thirty blocks up, out of reach.
             const scaffold = bricks.ownBlocksOf(bot).has(`${cell.x},${cell.y},${cell.z}`) && SCAFFOLD.includes(present?.name ?? '');
             if (standsOn(bot, cell) && scaffold) {
+                // On its edge only: onto its middle first, crouched, for the way down goes from the block under the middle.
+                const { x, z } = bot.entity.position;
+                if (Math.floor(x) !== cell.x || Math.floor(z) !== cell.z) await creep(bot, new Vec3Class(cell.x, cell.y + 1, cell.z));
                 await climbDown(bot);
                 if (bot.blockAt(position)?.boundingBox !== 'empty') return nowhere();
                 dug++;

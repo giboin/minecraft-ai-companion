@@ -496,6 +496,17 @@ test('afloat: the way is not dug where water would follow, except out of the wat
     assert.deepEqual(drowning.getNeighbors(null).map(move => move.x), [2, 5, 1]);
 });
 
+test('footing: the last block under the edge of the body is not dug, its middle over a cell dug before', async () => {
+    // The middle over 0,63,0 (air), the edge over 1,63,0: a bot on its bridge, forty blocks up, dug that one and fell.
+    const { dig, bot } = world({ '0,63,0': 'air', '1,63,0': 'cobblestone', '2,63,0': 'cobblestone' });
+    bot.entity.position = new Vec3(0.8, 64, 0.5);
+    assert.equal(await dig(1, 63, 0), 'footing: I am standing on that cobblestone');
+    // On two blocks, either one may go: the other still carries the bot.
+    const both = world({ '0,63,0': 'stone', '1,63,0': 'stone', '1,62,0': 'stone', '0,62,0': 'stone' });
+    both.bot.entity.position = new Vec3(0.8, 64, 0.5);
+    assert.equal(await both.dig(1, 63, 0), null);
+});
+
 test('footing: on top of a pillar the bot digs from under its feet, there being no stepping aside', async () => {
     // Standing at 64 on a block of dirt, itself on stone.
     const pillar = world({ '0,63,0': 'dirt', '0,62,0': 'stone' });

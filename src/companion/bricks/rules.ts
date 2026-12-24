@@ -62,6 +62,30 @@ const feetOf = (bot: BrickBot): Vec3 => new Vec3(Math.floor(bot.entity.position.
 /** The block that carries the bot: the one under the middle of it. Half a block (a slab) counts. */
 const groundOf = (bot: BrickBot): Vec3 => new Vec3(Math.floor(bot.entity.position.x), Math.floor(bot.entity.position.y - 0.01), Math.floor(bot.entity.position.z));
 const same = (a: Vec3, b: Vec3) => a.x === b.x && a.y === b.y && a.z === b.z;
+/** Half the width of a player's body: what of it stands over a block. */
+const HALF_WIDTH = 0.3;
+/**
+ * The blocks the body rests on, under any part of it and not only its middle. Its middle over a cell already dug, a bot on the
+ * edge of the next block of its bridge forty blocks up dug that one too, from under itself.
+ */
+export function carriers(bot: BrickBot): Vec3[] {
+    const { x, y, z } = bot.entity.position;
+    const level = Math.floor(y - 0.01);
+    const found: Vec3[] = [];
+    for (const cx of new Set([Math.floor(x - HALF_WIDTH), Math.floor(x + HALF_WIDTH)])) {
+        for (const cz of new Set([Math.floor(z - HALF_WIDTH), Math.floor(z + HALF_WIDTH)])) {
+            const at = new Vec3(cx, level, cz);
+            const block = bot.blockAt(at);
+            if (block && block.boundingBox === 'block') found.push(at);
+        }
+    }
+    return found;
+}
+/** Whether digging `at` takes away the last block the body rests on. */
+export const lastCarrier = (bot: BrickBot, at: Vec3): boolean => {
+    const under = carriers(bot);
+    return under.some(cell => same(cell, at)) && under.every(cell => same(cell, at));
+};
 const dig = (act: Act): Block | null => (act.kind === 'dig' ? act.block : null);
 
 /** Sand, gravel and the like: they come down when what holds them is taken away. */
@@ -120,7 +144,7 @@ export const footing: Rule = {
         // Coming down one's own column whose foot is gone (the dragon flies through blocks): what is under it is known, and the
         // descent has weighed the fall (compositions/pillar.ts).
         if (hasPermit(bot, DESCENT) && same(block.position, groundOf(bot)) && ownOf(bot).has(keyOf(block.position))) return null;
-        return same(block.position, groundOf(bot)) ? `I am standing on that ${block.name}` : null;
+        return same(block.position, groundOf(bot)) || lastCarrier(bot, block.position) ? `I am standing on that ${block.name}` : null;
     },
     // Told to the path-finder too: going straight down by digging out the block underfoot is
     // the very act refused above, and planning it anyway only brings refusal after refusal. What is
