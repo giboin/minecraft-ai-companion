@@ -1,5 +1,5 @@
 diff --git a/node_modules/mineflayer-pathfinder/index.js b/node_modules/mineflayer-pathfinder/index.js
-index b38bd30..458a10d 100644
+index b38bd30..aa7e013 100644
 --- a/node_modules/mineflayer-pathfinder/index.js
 +++ b/node_modules/mineflayer-pathfinder/index.js
 @@ -14,6 +14,7 @@ const interactableBlocks = require('./lib/interactable.json')
@@ -127,7 +127,7 @@ index b38bd30..458a10d 100644
      dynamicGoal = dynamic
      bot.emit('goal_updated', goal, dynamic)
      resetPath('goal_updated')
-@@ -169,7 +237,21 @@ function inject (bot) {
+@@ -169,8 +237,24 @@ function inject (bot) {
      for (let i = 0; i < path.length; i++) {
        const curPoint = path[i]
        if (curPoint.toBreak.length > 0 || curPoint.toPlace.length > 0) break
@@ -136,6 +136,7 @@ index b38bd30..458a10d 100644
 +      if (curPoint.standing) continue
 +      curPoint.standing = true
        const b = bot.blockAt(new Vec3(curPoint.x, curPoint.y, curPoint.z))
+-      if (b && (b.type === waterType || ((b.type === ladderId || b.type === vineId) && i + 1 < path.length && path[i + 1].y < curPoint.y))) {
 +
 +      // openned doors have small Collision box
 +      // that may stop the bot from moving forward
@@ -146,10 +147,13 @@ index b38bd30..458a10d 100644
 +        continue
 +      }
 +
-       if (b && (b.type === waterType || ((b.type === ladderId || b.type === vineId) && i + 1 < path.length && path[i + 1].y < curPoint.y))) {
++      // A ladder's cell is gone into, whether the way goes down it or up: taken for the top of its leaf, the cell at the foot
++      // of a ladder became a point a block up beside it, which a body on the floor next to the ladder never walks to.
++      if (b && (b.type === waterType || b.type === ladderId || (b.type === vineId && i + 1 < path.length && path[i + 1].y < curPoint.y))) {
          curPoint.x = Math.floor(curPoint.x) + 0.5
          curPoint.y = Math.floor(curPoint.y)
-@@ -389,6 +471,7 @@ function inject (bot) {
+         curPoint.z = Math.floor(curPoint.z) + 0.5
+@@ -389,6 +473,7 @@ function inject (bot) {
  
    function stop () {
      stopPathing = false
@@ -157,7 +161,7 @@ index b38bd30..458a10d 100644
      stateGoal = null
      path = []
      bot.emit('path_stop')
-@@ -397,8 +480,13 @@ function inject (bot) {
+@@ -397,8 +482,13 @@ function inject (bot) {
  
    bot.on('blockUpdate', (oldBlock, newBlock) => {
      if (!oldBlock || !newBlock) return
@@ -172,7 +176,7 @@ index b38bd30..458a10d 100644
      }
    })
  
-@@ -416,6 +504,90 @@ function inject (bot) {
+@@ -416,6 +506,90 @@ function inject (bot) {
      }
    })
  
@@ -263,7 +267,7 @@ index b38bd30..458a10d 100644
    function monitorMovement () {
      // Test freemotion
      if (stateMovements && stateMovements.allowFreeMotion && stateGoal && stateGoal.entity) {
-@@ -439,18 +611,48 @@ function inject (bot) {
+@@ -439,18 +613,48 @@ function inject (bot) {
        }
      }
  
@@ -314,7 +318,7 @@ index b38bd30..458a10d 100644
      }
  
      if (path.length === 0) {
-@@ -463,9 +665,12 @@ function inject (bot) {
+@@ -463,9 +667,12 @@ function inject (bot) {
              fullStop()
            }
          } else if (!pathUpdated) {
@@ -327,7 +331,7 @@ index b38bd30..458a10d 100644
            astartTimedout = results.status === 'partial'
            pathUpdated = true
          }
-@@ -524,6 +729,9 @@ function inject (bot) {
+@@ -524,6 +731,9 @@ function inject (bot) {
          bot.activateBlock(bot.blockAt(new Vec3(placingBlock.x, placingBlock.y, placingBlock.z))).then(() => {
            lockUseBlock.release()
            placingBlock = nextPoint.toPlace.shift()
@@ -337,7 +341,7 @@ index b38bd30..458a10d 100644
          }, err => {
            console.error(err)
            lockUseBlock.release()
-@@ -545,11 +753,15 @@ function inject (bot) {
+@@ -545,11 +755,15 @@ function inject (bot) {
        }
        if (canPlace) {
          if (!lockEquipItem.tryAcquire()) return
@@ -353,7 +357,7 @@ index b38bd30..458a10d 100644
              if (interactableBlocks.includes(refBlock.name)) {
                bot.setControlState('sneak', true)
              }
-@@ -557,18 +769,28 @@ function inject (bot) {
+@@ -557,18 +771,28 @@ function inject (bot) {
                .then(function () {
                  // Dont release Sneak if the block placement was not successful
                  bot.setControlState('sneak', false)
@@ -384,7 +388,7 @@ index b38bd30..458a10d 100644
        }
        return
      }
-@@ -576,20 +798,57 @@ function inject (bot) {
+@@ -576,20 +800,71 @@ function inject (bot) {
      let dx = nextPoint.x - p.x
      const dy = nextPoint.y - p.y
      let dz = nextPoint.z - p.z
@@ -408,6 +412,20 @@ index b38bd30..458a10d 100644
 +        striding = null
 +        strode = true
 +      }
++    }
++    // On a ladder, a point higher up is only reached with the feet at its height: let go sooner (a point a block up counts as
++    // reached from below), the body turned to the next point, left the ladder and fell back to its foot, over and over (the
++    // ladder of an End city's tower, up to the first slab of its spiral). Until then it climbs as a player does, facing the
++    // wall the ladder hangs on and pressing into it: a point straight above gives no heading, and nothing to press against.
++    const feet = bot.blockAt(p)
++    if (!strode && feet && feet.type === ladderId && nextPoint.y - p.y > 0.2 && !bot.entity.isInWater) {
++      const wall = { north: [0, 1], south: [0, -1], west: [1, 0], east: [-1, 0] }[feet.getProperties().facing] ?? [0, 0]
++      bot.look(Math.atan2(-wall[0], -wall[1]), 0)
++      bot.setControlState('forward', true)
++      bot.setControlState('sprint', false)
++      bot.setControlState('jump', false)
++      if (performance.now() - lastNodeTime > 3500) resetPath('stuck')
++      return
 +    }
 +    if (strode || (Math.abs(dx) <= reach && Math.abs(dz) <= reach && Math.abs(dy) < reachY)) {
        // arrived at next point
@@ -444,7 +462,7 @@ index b38bd30..458a10d 100644
          }
          fullStop()
          return
-@@ -608,9 +867,78 @@ function inject (bot) {
+@@ -608,9 +883,78 @@ function inject (bot) {
      bot.setControlState('forward', true)
      bot.setControlState('jump', false)
  
@@ -523,7 +541,7 @@ index b38bd30..458a10d 100644
      } else if (stateMovements.allowSprinting && physics.canStraightLine(path, true)) {
        bot.setControlState('jump', false)
        bot.setControlState('sprint', true)
-@@ -628,8 +956,8 @@ function inject (bot) {
+@@ -628,8 +972,8 @@ function inject (bot) {
        bot.setControlState('sprint', false)
      }
  
@@ -580,7 +598,7 @@ index 0b8b9de..7a71845 100644
      }
  
 diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/mineflayer-pathfinder/lib/movements.js
-index a7e3505..a96e68b 100644
+index a7e3505..cad7624 100644
 --- a/node_modules/mineflayer-pathfinder/lib/movements.js
 +++ b/node_modules/mineflayer-pathfinder/lib/movements.js
 @@ -15,6 +15,29 @@ const diagonalDirections = [
@@ -705,7 +723,18 @@ index a7e3505..a96e68b 100644
      if (!this.safeToBreak(block)) return 100 // Can't break, so can't move
      toBreak.push(block.position)
  
-@@ -346,7 +402,10 @@ class Movements {
+@@ -303,6 +359,10 @@ class Movements {
+     const blockH = this.getBlock(node, dir.x, 2, dir.z)
+     const blockB = this.getBlock(node, dir.x, 1, dir.z)
+     const blockC = this.getBlock(node, dir.x, 0, dir.z)
++    // A ladder or a vine is no step: its collision is a leaf against one side of its cell, and a body that jumps at it
++    // from the side goes into its cell and climbs. Jumped onto, the way stood beside the foot of a ladder for good (an End
++    // city's tower, the way up the shaft beginning with a jump on the ladder from the cell next to it).
++    if (blockC.climbable) return
+ 
+     let cost = 2 // move cost (move+jump)
+     const toBreak = []
+@@ -346,7 +406,10 @@ class Movements {
      }
  
      const block0 = this.getBlock(node, 0, -1, 0)
@@ -717,7 +746,7 @@ index a7e3505..a96e68b 100644
  
      cost += this.safeOrBreak(blockA, toBreak)
      if (cost > 100) return
-@@ -387,8 +446,8 @@ class Movements {
+@@ -387,8 +450,8 @@ class Movements {
      cost += this.safeOrBreak(blockB, toBreak)
      if (cost > 100) return
  
@@ -728,7 +757,17 @@ index a7e3505..a96e68b 100644
        toPlace.push({ x: node.x + dir.x, y: node.y, z: node.z + dir.z, dx: 0, dy: 0, dz: 0, useOne: true }) // Indicate that a block should be used on this block not placed
      } else {
        cost += this.safeOrBreak(blockC, toBreak)
-@@ -441,7 +500,13 @@ class Movements {
+@@ -405,7 +468,8 @@ class Movements {
+     const toBreak = []
+ 
+     const blockC = this.getBlock(node, dir.x, 0, dir.z) // Landing block or standing on block when jumping up by 1
+-    const y = blockC.physical ? 1 : 0
++    // Into a ladder's cell, never onto it (see getMoveJumpUp).
++    const y = blockC.physical && !blockC.climbable ? 1 : 0
+ 
+     const block0 = this.getBlock(node, 0, -1, 0)
+ 
+@@ -441,7 +505,13 @@ class Movements {
      cost += this.safeOrBreak(this.getBlock(node, dir.x, y + 1, dir.z), toBreak)
      if (cost > 100) return
  
@@ -743,7 +782,7 @@ index a7e3505..a96e68b 100644
  
      const blockD = this.getBlock(node, dir.x, -1, dir.z)
      if (y === 1) { // Case jump up by 1
-@@ -485,6 +550,8 @@ class Movements {
+@@ -485,6 +555,8 @@ class Movements {
      const blockLand = this.getLandingBlock(node, dir)
      if (!blockLand) return
      if (!this.infiniteLiquidDropdownDistance && ((node.y - blockLand.position.y) > this.maxDropDown)) return // Don't drop down into water
@@ -752,7 +791,7 @@ index a7e3505..a96e68b 100644
  
      cost += this.safeOrBreak(blockB, toBreak)
      if (cost > 100) return
-@@ -509,6 +576,8 @@ class Movements {
+@@ -509,6 +581,8 @@ class Movements {
  
      const blockLand = this.getLandingBlock(node, { x: 0, z: 0 })
      if (!blockLand) return
@@ -761,7 +800,7 @@ index a7e3505..a96e68b 100644
  
      cost += this.safeOrBreak(block0, toBreak)
      if (cost > 100) return
-@@ -554,6 +623,77 @@ class Movements {
+@@ -554,6 +628,77 @@ class Movements {
      neighbors.push(new Move(node.x, node.y + 1, node.z, node.remainingBlocks - toPlace.length, cost, toBreak, toPlace))
    }
  
@@ -839,7 +878,7 @@ index a7e3505..a96e68b 100644
    // Jump up, down or forward over a 1 block gap
    getMoveParkourForward (node, dir, neighbors) {
      const block0 = this.getBlock(node, 0, -1, 0)
-@@ -655,9 +795,38 @@ class Movements {
+@@ -655,9 +800,38 @@ class Movements {
  
      this.getMoveDown(node, neighbors)
      this.getMoveUp(node, neighbors)

@@ -366,7 +366,7 @@ test('a fall costs the time the body hangs in the air: a drop dearer than a step
 });
 
 /** The state of a block of the given kind, by its properties: a ladder's facing, a slab's half. */
-function stateOf(name: string, properties: Record<string, string | boolean>): { type: number; metadata: number } {
+function stateOf(name: string, properties: Record<string, string>): { type: number; metadata: number } {
     const block = Block.fromProperties(name, properties, 0);
     return { type: block.type, metadata: block.metadata };
 }
@@ -382,9 +382,8 @@ function endTower(bot: StandIn): void {
         bot.metadata.set(new Vec3(x, y, z).toString(), block.metadata);
     };
     const stone = { type: STONE, metadata: 0 };
-    const air = { type: AIR, metadata: 0 };
-    const ladder = stateOf('ladder', { facing: 'west', waterlogged: false });
-    const slab = stateOf('purpur_slab', { type: 'bottom', waterlogged: false });
+    const ladder = stateOf('ladder', { facing: 'west', waterlogged: 'false' });
+    const slab = stateOf('purpur_slab', { type: 'bottom', waterlogged: 'false' });
     const inside = (x: number, z: number) => Math.abs(x) <= 1 && Math.abs(z) <= 1;
     // The room: its floor is the stone under GROUND, the ladder at (1, 0) against stone to the east and the north.
     for (let y = GROUND; y < GROUND + 3; y++) {
@@ -402,27 +401,37 @@ function endTower(bot: StandIn): void {
         }
     }
     // The spiral: south, west, north, east, a level up each time, and the last two stacked under the room on top.
-    const round = [new Vec3(0, 0, 1), new Vec3(-1, 0, 0), new Vec3(0, 0, -1), new Vec3(1, 0, 0)];
-    for (let level = 0; level < 12; level++) put(round[level % 4].x, GROUND + 3 + level, round[level % 4].z, slab);
+    const round = [
+        [0, 1],
+        [-1, 0],
+        [0, -1],
+        [1, 0],
+    ] as const;
+    for (let level = 0; level < 12; level++) {
+        const [x, z] = round[level % 4]!;
+        put(x, GROUND + 3 + level, z, slab);
+    }
     put(1, top, 0, slab);
-    void air;
 }
 
-test.skip('DEBUG up the ladder of an End city tower from beside it', async () => {
+/** The cells the tower sets: a walk that breaks or puts down nothing leaves as many. */
+const endTowerCells = (() => {
+    const bot = new StandIn();
+    endTower(bot);
+    return bot.placed.size;
+})();
+
+test('a ladder is climbed from whichever side the body comes to it, never jumped onto as a step', async () => {
+    // From the cell south of the ladder, the way began with a jump onto it as onto a block, and the bot stood at its foot for good.
     for (const at of [new Vec3(1.5, GROUND, 0.5), new Vec3(1.5, GROUND, 1.5), new Vec3(2.5, GROUND, 1.5), new Vec3(0.5, GROUND, 0.5)]) {
-        const result = await walk(new pathfinder.goals.GoalBlock(1, GROUND + 3, 0), { stride: true, at, setup: endTower, limit: 400, movements: { canDig: false, allow1by1towers: false } });
-        console.log('from', at.toString(), 'ticks', result.ticks, 'at', result.bot.entity.position.toString(), result.resets.join(','));
+        const result = await walk(new pathfinder.goals.GoalBlock(1, GROUND + 3, 0), { stride: true, at, setup: endTower, limit: 200, movements: { canDig: false, allow1by1towers: false } });
+        assert.notEqual(result.ticks, null, `from ${at}: stood at ${result.bot.entity.position}`);
     }
 });
 
-test('DEBUG up the spiral of an End city tower', async () => {
-    let last = '';
-    const result = await walk(new pathfinder.goals.GoalBlock(0, GROUND + 15, -1), { stride: true, at: new Vec3(1.5, GROUND, 0.5), setup: endTower, limit: 300, movements: { canDig: false, allow1by1towers: false },
-        during: (bot, tick) => {
-            if (tick === 0) bot.on('path_update', (r: { status: string; path: { x: number; y: number; z: number }[] }) => console.log('path', r.status, r.path.map(n => `${n.x},${n.y},${n.z}`).join(' ')));
-            const line = `${bot.entity.position.x.toFixed(2)},${bot.entity.position.y.toFixed(2)},${bot.entity.position.z.toFixed(2)} ${Object.entries(bot.controlState).filter(([, v]) => v).map(([k]) => k).join('+')}`;
-            if (line !== last && tick % 5 === 0) console.log(tick, line);
-            last = line;
-        } });
-    console.log('spiral ticks', result.ticks, 'at', result.bot.entity.position.toString(), result.resets.join(','));
+test('up the spiral of slabs of an End city tower from the foot of its ladder, nothing broken nor put down', async () => {
+    // The top of the ladder let go of a block early for the first slab, and the body fell back to its foot, over and over.
+    const result = await walk(new pathfinder.goals.GoalBlock(0, GROUND + 14, -1), { stride: true, at: new Vec3(1.5, GROUND, 1.5), setup: endTower, limit: 600, movements: { canDig: false, allow1by1towers: false } });
+    assert.notEqual(result.ticks, null, `stood at ${result.bot.entity.position}`);
+    assert.equal(result.bot.placed.size, endTowerCells, 'nothing broken nor put down');
 });

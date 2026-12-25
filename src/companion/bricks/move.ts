@@ -116,16 +116,7 @@ export async function goTo(bot: BrickBot, to: Destination, gait: Gait = DETERMIN
     bot.once('respawn', carried);
     try {
         const goal = goalFor(to);
-        // DEBUG-SPIRAL
-        const dbgPath = (r: { status: string; path: { x: number; y: number; z: number; toBreak: unknown[]; toPlace: unknown[] }[] }) => console.log('[dbg] path', r.status, r.path.map(n => `${n.x},${n.y},${n.z}${n.toBreak.length ? 'B' : ''}${n.toPlace.length ? 'P' : ''}`).join(' '));
-        const dbgTick = setInterval(() => console.log('[dbg] at', bot.entity.position.toString(), 'ground', bot.entity.onGround, JSON.stringify(Object.entries((bot as unknown as { controlState: Record<string, boolean> }).controlState).filter(([, v]) => v).map(([k]) => k))), 500);
-        bot.on('path_update' as never, dbgPath as never);
-        try {
-            await bot.pathfinder.goto(goal);
-        } finally {
-            clearInterval(dbgTick);
-            bot.removeListener('path_update' as never, dbgPath as never);
-        }
+        await bot.pathfinder.goto(goal);
         if (elsewhere) return failed('no_way', 'came out in another world on the way');
         // The path-finder also resolves when it found no path at all, without a step: whoever
         // asked for a walk would then act from where it stood. A place is checked on arrival.

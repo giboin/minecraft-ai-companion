@@ -39,7 +39,7 @@ const LOOT_SPREAD = 4;
 const LOOT_DROP = 24;
 const MAX_LOOT = 8;
 const LOOT_SETTLE_MS = 600;
-/** Climbs up to a shell: one, the path-finder knows no way up the spiral of slabs of a tower, and each try is a dozen seconds. */
+/** Climbs up to a shell: one, each try is long under its bullets, and a shell on the outside of a tower is dug and built up to. */
 const CLIMBS = 1;
 /** How long a shut shell is waited on to open before the bot shoots or strikes it anyway. */
 const LID_WAIT_MS = 3000;
@@ -96,8 +96,9 @@ const STAND_TRIES = 120;
 
 /**
  * Somewhere to stand and shoot a shell from, found on the floors around it: the nearest to the bot from which an arrow's flight
- * reaches it. A player in an End city shoots the shulkers of a tower from the roofs and balconies around it: the spiral of slabs
- * up a tower's shaft is no way for the path-finder (it went back and forth at the top of its ladder for minutes).
+ * reaches it. A player in an End city shoots the shulkers of a tower from the roofs and balconies around it, and those in the
+ * walls of the hall on top from its floor, up the ladder and the spiral of slabs of the tower's shaft (measured: four killed in
+ * ten minutes in one tower, the three of the hall shot from its floor).
  */
 function standFor(bot: CompanionBot, enemy: Entity): Vec3 | null {
     const at = enemy.position.floored();

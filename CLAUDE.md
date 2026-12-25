@@ -306,7 +306,8 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   dive and climb) and the game's margin of 1e-7 in a collision (a body against a wall at a position the server sent
   counted the wall as entered, and the server put it back on every jump) in `patches/prismarine-physics+1.11.1.patch`;
   `mineflayer-pathfinder` the next stretch of a long way searched on the way, the way found before favoured and a fall
-  as dear as the time it takes (ideas of Baritone's). After changing a file there, run `npx patch-package mineflayer`
+  as dear as the time it takes (ideas of Baritone's), and a ladder gone into and climbed facing its wall, never jumped onto
+  as a step (an End city's tower is its ladder, then a spiral of slabs). After changing a file there, run `npx patch-package mineflayer`
   at once, or the change is lost at the next `npm install`.
 - **Eyes** (`allow_vision`, `src/agent/vision/`): kept apart from everything above. A player's `!look [grounded]` is caught by `agent.ts`
   before the companion loop and handled by `vision/look.ts`, loaded only then: the companion, the engine and the prompt know nothing of
