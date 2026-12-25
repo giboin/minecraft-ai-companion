@@ -184,3 +184,35 @@ test('a hungry bot with nothing to eat says it goes off for food, once, and not 
     await fed.executor.settled();
     assert.equal(fed.said(), 0);
 });
+
+test('a bot gone off for food is cut short by a monster it meets on the way, and deals with it first', async () => {
+    const { game, executor } = setup();
+    game.visible.add('oak_log');
+    game.visible.add('sweet_berry_bush:ripe');
+    game.hunger = 6;
+    // The first picking meets a zombie and goes on until it is stopped; unwatched, it would end on its own after three seconds.
+    let release: ((outcome: { interrupted: boolean; log: string }) => void) | null = null;
+    const mine = game.mine.bind(game);
+    let picks = 0;
+    game.mine = (...args: Parameters<typeof mine>) => {
+        if (!args[0].some(block => block.startsWith('sweet_berry_bush')) || picks++ > 0) return mine(...args);
+        game.calls.push('mine sweet_berries');
+        game.monsters.push({ id: 1, kind: 'zombie', position: { x: 2, y: 64, z: 0 } });
+        return new Promise(resolve => {
+            release = resolve;
+            setTimeout(() => resolve({ interrupted: false, log: 'never stopped' }), 3000).unref();
+        });
+    };
+    const stop = game.stop.bind(game);
+    game.stop = () => {
+        release?.({ interrupted: true, log: '' });
+        release = null;
+        return stop();
+    };
+    const started = Date.now();
+    await executor.submit('replace', [obtain('oak_log', 1)]);
+    await executor.settled();
+    assert.ok(Date.now() - started < 2500, `the picking ran on with the zombie at its side: ${game.calls.join(', ')}`);
+    const first = game.calls.indexOf('mine sweet_berries');
+    assert.ok(game.calls.slice(first + 1).some(call => call === 'shelter' || call.startsWith('fight')), game.calls.join(', '));
+});

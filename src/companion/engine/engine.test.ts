@@ -1103,6 +1103,22 @@ test('a nether portal out of two bricks: an obsidian frame, then a fire lit at i
     assert.deepEqual(noted.map(landmark => landmark.kind), ['nether_portal']);
 });
 
+test('a swim up that keeps failing is tried again, never left for a rest under the water', async () => {
+    const { game, executor } = setup();
+    game.visible.add('oak_log');
+    game.air = 5;
+    let tries = 0;
+    game.surface = () => {
+        game.calls.push('surface');
+        if (++tries > 6) game.air = 20;
+        return Promise.resolve({ interrupted: false, log: '' });
+    };
+    await executor.submit('replace', [obtain('oak_log', 1)]);
+    await executor.settled();
+    const mined = game.calls.indexOf('mine oak_log');
+    assert.equal(game.calls.slice(0, mined).filter(call => call === 'surface').length, 7, game.calls.join(', '));
+});
+
 test('a want of food or breath is told as it is, never as an item eaten', () => {
     assert.equal(vitalAlarm(false, { air: 20, food: 13 }), 'hungry (food 13/20), to eat something from the bags');
     assert.equal(vitalAlarm(true, { air: 4, food: 20 }), 'out of breath (4/20)');

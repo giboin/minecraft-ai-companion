@@ -520,9 +520,9 @@ export class Engine {
      * Run one gesture and wait out whatever interrupted it.
      * Null means the run was cancelled; `interrupted` means "try again", not a failure.
      */
-    private async gesture(run: Run, action: () => Promise<SkillOutcome>, urgent = false): Promise<SkillOutcome | null> {
+    private async gesture(run: Run, action: () => Promise<SkillOutcome>, urgent: boolean | 'threats' = false): Promise<SkillOutcome | null> {
         if (!(await this.waitIdle(run)) || run.cancelled) return null;
-        const outcome = await (urgent ? action() : this.watched(action()));
+        const outcome = await (urgent === 'threats' ? this.watched(action(), true) : urgent ? action() : this.watched(action()));
         if (run.cancelled) return null;
         // The alarm raised during this gesture is this gesture's: said with its interruption, or dropped
         // with it (a gesture that ended just as it was being cut), never kept for the next one.
@@ -680,9 +680,12 @@ export class Engine {
     /** What is broken right now (a standing goal, a monster), null when nothing is. Cheap: it is asked several times a second. */
     private alarm(): string | null {
         if (this.dugIn) return 'dug in';
-        if (Date.now() < this.calmUntil) return null;
         // Without a look round: the food in sight is the plan's business, not the alarm's.
         const state = this.perceive(VITALS, false);
+        // Breath is never given a rest: a bot whose swim up out of a flooded cave kept failing was let go on with its walk for
+        // fifteen seconds of calm, under the water, and drowned.
+        if (!holds(BREATH, state, this.know)) return vitalAlarm(true, state);
+        if (Date.now() < this.calmUntil) return null;
         // A fight in its creature's lair eats when it can (the dragon's stands back for it): hunger cut short its walk back to heal,
         // and the bot sat down to eat beside the perched dragon, and died there. Breath is still the engine's.
         // Nor is a meal taken with a monster near (it is there before the meal is over), short of starving: a bot hunting wither skeletons stopped to eat
@@ -693,6 +696,12 @@ export class Engine {
         const eatsItself = this.trialing || this.callingRaid || this.bottling.length > 0 || this.inLair() || this.loosed().some(mob => this.deps.world.threats(HORIZON).some(threat => threat.kind === mob));
         const broken = VITALS.find(goal => !holds(goal, state, this.know) && (goal.kind === 'breath' || (!eatsItself && !pressed())));
         if (broken) return vitalAlarm(broken.kind === 'breath', state);
+        return this.threatAlarm();
+    }
+
+    /** The alarm of the monsters around alone, and of a stand back to mend: what cuts short a gesture that mends a vital goal. */
+    private threatAlarm(): string | null {
+        if (Date.now() < this.calmUntil) return null;
         const response = respond(this.situation());
         if (response.do === 'nothing') {
             if (this.standsBack()) return `standing back to mend, health ${this.deps.world.vitals().health}`;
@@ -774,10 +783,10 @@ export class Engine {
     private alarmed: string | null = null;
 
     /** Let a gesture run, cutting it short as soon as a standing goal breaks. */
-    private async watched<T>(gesture: Promise<T>): Promise<T> {
+    private async watched<T>(gesture: Promise<T>, threatsOnly = false): Promise<T> {
         const watch = setInterval(() => {
             // A player going to bed takes the bot from its work, as it would a player beside them: the night passes only once all sleep.
-            const why = this.alarm() ?? (!this.retiring && this.bedtime() !== null ? 'bedtime' : null);
+            const why = threatsOnly ? this.threatAlarm() : (this.alarm() ?? (!this.retiring && this.bedtime() !== null ? 'bedtime' : null));
             if (why !== null) {
                 this.alarmed = why;
                 void this.deps.skills.stop();
@@ -876,7 +885,10 @@ export class Engine {
         }
         const before = action.op === 'consume' ? (this.deps.world.inventory()[action.item] ?? 0) : 0;
         const fedBefore = this.deps.world.vitals().food;
-        const outcome = await this.gesture(run, () => this.perform(action, [action], state), true);
+        // Gone off for food, the bot is still watched for the monsters it meets on the way, as it is not for the hunger that sent it:
+        // unwatched, a bot just come back from a death went hunting rabbits at night bare-handed, and a zombie and a spider took it
+        // from twenty health to its death without a blow back. A meal from the bags, or a gasp of air, is over before they matter.
+        const outcome = await this.gesture(run, () => this.perform(action, [action], state), action.op === 'consume' || danger ? true : 'threats');
         if (!outcome) return 'cancelled';
         await this.sleep(STEP_PAUSE_MS);
         // Judged after the pause: the game tells the bags a moment after the last bite. Judged at once, bread just eaten was
