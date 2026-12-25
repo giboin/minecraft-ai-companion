@@ -37,7 +37,7 @@ function stub(): Stub {
         food: 18,
         oxygenLevel: 20,
         time: { timeOfDay: 1000 },
-        heldItem: null as { name: string } | null,
+        heldItem: null as { name: string; count?: number } | null,
         registry: { itemsByName: { stick: { id: 1 }, cobblestone: { id: 2 } }, blocksByName: {} },
         inventory: { items: () => items, slots: [] as unknown[] },
         entities: {},
@@ -66,7 +66,7 @@ function stub(): Stub {
         consume: async () => {
             calls.push('consume');
             if (uneaten.count > 0) uneaten.count--;
-            else if (bot.heldItem) bot.heldItem = { ...bot.heldItem, count: bot.heldItem.count - 1 };
+            else if (bot.heldItem) bot.heldItem = { ...bot.heldItem, count: (bot.heldItem.count ?? 1) - 1 };
         },
         recipesFor: () => [],
         toss: async (type: number, _meta: null, count: number) => void calls.push(`toss ${type} x${count}`),
