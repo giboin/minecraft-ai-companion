@@ -598,7 +598,7 @@ index 0b8b9de..7a71845 100644
      }
  
 diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/mineflayer-pathfinder/lib/movements.js
-index a7e3505..cad7624 100644
+index a7e3505..dfd6e3f 100644
 --- a/node_modules/mineflayer-pathfinder/lib/movements.js
 +++ b/node_modules/mineflayer-pathfinder/lib/movements.js
 @@ -15,6 +15,29 @@ const diagonalDirections = [
@@ -668,14 +668,15 @@ index a7e3505..cad7624 100644
      this.emptyBlocks = new Set()
  
      this.replaceables = new Set()
-@@ -92,13 +127,15 @@ class Movements {
+@@ -91,14 +126,16 @@ class Movements {
+         this.emptyBlocks.add(block.type)
        }
      })
++    // Every door, trapdoor and gate a hand opens, by its name: the list of interactable blocks stops at the woods of 1.13, and a
++    // copper door (trial chambers) or a cherry one was a wall to the search. Only iron wants redstone.
      registry.blocksArray.forEach(block => {
 -      if (this.interactableBlocks.has(block.name) && block.name.toLowerCase().includes('gate') && !block.name.toLowerCase().includes('iron')) {
-+      if (this.interactableBlocks.has(block.name) 
-+        && (block.name.toLowerCase().includes('gate') || block.name.toLowerCase().includes('door') || block.name.toLowerCase().includes('trapdoor'))
-+        && !block.name.toLowerCase().includes('iron')) {
++      if (/(^|_)(door|trapdoor|fence_gate)$/.test(block.name) && !block.name.includes('iron')) {
          // console.info(block)
          this.openable.add(block.id)
        }
