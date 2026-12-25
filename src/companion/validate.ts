@@ -1213,7 +1213,17 @@ function resolveRequest(request: PlainRequest, context: ValidationContext): Task
             const dwellers = SCARCE.filter(entry => entry.habitat?.structure !== undefined && (entry.habitat.structure === named || entry.habitat.structure.endsWith(`_${named}`) || entry.habitat.structure.startsWith(`${named}_`)) && (entry.mob || !entry.habitat.builtOf?.includes(entry.kind)));
             // A structure the way to a boss's loot goes through (a mansion, for its evokers): the quest is told first, then the walk
             // to it waits for the player's word. Seen: a totem asked for, answered at once with a mansion located.
-            const quest = QUESTS.find(entry => entry.steps.some(step => step.structure === named || step.structure?.endsWith(`_${named}`) || step.structure?.startsWith(`${named}_`)));
+            const through = QUESTS.filter(entry => entry.steps.some(step => step.structure === named || step.structure?.endsWith(`_${named}`) || step.structure?.startsWith(`${named}_`)));
+            // Several quests go through one structure (trial chambers: a breeze's rods, a heavy core): the one the player was told of
+            // already is the one under way. None told, the model is asked which thing it is for: the first of the list was told
+            // instead, a heavy core asked for answered with the breeze's quest.
+            const toldOf = through.filter(entry => context.searches?.agreed(`quest:${entry.item}`) || context.searches?.told?.(`quest:${entry.item}`));
+            const quest = toldOf.length === 1 ? toldOf[0] : through.length === 1 ? through[0] : undefined;
+            if (!quest && through.length > 1 && !through.some(entry => seed && context.searches?.agreed(`quest:${entry.item}`))) {
+                // Each task written whole: told to send an "obtain" of the one wanted, a small model sent the same locate twice more.
+                const each = through.map(entry => `for ${entry.item}, {"type":"obtain","item":"${entry.item}","count":1}`).join('; ');
+                return `Do not send "locate" for ${request.what}: they are the way to more than one thing, and the task is the thing itself. Send instead, ${each}. That task tells what it takes, the way there included. If the player's words do not say which, send no task and ask them.`;
+            }
             if (quest && (!seed || (context.searches && !context.searches.agreed(`quest:${quest.item}`)))) {
                 context.searches?.offered(`quest:${quest.item}`);
                 const off = seed ? '' : ' The seed tools are off, so I cannot find it from the seed: they can turn them on in the interface (seed_tools, and the seed of the world in world_seed).';

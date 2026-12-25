@@ -145,6 +145,19 @@ test("breeze rods are a quest to trial chambers, whose search is offered for the
     assert.ok(validateTurn(turn({ type: 'locate', what: 'trial_chambers', go: true, y: null }, { type: 'search', item: 'breeze_rod', count: 4 }), { ...context, seed }).ok);
 });
 
+test('trial chambers located for nothing told yet are asked what for: the way to a breeze rod and a heavy core alike', () => {
+    const game = new FakeGame();
+    const told = new Set<string>();
+    const context = { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches: { agreed: () => false, offered: (item: string) => void told.add(item), told: (item: string) => told.has(item) } };
+    const locate = turn({ type: 'locate', what: 'trial_chambers', go: true, y: null });
+    const asked = validateTurn(locate, context);
+    assert.match(asked.ok ? '' : asked.errors.join(' '), /more than one thing.*for breeze_rod, \{"type":"obtain","item":"breeze_rod","count":1\}; for heavy_core/);
+    // The heavy core's quest told, a locate of the chambers is its way there, not the breeze's.
+    told.add('quest:heavy_core');
+    const again = validateTurn(locate, context);
+    assert.match(again.ok ? '' : again.errors.join(' '), /heavy_core comes from the ominous_vault/);
+});
+
 test('a trident is a quest to the water, its search offered and sent once agreed; a drowned holding one in sight is farmed', () => {
     const game = new FakeGame();
     game.inv = { iron_sword: 1 };
