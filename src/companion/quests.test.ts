@@ -156,6 +156,9 @@ test('trial chambers located for nothing told yet are asked what for: the way to
     told.add('quest:heavy_core');
     const again = validateTurn(locate, context);
     assert.match(again.ok ? '' : again.errors.join(' '), /heavy_core comes from the ominous_vault/);
+    // The player's yes answered with the locate again, with no seed: its task is pointed to, not the quest told twice.
+    const agreed = validateTurn(locate, { ...context, searches: { ...context.searches, agreed: (item: string) => item === 'quest:heavy_core' } });
+    assert.match(agreed.ok ? '' : agreed.errors.join(' '), /agreed to the quest for heavy_core: send its tasks instead: \{"type":"obtain","item":"heavy_core","count":1\}/);
 });
 
 test('a trident is a quest to the water, its search offered and sent once agreed; a drowned holding one in sight is farmed', () => {

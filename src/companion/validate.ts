@@ -1224,6 +1224,12 @@ function resolveRequest(request: PlainRequest, context: ValidationContext): Task
                 const each = through.map(entry => `for ${entry.item}, {"type":"obtain","item":"${entry.item}","count":1}`).join('; ');
                 return `Do not send "locate" for ${request.what}: they are the way to more than one thing, and the task is the thing itself. Send instead, ${each}. That task tells what it takes, the way there included. If the player's words do not say which, send no task and ask them.`;
             }
+            // The quest agreed to and no seed to find the structure by: its tasks are what the yes is answered with. Told the quest
+            // again, a small model answered the player's yes with the same locate, and the yes was lost.
+            const agreedTasks = quest && !seed && context.searches?.agreed(`quest:${quest.item}`) ? quest.steps.flatMap(step => step.task?.replace('{count}', '1') ?? []) : [];
+            if (quest && agreedTasks.length > 0) {
+                return `"locate" finds structures from the seed, and the seed tools are off. The player agreed to the quest for ${quest.item}: send its tasks instead: ${agreedTasks.join(', ')}.`;
+            }
             if (quest && (!seed || (context.searches && !context.searches.agreed(`quest:${quest.item}`)))) {
                 context.searches?.offered(`quest:${quest.item}`);
                 const off = seed ? '' : ' The seed tools are off, so I cannot find it from the seed: they can turn them on in the interface (seed_tools, and the seed of the world in world_seed).';
