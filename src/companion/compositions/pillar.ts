@@ -1,7 +1,7 @@
 import { Vec3 } from 'vec3';
 import * as bricks from '../bricks/index.ts';
 import { dodging } from './breath.ts';
-import { breaksFalls } from './fall.ts';
+import { breakingFall, breaksFalls } from './fall.ts';
 import { bridgeBack, creep } from './skyway.ts';
 import type { Cell } from '../bricks/types.ts';
 import type { CompanionBot } from './shared.ts';
@@ -129,7 +129,8 @@ export async function climbTo(bot: CompanionBot, feet: { x: number; y: number; z
     }
     const until = Date.now() + FOOT_PATIENCE_MS;
     while (!bot.interrupt_code && Date.now() < until) {
-        while (dodging(bot)) await bot.waitForTicks(1);
+        // A fall being broken with water too: the walk taken up again at once put a pick in hand before the pour, and the bot died.
+        while (dodging(bot) || breakingFall(bot)) await bot.waitForTicks(1);
         const went = await bricks.goTo(bot, { cell: { ...cell, y: ground }, within: 0 }, bricks.DETERMINED);
         if (went.ok || !/goal was changed|interrupted/i.test(`${went.why} ${went.detail}`)) break;
     }

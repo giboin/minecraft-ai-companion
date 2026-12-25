@@ -54,3 +54,28 @@ test('the walk under way is stopped before the water is taken back: its look wou
     assert.equal(water, false);
     assert.equal(goal, null);
 });
+
+test('the water is taken back from its source beside where it was poured, not from the stream it left under the fall', async () => {
+    const poured = new Vec3(4, 34, 144);
+    const source = poured.offset(1, 0, 0);
+    let water = true;
+    let looked: Vec3 | null = null;
+    const bot = {
+        inventory: { items: () => [{ name: 'bucket' }] },
+        heldItem: { name: 'bucket' },
+        equip: async () => {},
+        lookAtNow: async (at: Vec3) => void (looked = at),
+        waitForTicks: async () => {},
+        activateItem: () => {
+            if (looked && looked.floored().equals(source)) water = false;
+        },
+        blockAt: (at: Vec3) => {
+            if (!water) return { name: 'air', getProperties: () => ({}) };
+            if (at.equals(source)) return { name: 'water', getProperties: () => ({ level: 0 }) };
+            if (at.equals(poured)) return { name: 'water', getProperties: () => ({ level: 1 }) };
+            return { name: 'air', getProperties: () => ({}) };
+        },
+    } as unknown as CompanionBot;
+    await takeBack(bot, poured);
+    assert.equal(water, false);
+});

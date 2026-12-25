@@ -6,6 +6,8 @@ import * as bricks from '../bricks/index.ts';
 import { menaceKind, menaceOf } from '../threats.ts';
 import { canShoot, flightClear, inSight, shoot } from './archery.ts';
 import { dodging } from './breath.ts';
+import { breakingFall } from './fall.ts';
+import { climbDown, climbTo, scaffoldCarried } from './pillar.ts';
 import { reachTo, STRIKE_REACH } from './shelter.ts';
 import { handsFree, lowerShield, raiseShield } from './shield.ts';
 import { type CompanionBot, bestBlade, goals, hurtSince, leap, lootingBlade, lootingOf, metadataOf, sweepsWrongly, wait } from './shared.ts';
@@ -91,6 +93,8 @@ async function lidOpen(bot: CompanionBot, enemy: Entity, ms: number): Promise<bo
 /** Where a stand to shoot a shell from is looked for: this far across from it, every other column, and this far below it. */
 const STAND_ACROSS = 18;
 const STAND_BELOW = 32;
+/** How much higher than far across a shell may be from a stand: steeper, the aim is lost to a step aside. */
+const STEEPEST = 2;
 /** Stands whose arrow's flight is followed, nearest the bot first: each is a few dozen rays, and the thread is the bot's. */
 const STAND_TRIES = 120;
 
@@ -108,11 +112,13 @@ function standFor(bot: CompanionBot, enemy: Entity): Vec3 | null {
     const openAt = (x: number, y: number, z: number) => bot.blockAt(new Vec3(x, y, z))?.boundingBox === 'empty';
     for (let dx = -STAND_ACROSS; dx <= STAND_ACROSS; dx += 2) {
         for (let dz = -STAND_ACROSS; dz <= STAND_ACROSS; dz += 2) {
-            if (Math.hypot(dx, dz) > STAND_ACROSS || Math.hypot(dx, dz) < 2) continue;
+            const across = Math.hypot(dx, dz);
+            if (across > STAND_ACROSS || across < 2) continue;
             const x = at.x + dx;
             const z = at.z + dz;
-            // Every floor of the column, from the shell's height down: a balcony as well as the ground.
-            for (let y = at.y + 1; y > at.y - STAND_BELOW; y--) {
+            // Every floor of the column, from the shell's height down: a balcony as well as the ground. Not from nearly under it: a
+            // block off the stand, the bow found no aim thirty blocks straight up.
+            for (let y = at.y + 1; y > Math.max(at.y - STAND_BELOW, at.y - across * STEEPEST); y--) {
                 if (solidAt(x, y - 1, z) && openAt(x, y, z) && openAt(x, y + 1, z)) stands.push(new Vec3(x + 0.5, y, z + 0.5));
             }
         }
@@ -121,14 +127,138 @@ function standFor(bot: CompanionBot, enemy: Entity): Vec3 | null {
     return stands.slice(0, STAND_TRIES).find(stand => flightClear(bot, enemy, false, undefined, stand)) ?? null;
 }
 
-/** Go to a stand to shoot a shell from, when a bow is carried and none is in sight from here: true once there. */
+/**
+ * An arrow loosed from here reaches it, on the arc the bow takes. A stand is chosen by the arc: judged by the straight line, a shell
+ * up a tower found a stand on the ground below it, was walked to, and never shot from there; and one straight overhead was in sight
+ * where the bow could not aim.
+ */
+const shootable = (bot: CompanionBot, enemy: Entity): boolean => flightClear(bot, enemy, false);
+
+/** Where a column to shoot a shell from is put up: this far across from it at most, and this close at least. */
+const COLUMN_ACROSS = 10;
+const COLUMN_NEAREST = 3;
+/** How far under the shell a column's foot is looked for: the top of a tower stands forty blocks over the island. */
+const COLUMN_BELOW = 48;
+/** Columns whose arrow's flight is followed, the shortest first. */
+const COLUMN_TRIES = 60;
+/** Columns whose top was not got to, and until when they are left out: the hunt came back to the same one again and again. */
+const unreached = new WeakMap<CompanionBot, Map<string, number>>();
+const UNREACHED_MS = 10 * 60_000;
+
+/** The cells round a column's foot that are ground too. */
+const WIDE = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+/** Columns whose foot is walked to before the shell is given up on: the nearest may be up on a roof the bot cannot get onto. */
+const COLUMN_WALKS = 3;
+/** Blocks spared beyond the column's height: one that did not go down, a step. */
+const COLUMN_SPARE = 4;
+
+/**
+ * The bots up a column a fight put up: only that one is climbed down by the fight. Broken under the feet whatever stands there, the
+ * floor of a build of cobblestone would go the same way.
+ */
+const columned = new WeakSet<CompanionBot>();
+/** The shells a column was put up for: where a column did not do, a climb up the tower's walls to them does not either. */
+const towered = new WeakMap<CompanionBot, Set<number>>();
+
+/** How far round the foot of a column its blocks are picked back up, and how many stacks at most. */
+const COLUMN_DROPS = 4;
+const COLUMN_PICKS = 8;
+
+/**
+ * Down the column the fight put up, if the bot went up one: block by block, never a jump, and its blocks picked back up. Left where
+ * they fell round its foot, a column of forty cost the next one its blocks.
+ */
+async function offColumn(bot: CompanionBot): Promise<void> {
+    if (!columned.has(bot)) return;
+    await climbDown(bot);
+    columned.delete(bot);
+    for (let picks = 0; picks < COLUMN_PICKS && !bot.interrupt_code; picks++) {
+        if (!(await bricks.pickUp(bot, COLUMN_DROPS)).ok) break;
+    }
+}
+
+/** A column of the bot's own blocks to shoot from: where it stands (its foot) and the cell the feet are in at its top. */
+interface Column {
+    readonly ground: number;
+    readonly feet: Vec3;
+}
+
+/**
+ * A column to put up and shoot a shell from, when no floor around has it in sight: a shulker on the outside wall of a tower, with
+ * nothing but the void or the ground far below round it. A player builds up beside it, level with it, and shoots across. Its foot on
+ * the floor under it, the column open from there up, an arrow's flight clear from its top.
+ */
+function* columnsFor(bot: CompanionBot, enemy: Entity): Generator<Column> {
+    const at = enemy.position.floored();
+    const here = bot.entity.position;
+    const carried = scaffoldCarried(bot);
+    const solidAt = (x: number, y: number, z: number) => bot.blockAt(new Vec3(x, y, z))?.boundingBox === 'block';
+    const openAt = (x: number, y: number, z: number) => bot.blockAt(new Vec3(x, y, z))?.boundingBox === 'empty';
+    const columns: (Column & { far: number })[] = [];
+    for (let dx = -COLUMN_ACROSS; dx <= COLUMN_ACROSS; dx++) {
+        for (let dz = -COLUMN_ACROSS; dz <= COLUMN_ACROSS; dz++) {
+            const across = Math.hypot(dx, dz);
+            if (across > COLUMN_ACROSS || across < COLUMN_NEAREST) continue;
+            const x = at.x + dx;
+            const z = at.z + dz;
+            // Open from the head at the top down to the floor it stands on.
+            const top = at.y;
+            if (!openAt(x, top, z) || !openAt(x, top + 1, z)) continue;
+            let ground: number | null = null;
+            for (let y = top - 1; y > top - COLUMN_BELOW; y--) {
+                if (bot.blockAt(new Vec3(x, y, z)) === null) break;
+                if (solidAt(x, y, z)) {
+                    ground = y + 1;
+                    break;
+                }
+                if (!openAt(x, y, z)) break;
+            }
+            if (ground === null || top - ground + COLUMN_SPARE > carried || top - ground < 1) continue;
+            // Ground a few blocks wide, walked onto: not the rim of a tower's ledge, nor a balcony's rail.
+            if (!WIDE.every(([sx, sz]) => solidAt(x + sx, ground - 1, z + sz))) continue;
+            const feet = new Vec3(x + 0.5, top, z + 0.5);
+            columns.push({ ground, feet, far: feet.distanceTo(here) });
+        }
+    }
+    // The lowest ground first, the island's own, walked to round the buildings: the roof of one beside it took a walk through the
+    // tower, which fell down its shaft five times over.
+    const failed = unreached.get(bot) ?? new Map<string, number>();
+    columns.sort((a, b) => a.ground - b.ground || a.far - b.far);
+    for (const column of columns.filter(({ feet }) => (failed.get(feet.floored().toString()) ?? 0) < Date.now()).slice(0, COLUMN_TRIES)) {
+        if (flightClear(bot, enemy, false, undefined, column.feet)) yield column;
+    }
+}
+
+/**
+ * Go to a stand to shoot a shell from, when a bow is carried and none is in sight from here: true once there. A floor around it
+ * first; none, a column put up beside it.
+ */
 async function standToShoot(bot: CompanionBot, enemy: Entity): Promise<boolean> {
-    if (menaceOf(enemy.name ?? '').shelled !== true || !canShoot(bot) || inSight(bot, enemy)) return false;
+    if (menaceOf(enemy.name ?? '').shelled !== true || !canShoot(bot) || shootable(bot, enemy)) return false;
+    // Off the column the last one was shot from, before any walk.
+    await offColumn(bot);
     const stand = standFor(bot, enemy);
-    if (!stand) return false;
-    console.log(`[fight] a stand to shoot the ${enemy.name} at ${enemy.position.floored()} from: ${stand.floored()}`);
-    const went = await bricks.goTo(bot, { cell: { x: Math.floor(stand.x), y: Math.floor(stand.y), z: Math.floor(stand.z) }, within: 1 }, bricks.DETERMINED);
-    return went.ok && alive(bot, enemy) && inSight(bot, enemy);
+    if (stand) {
+        console.log(`[fight] a stand to shoot the ${enemy.name} at ${enemy.position.floored()} from: ${stand.floored()}`);
+        const went = await bricks.goTo(bot, { cell: { x: Math.floor(stand.x), y: Math.floor(stand.y), z: Math.floor(stand.z) }, within: 1 }, bricks.DETERMINED);
+        if (went.ok && alive(bot, enemy) && shootable(bot, enemy)) return true;
+    }
+    let walks = 0;
+    for (const column of columnsFor(bot, enemy)) {
+        if (!alive(bot, enemy) || bot.interrupt_code || walks++ >= COLUMN_WALKS) return false;
+        console.log(`[fight] a column to shoot the ${enemy.name} at ${enemy.position.floored()} from: ${column.feet.floored()}, ${column.feet.y - column.ground} up`);
+        columned.add(bot);
+        towered.set(bot, (towered.get(bot) ?? new Set<number>()).add(enemy.id));
+        if (await climbTo(bot, column.feet, column.ground, () => !alive(bot, enemy))) {
+            if (shootable(bot, enemy)) return true;
+        } else if (alive(bot, enemy)) {
+            const failed = unreached.get(bot) ?? new Map<string, number>();
+            unreached.set(bot, failed.set(column.feet.floored().toString(), Date.now() + UNREACHED_MS));
+        }
+        await offColumn(bot);
+    }
+    if (walks === 0) console.log(`[fight] no stand nor column to shoot the ${enemy.name} at ${enemy.position.floored()} from (${scaffoldCarried(bot)} blocks carried)`);
+    return false;
 }
 
 /**
@@ -138,6 +268,10 @@ async function standToShoot(bot: CompanionBot, enemy: Entity): Promise<boolean> 
  */
 async function climbToShell(bot: CompanionBot, enemy: Entity): Promise<void> {
     if (menaceOf(enemy.name ?? '').shelled !== true) return;
+    await offColumn(bot);
+    // Shot at from a column already: the climb that digs its way up the tower's walls is the one the column is there to save (a
+    // shell forty blocks up, after four arrows from the column, was walked at for a minute and a half without a stride).
+    if (towered.get(bot)?.has(enemy.id)) return;
     // To where it sits, not after it: a walk after a creature never ends by itself, and one up a ladder stood there for seven
     // minutes. A bullet's lift and the fall after it cut a climb short (fall.ts takes the legs): it is taken up again.
     for (let tries = 0; tries < CLIMBS && alive(bot, enemy) && reachTo(eyes(bot), enemy) > STRIKE_REACH && !bot.interrupt_code; tries++) {
@@ -160,7 +294,7 @@ const keptOff = (enemy: Entity): boolean => ['keep_away', 'deflect'].includes(me
 /** Should this one be shot rather than struck, from where the bot stands? */
 function toShoot(bot: CompanionBot, enemy: Entity, from = SHOOT_FROM): boolean {
     const menace = menaceOf(enemy.name ?? '');
-    if (menace.arrowproof || !canShoot(bot) || !inSight(bot, enemy)) return false;
+    if (menace.arrowproof || !canShoot(bot) || !shootable(bot, enemy)) return false;
     return keptOff(enemy) || reachTo(eyes(bot), enemy) > from;
 }
 
@@ -203,6 +337,11 @@ async function strike(bot: CompanionBot, enemy: Entity, isEnemy: (entity: Entity
     try {
         // One that stops being an enemy on the way (calmed, or where the fight may not follow it) is let go.
         while (alive(bot, enemy) && isEnemy(enemy) && !bot.interrupt_code) {
+            // A fall being broken with water: the hands and the head are the reflex's until the water is back in the bucket.
+            if (breakingFall(bot)) {
+                await wait(TICK_MS);
+                continue;
+            }
             // A reflex of the body that took the legs (a dodge of the dragon's breath) dropped the chase: taken up again once it is
             // over, or the bot stands where the dodge left it while the enemy hits it.
             if (!bot.pathfinder.goal && !dodging(bot)) follow();
@@ -298,6 +437,7 @@ export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: 
             // Every turn gives the rest of the bot a moment: a turn that does nothing (the bow and the blade each leaving the
             // creature to the other) must not spin without one, or the game drops the bot for not answering.
             await wait(0);
+            while (breakingFall(bot) && !bot.interrupt_code) await wait(TICK_MS);
             // A shell out of sight is shot from a stand found around it, once each, before it is climbed to.
             if (options.loot === true && !stood.has(enemy.id) && !pressed(bot, isEnemy)) {
                 stood.add(enemy.id);
@@ -310,6 +450,11 @@ export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: 
                 // An arrow glances off a shut shell: the lid is waited on, and a shell that stays shut is gone up to.
                 if (shut(bot, enemy) && !(await lidOpen(bot, enemy, LID_WAIT_MS))) {
                     if (!alive(bot, enemy) || bot.interrupt_code) continue;
+                    // Up a column put up for it, the lid is waited on again: gone up to instead, the bot came down and dug its way
+                    // through the tower's walls under the bullets.
+                    const waits = (misses.get(enemy.id) ?? 0) + 1;
+                    misses.set(enemy.id, waits);
+                    if (columned.has(bot) && waits < MISSES) continue;
                     const { blows: dealt, reached } = await strike(bot, enemy, isEnemy, looting, options.loot === true);
                     blows += dealt;
                     if (!reached) skipped.add(enemy.id);
@@ -351,6 +496,8 @@ export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: 
     } finally {
         bot.removeListener('entityGone', gone);
     }
+    // Down the column a shell was shot from, before the walk to its loot.
+    if (!bot.interrupt_code) await offColumn(bot);
     const picked = fallen.length > 0 && !bot.interrupt_code ? await loot(bot, fallen) : 0;
     skills.log(bot, blows + arrows === 0 ? 'No enemies nearby to fight.' : `Fought ${engaged.size}, killed ${fallen.length}: ${blows} blow(s), ${arrows} arrow(s)${picked > 0 ? `, picked up ${picked} drop(s)` : ''}.`);
     return { killed: fallen.length, picked };

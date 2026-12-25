@@ -238,7 +238,8 @@ export interface Shot {
 export async function shoot(bot: CompanionBot, target: Entity, { danger, range = BOW_RANGE, high = false, aimAt = 0.5 }: Shot = {}): Promise<bricks.Done> {
     if (!canShoot(bot)) return bricks.failed('no_item', 'a bow and arrows');
     if (bot.entities[target.id] === undefined) return bricks.failed('no_target');
-    if (target.position.distanceTo(bot.entity.position) > range || !aim(bot.entity.position, target.position, undefined, false, high)) return bricks.failed('out_of_reach');
+    // Judged at the point aimed at, as `flightClear` judges it: at the feet, a shot it allowed was refused at the edge of the bow's reach.
+    if (target.position.distanceTo(bot.entity.position) > range || !aim(bot.entity.position, target.position.offset(0, (target.height ?? 1.8) * aimAt, 0), undefined, false, high)) return bricks.failed('out_of_reach');
     const held = await bricks.hold(bot, 'bow');
     if (!held.ok) return held;
     // Where it walks to is read from where it was: the server tells positions, not speeds.

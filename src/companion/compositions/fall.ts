@@ -56,14 +56,60 @@ function groundUnder(bot: CompanionBot): Vec3 | null {
 
 const carried = (bot: CompanionBot, name: string) => bot.inventory.items().find(stack => stack.name === name);
 
+/** How far from where it was poured the source is looked for: the body drifts on the way down, and a stair's edge sends it aside. */
+const SOURCE_AROUND = 1;
+
+/** Water a bucket takes up: a source, or a block that holds one (a slab, a stair). A stream does not go back into a bucket. */
+function source(bot: CompanionBot, at: Vec3): boolean {
+    const block = bot.blockAt(at);
+    if (!block) return false;
+    if (block.name === 'water') return Number(block.getProperties?.().level ?? 0) === 0;
+    return block.getProperties?.().waterlogged === true;
+}
+
+/**
+ * The source the bucket left, at or beside where it was poured, or in the block under it (a slab takes the water in). Poured over
+ * the spiral of slabs of an End city's tower, the cell under the pour held a stream, five clicks on it left the bucket empty, and
+ * the next fall killed the bot.
+ */
+function sourceNear(bot: CompanionBot, cell: Vec3): Vec3 | null {
+    let best: Vec3 | null = null;
+    for (let dy = -1; dy <= SOURCE_AROUND; dy++) {
+        for (let dx = -SOURCE_AROUND; dx <= SOURCE_AROUND; dx++) {
+            for (let dz = -SOURCE_AROUND; dz <= SOURCE_AROUND; dz++) {
+                const at = cell.offset(dx, dy, dz);
+                if (!source(bot, at)) continue;
+                if (!best || at.distanceTo(cell) < best.distanceTo(cell)) best = at;
+            }
+        }
+    }
+    return best;
+}
+
+/** The bots taking their water back up: the hands and the head are the reflex's for that moment. */
+const takingBackNow = new WeakSet<CompanionBot>();
+
+/**
+ * Whether the hands are the fall's: the bucket out on the way down, the water poured and not yet taken back, or being taken back.
+ * What works the hands meanwhile (a fight's blade) waits. The hunt fought on through the fall, the sword went back in hand before
+ * the pour, and the bot died of a fall of nineteen blocks with the bucket in its bags; and between the bucket and its click on the
+ * way back up, five times, and the bucket was left empty.
+ */
+export const breakingFall = (bot: CompanionBot): boolean => {
+    const state = falls.get(bot);
+    return takingBackNow.has(bot) || state?.ready === true || (state?.poured ?? null) !== null;
+};
+
 /** The water poured below taken back into the empty bucket, as a player does once down. */
-export async function takeBack(bot: CompanionBot, cell: Vec3): Promise<void> {
+export async function takeBack(bot: CompanionBot, poured: Vec3): Promise<void> {
+    const cell = sourceNear(bot, poured) ?? poured;
+    takingBackNow.add(bot);
     try {
         // The look reaches the server with the next tick: used at once, the bucket took the old look and missed the water,
         // and a farm's pit was left with a source in it that stopped its hopper from being put down.
         // The walk under way turns the head to its way on every tick, and the work round it takes its tool back: both are held
         // off until the bucket is used, or the look the server got was the walk's and a source was left at the foot of a shaft.
-        for (let attempt = 0; attempt < TAKE_BACK_TRIES && bot.blockAt(cell)?.name === 'water'; attempt++) {
+        for (let attempt = 0; attempt < TAKE_BACK_TRIES && source(bot, cell); attempt++) {
             const bucket = carried(bot, 'bucket');
             if (!bucket) return;
             bot.pathfinder?.setGoal(null);
@@ -75,9 +121,11 @@ export async function takeBack(bot: CompanionBot, cell: Vec3): Promise<void> {
             bot.activateItem();
             await bot.waitForTicks(4);
         }
-        console.log(`[fall] the water at ${cell} ${bot.blockAt(cell)?.name === 'water' ? 'left: the bucket did not take it' : 'taken back'}`);
+        console.log(`[fall] the water at ${cell} ${source(bot, cell) ? 'left: the bucket did not take it' : 'taken back'}`);
     } catch (err) {
         console.log(`[fall] the water at ${cell} left: ${(err as Error).message}`);
+    } finally {
+        takingBackNow.delete(bot);
     }
 }
 
