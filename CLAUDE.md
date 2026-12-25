@@ -208,7 +208,7 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   Ominous trial chambers are fought for a heavy core (`trialed` in `knowledge.ts`, the `trial` operator, `compositions/trial.ts`): an
   ominous bottle drunk unless the omen is on (the bot's, or a spawner already ominous), each spawner around woken and its waves
   fought (they are the trial's, not the defense's: `trialing` in the engine, which eats between waves itself), the bot backing out to
-  eat when hurt and leaving them to the defense when it still goes down; its keys picked up and put in the ominous vaults. A key
+  eat when hurt and leaving them to the defense when it still goes down; its keys picked up and put in the ominous vaults, a spawner or a vault no corridor leads to (a floor up a ladder shaft, a trench apart) reached through the walls, as a player does; the omen is the bot's own or that spawner's, another bottle drunk once it wears off. A key
   comes about three times in ten, a heavy core about one vault in twelve: the quest says so. Measured: in iron the strays of an
   ominous spawner killed the bot; in diamond it beat them and opened a vault.
   A raid is also called on purpose, for the totem its evoker drops (`raided` in `knowledge.ts`, the `raid` operator): an ominous bottle

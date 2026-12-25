@@ -111,9 +111,12 @@ function scan(bot: CompanionBot): { spawners: Spawner[]; vaults: Position[] } {
     return { spawners, vaults };
 }
 
-/** Whether the bot bears an omen, or an ominous spawner about says one of the players by it does. */
+/** Whether the bot itself bears an omen: the bottle's, or the trial omen it turned into. */
+const ownOmen = (bot: CompanionBot): boolean => OMENS.some(name => effectOn(bot, name));
+
+/** Whether the bot bears an omen, or an ominous spawner about says one of the players by it does: a plan then wants no bottle. */
 export function omenOn(bot: CompanionBot): boolean {
-    return OMENS.some(name => effectOn(bot, name)) || chambers(bot).spawners.some(spawner => spawner.ominous && !BEATEN.has(spawner.state));
+    return ownOmen(bot) || chambers(bot).spawners.some(spawner => spawner.ominous && !BEATEN.has(spawner.state));
 }
 
 const spawnerAt = (bot: CompanionBot, at: Position): Spawner | null => {
@@ -139,15 +142,28 @@ async function pickUpNear(bot: CompanionBot, at: Position): Promise<void> {
 }
 
 /**
+ * Walk to a spawner or a vault: round by the corridors first, leaving the chambers as they are; with no way round, as a player
+ * does there, through a wall or up a block put down. The chambers' rooms stand on floors a ladder shaft or a trench apart, and a
+ * walk that neither dug nor built reached two vaults of twenty and no spawner from the bottom of one (a wall of tuff between).
+ */
+async function reach(bot: CompanionBot, at: Position, within: number): Promise<boolean> {
+    const round = await bricks.goTo(bot, { cell: at, within }, bricks.LIGHT_FOOTED);
+    if (round.ok || bot.interrupt_code) return round.ok;
+    if (bot.entity.position.distanceTo(centre(at)) <= within + 1) return true;
+    skills.log(bot, `No way round to x:${at.x} y:${at.y} z:${at.z}: through the walls.`);
+    return (await bricks.goTo(bot, { cell: at, within }, bricks.DETERMINED)).ok;
+}
+
+/**
  * Fight one spawner's waves to the end: the bot stays in its sight, strikes what it sends, eats between blows. 'beaten' once it
  * gives its reward, 'asleep' when it never woke, 'hurt' when the bot is too hurt to go on with nothing to eat.
  */
 async function beat(bot: CompanionBot, at: Position): Promise<'beaten' | 'asleep' | 'hurt' | 'out_of_reach' | 'stopped'> {
     skills.log(bot, `Going to the trial spawner at x:${at.x} y:${at.y} z:${at.z}.`);
-    const went = await bricks.goTo(bot, { cell: at, within: WAKE_REACH }, bricks.LIGHT_FOOTED);
+    const went = await reach(bot, at, WAKE_REACH);
     if (bot.interrupt_code) return 'stopped';
-    // Behind a wall, up a shaft: no way there is no spawner of this round (walked to again and again, every half second).
-    if (!went.ok && bot.entity.position.distanceTo(centre(at)) > STRAYED) return 'out_of_reach';
+    // No way there even through the walls: no spawner of this round (walked to again and again, every half second).
+    if (!went && bot.entity.position.distanceTo(centre(at)) > STRAYED) return 'out_of_reach';
     const started = Date.now();
     let woke = false;
     while (Date.now() - started < SPAWNER_MS && !bot.interrupt_code) {
@@ -164,8 +180,8 @@ async function beat(bot: CompanionBot, at: Position): Promise<'beaten' | 'asleep
             continue;
         }
         if (bot.entity.position.distanceTo(centre(at)) > STRAYED) {
-            const back = await bricks.goTo(bot, { cell: at, within: WAKE_REACH }, bricks.LIGHT_FOOTED);
-            if (!back.ok && !bot.interrupt_code && bot.entity.position.distanceTo(centre(at)) > STRAYED) return 'out_of_reach';
+            const back = await reach(bot, at, WAKE_REACH);
+            if (!back && !bot.interrupt_code && bot.entity.position.distanceTo(centre(at)) > STRAYED) return 'out_of_reach';
         }
         // The fight lets go as soon as the bot is hurt enough to back out: seen through, it went on from one stray to the next
         // down to the last heart, the bot's health only looked at once the room was empty.
@@ -198,19 +214,19 @@ async function backOut(bot: CompanionBot, at: Position): Promise<void> {
     }
 }
 
-/** Open an ominous vault with a key: true when the key went in, false when this vault gave the bot its share already. */
-async function open(bot: CompanionBot, at: Position): Promise<boolean> {
-    const went = await bricks.goTo(bot, { cell: at, within: 2 }, bricks.LIGHT_FOOTED);
-    if (bot.interrupt_code) return false;
-    if (!went.ok && bot.entity.position.distanceTo(centre(at)) > bricks.REACH) {
+/** Open an ominous vault with a key: 'opened' when the key went in, 'refused' when this vault gave the bot its share already. */
+async function open(bot: CompanionBot, at: Position): Promise<'opened' | 'refused' | 'out_of_reach' | 'stopped'> {
+    const went = await reach(bot, at, 2);
+    if (bot.interrupt_code) return 'stopped';
+    if (!went && bot.entity.position.distanceTo(centre(at)) > bricks.REACH) {
         skills.log(bot, `No way to the ominous vault at x:${at.x} y:${at.y} z:${at.z}.`);
-        return false;
+        return 'out_of_reach';
     }
     const before = held(bot, TRIAL.key);
     const used = await bricks.useOnBlock(bot, TRIAL.key, at);
     if (!used.ok || held(bot, TRIAL.key) >= before) {
         skills.log(bot, `The ominous vault at x:${at.x} y:${at.y} z:${at.z} would not take my key${used.ok ? ': it gave me my share already' : `: ${used.why}`}.`);
-        return false;
+        return 'refused';
     }
     // It throws out what it holds one item after another, then shuts.
     const until = Date.now() + VAULT_MS;
@@ -222,7 +238,7 @@ async function open(bot: CompanionBot, at: Position): Promise<boolean> {
     }
     await pickUpNear(bot, at);
     skills.log(bot, `Opened the ominous vault at x:${at.x} y:${at.y} z:${at.z}.`);
-    return true;
+    return 'opened';
 }
 
 /**
@@ -233,8 +249,20 @@ export async function trial(bot: CompanionBot, item: ItemName, count: number): P
     const target = held(bot, item) + count;
     const fought = new Set<string>();
     const opened = new Set<string>();
+    // What no way led to: a round of the chambers where the bot reached nothing is no round that beat them.
+    const unreached = new Set<string>();
+    // Every spawner and vault seen on the way is kept: the chambers spread wider than the reading round the bot, and a round of
+    // them read from where the bot stood ended the trial with eleven spawners never gone to, out of the reading once it had
+    // fought its way to the far end.
+    const seenSpawners = new Map<string, Position>();
+    const seenVaults = new Map<string, Position>();
+    const nearest = (a: Position, b: Position) => bot.entity.position.distanceTo(centre(a)) - bot.entity.position.distanceTo(centre(b));
     while (held(bot, item) < target && !bot.interrupt_code) {
-        const { spawners, vaults } = chambers(bot);
+        const read = chambers(bot);
+        for (const found of read.spawners) seenSpawners.set(keyOf(found.at), found.at);
+        for (const at of read.vaults) seenVaults.set(keyOf(at), at);
+        const spawners = [...seenSpawners.values()].sort(nearest).flatMap(at => spawnerAt(bot, at) ?? []);
+        const vaults = [...seenVaults.values()].sort(nearest);
         if (spawners.length === 0 && vaults.length === 0) {
             skills.log(bot, 'No trial spawner or vault around: the chambers are elsewhere.');
             return 'not_found';
@@ -243,23 +271,37 @@ export async function trial(bot: CompanionBot, item: ItemName, count: number): P
         const vault = item === TRIAL.key || held(bot, TRIAL.key) === 0 ? undefined : vaults.find(at => !opened.has(keyOf(at)));
         if (vault) {
             opened.add(keyOf(vault));
-            await open(bot, vault);
+            if ((await open(bot, vault)) === 'out_of_reach') unreached.add(keyOf(vault));
             continue;
         }
         // A spawner ominous and beaten already gave its keys; one not ominous turns so as it sees the omen, even resting.
         const spawner = spawners.find(found => !fought.has(keyOf(found.at)) && !(found.ominous && BEATEN.has(found.state)));
         if (!spawner) {
-            skills.log(bot, `Every trial spawner around is beaten${vaults.length > 0 ? ' and every ominous vault opened' : ''}: ${held(bot, item)} ${item} carried. They wake again in half an hour.`);
+            const beaten = spawners.filter(found => !unreached.has(keyOf(found.at)));
+            if (beaten.length === 0 || (unreached.size > 0 && held(bot, TRIAL.key) > 0)) {
+                skills.log(bot, `No way to ${unreached.size} of the trial spawners and vaults around: ${held(bot, item)} ${item} carried.`);
+                return 'unreachable';
+            }
+            skills.log(bot, `Every trial spawner around I could reach is beaten${vaults.length > 0 ? ' and every ominous vault opened' : ''}: ${held(bot, item)} ${item} carried. They wake again in half an hour.`);
             return 'spent';
         }
-        if (!omenOn(bot)) {
-            if (held(bot, TRIAL.omen) === 0) return 'missing_blocks';
+        // The omen is the bot's own or this spawner's: one spawner left ominous across the chambers said "an omen is on", the
+        // bottle stayed in the bags, and the waves of plain spawners were fought for keys that open no ominous vault. The trial
+        // omen also wears off (a quarter of an hour), and the next plain spawner wants another bottle.
+        if (!spawner.ominous && !ownOmen(bot)) {
+            if (held(bot, TRIAL.omen) === 0) {
+                // No bottle left: the spawners already ominous are still worth their waves, and this one is not.
+                fought.add(keyOf(spawner.at));
+                if (spawners.some(found => found.ominous && !fought.has(keyOf(found.at)) && !BEATEN.has(found.state))) continue;
+                skills.log(bot, `No ominous bottle left to make the trial spawners ominous: ${held(bot, item)} ${item} carried.`);
+                return 'missing_blocks';
+            }
             await consume(bot, TRIAL.omen);
             // The effect comes with the server's next word on it, a moment after the bottle is drunk.
-            for (let waited = 0; waited < OMEN_MS && !omenOn(bot) && !bot.interrupt_code; waited += 250) await wait(250);
+            for (let waited = 0; waited < OMEN_MS && !ownOmen(bot) && !bot.interrupt_code; waited += 250) await wait(250);
             if (bot.interrupt_code) return undefined;
             // Not drunk, no omen: the spawners stay as they are, and a round of them fought for nothing is no round.
-            if (!omenOn(bot)) {
+            if (!ownOmen(bot)) {
                 skills.log(bot, 'I could not drink the ominous bottle: no omen on me.');
                 return 'refused';
             }
@@ -272,6 +314,7 @@ export async function trial(bot: CompanionBot, item: ItemName, count: number): P
             return 'outnumbered';
         }
         if (outcome === 'out_of_reach') {
+            unreached.add(keyOf(spawner.at));
             skills.log(bot, `No way to the trial spawner at x:${spawner.at.x} y:${spawner.at.y} z:${spawner.at.z}.`);
             continue;
         }

@@ -10,4 +10,5 @@ What is left to do, from play sessions.
 - Totem of undying, from a woodland mansion: walk its rooms and fight its evokers (fangs, vexes through walls) and vindicators
   (the raid called with an ominous bottle is done).
 - Wet sponge: get into an ocean monument under water and fight its three elder guardians (mining fatigue, beams, breath).
-- Heavy core: the trial chambers are walked to only from the seed's locate, and a vault out of reach (behind a door, up a shaft) is left: the bot could find its way there as the player does.
+- Heavy core: the trial chambers are walked to only from the seed's locate; without the seed, the bot could find them as a
+  player does (caves that open onto their tuff and copper, a trial explorer map bought from a cartographer).
