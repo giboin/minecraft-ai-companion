@@ -88,7 +88,12 @@ export const QUESTS: readonly Quest[] = [
     {
         item: 'wither_rose',
         from: 'wither',
-        steps: [SKULLS, SOUL_SAND, SUMMON, { says: 'let a creature be killed by the wither: it drops a wither_rose where it falls' }],
+        steps: [
+            SKULLS,
+            SOUL_SAND,
+            // Among the animals of the field, the bot wakes the wither, fights it while it kills them, and picks their roses after.
+            { says: 'build the wither among animals (cows, sheep, pigs...), and fight it while it kills them: each one it kills leaves a wither_rose where it falls', task: '{"type":"obtain","item":"wither_rose","count":{count}}' },
+        ],
         long: 'the skulls are a long farm, a kill at a time',
         danger: 'it means a wither awake: it breaks the blocks around it and withers whatever it strikes',
     },

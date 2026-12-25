@@ -837,6 +837,34 @@ const bottle: Operator<Of<'bottle'>> = {
 };
 
 /**
+ * A creature let kill others, what they leave where they fall picked up, and the creature then fought (knowledge `killedBy`): the
+ * wither, called up among the animals of the field, for the roses of those it kills. With a blade fit for it, as a kill of it.
+ * How many fall to it before it falls is the fight's luck: the plan counts the roses asked for.
+ */
+const loose: Operator<Of<'loose'>> = {
+    propose(need, s, know) {
+        if (need.kind !== 'has') return [];
+        return need.items.flatMap(item => {
+            const by = know.killedBy[item];
+            return by === undefined ? [] : [{ op: 'loose' as const, item, count: Math.max(1, need.count - count(s, item)), mob: by.by }];
+        });
+    },
+    needs(action, s, know) {
+        const blades = Object.keys(know.weapons).filter(weapon => know.weapons[weapon]! >= BOSS_BLADE);
+        const victims = know.killedBy[action.item]?.victims ?? [];
+        // Awake already, it is fought where it is, whatever it killed: cut short by a drowned once every cow about was dead, the plan
+        // went exploring for cows with the wither at its back.
+        const awake = s.visible[action.mob] !== undefined;
+        return { requires: [has(blades, 1), ...(awake ? [] : [{ kind: 'sees' as const, what: victims }]), { kind: 'sees', what: [action.mob] }], consumes: {} };
+    },
+    // A boss fought: long, whatever else a plan could do instead.
+    cost: () => 30,
+    apply(action, s) {
+        add(s, action.item, action.count);
+    },
+};
+
+/**
  * A creature called up out of blocks put down in its shape (knowledge `summoned`): the wither, built of soul sand and three
  * skulls where it is to be fought. Only ever for a creature the plan has to see, and none is about: a "kill" of it.
  */
@@ -986,11 +1014,17 @@ const take: Operator<Of<'take'>> = {
  * player walks over it before going for more; cheapest of all, it is right there.
  */
 const gather: Operator<Of<'gather'>> = {
-    propose(need, s) {
+    propose(need, s, know) {
         if (need.kind !== 'has') return [];
         const wanted = need.count - held(s, need.items);
         if (wanted <= 0) return [];
-        return need.items.flatMap(item => ((s.lying?.[item] ?? 0) > 0 ? [{ op: 'gather' as const, item, count: Math.min(wanted, s.lying![item]!) }] : []));
+        // What lies where the creature still in sight kills (the wither's roses) is picked up after its fight, by the fight: picked up
+        // on its own between two of its steps, the task was done with the wither at full health, and the bot ran from it to its death.
+        const killerAwake = (item: string) => {
+            const by = know.killedBy[item]?.by;
+            return by !== undefined && s.visible[by] !== undefined;
+        };
+        return need.items.flatMap(item => ((s.lying?.[item] ?? 0) > 0 && !killerAwake(item) ? [{ op: 'gather' as const, item, count: Math.min(wanted, s.lying![item]!) }] : []));
     },
     needs: () => NOTHING,
     cost: () => 0.3,
@@ -1725,6 +1759,7 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     fill,
     topple,
     summon,
+    loose,
     raid,
     trial,
     bottle,

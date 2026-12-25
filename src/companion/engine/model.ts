@@ -249,6 +249,11 @@ export type Action =
     | { readonly op: 'trial'; readonly item: string; readonly count: number }
     /** Bottles filled in the clouds a creature leaves lying (knowledge `bottled`): the dragon's breath. */
     | { readonly op: 'bottle'; readonly item: string; readonly count: number }
+    /**
+     * A creature let kill others where the bot stands, what they leave picked up, and the creature then fought (knowledge
+     * `killedBy`): the wither, among the animals of the field, for its roses.
+     */
+    | { readonly op: 'loose'; readonly item: string; readonly count: number; readonly mob: string }
     /** A creature called up out of blocks put down in its shape (knowledge `summoned`): the wither. */
     | { readonly op: 'summon'; readonly mob: string }
     /** Go to the stronghold the seed puts at this column, and down into it until its portal room is in sight. */
@@ -429,6 +434,8 @@ export interface Knowledge {
     readonly trialed: Readonly<Record<string, number>>;
     /** What an empty bottle takes out of the clouds a creature leaves lying, by item: the dragon's breath. */
     readonly bottled: Readonly<Record<string, Bottled>>;
+    /** What a creature leaves where another kills it, by item: the creature that kills, and the creatures it is let kill. */
+    readonly killedBy: Readonly<Record<string, { readonly by: string; readonly victims: readonly string[] }>>;
     /** Creatures called up out of blocks put down in a shape (the wither), by the creature. */
     readonly summoned: Readonly<Record<string, SummonShape>>;
     /** What an enchanting table takes: tools, weapons, armor, a book. */

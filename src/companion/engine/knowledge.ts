@@ -309,6 +309,13 @@ const TRIALED: Readonly<Record<string, number>> = { heavy_core: 1, ominous_trial
 const BOTTLED: Readonly<Record<string, Bottled>> = { dragon_breath: { with: 'glass_bottle', of: 'ender_dragon', dimension: 'the_end' } };
 
 /**
+ * What a creature leaves where another kills it, by item: a wither rose, from whatever the wither kills (the game puts it down as a
+ * flower where it fell, or drops it). The wither goes for every creature that is not undead: the animals of the field are what a
+ * player lets it kill, and a living creature in sight is what the bot needs for it.
+ */
+const KILLED_BY: Readonly<Record<string, string>> = { wither_rose: 'wither' };
+
+/**
  * Creatures called up out of blocks put down in a shape, as the game reads it: the last block put down wakes it. Each cell is
  * `along` the width of the shape and `up` from its foot, with the blocks that will do there; `clear` are the cells of its
  * rows that must stay empty (the corners beside the foot of the wither's T). In the order they are put down: each rests on one
@@ -625,6 +632,13 @@ function build(data: GameData): Knowledge {
     const bottled = Object.fromEntries(Object.entries(BOTTLED).filter(([item, cloud]) => data.hasItem(item) && data.hasItem(cloud.with)));
     const trialed = data.hasItem(TRIAL.omen) && data.isBlock(TRIAL.vault) ? Object.fromEntries(Object.entries(TRIALED).filter(([item]) => data.hasItem(item))) : {};
     const summoned = Object.fromEntries(Object.entries(SUMMONED).filter(([, shape]) => shape.cells.every(cell => cell.blocks.some(block => data.hasItem(block)))));
+    // Only by a creature that is there to be had: one called up out of blocks.
+    const victims = Object.keys(livestock);
+    const killedBy = Object.fromEntries(
+        Object.entries(KILLED_BY)
+            .filter(([item, by]) => data.hasItem(item) && summoned[by] !== undefined)
+            .map(([item, by]) => [item, { by, victims }] as const),
+    );
     const enchantable = new Set(data.itemNames().filter(item => !NOT_AT_TABLE.has(item) && (data.enchantCategories?.(item) ?? []).some(category => TABLE_CATEGORIES.has(category))));
     const enchantCategories = Object.fromEntries([...enchantable].map(item => [item, data.enchantCategories?.(item) ?? []] as const));
     const enchantments = Object.fromEntries((data.enchantments?.() ?? []).filter(entry => entry.table).map(entry => [entry.name, entry.category] as const));
@@ -645,7 +659,7 @@ function build(data: GameData): Knowledge {
             .map(base => ({ base, addition: tier.addition, template: tier.template, gives: tier.to + base.slice(tier.from.length) })),
     );
     const looted = Object.fromEntries(Object.entries(LOOTED).filter(([item]) => data.hasItem(item)));
-    return { recipes, drops, mobs, weapons, launchers, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, sownBack, wetBeside, submerged, foods, meals, caught, fuels, underground, passable, livestock, toppled, summoned, raided, trialed, bottled, enchantable, enchantedAs, enchantments, enchantCategories, experience, brews, smithing, looted };
+    return { recipes, drops, mobs, weapons, launchers, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, sownBack, wetBeside, submerged, foods, meals, caught, fuels, underground, passable, livestock, toppled, summoned, killedBy, raided, trialed, bottled, enchantable, enchantedAs, enchantments, enchantCategories, experience, brews, smithing, looted };
 }
 
 // ---- lookups ---------------------------------------------------------------------

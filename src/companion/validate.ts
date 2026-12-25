@@ -1087,7 +1087,7 @@ function resolveRequest(request: PlainRequest, context: ValidationContext): Task
             // What only a fight called on purpose gives (a raid for its evoker's totem, ominous trial chambers for a heavy core, the
             // dragon's way for its breath): told as its quest first, sent on the player's yes.
             const quest = questFor(first);
-            if (quest && result.actions.some(action => action.op === 'raid' || action.op === 'trial' || action.op === 'bottle') && !context.searches?.agreed(`quest:${quest.item}`)) return onAQuest(first, quest, context, count);
+            if (quest && result.actions.some(action => action.op === 'raid' || action.op === 'trial' || action.op === 'bottle' || action.op === 'loose') && !context.searches?.agreed(`quest:${quest.item}`)) return onAQuest(first, quest, context, count);
             return { type: 'obtain', items: resolved.items, count, ...(typeof request.trees === 'number' ? { trees: request.trees } : {}) };
         }
         case 'give':
@@ -1219,13 +1219,18 @@ function resolveRequest(request: PlainRequest, context: ValidationContext): Task
                 const off = seed ? '' : ' The seed tools are off, so I cannot find it from the seed: they can turn them on in the interface (seed_tools, and the seed of the world in world_seed).';
                 return `${onAQuest(quest.item, quest, context)}${off}`;
             }
-            const forDwellers = dwellers.length > 0 ? ` If it is for what lives there (${dwellers.map(entry => entry.item).join(', ')}), send {"type":"obtain","item":...,"count":...} of it instead: it goes there and looks round it by itself.` : '';
+            // A name made up round a boss (a "wither_summon_spawner", for its roses): what it gives is had with "obtain", whose quest says
+            // what it takes. Told only that the seed was off, a small model said the roses could not be had.
+            const words = named.split('_');
+            const bossed = [...new Set(QUESTS.filter(entry => words.includes(entry.from) || named.includes(entry.item)).map(entry => entry.item))];
+            const forBoss = bossed.length > 0 ? ` If it is for ${bossed.join(' or ')}, send {"type":"obtain","item":...,"count":...} of it instead: I tell what it takes.` : '';
+            const forDwellers = (dwellers.length > 0 ? ` If it is for what lives there (${dwellers.map(entry => entry.item).join(', ')}), send {"type":"obtain","item":...,"count":...} of it instead: it goes there and looks round it by itself.` : '') + forBoss;
             if (!seed) return `The seed tools are off, so nothing can be found from the seed.${forDwellers} Otherwise send no task; tell the player they can turn them on in the interface (seed_tools, and the seed of the world in world_seed).`;
             const kinds = seed.kinds();
             const wanted = request.what.trim().toLowerCase().replace(/[\s-]+/g, '_');
             // "monument" is "ocean_monument": a word that ends or starts exactly one kind is that kind.
             const matches = kinds.includes(wanted) ? [wanted] : kinds.filter(kind => kind.endsWith(`_${wanted}`) || kind.startsWith(`${wanted}_`));
-            if (matches.length !== 1) return `"${request.what}" is not something the seed can find${matches.length > 1 ? ` (it could be ${matches.join(' or ')})` : ''}. It finds: ${kinds.join(', ')}. Send one of those, or send no task and say so.`;
+            if (matches.length !== 1) return `"${request.what}" is not something the seed can find${matches.length > 1 ? ` (it could be ${matches.join(' or ')})` : ''}. It finds: ${kinds.join(', ')}.${forBoss} Send one of those, or send no task and say so.`;
             // The lowest and highest a block of the world can be.
             if (request.y !== null && (request.y < -64 || request.y > 319)) return `"y": ${request.y} is not a height of the world: between -64 and 319, or null to stay on the ground.`;
             return { type: 'locate', what: matches[0] ?? wanted, go: request.go || request.y !== null, y: request.y };
@@ -1533,6 +1538,27 @@ function sentAgain(tasks: readonly Task[], numbered: readonly Task[]): string | 
  * every block of it is carried. A build of the waking block alone
  * (a wither's skull) is refused too: put down on soul sand, it is the wither.
  */
+/**
+ * What an "obtain" of the turn asks for that a creature leaves where `mob` kills it (a wither rose): that obtain builds `mob` and
+ * fights it by itself. Undefined when the turn asks for none.
+ */
+function lootOfKiller(turn: Turn, mob: string, context: ValidationContext): string | undefined {
+    const killedBy = knowledgeOf(context.data).killedBy;
+    return turn.tasks.flatMap(task => (task.type === 'obtain' && typeof task.item === 'string' ? [task.item.trim().toLowerCase().replace(/[\s-]+/g, '_')] : [])).find(item => killedBy[item]?.by === mob);
+}
+
+/**
+ * A "kill" of a creature beside the "obtain" of what it leaves where it kills (the wither, beside its roses): the obtain does both,
+ * and the kill alone is told as another quest (its star). Seen: told to send the kill, a small model sent it with the roses, and was
+ * refused the kill three times.
+ */
+function killBesideItsLoot(request: TaskRequest, turn: Turn, context: ValidationContext): string | null {
+    if (request.type !== 'kill') return null;
+    const mob = request.mob.trim().toLowerCase().replace(/[\s-]+/g, '_');
+    const loot = lootOfKiller(turn, mob, context);
+    return loot ? `Leave this "kill" out: the "obtain" of ${loot} builds the ${mob}, lets it kill and fights it by itself. Send only the "obtain".` : null;
+}
+
 function summonedByHand(request: TaskRequest, turn: Turn, context: ValidationContext): string | null {
     if (request.type !== 'build') return null;
     const named = (name: string) => name.trim().toLowerCase().replace(/^minecraft:/, '').replace(/[\s-]+/g, '_');
@@ -1544,6 +1570,8 @@ function summonedByHand(request: TaskRequest, turn: Turn, context: ValidationCon
         // Carrying the whole of it, a build of its blocks is the creature drawn by hand (soul sand alone, the skulls left for later).
         const carried = carriesShape(shape, context.world.inventory());
         if (!blocks.some(block => waking.includes(block)) && !((killed || carried) && blocks.some(block => its.includes(block)))) continue;
+        const loot = lootOfKiller(turn, mob, context);
+        if (loot) return `Do not build the ${mob} with "build": its blocks put down in the wrong shape are lost. Send only the "obtain" of ${loot}: it builds the ${mob} itself, in its shape, and fights it where it kills.`;
         return `Do not build the ${mob} with "build": its blocks put down in the wrong shape are lost, and it is not built that way. To call up the ${mob} and fight it, send only {"type":"kill","mob":"${mob}","count":1,"as_is":false,"risky":false}: the kill builds it itself, in its shape, on a clear spot out of the player's way, and warns them first.`;
     }
     return null;
@@ -1582,7 +1610,7 @@ export function validateTurn(turn: Turn, context: ValidationContext): Validation
             errors.push(`"site":"exact" at "${request.at}" would tear down what an earlier task of this turn builds there. Leave "site" null: the ${request.pattern} goes on clear ground nearby.`);
             continue;
         }
-        const byHand = summonedByHand(request, turn, context);
+        const byHand = summonedByHand(request, turn, context) ?? killBesideItsLoot(request, turn, context);
         if (byHand) {
             errors.push(byHand);
             continue;

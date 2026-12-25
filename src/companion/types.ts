@@ -670,6 +670,12 @@ export interface Skills {
      */
     bottle?(item: ItemName, count: number): Promise<SkillOutcome>;
     /**
+     * With `mob` in sight (the wither), among `victims` (the animals of the field): let it kill them, pick up what they leave where
+     * they fall (`item`, a wither rose, a flower put down or dropped), and fight it to its death. Fails with `not_found` when no
+     * `item` came of the fight.
+     */
+    loose?(item: ItemName, count: number, mob: MobName, victims: readonly MobName[]): Promise<SkillOutcome>;
+    /**
      * Go to bed: a free one near, else one carried put down near `beside` (a player asleep) or the bot. Stays in it until
      * morning, or until nobody in sight sleeps when it went with `beside`. By day the bed is only clicked: the spawn is set.
      */

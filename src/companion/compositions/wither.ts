@@ -30,6 +30,11 @@ const RETREAT_BELOW = 12;
 const HEALED = 18;
 /** Healing that brings no health back in this long is given up for the fight. */
 const STALLED_HEAL_MS = 8000;
+/**
+ * After healing that stalled, how long the fight goes on before the bot stands back again: stood back again at once, a withered bot
+ * that could not out-heal the withering healed behind its shield for a minute and a half, four arrows loosed, and died there.
+ */
+const FIGHT_ON_MS = 12_000;
 /** Its skulls, met with the shield: a draw of the bow is let go for one on its way. */
 const SKULLS: ReadonlySet<string> = new Set(['wither_skull']);
 /**
@@ -98,7 +103,7 @@ async function cure(bot: CompanionBot): Promise<void> {
  * Heal where it stands: milk, a meal, the shield up towards it between two mouthfuls, until health is back. Not a walk away: it
  * flies faster than the bot runs and goes on shooting at its back (a bot that ran twenty blocks from it died of the skulls on the way).
  */
-async function standBack(bot: CompanionBot, wither: Entity): Promise<void> {
+async function standBack(bot: CompanionBot, wither: Entity): Promise<boolean> {
     console.log(`[wither] health ${bot.health}: healing behind the shield`);
     bot.pathfinder.setGoal(null);
     const until = Date.now() + 45_000;
@@ -118,6 +123,7 @@ async function standBack(bot: CompanionBot, wither: Entity): Promise<void> {
         await wait(300);
     }
     lowerShield(bot, WITHER);
+    return bot.health >= HEALED;
 }
 
 /** Strike it as long as it is within the blade's reach, following it about: back to the caller once it is out of reach a while. */
@@ -155,11 +161,22 @@ async function strike(bot: CompanionBot, wither: Entity): Promise<number> {
     return blows;
 }
 
+/** Further than this from the spot a fight keeps to, the bot goes back to it between two shots. */
+const KEPT_TO = 6;
+
+export interface WitherFight {
+    /**
+     * Where the fight is kept, when it is kept somewhere (among the animals the wither is let kill): the bot stands off its blast on
+     * that side, and goes back there between two shots. The wither goes for the bot first: it comes where the bot stands.
+     */
+    readonly keepTo?: () => Vec3 | null;
+}
+
 /**
  * Fight the wither in sight until it dies, alongside whoever else fights it. Resolves to the kills (one or none), with a code when
  * the fight was given up.
  */
-export async function slayWither(bot: CompanionBot): Promise<{ killed: number; code?: FailureCode }> {
+export async function slayWither(bot: CompanionBot, options: WitherFight = {}): Promise<{ killed: number; code?: FailureCode }> {
     let wither = nearestWither(bot);
     if (!wither) {
         skills.log(bot, 'No wither in sight to fight.');
@@ -169,6 +186,7 @@ export async function slayWither(bot: CompanionBot): Promise<{ killed: number; c
     let lastHealth = healthOf(bot, wither) ?? FULL;
     let lastSeen: Vec3 = wither.position.clone();
     let misses = 0;
+    let fightOnUntil = 0;
     let arrows = 0;
     let blows = 0;
     // Its death is told by the game, not guessed from it being out of sight: one that flew off after a player is still about.
@@ -190,18 +208,27 @@ export async function slayWither(bot: CompanionBot): Promise<{ killed: number; c
             if (!firstSeen.has(wither.id)) console.log(`[wither] seen: health ${healthOf(bot, wither)}, inv ${metadataOf(bot, wither, 'inv')}`);
             // Swelling, nothing touches it: out of its blast, the shield towards it.
             if (swelling(bot, wither)) {
-                if (wither.position.distanceTo(bot.entity.position) < STAND_OFF) await bricks.goTo(bot, { awayFromEntity: wither, distance: STAND_OFF + 2 }, bricks.LIGHT_FOOTED);
+                // Out of its blast on the side of the spot the fight keeps to, when that spot is out of it.
+                const kept = options.keepTo?.();
+                if (kept && kept.distanceTo(wither.position) >= STAND_OFF && kept.distanceTo(bot.entity.position) > KEPT_TO) await bricks.goTo(bot, { cell: { x: kept.x, y: kept.y, z: kept.z }, within: 3 }, bricks.LIGHT_FOOTED);
+                else if (wither.position.distanceTo(bot.entity.position) < STAND_OFF) await bricks.goTo(bot, { awayFromEntity: wither, distance: STAND_OFF + 2 }, bricks.LIGHT_FOOTED);
                 await guard(bot, wither);
                 await wait(TICK_MS * 5);
                 continue;
             }
-            if (bot.health < RETREAT_BELOW) {
-                await standBack(bot, wither);
+            if (bot.health < RETREAT_BELOW && Date.now() >= fightOnUntil) {
+                if (!(await standBack(bot, wither))) fightOnUntil = Date.now() + FIGHT_ON_MS;
                 continue;
             }
             await cure(bot);
             await eatIfHurt(bot, EAT_BELOW);
             const armored = health <= ARMORED;
+            // Kept among the animals it is let kill: back there between two shots, and it follows.
+            const kept = options.keepTo?.();
+            if (kept && kept.distanceTo(bot.entity.position) > KEPT_TO) {
+                await bricks.goTo(bot, { cell: { x: kept.x, y: kept.y, z: kept.z }, within: 3 }, bricks.LIGHT_FOOTED);
+                continue;
+            }
             // Above half and a bow: shot. Arrows that do nothing (it is behind something, or its armor is up already) hand it to the blade.
             if (!armored && canShoot(bot) && inSight(bot, wither) && misses < MISSES) {
                 lowerShield(bot, WITHER);

@@ -37,6 +37,7 @@ export { summon } from './compositions/summon.ts';
 export { raid } from './compositions/raid.ts';
 export { omenOn, trial } from './compositions/trial.ts';
 export { bottleBreath } from './compositions/bottle.ts';
+export { loose } from './compositions/loose.ts';
 export { fish } from './compositions/fish.ts';
 export { ashore } from './compositions/wade.ts';
 export { barter } from './compositions/barter.ts';

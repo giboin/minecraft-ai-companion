@@ -109,9 +109,12 @@ test('an elytra asked from the overworld is the quest that leads to it', () => {
 });
 
 test('no exploration is promised for what the world never lays down loose', () => {
-    for (const item of ['sponge', 'wet_sponge', 'heavy_core', 'wither_rose']) {
+    for (const item of ['sponge', 'wet_sponge', 'heavy_core']) {
         assert.ok(!dryRun({ kind: 'has', items: [item], count: 1 }, new FakeGame(), data, false).result.ok, item);
     }
+    // A wither rose is had from the wither let loose among animals, never from a walk.
+    const rose = dryRun({ kind: 'has', items: ['wither_rose'], count: 1 }, new FakeGame(), data, false).result;
+    assert.ok(!rose.ok || (rose.actions.some(action => action.op === 'loose') && !rose.actions.some(action => action.op === 'explore' && action.what.includes('wither_rose'))));
     assert.match(refusal(new FakeGame(), { type: 'obtain', item: 'sponge', count: 1 }), /ocean monument/);
 });
 
@@ -318,4 +321,78 @@ test("dragon's breath in the overworld: the way to the End comes first, and the 
     assert.doesNotMatch(said, /right here/);
     const { result } = dryRun({ kind: 'has', items: ['dragon_breath'], count: 2 }, game, data, false);
     assert.ok(!result.ok || result.actions.some(action => action.op === 'cross'));
+});
+
+test('wither roses: told as their quest, then the wither built among the cows and fought on the yes', async () => {
+    const game = new FakeGame();
+    game.inv = { wither_skeleton_skull: 3, soul_sand: 4, diamond_sword: 1 };
+    game.mobs = new Set(['cow']);
+    const obtain = turn({ type: 'obtain', item: 'wither_rose', count: 2 });
+    const told = validateTurn(obtain, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
+    const said = told.ok ? '' : told.errors.join(' ');
+    assert.match(said, /quest.*wither_rose comes from the wither/);
+    assert.match(said, /among animals.*\(I can do this step right here, now\)/);
+    const searches = { agreed: (item: string) => item === 'quest:wither_rose', offered: () => {} };
+    const result = validateTurn(obtain, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches });
+    assert.deepEqual(result.ok && result.tasks, [{ type: 'obtain', items: ['wither_rose'], count: 2 }]);
+    const places = Object.assign(new Map(), { note: () => {}, known: () => [] });
+    const executor = new Engine({ data, world: game, skills: game, places, rooms: { last: () => undefined, save: () => {} }, containers: new FakeContainers(), seed: null, emit: () => {}, persist: () => {}, sleep: () => new Promise(resolve => setImmediate(resolve)) });
+    await executor.submit('replace', [{ type: 'obtain', items: ['wither_rose'], count: 2 }]);
+    await executor.settled();
+    assert.deepEqual(game.calls.filter(call => /summon|loose/.test(call)), ['summon wither', 'loose wither'], game.calls.join(' / '));
+    assert.equal(game.inv.wither_rose, 2);
+});
+
+test('wither roses with no skulls: the skulls come first in the quest, nothing starts here', () => {
+    const said = refusal(new FakeGame(), { type: 'obtain', item: 'wither_rose', count: 1 });
+    assert.match(said, /wither_rose comes from the wither/);
+    assert.doesNotMatch(said, /among animals.*right here/);
+});
+
+test('a structure made up round the wither is no structure: its roses and its star are had with "obtain"', () => {
+    const said = refusal(new FakeGame(), { type: 'locate', what: 'wither_summon_spawner', go: true, y: null });
+    assert.match(said, /If it is for nether_star or wither_rose, send \{"type":"obtain"/);
+});
+
+test('the wither woken for its roses is the fight of the task, not a monster to run from', async () => {
+    const game = new FakeGame();
+    game.inv = { diamond_sword: 1, cooked_beef: 8 };
+    game.mobs = new Set(['cow', 'wither']);
+    game.monsters = [{ id: 1, kind: 'wither', position: { x: 3, y: 66, z: 0 } }];
+    const places = Object.assign(new Map(), { note: () => {}, known: () => [] });
+    const executor = new Engine({ data, world: game, skills: game, places, rooms: { last: () => undefined, save: () => {} }, containers: new FakeContainers(), seed: null, emit: () => {}, persist: () => {}, sleep: () => new Promise(resolve => setImmediate(resolve)) });
+    await executor.submit('replace', [{ type: 'obtain', items: ['wither_rose'], count: 1 }]);
+    await executor.settled();
+    assert.ok(game.calls.includes('loose wither'), game.calls.join(' / '));
+    assert.ok(!game.calls.some(call => /flee|shelter|cover|niche/.test(call)), game.calls.join(' / '));
+});
+
+test('beside an "obtain" of wither roses, a "kill" or a "build" of the wither is left to the obtain', () => {
+    const game = new FakeGame();
+    game.inv = { wither_skeleton_skull: 3, soul_sand: 4, diamond_sword: 1 };
+    game.mobs = new Set(['cow']);
+    const kill = refusal(game, { type: 'kill', mob: 'wither', count: 1, as_is: false, risky: false }, { type: 'obtain', item: 'wither_rose', count: 2 });
+    assert.match(kill, /Leave this "kill" out: the "obtain" of wither_rose/);
+    const build = refusal(game, { type: 'build', shape: 'single', block: 'soul_sand', at: 'player', boxes: [] } as never, { type: 'obtain', item: 'wither_rose', count: 2 });
+    assert.match(build, /Send only the "obtain" of wither_rose/);
+});
+
+test('the wither awake with no animal left about is fought where it is, not left to look for cows', () => {
+    const game = new FakeGame();
+    game.inv = { diamond_sword: 1 };
+    game.mobs = new Set(['wither']);
+    const { result } = dryRun({ kind: 'has', items: ['wither_rose'], count: 1 }, game, data, false);
+    assert.deepEqual(result.ok && result.actions.map(action => action.op), ['loose']);
+});
+
+test('roses lying about while their wither is awake are left to its fight, and picked up on their own once it is gone', () => {
+    const game = new FakeGame();
+    game.inv = { diamond_sword: 1 };
+    game.mobs = new Set(['wither', 'cow']);
+    game.lyingItems = { wither_rose: 2 };
+    const awake = dryRun({ kind: 'has', items: ['wither_rose'], count: 2 }, game, data, false).result;
+    assert.deepEqual(awake.ok && awake.actions.map(action => action.op), ['loose']);
+    game.mobs.delete('wither');
+    const gone = dryRun({ kind: 'has', items: ['wither_rose'], count: 2 }, game, data, false).result;
+    assert.deepEqual(gone.ok && gone.actions.map(action => action.op), ['gather']);
 });

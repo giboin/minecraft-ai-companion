@@ -592,7 +592,9 @@ export class Engine {
         // Filling bottles of its breath, the bot is in the dragon's way on purpose: the dragon and its endermen are that gesture's,
         // as they are a kill's in its lair (it dodges the breath by reflex, and eats by itself).
         const bottled = this.bottling.length > 0 ? this.bottling.flatMap(mob => [mob, ...(menaceOf(mob).escort ?? [])]) : [];
-        const owned = [...(lair ? [kill, ...(menaceOf(kill).escort ?? [])] : []), ...farmed, ...called, ...trialed, ...bottled];
+        // A creature let kill others (the wither, for its roses) is the task's fight from the moment it wakes, as it is a kill's: owned only
+        // by the gesture after it, the wither swelling by its shape had the defense cut the bot's run out of its blast short.
+        const owned = [...(lair ? [kill, ...(menaceOf(kill).escort ?? [])] : []), ...farmed, ...called, ...trialed, ...bottled, ...this.loosed()];
         // What the plan hunts is its prey between two of its steps as well, as a kill's creature is: between two hunts of wither
         // skeletons, one at the bot's side was a danger to run from in the nether, and the run was its death.
         const hunting = [...new Set([...this.hunting, ...this.quarry, ...(kill !== null && !lair ? [kill] : [])])];
@@ -612,6 +614,11 @@ export class Engine {
     private callingRaid = false;
     /** True while the bot fights the spawners of trial chambers made ominous. */
     private trialing = false;
+    /** The creatures the task under way lets kill others for what they leave, and then fights: the wither, for its roses. */
+    private loosed(): readonly string[] {
+        const head = this.queue[0];
+        return head?.type === 'obtain' ? head.items.flatMap(item => this.know.killedBy[item]?.by ?? []) : [];
+    }
     /** The creatures whose clouds the bot fills bottles in, while it does. */
     private bottling: readonly string[] = [];
     /** True while the bot strikes at an xp farm. */
@@ -683,7 +690,7 @@ export class Engine {
         const pressed = () => state.food > FAMISHED && this.deps.world.threats(ALERT).length > 0;
         // So does a fight called on purpose (a raid, ominous trial chambers): it eats between two waves. Cut short for a meal at
         // seventeen of hunger, the waves of an ominous spawner were left twice in a minute.
-        const eatsItself = this.trialing || this.callingRaid || this.bottling.length > 0 || this.inLair();
+        const eatsItself = this.trialing || this.callingRaid || this.bottling.length > 0 || this.inLair() || this.loosed().some(mob => this.deps.world.threats(HORIZON).some(threat => threat.kind === mob));
         const broken = VITALS.find(goal => !holds(goal, state, this.know) && (goal.kind === 'breath' || (!eatsItself && !pressed())));
         if (broken) return vitalAlarm(broken.kind === 'breath', state);
         const response = respond(this.situation());
@@ -2995,6 +3002,11 @@ export class Engine {
                 return skills.trial(action.item, action.count).finally(() => {
                     this.trialing = false;
                 });
+            }
+            case 'loose': {
+                const by = this.know.killedBy[action.item];
+                if (!skills.loose || !by) return Promise.resolve({ interrupted: false, log: `I cannot have a ${action.mob.replaceAll('_', ' ')} kill for ${action.item}.` });
+                return skills.loose(action.item, action.count, by.by, by.victims);
             }
             case 'bottle': {
                 const cloud = this.know.bottled[action.item];

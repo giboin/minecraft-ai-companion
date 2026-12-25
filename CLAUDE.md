@@ -243,7 +243,12 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   while it swells, shoots it above half health, strikes it below (its armor turns arrows, and it comes down), the shield up against
   its skulls (`watchMissiles`), milk drunk against the withering, and heals where it stands (it flies faster than a run); it owns the
   wither (`ownFight` in `threats.ts`). Measured: alone in iron the bot dies; in diamond with protection IV it kills it. Met by
-  chance, a wither is walked away from, never dug in from.
+  chance, a wither is walked away from, never dug in from. Its roses are what the creatures it kills leave (`killedBy` in
+  `knowledge.ts`, the `loose` operator, `compositions/loose.ts`): woken among the animals of the field, it is fought where they stand
+  (it goes for the bot first, and follows it away from them otherwise), the deaths about it noted, and the flowers and items they
+  leave gathered once it is dead; from its waking on it is the task's fight, and a rose lying about is not picked up on its own while
+  it is in sight. Measured: in diamond with protection IV and four buckets of milk, among eleven cows, the wither dead and three roses
+  in two minutes.
 - **Caution is a rule, not a plan.** Planners should not ask for what a rule refuses. When they do, the
   refusal comes back as a failure naming the rule, never as a silent retry.
 

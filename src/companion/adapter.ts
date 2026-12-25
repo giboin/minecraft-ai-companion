@@ -229,6 +229,8 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         trial: (item, count) => act('trial', MINUTES.dig, () => gestures.trial(bot, item, count)),
         // The walk onto the island, then clouds waited for, five minutes at the most without one: half an hour at the most.
         bottle: (item, count) => act('bottle', MINUTES.dig, () => gestures.bottleBreath(bot, item, count)),
+        // A fight of the wither, ten minutes at the most, the roses picked up after: half an hour at the most.
+        loose: (item, count, mob, victims) => act('loose', MINUTES.dig, () => gestures.loose(bot, item, count, mob, victims)),
         // A night lasts ten minutes of the clock at most: the bed is the gesture's until morning.
         sleep: beside => act('sleep', MINUTES.long, () => gestures.goToBed(bot, beside)),
         sightEye: async () => {

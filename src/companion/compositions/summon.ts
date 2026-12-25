@@ -9,8 +9,11 @@ import { type CompanionBot, wait } from './shared.ts';
 // about, its shape standing in the air and its foot on something solid. What makes the creature is the game's: the bot only
 // puts the blocks down where the shape wants them.
 
-/** How far from the bot the foot of the shape is looked for. */
-const NEAR = { least: 3, most: 7 } as const;
+/**
+ * How far from the bot the foot of the shape is looked for, the nearest first: walked to as a player walks to the shore. Seven at
+ * the most, a bot in a lake found no spot and the task was blocked.
+ */
+const NEAR = { least: 3, most: 16 } as const;
 /** A spot this close to a player is taken only when there is no other: the blast as it wakes reaches far. */
 const CLEAR_OF_PLAYERS = 8;
 /**
@@ -30,6 +33,20 @@ const open = (bot: CompanionBot, at: Vec3) => {
     return block !== null && block.boundingBox === 'empty' && block.name !== 'water' && block.name !== 'lava';
 };
 
+/**
+ * A creature stands in the cell (a cow of the herd the wither is woken among): the game puts no block down there. Its box, half its
+ * width each side of its feet and its height up.
+ */
+const occupied = (bot: CompanionBot, at: Vec3) =>
+    Object.values(bot.entities).some(entity => {
+        if (entity.name === 'item' || entity.type === 'object' || entity.type === 'orb') return false;
+        const half = (entity.width ?? 0.6) / 2;
+        const { x, y, z } = entity.position;
+        return x + half > at.x && x - half < at.x + 1 && z + half > at.z && z - half < at.z + 1 && y < at.y + 1 && y + (entity.height ?? 1.8) > at.y;
+    });
+/** How long a creature in a cell of the shape is waited for to walk off it. */
+const IN_THE_WAY_MS = 5000;
+
 /** The creature is there, where its shape was. */
 const woke = (bot: CompanionBot, mob: string, foot: Vec3) => Object.values(bot.entities).some(entity => entity.name === mob && entity.position.distanceTo(foot) < 6);
 
@@ -48,14 +65,15 @@ function spotFor(bot: CompanionBot, shape: SummonShape): { foot: Vec3; alongX: b
         for (let dz = -NEAR.most; dz <= NEAR.most; dz++) {
             const flat = Math.hypot(dx, dz);
             if (flat < NEAR.least || flat > NEAR.most) continue;
-            for (const dy of [0, -1, 1]) {
+            // A few blocks up or down too: from a lake, the shore stands a block or two higher.
+            for (const dy of [0, -1, 1, -2, 2, -3, 3]) {
                 const foot = here.offset(dx, dy, dz);
                 if (bot.blockAt(foot.offset(0, -1, 0))?.boundingBox !== 'block') continue;
                 for (const alongX of [true, false]) {
                     const width = shape.cells.map(cell => cell.along);
                     const cells = [...shape.cells, ...shape.clear];
                     // Every cell of the shape, the cells kept clear and the room above the creature.
-                    const room = cells.every(cell => open(bot, cellAt(foot, alongX, cell.along, cell.up)));
+                    const room = cells.every(cell => open(bot, cellAt(foot, alongX, cell.along, cell.up)) && !occupied(bot, cellAt(foot, alongX, cell.along, cell.up)));
                     const above = width.every(along => [...Array(HEADROOM).keys()].every(i => open(bot, cellAt(foot, alongX, along, top - i))));
                     if (!room || !above) continue;
                     const nearest = Math.min(Infinity, ...players.map(player => player!.position.distanceTo(foot)));
@@ -117,6 +135,11 @@ export async function summon(bot: CompanionBot, mob: string, shape: SummonShape)
         // Put against a block put down a moment before, the click can come before the game holds it: once more, a moment later.
         let placed = await put();
         if (!placed.ok && !bot.interrupt_code) placed = await wait(RETRY_MS).then(put);
+        // A creature walked into the cell (one of the herd about): waited for to walk off it, as a player waits for a cow.
+        for (const until = Date.now() + IN_THE_WAY_MS; !placed.ok && !bot.interrupt_code && occupied(bot, at) && Date.now() < until; ) {
+            await wait(RETRY_MS);
+            if (!occupied(bot, at)) placed = await put();
+        }
         // The waking block is gone as soon as it is down: the shape is the creature now, and the cell is empty again.
         if (!placed.ok && woke(bot, mob, foot)) break;
         if (!placed.ok) {

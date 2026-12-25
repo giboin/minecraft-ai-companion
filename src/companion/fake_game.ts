@@ -845,6 +845,16 @@ export class FakeGame implements Skills, WorldView {
             this.add(item, count);
         });
     }
+    /** What a creature let kill animals gives: with it and one of them in sight, what was asked for, and the creature is gone. */
+    loose(item: string, count: number, mob: string, victims: readonly string[]) {
+        return this.attempt(`loose ${mob}`, () => {
+            if (!this.mobs.has(mob) || !victims.some(victim => this.mobs.has(victim))) return;
+            // Fought to its death.
+            this.mobs.delete(mob);
+            this.monsters = this.monsters.filter(monster => monster.kind !== mob);
+            this.add(item, count);
+        });
+    }
     /** What a summon does: the blocks of the shape are used up, and the creature is there to be seen. */
     summon(mob: string, shape: SummonShape) {
         return this.attempt(`summon ${mob}`, () => {

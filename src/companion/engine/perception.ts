@@ -147,6 +147,14 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
             blocks.add(TRIAL.spawner);
             queue.push(TRIAL.omen, ...Object.keys(know.weapons));
         }
+        // What a creature leaves where another kills it (the wither's roses): the animals it is let kill, the killer, what calls it
+        // up, and a blade to fight it.
+        const killed = know.killedBy[item];
+        if (killed) {
+            for (const victim of killed.victims) mobs.add(victim);
+            mobs.add(killed.by);
+            queue.push(...(know.summoned[killed.by]?.cells.flatMap(cell => cell.blocks) ?? []), ...Object.keys(know.weapons));
+        }
         // What a bottle takes out of a cloud (the dragon's breath): the bottles.
         const cloud = know.bottled[item];
         if (cloud) queue.push(cloud.with);
