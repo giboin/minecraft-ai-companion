@@ -242,6 +242,8 @@ export class Companion {
     private readonly voice: Voice | null;
     /** The names of the game's things in the language spoken: English until that language's are loaded. */
     private names: Names = ENGLISH;
+    /** The names of the languages kept on disk, read at start: a player's first message is read with them while the bot speaks English. */
+    private keptNames: readonly Names[] = [];
     private readonly sleep: (ms: number) => Promise<void>;
 
     private speaker: string | null = null;
@@ -273,6 +275,10 @@ export class Companion {
             turnSchema: turnSchemaFor((options.patterns ?? new Map<string, Pattern>()).values()),
             ...(options.logPrompt ? { log: options.logPrompt } : {}),
         });
+        void options.languages?.kept?.().then(
+            names => (this.keptNames = names),
+            () => {},
+        );
         this.voice = options.voiced
             ? new Voice({
                   model: options.model,
@@ -601,7 +607,7 @@ export class Companion {
                 this.options.observe?.({ type: 'wiki', probability, looked: false, took: Date.now() - started });
                 return null;
             }
-            const request = await writeRequest(model, turns, signal);
+            const request = await writeRequest(model, turns, signal, this.namedInMessage().lines);
             const found = request ? await wiki.lookup(request, signal) : null;
             this.options.observe?.({
                 type: 'wiki',
@@ -749,17 +755,32 @@ export class Companion {
     }
 
     /**
+     * The player's last message, the names it was read with, and each thing of the game it names as `name = id`. Still in English,
+     * the player's first message in their own language is read with the languages kept on disk: asked for "deux roses de wither"
+     * before the bot spoke French, a small model went for wither skeleton skulls.
+     */
+    private namedInMessage(): { said: string; heard: Names; ids: string[]; lines: string[] } {
+        const said = [...this.options.history.getHistory()].reverse().find(turn => turn.role === 'user')?.content ?? '';
+        const heard = this.names === ENGLISH ? (this.keptNames.find(names => names.find(said).length > 0) ?? ENGLISH) : this.names;
+        const ids = heard.find(said).slice(0, GLOSSARY_LENGTH);
+        return { said, heard, ids, lines: ids.map(id => `${heard.of(id)} = ${id}`) };
+    }
+
+    /**
      * The things the player's last message names in the language of the game, with the id of each: asked for "bâtons de breeze",
      * a small model wrote blaze_rod twice, an id it knew that sounded alike. Nothing in English, where the names are the ids.
      */
     private heardNames(): string[] {
-        const said = [...this.options.history.getHistory()].reverse().find(turn => turn.role === 'user')?.content ?? '';
-        const ids = this.names.find(said).slice(0, GLOSSARY_LENGTH);
-        const lines = ids.length > 0 ? [`The player's message names: ${ids.map(id => `${this.names.of(id)} = ${id}`).join('; ')}.`] : [];
+        const { said, heard, ids, lines: named } = this.namedInMessage();
+        const lines = named.length > 0 ? [`The player's message names: ${named.join('; ')}.`] : [];
         // A creature built out of blocks (the wither), named in any language: its "kill" builds it. Without the word, a small model
         // asked to build the wither and fight it went to the Nether for skulls it carried, or drew the T of soul sand by hand.
         const words = said.toLowerCase();
-        const built = Object.keys(knowledgeOf(this.options.data).summoned).filter(mob => [mob, this.names.of(mob)].some(name => new RegExp(`\\b${name.toLowerCase().replaceAll('_', ' ')}\\b`, 'u').test(words)));
+        // Not the word inside the name of another thing (a "rose de wither"): told the wither was killed by building it, a small model
+        // asked for roses went for its skulls.
+        const spoken = (mob: string) => [mob, heard.of(mob)].some(name => new RegExp(`\\b${name.toLowerCase().replaceAll('_', ' ')}\\b`, 'u').test(words));
+        const within = (mob: string) => ids.some(id => id !== mob && id.split('_').includes(mob)) && !ids.includes(mob);
+        const built = Object.keys(knowledgeOf(this.options.data).summoned).filter(mob => spoken(mob) && !within(mob));
         for (const mob of built) lines.push(`The ${mob} is built out of blocks: a "kill" of it builds it with the blocks carried, then fights it.`);
         return lines;
     }

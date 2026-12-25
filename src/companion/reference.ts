@@ -56,16 +56,20 @@ export function lastSaid(turns: readonly ChatTurn[]): string | null {
 }
 
 /**
- * The page to read and what to read in it, written by the model. Null when it cannot be written:
+ * The page to read and what to read in it, written by the model, with `named` the things of the game the message names (`Rose de
+ * Wither = wither_rose`). Null when it cannot be written:
  * the player's own words are never sent in its place, they may say where they live or who they are,
  * and what goes to the wiki is a page title and a few words about it, nothing more.
  */
-export async function writeRequest(model: ChatModel, turns: readonly ChatTurn[], signal?: AbortSignal): Promise<WikiRequest | null> {
+export async function writeRequest(model: ChatModel, turns: readonly ChatTurn[], signal?: AbortSignal, named: readonly string[] = []): Promise<WikiRequest | null> {
     const said = lastSaid(turns);
     if (!said) return null;
     if (!model.sendStructured) return null;
+    // The things of the game the message names in the player's language, with their ids: asked for "roses de wither", the model
+    // named the page of the wither skeleton, and its excerpt sent the turn to a nether fortress.
+    const content = named.length > 0 ? `${said}\n(The message names: ${named.join('; ')}.)` : said;
     try {
-        const answer = JSON.parse(await model.sendStructured([{ role: 'user', content: said }], PAGE_PROMPT, PAGE_SCHEMA, signal)) as Partial<WikiRequest>;
+        const answer = JSON.parse(await model.sendStructured([{ role: 'user', content }], PAGE_PROMPT, PAGE_SCHEMA, signal)) as Partial<WikiRequest>;
         const page = typeof answer.page === 'string' ? answer.page.trim() : '';
         const about = typeof answer.about === 'string' ? answer.about.trim() : '';
         return page === '' || page.length > 80 || about === '' || about.length > 80 ? null : { page, about };

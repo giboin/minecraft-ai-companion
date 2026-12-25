@@ -6,7 +6,7 @@
 // They come from the game's own language files, fetched once from Mojang's servers (version, asset index,
 // file) and kept in `bots/_lang/`. English is the game's own ids, read as words: its file is not in the
 // asset index, and "raw iron" is already what an English player reads, near enough.
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export interface Names {
@@ -100,6 +100,11 @@ export interface Languages {
      * Null when the game has no such language; throws when its file cannot be had (no network, nothing kept).
      */
     load(code: string): Promise<Names | null>;
+    /**
+     * The names of every language whose file is kept already (fetched for a bot that spoke it): what a player's first message is
+     * read with, before the bot knows which language they write in. Nothing fetched.
+     */
+    kept?(): Promise<readonly Names[]>;
 }
 
 export interface LanguagesOptions {
@@ -184,6 +189,12 @@ export function createLanguages(options: LanguagesOptions): Languages {
             loaded.set(wanted, loading);
             loading.catch(() => loaded.delete(wanted));
             return loading;
+        },
+        async kept(): Promise<readonly Names[]> {
+            const files = await readdir(join(options.dir, options.version)).catch(() => [] as string[]);
+            const locales = files.flatMap(file => file.match(/^([a-z]+_[a-z]+)\.json$/)?.slice(1) ?? []);
+            const names = await Promise.all(locales.map(locale => this.load(locale).catch(() => null)));
+            return names.filter((one): one is Names => one !== null && one !== ENGLISH);
         },
     };
 }

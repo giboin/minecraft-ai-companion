@@ -75,6 +75,8 @@ test("a language is had from the game's files, by its bare code or the game's, a
     const asked = server.asked.length;
     assert.equal((await again.load('fr'))?.of('raw_iron'), 'Fer brut');
     assert.equal(server.asked.length, asked);
+    // The languages kept are those a first message is read with, before the bot knows the player's: English is not one.
+    assert.deepEqual((await again.kept?.())?.map(names => names.locale).sort(), ['fr_ca', 'fr_fr', 'pt_br']);
 });
 
 test('a language that cannot be had is tried again the next time', async () => {

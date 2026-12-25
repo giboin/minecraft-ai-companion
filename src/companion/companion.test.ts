@@ -807,6 +807,27 @@ test('the bot speaks English, until the player writes in another language and th
     assert.match(stateOf(second.model, 0), /Language: you speak Français \(France\)\./);
 });
 
+test("a first message in the player's language is read with the languages kept, while the bot still speaks English", async () => {
+    const french = namesFrom('fr_fr', { 'language.name': 'Français', 'language.region': 'France', 'item.minecraft.oak_log': 'Bûche de chêne' }, []);
+    const { model, companion } = setup(10_000, [], () => ['order', 0.95], undefined, { languages: { ...languages, kept: async () => [french] } });
+    model.script = [turn({ language: 'fr', reply: 'Je regarde.' }), turn({ language: 'fr', reply: 'Je regarde.' }), turn({ language: 'fr', reply: 'Je regarde.' })];
+    await new Promise(resolve => setTimeout(resolve, 10));
+    await companion.onPlayerMessage('louis', 'ramène deux bûches de chêne');
+    await until(() => model.calls.length > 0, 'the turn asked');
+    assert.match(stateOf(model, 0), /Language: you speak English\./);
+    assert.match(stateOf(model, 0), /The player's message names: Bûche de chêne = oak_log\./);
+});
+
+test('a thing named after the wither (its rose) does not tell how the wither is called up', async () => {
+    const french = namesFrom('fr_fr', { 'language.name': 'Français', 'language.region': 'France', 'block.minecraft.wither_rose': 'Rose de Wither', 'entity.minecraft.wither': 'Wither' }, ['wither']);
+    const { model, companion } = setup(10_000, [], () => ['order', 0.95], undefined, { language: 'fr_fr', languages: { load: async () => french } });
+    model.script = [turn({ reply: 'Je regarde.' }), turn({ reply: 'Je regarde.' }), turn({ reply: 'Je regarde.' })];
+    await companion.onPlayerMessage('louis', 'trouve-moi deux roses de wither');
+    await until(() => model.calls.length > 0, 'the turn asked');
+    assert.match(stateOf(model, 0), /Rose de Wither = wither_rose/);
+    assert.doesNotMatch(stateOf(model, 0), /The wither is built out of blocks/);
+});
+
 test('a language the player set is kept to: the model can neither write another one nor change it', async () => {
     const { model, said, memory, companion } = setup(10_000, [], undefined, undefined, { language: 'fr_fr', languages });
     model.script = [turn({ language: 'es', reply: '¡Hola!' })];
