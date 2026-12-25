@@ -14,12 +14,15 @@ interface Stub {
     calls: string[];
     blocks: Map<string, string>;
     items: { name: string; count: number; type: number }[];
+    /** How many meals the game ends before a mouthful. */
+    uneaten: { count: number };
 }
 
 function stub(): Stub {
     const calls: string[] = [];
     const blocks = new Map<string, string>();
     const items: Stub['items'] = [];
+    const uneaten = { count: 0 };
     const keyOf = (p: Vec3) => `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`;
     const blockAt = (p: Vec3) => {
         const name = blocks.get(keyOf(p)) ?? 'air';
@@ -59,12 +62,17 @@ function stub(): Stub {
             if (bot.heldItem?.name === 'water_bucket' && looked) blocks.set(keyOf(new Vec3(Math.floor(looked.x), Math.round(looked.y), Math.floor(looked.z))), 'water');
         },
         deactivateItem: () => void calls.push('release item'),
-        consume: async () => void calls.push('consume'),
+        // A mouthful takes one off the stack, but for the meals the game ended at once (`uneaten` of them).
+        consume: async () => {
+            calls.push('consume');
+            if (uneaten.count > 0) uneaten.count--;
+            else if (bot.heldItem) bot.heldItem = { ...bot.heldItem, count: bot.heldItem.count - 1 };
+        },
         recipesFor: () => [],
         toss: async (type: number, _meta: null, count: number) => void calls.push(`toss ${type} x${count}`),
         chat: (text: string) => void calls.push(`chat ${text}`),
     };
-    return { bot: bot as unknown as BrickBot, calls, blocks, items };
+    return { bot: bot as unknown as BrickBot, calls, blocks, items, uneaten };
 }
 
 test('break: the block; nothing to break, bedrock and what is out of reach are refused', async () => {
@@ -102,6 +110,18 @@ test('use on a block: a bucket is emptied where the bot looks, anything else is 
     assert.deepEqual(calls, ['equip wooden_hoe hand', 'activate 1,63,0', 'equip water_bucket hand', 'activate item', 'release item']);
     const none = await useOnBlock(bot, 'shears', { x: 1, y: 63, z: 0 });
     assert.ok(!none.ok && none.why === 'no_item');
+});
+
+test('eat: a meal the game ended before a mouthful is begun again, and told when nothing is ever eaten', async () => {
+    const { bot, calls, items, uneaten } = stub();
+    items.push({ name: 'milk_bucket', count: 1, type: 2 });
+    await hold(bot, 'milk_bucket');
+    uneaten.count = 1;
+    assert.deepEqual(await useItem(bot, 'eat'), { ok: true });
+    assert.equal(calls.filter(call => call === 'consume').length, 2);
+    uneaten.count = 5;
+    const never = await useItem(bot, 'eat');
+    assert.ok(!never.ok && never.why === 'refused');
 });
 
 test('activate: an empty hand on the block, and nothing on thin air', async () => {

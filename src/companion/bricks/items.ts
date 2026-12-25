@@ -45,6 +45,11 @@ export async function hold(bot: BrickBot, item: string | Item, where: Wear = 'ha
     }
 }
 
+/** A meal ended with the stack untouched is begun again this many times in all. */
+const MEAL_TRIES = 3;
+/** The wait before the stack is read: the game sends it shrunk a moment after the meal is done, and the echo of the item taken in hand is past. */
+const MEAL_SETTLE_MS = 150;
+
 /**
  * Brick 9: use what is in hand on nothing in particular. `eat` is held until the item is
  * finished (food, potion); `press` is held for `ms` (or until `signal` aborts) then released (draw a bow, raise a
@@ -54,7 +59,18 @@ export async function useItem(bot: BrickBot, how: 'eat' | 'press', ms = 250, sig
     if (!bot.heldItem) return failed('no_item', 'nothing in hand');
     try {
         if (how === 'eat') {
-            await bot.consume();
+            // Mineflayer ends a meal at any change of the item in hand, and the game's echo of the item just taken in hand comes a
+            // moment after the first mouthful began: the meal "ended" at once, nothing eaten. Measured: a bot fighting the wither took
+            // its milk in hand two dozen times, drank none, and died of the withering. The meal is told by the stack, tried again.
+            const before = bot.heldItem;
+            for (let tries = 0; ; tries++) {
+                await bot.consume();
+                // The game tells the meal done before it sends the stack shrunk: read after a moment.
+                await sleep(MEAL_SETTLE_MS);
+                const now = bot.heldItem;
+                if (now?.name !== before.name || now.count < before.count) break;
+                if (tries >= MEAL_TRIES - 1) return failed('refused', `nothing of the ${before.name} was eaten`);
+            }
         } else {
             bot.activateItem();
             // A press can be let go of early: a bow loosed before it is fully drawn.
