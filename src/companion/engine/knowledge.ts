@@ -4,7 +4,7 @@ import { LIVESTOCK } from '../livestock.ts';
 import { BREWS } from '../potions.ts';
 import { SCARCE } from '../scarce.ts';
 import type { GameData } from '../types.ts';
-import type { BlockUse, Catch, Drop, EntityUse, Knowledge, Mob, Recipe, Smithing } from './model.ts';
+import type { BlockUse, Bottled, Catch, Drop, EntityUse, Knowledge, Mob, Recipe, Smithing } from './model.ts';
 import type { SummonShape } from '../types.ts';
 
 // What minecraft-data does not say: how tough the animals are.
@@ -300,6 +300,13 @@ export const RAID_REACH = 112;
  */
 export const TRIAL = { spawner: 'trial_spawner', vault: 'vault', omen: 'ominous_bottle', key: 'ominous_trial_key' } as const;
 const TRIALED: Readonly<Record<string, number>> = { heavy_core: 1, ominous_trial_key: 1 };
+
+/**
+ * What an empty bottle takes out of a cloud a creature leaves lying, used beside it (the game looks for one within two blocks of
+ * the player): the dragon's breath, out of the clouds its fireballs burst into, in the End and while it lives. Each bottle takes
+ * half a block off the cloud's radius.
+ */
+const BOTTLED: Readonly<Record<string, Bottled>> = { dragon_breath: { with: 'glass_bottle', of: 'ender_dragon', dimension: 'the_end' } };
 
 /**
  * Creatures called up out of blocks put down in a shape, as the game reads it: the last block put down wakes it. Each cell is
@@ -615,6 +622,7 @@ function build(data: GameData): Knowledge {
     const livestock = Object.fromEntries(LIVESTOCK.map(kept => [kept.mob, kept.food.filter(food => data.hasItem(food))] as const).filter(([, food]) => food.length > 0));
     const toppled = Object.fromEntries(Object.entries(TOPPLED).filter(([block, onto]) => data.isBlock(block) && data.hasItem(onto)));
     const raided = data.hasItem(RAID_OMEN) ? Object.fromEntries(Object.entries(RAIDED).filter(([item]) => data.hasItem(item))) : {};
+    const bottled = Object.fromEntries(Object.entries(BOTTLED).filter(([item, cloud]) => data.hasItem(item) && data.hasItem(cloud.with)));
     const trialed = data.hasItem(TRIAL.omen) && data.isBlock(TRIAL.vault) ? Object.fromEntries(Object.entries(TRIALED).filter(([item]) => data.hasItem(item))) : {};
     const summoned = Object.fromEntries(Object.entries(SUMMONED).filter(([, shape]) => shape.cells.every(cell => cell.blocks.some(block => data.hasItem(block)))));
     const enchantable = new Set(data.itemNames().filter(item => !NOT_AT_TABLE.has(item) && (data.enchantCategories?.(item) ?? []).some(category => TABLE_CATEGORIES.has(category))));
@@ -637,7 +645,7 @@ function build(data: GameData): Knowledge {
             .map(base => ({ base, addition: tier.addition, template: tier.template, gives: tier.to + base.slice(tier.from.length) })),
     );
     const looted = Object.fromEntries(Object.entries(LOOTED).filter(([item]) => data.hasItem(item)));
-    return { recipes, drops, mobs, weapons, launchers, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, sownBack, wetBeside, submerged, foods, meals, caught, fuels, underground, passable, livestock, toppled, summoned, raided, trialed, enchantable, enchantedAs, enchantments, enchantCategories, experience, brews, smithing, looted };
+    return { recipes, drops, mobs, weapons, launchers, smelting, uses, entityUses, placedWith, growsOn, hangsOn, hangsUnder, dim, sownBack, wetBeside, submerged, foods, meals, caught, fuels, underground, passable, livestock, toppled, summoned, raided, trialed, bottled, enchantable, enchantedAs, enchantments, enchantCategories, experience, brews, smithing, looted };
 }
 
 // ---- lookups ---------------------------------------------------------------------

@@ -816,6 +816,27 @@ const trial: Operator<Of<'trial'>> = {
 };
 
 /**
+ * Bottles filled in the clouds a creature leaves lying (knowledge `bottled`): the dragon's breath, out of the clouds its fireballs
+ * burst into. In its world (the End), a bottle a cloud. Whether the creature still lives is the gesture's to find: the plan only
+ * goes there, the bottles carried.
+ */
+const bottle: Operator<Of<'bottle'>> = {
+    propose(need, s, know) {
+        if (need.kind !== 'has') return [];
+        return need.items.flatMap(item => (know.bottled[item] === undefined ? [] : [{ op: 'bottle' as const, item, count: Math.max(1, need.count - count(s, item)) }]));
+    },
+    needs(action, _s, know) {
+        const cloud = know.bottled[action.item]!;
+        return { requires: [has([cloud.with], action.count), { kind: 'in', dimension: cloud.dimension }], consumes: { [cloud.with]: action.count } };
+    },
+    // Waiting for the creature to leave a cloud: a while, whatever else a plan could do instead.
+    cost: () => 10,
+    apply(action, s) {
+        add(s, action.item, action.count);
+    },
+};
+
+/**
  * A creature called up out of blocks put down in its shape (knowledge `summoned`): the wither, built of soul sand and three
  * skulls where it is to be fought. Only ever for a creature the plan has to see, and none is about: a "kill" of it.
  */
@@ -1706,6 +1727,7 @@ export const OPERATORS: { readonly [K in Action['op']]: Operator<Of<K>> } = {
     summon,
     raid,
     trial,
+    bottle,
     delve,
     fight,
     flee,

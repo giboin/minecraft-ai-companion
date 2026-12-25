@@ -284,3 +284,37 @@ test('shulker shells: from the main island the quest offers the search beyond th
     assert.deepEqual(plan.ok && plan.actions.map(action => action.op), ['hunt']);
     assert.ok(validateTurn(turn({ type: 'obtain', item: 'shulker_shell', count: 2 }), { ...context, world: city }).ok);
 });
+
+test("dragon's breath asked for in the End: told as its quest, the bottles filled on the yes", async () => {
+    const game = new FakeGame();
+    game.dimension = 'the_end';
+    game.here = { x: 20, y: 64, z: 0 };
+    game.inv = { glass_bottle: 3, iron_sword: 1 };
+    game.visible = new Set(['end_stone']);
+    const obtain = turn({ type: 'obtain', item: 'dragon_breath', count: 3 });
+    const told = validateTurn(obtain, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
+    const said = told.ok ? '' : told.errors.join(' ');
+    assert.match(said, /quest.*dragon_breath comes from the ender_dragon/);
+    assert.doesNotMatch(said, /go to the End/, 'the bot is in the End already');
+    assert.match(said, /fill a glass_bottle.*\(I can do this step right here, now\)/);
+    const searches = { agreed: (item: string) => item === 'quest:dragon_breath', offered: () => {} };
+    const result = validateTurn(obtain, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches });
+    assert.deepEqual(result.ok && result.tasks, [{ type: 'obtain', items: ['dragon_breath'], count: 3 }]);
+    const places = Object.assign(new Map(), { note: () => {}, known: () => [] });
+    const executor = new Engine({ data, world: game, skills: game, places, rooms: { last: () => undefined, save: () => {} }, containers: new FakeContainers(), seed: null, emit: () => {}, persist: () => {}, sleep: () => new Promise(resolve => setImmediate(resolve)) });
+    await executor.submit('replace', [{ type: 'obtain', items: ['dragon_breath'], count: 3 }]);
+    await executor.settled();
+    assert.deepEqual(game.calls.filter(call => /bottle/.test(call)), ['bottle'], game.calls.join(' / '));
+    assert.equal(game.inv.dragon_breath, 3);
+    assert.equal(game.inv.glass_bottle ?? 0, 0);
+});
+
+test("dragon's breath in the overworld: the way to the End comes first, and the bottles are carried along", () => {
+    const game = new FakeGame();
+    game.inv = { glass_bottle: 2 };
+    const said = refusal(game, { type: 'obtain', item: 'dragon_breath', count: 2 });
+    assert.match(said, /go to the End/);
+    assert.doesNotMatch(said, /right here/);
+    const { result } = dryRun({ kind: 'has', items: ['dragon_breath'], count: 2 }, game, data, false);
+    assert.ok(!result.ok || result.actions.some(action => action.op === 'cross'));
+});

@@ -665,6 +665,11 @@ export interface Skills {
      */
     trial?(item: ItemName, count: number): Promise<SkillOutcome>;
     /**
+     * In the End while the dragon lives: fill `count` glass bottles with its breath, at the edge of the clouds its fireballs leave
+     * lying. Fails with `not_found` when the dragon is dead.
+     */
+    bottle?(item: ItemName, count: number): Promise<SkillOutcome>;
+    /**
      * Go to bed: a free one near, else one carried put down near `beside` (a player asleep) or the bot. Stays in it until
      * morning, or until nobody in sight sleeps when it went with `beside`. By day the bed is only clicked: the spawn is set.
      */

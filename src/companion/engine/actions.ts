@@ -190,6 +190,8 @@ export function describeAction(action: Action, know: Knowledge): string {
             return `start a raid on the village and fight it to its end for ${action.item} (${action.raids} raid${action.raids > 1 ? 's' : ''})`;
         case 'trial':
             return `make the trial chambers ominous, beat their spawners and open their ominous vaults for ${action.item}`;
+        case 'bottle':
+            return `fill ${action.count} ${know.bottled[action.item]?.with ?? 'bottle'} with ${action.item} in the clouds the ${know.bottled[action.item]?.of.replaceAll('_', ' ') ?? 'creature'} leaves`;
         case 'delve':
             return 'go down into the stronghold';
         case 'give':
@@ -252,6 +254,8 @@ export function subjectOf(action: Action, fallback: string | undefined, know: Kn
         case 'raid':
             return action.item;
         case 'trial':
+            return action.item;
+        case 'bottle':
             return action.item;
         case 'enchant':
             return action.item;

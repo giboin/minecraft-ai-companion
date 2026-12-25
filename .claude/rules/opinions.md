@@ -44,7 +44,7 @@ Every opinion has exactly one home, and it is never the engine's code.
 | Danger | Engine (decisions, reflexes) | Default to prepare for it |
 |---|---|---|
 | The nether | `withdraw`, `elsewhere`, piglins calmed by gold, fireballs struck back | `prepare_nether` |
-| The End and the dragon, its cities | `dragon.ts`, `breath.ts`, `fall.ts`, `provisions` of its lair; milk drunk against a shulker's lift (`levitation.ts`) | `prepare_end` (the player's kit; `provisions` stays the floor) |
+| The End and the dragon, its cities | `dragon.ts`, `breath.ts`, its breath bottled at a cloud's edge (`bottle.ts`), `fall.ts`, `provisions` of its lair; milk drunk against a shulker's lift (`levitation.ts`) | `prepare_end` (the player's kit; `provisions` stays the floor) |
 | Caves and the deep dark | `hush` (crouched, silent among sculk), a warden walked away from | `prepare_caving` |
 | The sea, an ocean monument | guardians swum away from beyond their beam, water breathing drunk at half breath; drowned drawn to the shallows, met behind the shield, left up the bank out of their throw (`compositions/wade.ts`) | `prepare_underwater` |
 | A raid on a village | `raidCall`, `defendVillage`, a ravager dug in from; one called for a totem: `compositions/raid.ts` | `prepare_raid` |

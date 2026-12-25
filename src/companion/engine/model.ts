@@ -247,6 +247,8 @@ export type Action =
     | { readonly op: 'raid'; readonly item: string; readonly raids: number }
     /** Trial spawners made ominous by a bottle fought until they give their keys, and ominous vaults opened with them (knowledge `trialed`). */
     | { readonly op: 'trial'; readonly item: string; readonly count: number }
+    /** Bottles filled in the clouds a creature leaves lying (knowledge `bottled`): the dragon's breath. */
+    | { readonly op: 'bottle'; readonly item: string; readonly count: number }
     /** A creature called up out of blocks put down in its shape (knowledge `summoned`): the wither. */
     | { readonly op: 'summon'; readonly mob: string }
     /** Go to the stronghold the seed puts at this column, and down into it until its portal room is in sight. */
@@ -366,6 +368,13 @@ export interface Catch {
     readonly open?: true;
 }
 
+/** A cloud a bottle is filled in: what it is filled with, the creature that leaves the cloud lying, the world where it does. */
+export interface Bottled {
+    readonly with: string;
+    readonly of: string;
+    readonly dimension: string;
+}
+
 export interface Knowledge {
     readonly recipes: readonly Recipe[];
     readonly drops: readonly Drop[];
@@ -418,6 +427,8 @@ export interface Knowledge {
     readonly raided: Readonly<Record<string, number>>;
     /** What a round of ominous trial spawners beaten and their vaults opened gives at the least, by item: a key, a heavy core. */
     readonly trialed: Readonly<Record<string, number>>;
+    /** What an empty bottle takes out of the clouds a creature leaves lying, by item: the dragon's breath. */
+    readonly bottled: Readonly<Record<string, Bottled>>;
     /** Creatures called up out of blocks put down in a shape (the wither), by the creature. */
     readonly summoned: Readonly<Record<string, SummonShape>>;
     /** What an enchanting table takes: tools, weapons, armor, a book. */

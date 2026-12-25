@@ -160,7 +160,10 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   is poured under the feet by a reflex of the body (`compositions/fall.ts`). Without a bow, snowballs or eggs are thrown at the crystals
   (`THROWN` in `archery.ts`). On the perch, a bed is set off under the head where its blast leaves the bot standing: `bricks/blast.ts`
   reckons it as the game does, and the rule `elsewhere` lets a bed go off outside the overworld only then. Home is the exit portal.
-  The egg is not mined: `toppled` in `knowledge.ts` (the egg onto a torch), done by `compositions/topple.ts`. No walk steps into a portal
+  The egg is not mined: `toppled` in `knowledge.ts` (the egg onto a torch), done by `compositions/topple.ts`. Its breath is
+  bottled while it lives (`bottled` in `knowledge.ts`, the `bottle` operator, `compositions/bottle.ts`): out on the island where it
+  strafes, a glass bottle used at the edge of each cloud its fireballs leave, the breath on the fountain under its perched head left
+  alone; the reflex of `breath.ts` keeps nearer the clouds meanwhile, the dragon and its endermen the gesture's. No walk steps into a portal
   but the one that crosses it (the rule `portals`).
 - **Beyond the dragon, the outer End.** The main island and the outer islands are a void apart (`END_VOID`, `acrossVoid` in `knowledge.ts`):
   a walk across it throws a pearl into a gateway (`compositions/gateway.ts`, before any long walk), so the `move` that crosses it uses up a

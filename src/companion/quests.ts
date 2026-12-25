@@ -160,7 +160,11 @@ export const QUESTS: readonly Quest[] = [
     {
         item: 'dragon_breath',
         from: 'ender_dragon',
-        steps: [TO_THE_END, { says: 'while the dragon lives, fill a glass_bottle in the purple clouds of its breath' }],
+        steps: [
+            TO_THE_END,
+            // On the island, the bot waits for the dragon's strafe and fills each bottle at the edge of a cloud its fireballs leave.
+            { says: 'while the dragon lives, fill a glass_bottle in each of the purple clouds its fireballs leave on the ground', task: '{"type":"obtain","item":"dragon_breath","count":{count}}' },
+        ],
         long: 'the End is reached through a stronghold, twelve ender_eye to make',
         danger: "it means standing in the dragon's way while it lives, and its breath hurts through any armor",
     },

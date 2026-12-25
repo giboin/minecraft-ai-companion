@@ -835,6 +835,16 @@ export class FakeGame implements Skills, WorldView {
             this.add(item, count);
         });
     }
+    /** Whether the dragon still lives in the End: its breath only comes while it does. */
+    dragonAlive = true;
+    /** What bottles filled in the dragon's breath give: in the End while it lives, a glass bottle each. */
+    bottle(item: string, count: number) {
+        return this.attempt('bottle', () => {
+            if (this.dimension !== 'the_end' || !this.dragonAlive || (this.inv.glass_bottle ?? 0) < count) return;
+            this.add('glass_bottle', -count);
+            this.add(item, count);
+        });
+    }
     /** What a summon does: the blocks of the shape are used up, and the creature is there to be seen. */
     summon(mob: string, shape: SummonShape) {
         return this.attempt(`summon ${mob}`, () => {

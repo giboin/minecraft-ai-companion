@@ -1079,9 +1079,10 @@ function resolveRequest(request: PlainRequest, context: ValidationContext): Task
                 context.searches.offered(`long:${first}`);
                 return `The player has not agreed yet: ${count} ${first} takes a long time, about ${slow.minutes} minutes in all of ${slow.how} (${slow.item}), and luck may make it longer.${lootingNote(slow.item, count, context)} Send no task. Tell the player how long it takes and ask whether to go ahead; send the "obtain" again only once they have answered yes.`;
             }
-            // What only a fight called on purpose gives (a raid for its evoker's totem, ominous trial chambers for a heavy core): told as its quest first, sent on the player's yes.
+            // What only a fight called on purpose gives (a raid for its evoker's totem, ominous trial chambers for a heavy core, the
+            // dragon's way for its breath): told as its quest first, sent on the player's yes.
             const quest = questFor(first);
-            if (quest && result.actions.some(action => action.op === 'raid' || action.op === 'trial') && !context.searches?.agreed(`quest:${quest.item}`)) return onAQuest(first, quest, context, count);
+            if (quest && result.actions.some(action => action.op === 'raid' || action.op === 'trial' || action.op === 'bottle') && !context.searches?.agreed(`quest:${quest.item}`)) return onAQuest(first, quest, context, count);
             return { type: 'obtain', items: resolved.items, count, ...(typeof request.trees === 'number' ? { trees: request.trees } : {}) };
         }
         case 'give':

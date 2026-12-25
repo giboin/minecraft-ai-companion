@@ -8,6 +8,23 @@ import { type CompanionBot, dimensionOf, metadataOf } from './shared.ts';
 
 /** A cloud is left this much wider than it says: it drifts, and the bot's own box is a block wide. */
 const CLOUD_MARGIN = 1.5;
+/**
+ * The same while bottles are filled at its edge on purpose (compositions/bottle.ts): the game hurts whoever's middle is within
+ * the radius, and fills a bottle used within two blocks of the cloud's box. With the wider margin, the bot ran from every cloud
+ * it stood by to fill one.
+ */
+const BOTTLING_MARGIN = 0.4;
+/** The bots filling bottles at a cloud's edge. */
+const bottlers = new WeakSet<CompanionBot>();
+
+/** The bot fills bottles at the edge of the clouds (`on`), or no longer: the reflex keeps it nearer them meanwhile. */
+export function fillingAtClouds(bot: CompanionBot, on: boolean): void {
+    if (on) bottlers.add(bot);
+    else bottlers.delete(bot);
+}
+
+/** How near a cloud's middle the bot may stand, beyond its radius, before the reflex takes it away. */
+export const cloudMargin = (bot: CompanionBot): number => (bottlers.has(bot) ? BOTTLING_MARGIN : CLOUD_MARGIN);
 /** A fireball whose line passes this close to the bot will leave its cloud on it. */
 const FIREBALL_MISS = 5;
 /** How far ahead a fireball's flight is followed, in ticks. */
@@ -25,7 +42,7 @@ function breathNear(bot: CompanionBot): Vec3 | null {
     for (const entity of Object.values(bot.entities)) {
         if (entity.name === 'area_effect_cloud') {
             const radius = metadataOf(bot, entity, 'radius') ?? 3;
-            if (flat(entity.position, here) < radius + CLOUD_MARGIN && Math.abs(entity.position.y - here.y) < 3) return entity.position;
+            if (flat(entity.position, here) < radius + cloudMargin(bot) && Math.abs(entity.position.y - here.y) < 3) return entity.position;
         } else if (entity.name === 'dragon_fireball') {
             const velocity = entity.velocity;
             const speed2 = velocity.dot(velocity);

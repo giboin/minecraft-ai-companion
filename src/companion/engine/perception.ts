@@ -147,6 +147,9 @@ export function relevantKinds(conditions: readonly Condition[], know: Knowledge)
             blocks.add(TRIAL.spawner);
             queue.push(TRIAL.omen, ...Object.keys(know.weapons));
         }
+        // What a bottle takes out of a cloud (the dragon's breath): the bottles.
+        const cloud = know.bottled[item];
+        if (cloud) queue.push(cloud.with);
         // What a rod reels in: the water it is cast into, and the rod.
         if (know.caught[item] !== undefined) {
             blocks.add('water');

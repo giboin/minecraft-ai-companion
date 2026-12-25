@@ -227,6 +227,8 @@ export function createSkills(agent: AgentHandle, containers?: gestures.Container
         callRaid: raids => act('raid', MINUTES.dig, () => gestures.raid(bot, raids)),
         // Each spawner's waves, six minutes at the most, and the vaults: half an hour at the most.
         trial: (item, count) => act('trial', MINUTES.dig, () => gestures.trial(bot, item, count)),
+        // The walk onto the island, then clouds waited for, five minutes at the most without one: half an hour at the most.
+        bottle: (item, count) => act('bottle', MINUTES.dig, () => gestures.bottleBreath(bot, item, count)),
         // A night lasts ten minutes of the clock at most: the bed is the gesture's until morning.
         sleep: beside => act('sleep', MINUTES.long, () => gestures.goToBed(bot, beside)),
         sightEye: async () => {

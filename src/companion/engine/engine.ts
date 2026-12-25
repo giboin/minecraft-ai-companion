@@ -589,7 +589,10 @@ export class Engine {
         // In trial chambers made ominous, what the spawners send is the fight's, whatever it is: dug in from or walked away from,
         // the spawner stays awake, its waves never leave, and the player fighting beside the bot is left alone with them.
         const trialed = this.trialing ? threats.map(threat => threat.kind) : [];
-        const owned = [...(lair ? [kill, ...(menaceOf(kill).escort ?? [])] : []), ...farmed, ...called, ...trialed];
+        // Filling bottles of its breath, the bot is in the dragon's way on purpose: the dragon and its endermen are that gesture's,
+        // as they are a kill's in its lair (it dodges the breath by reflex, and eats by itself).
+        const bottled = this.bottling.length > 0 ? this.bottling.flatMap(mob => [mob, ...(menaceOf(mob).escort ?? [])]) : [];
+        const owned = [...(lair ? [kill, ...(menaceOf(kill).escort ?? [])] : []), ...farmed, ...called, ...trialed, ...bottled];
         // What the plan hunts is its prey between two of its steps as well, as a kill's creature is: between two hunts of wither
         // skeletons, one at the bot's side was a danger to run from in the nether, and the run was its death.
         const hunting = [...new Set([...this.hunting, ...this.quarry, ...(kill !== null && !lair ? [kill] : [])])];
@@ -609,6 +612,8 @@ export class Engine {
     private callingRaid = false;
     /** True while the bot fights the spawners of trial chambers made ominous. */
     private trialing = false;
+    /** The creatures whose clouds the bot fills bottles in, while it does. */
+    private bottling: readonly string[] = [];
     /** True while the bot strikes at an xp farm. */
     private grinding = false;
     /**
@@ -678,7 +683,7 @@ export class Engine {
         const pressed = () => state.food > FAMISHED && this.deps.world.threats(ALERT).length > 0;
         // So does a fight called on purpose (a raid, ominous trial chambers): it eats between two waves. Cut short for a meal at
         // seventeen of hunger, the waves of an ominous spawner were left twice in a minute.
-        const eatsItself = this.trialing || this.callingRaid || this.inLair();
+        const eatsItself = this.trialing || this.callingRaid || this.bottling.length > 0 || this.inLair();
         const broken = VITALS.find(goal => !holds(goal, state, this.know) && (goal.kind === 'breath' || (!eatsItself && !pressed())));
         if (broken) return vitalAlarm(broken.kind === 'breath', state);
         const response = respond(this.situation());
@@ -2989,6 +2994,14 @@ export class Engine {
                 this.trialing = true;
                 return skills.trial(action.item, action.count).finally(() => {
                     this.trialing = false;
+                });
+            }
+            case 'bottle': {
+                const cloud = this.know.bottled[action.item];
+                if (!skills.bottle || !cloud) return Promise.resolve({ interrupted: false, log: `I cannot fill bottles with ${action.item}.` });
+                this.bottling = [cloud.of];
+                return skills.bottle(action.item, action.count).finally(() => {
+                    this.bottling = [];
                 });
             }
             case 'summon': {

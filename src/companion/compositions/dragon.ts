@@ -29,7 +29,7 @@ const SITTING: ReadonlySet<number> = new Set([3, 5, 6, 7]);
  */
 const PERCHED: ReadonlySet<number> = new Set([5, 6, 7]);
 /** Those in which it is down at the fountain, or on its way down or up again. */
-const LOW: ReadonlySet<number> = new Set([3, 4, 5, 6, 7]);
+export const LOW: ReadonlySet<number> = new Set([3, 4, 5, 6, 7]);
 const DYING = 9;
 /** The fountain (the exit portal) is always in the middle of the End. */
 const FOUNTAIN = { x: 0, z: 0 } as const;
@@ -160,7 +160,7 @@ function roundFountain(from: { x: number; z: number }, distance: number, turn: n
  * from it runs into the foot of a pillar of obsidian (the one on the platform's side): a leg that fails is followed by one turned
  * aside, one way then the other, as a player walks round what is too slow to dig.
  */
-async function reachIsland(bot: CompanionBot): Promise<boolean> {
+export async function reachIsland(bot: CompanionBot): Promise<boolean> {
     let failures = 0;
     for (let leg = 0; leg < LEGS && failures < 4 && !bot.interrupt_code; leg++) {
         const here = bot.entity.position;
