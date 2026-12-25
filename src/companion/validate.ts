@@ -806,7 +806,12 @@ function onAQuest(item: ItemName, quest: Quest, context: ValidationContext, coun
     const answered = QUESTS.filter(other => other !== quest && context.searches?.agreed(`quest:${other.item}`) && other.steps.some(step => step.task !== undefined));
     const theirs = answered.map(other => `${other.item}: ${other.steps.flatMap(step => step.task?.replace('{count}', '1') ?? []).join(', ')}`).join('; ');
     const before = answered.length > 0 ? ` But first: the player was told of another quest before and has answered since (${theirs}). If their words agree to that one, send its task instead of all this.` : '';
-    return `Getting ${what} is a quest, not a gathering: ${quest.item} comes from the ${quest.from}. It takes: ${steps}. It is long (${quest.long}) and dangerous for me alone (${quest.danger}). Send no task at all in this turn: answer in words. Tell the player in a few words what the quest takes and that it is long and dangerous for me alone, and ask whether they come along or would rather get the ${quest.item} themselves and give it to me.${later}${before}`;
+    // The way there behind, what made it long may be behind too (the twelve eyes of a trip to the End, the bot in the End).
+    const there = quest.steps.some(step => step.behind !== undefined && done(step));
+    const long = there && quest.longThere !== undefined ? quest.longThere : quest.long;
+    const why = long === null ? `It is dangerous for me alone (${quest.danger})` : `It is long (${long}) and dangerous for me alone (${quest.danger})`;
+    const told = long === null ? 'that it is dangerous for me alone' : 'that it is long and dangerous for me alone';
+    return `Getting ${what} is a quest, not a gathering: ${quest.item} comes from the ${quest.from}. It takes: ${steps}. ${why}. Send no task at all in this turn: answer in words. Tell the player in a few words what the quest takes and ${told}, and ask whether they come along or would rather get the ${quest.item} themselves and give it to me.${later}${before}`;
 }
 
 /**

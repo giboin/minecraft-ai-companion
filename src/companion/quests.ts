@@ -31,6 +31,11 @@ export interface Quest {
     readonly steps: readonly QuestStep[];
     /** What makes it long. */
     readonly long: string;
+    /**
+     * What still makes it long once the way there is behind (a step's `behind`: in the End), when that is not `long`; null when
+     * nothing does. Told the trip in the End already, a small model offered to make the twelve eyes of ender first.
+     */
+    readonly longThere?: string | null;
     /** What makes it dangerous for one alone. */
     readonly danger: string;
 }
@@ -155,6 +160,7 @@ export const QUESTS: readonly Quest[] = [
         from: 'ender_dragon',
         steps: [TO_THE_END, DRAGON, { says: 'make the egg fall from the top of the exit portal onto a torch', task: '{"type":"obtain","item":"dragon_egg","count":1}' }],
         long: 'the End is reached through a stronghold, twelve ender_eye to make',
+        longThere: 'the dragon is fought first',
         danger: 'the dragon is the hardest fight of the game: its breath hurts through any armor, and it knocks whoever it charges off its island',
     },
     {
@@ -166,6 +172,7 @@ export const QUESTS: readonly Quest[] = [
             { says: 'while the dragon lives, fill a glass_bottle in each of the purple clouds its fireballs leave on the ground', task: '{"type":"obtain","item":"dragon_breath","count":{count}}' },
         ],
         long: 'the End is reached through a stronghold, twelve ender_eye to make',
+        longThere: null,
         danger: "it means standing in the dragon's way while it lives, and its breath hurts through any armor",
     },
 ];

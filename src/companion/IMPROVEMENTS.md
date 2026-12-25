@@ -16,6 +16,3 @@ What is left to do, from play sessions.
   to die by it while it lives.
 - Wet sponge: get into an ocean monument under water and fight its three elder guardians (mining fatigue, beams, breath).
 - Heavy core: the trial chambers are walked to only from the seed's locate, and a vault out of reach (behind a door, up a shaft) is left: the bot could find its way there as the player does.
-- Dragon's breath: bottled at the edge of the clouds its fireballs leave (`compositions/bottle.ts`, the `bottle` operator),
-  never tried in game: whether the bot stands where the game fills a bottle without the breath hurting it, and whether the
-  dragon strafes it often enough on the island.

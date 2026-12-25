@@ -297,6 +297,7 @@ test("dragon's breath asked for in the End: told as its quest, the bottles fille
     assert.match(said, /quest.*dragon_breath comes from the ender_dragon/);
     assert.doesNotMatch(said, /go to the End/, 'the bot is in the End already');
     assert.match(said, /fill a glass_bottle.*\(I can do this step right here, now\)/);
+    assert.doesNotMatch(said, /ender_eye|It is long/, 'the trip to the End is behind: nothing about it is told');
     const searches = { agreed: (item: string) => item === 'quest:dragon_breath', offered: () => {} };
     const result = validateTurn(obtain, { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches });
     assert.deepEqual(result.ok && result.tasks, [{ type: 'obtain', items: ['dragon_breath'], count: 3 }]);

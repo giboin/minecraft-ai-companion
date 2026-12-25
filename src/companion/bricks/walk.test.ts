@@ -99,7 +99,7 @@ interface Walk {
 /** Walks to a cell, a tick at a time; `during` is called at each tick, to change the world on the way. */
 async function walk(
     goal: Vec3 | InstanceType<typeof pathfinder.goals.Goal>,
-    options: { stride: boolean; rules?: boolean; at?: Vec3; during?: (bot: StandIn, tick: number) => void; setup?: (bot: StandIn) => void; limit?: number; pathfinder?: Record<string, unknown> },
+    options: { stride: boolean; rules?: boolean; at?: Vec3; during?: (bot: StandIn, tick: number) => void; setup?: (bot: StandIn) => void; limit?: number; pathfinder?: Record<string, unknown>; movements?: Record<string, unknown> },
 ): Promise<Walk> {
     const bot = new StandIn();
     if (options.at) bot.entity.position = options.at.clone();
@@ -112,7 +112,7 @@ async function walk(
         enforceCaution();
         installHands(bot as unknown as BrickBot);
     }
-    bot.pathfinder.setMovements(new pathfinder.Movements(bot as never));
+    bot.pathfinder.setMovements(Object.assign(new pathfinder.Movements(bot as never), options.movements ?? {}));
     const resets: string[] = [];
     bot.on('path_reset', (reason: string) => resets.push(reason));
     let reached = false;
@@ -363,4 +363,66 @@ test('a fall costs the time the body hangs in the air: a drop dearer than a step
     assert.ok(step !== undefined && one !== undefined && three !== undefined, JSON.stringify(moves));
     assert.ok(one > step, `one block down ${one}, a step ${step}`);
     assert.ok(three > one, `three blocks down ${three}, one ${one}`);
+});
+
+/** The state of a block of the given kind, by its properties: a ladder's facing, a slab's half. */
+function stateOf(name: string, properties: Record<string, string | boolean>): { type: number; metadata: number } {
+    const block = Block.fromProperties(name, properties, 0);
+    return { type: block.type, metadata: block.metadata };
+}
+
+/**
+ * The tower of an End city, as it stands in the game (measured in one): a room whose ladder, against the wall to its east,
+ * goes up through the floor of a shaft three blocks wide; in the shaft a bottom slab a block higher at each level, each
+ * one diagonal from the one before it, round and round; the room on top floored a level above the last slab but one.
+ */
+function endTower(bot: StandIn): void {
+    const put = (x: number, y: number, z: number, block: { type: number; metadata: number }) => {
+        bot.placed.set(new Vec3(x, y, z).toString(), block.type);
+        bot.metadata.set(new Vec3(x, y, z).toString(), block.metadata);
+    };
+    const stone = { type: STONE, metadata: 0 };
+    const air = { type: AIR, metadata: 0 };
+    const ladder = stateOf('ladder', { facing: 'west', waterlogged: false });
+    const slab = stateOf('purpur_slab', { type: 'bottom', waterlogged: false });
+    const inside = (x: number, z: number) => Math.abs(x) <= 1 && Math.abs(z) <= 1;
+    // The room: its floor is the stone under GROUND, the ladder at (1, 0) against stone to the east and the north.
+    for (let y = GROUND; y < GROUND + 3; y++) {
+        put(1, y, 0, ladder);
+        put(2, y, 0, stone);
+        put(1, y, -1, stone);
+    }
+    // The floor of the shaft, the walls round it, and the floor of the room on top, each open over the shaft.
+    const top = GROUND + 15;
+    for (let x = -4; x <= 4; x++) {
+        for (let z = -4; z <= 4; z++) {
+            if (!inside(x, z)) put(x, GROUND + 3, z, stone);
+            if (!inside(x, z)) put(x, top, z, stone);
+            if (Math.max(Math.abs(x), Math.abs(z)) === 2) for (let y = GROUND + 4; y < top; y++) put(x, y, z, stone);
+        }
+    }
+    // The spiral: south, west, north, east, a level up each time, and the last two stacked under the room on top.
+    const round = [new Vec3(0, 0, 1), new Vec3(-1, 0, 0), new Vec3(0, 0, -1), new Vec3(1, 0, 0)];
+    for (let level = 0; level < 12; level++) put(round[level % 4].x, GROUND + 3 + level, round[level % 4].z, slab);
+    put(1, top, 0, slab);
+    void air;
+}
+
+test.skip('DEBUG up the ladder of an End city tower from beside it', async () => {
+    for (const at of [new Vec3(1.5, GROUND, 0.5), new Vec3(1.5, GROUND, 1.5), new Vec3(2.5, GROUND, 1.5), new Vec3(0.5, GROUND, 0.5)]) {
+        const result = await walk(new pathfinder.goals.GoalBlock(1, GROUND + 3, 0), { stride: true, at, setup: endTower, limit: 400, movements: { canDig: false, allow1by1towers: false } });
+        console.log('from', at.toString(), 'ticks', result.ticks, 'at', result.bot.entity.position.toString(), result.resets.join(','));
+    }
+});
+
+test('DEBUG up the spiral of an End city tower', async () => {
+    let last = '';
+    const result = await walk(new pathfinder.goals.GoalBlock(0, GROUND + 15, -1), { stride: true, at: new Vec3(1.5, GROUND, 0.5), setup: endTower, limit: 300, movements: { canDig: false, allow1by1towers: false },
+        during: (bot, tick) => {
+            if (tick === 0) bot.on('path_update', (r: { status: string; path: { x: number; y: number; z: number }[] }) => console.log('path', r.status, r.path.map(n => `${n.x},${n.y},${n.z}`).join(' ')));
+            const line = `${bot.entity.position.x.toFixed(2)},${bot.entity.position.y.toFixed(2)},${bot.entity.position.z.toFixed(2)} ${Object.entries(bot.controlState).filter(([, v]) => v).map(([k]) => k).join('+')}`;
+            if (line !== last && tick % 5 === 0) console.log(tick, line);
+            last = line;
+        } });
+    console.log('spiral ticks', result.ticks, 'at', result.bot.entity.position.toString(), result.resets.join(','));
 });

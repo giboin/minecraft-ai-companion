@@ -2,7 +2,7 @@ import type { Entity } from 'prismarine-entity';
 import * as skills from '../../agent/library/skills.js';
 import * as bricks from '../bricks/index.ts';
 import type { FailureCode, ItemName } from '../types.ts';
-import { cloudMargin, fillingAtClouds } from './breath.ts';
+import { cloudMargin, dodging, fillingAtClouds } from './breath.ts';
 import { LOW, reachIsland } from './dragon.ts';
 import { eatIfHurt } from './hand.ts';
 import { type CompanionBot, bossHealth, metadataOf, wait } from './shared.ts';
@@ -31,6 +31,10 @@ const PERCH_BREATH = 14;
 const WAIT_FROM = { least: 18, most: 34, at: 26 } as const;
 /** Bottles used on a cloud that gave nothing before it is left: it drifted, or it is no breath. */
 const MISSES = 3;
+/** Walks to a cloud's edge that left the bot off it before the cloud is left: no ground there, or it is out of the way. */
+const EDGE_TRIES = 4;
+/** The longest the last steps onto a cloud's edge take: a stride or two. */
+const STEP_MS = 1500;
 /** Under this health something is eaten first: the breath takes some six points through any armor. */
 const EAT_BELOW = 14;
 /** How long the bot waits with no cloud before it gives up: the dragon chases another player, or keeps to its pillars. */
@@ -72,6 +76,40 @@ async function toEdge(bot: CompanionBot, cloud: Entity): Promise<void> {
     const column = { x: Math.round(cloud.position.x + ((here.x - cloud.position.x) / away) * out), z: Math.round(cloud.position.z + ((here.z - cloud.position.z) / away) * out) };
     const went = await bricks.goTo(bot, { column, within: 1 }, bricks.LIGHT_FOOTED);
     if (!went.ok) console.log(`[bottle] to the edge of a cloud ${Math.round(away)} blocks off: ${went.why} ${went.detail ?? ''}`);
+    else await stepToEdge(bot, cloud);
+}
+
+/**
+ * The last steps onto the edge, straight towards the cloud's middle or away from it, as a player sidles up to it: the walk ends
+ * a block and a half either way of its goal, and the edge where a bottle fills out of the breath is less than two blocks wide.
+ * Arrived off it, a bot walked again and again to where it already stood, for a minute and a half.
+ */
+async function stepToEdge(bot: CompanionBot, cloud: Entity): Promise<void> {
+    const until = Date.now() + STEP_MS;
+    try {
+        while (!atEdge(bot, cloud) && Date.now() < until && !dodging(bot) && !bot.interrupt_code && bot.entities[cloud.id] !== undefined) {
+            const here = bot.entity.position;
+            const away = flat(here, cloud.position);
+            const radius = radiusOf(bot, cloud);
+            // Too close: the breath; else too far for the bottle to reach.
+            const sign = away < radius + cloudMargin(bot) ? -1 : 1;
+            const dx = (cloud.position.x - here.x) * sign;
+            const dz = (cloud.position.z - here.z) * sign;
+            // Eyes on the ground ahead: an enderman met eye to eye across the island turns on the bot.
+            await bot.look(Math.atan2(-dx, -dz), -0.6, true);
+            bot.setControlState('forward', true);
+            await wait(50);
+        }
+    } finally {
+        if (!dodging(bot)) bot.setControlState('forward', false);
+    }
+}
+
+/** Why the bot is not at the edge of the cloud: for the log, when a walk there left it off it. */
+function offEdge(bot: CompanionBot, cloud: Entity): string {
+    const here = bot.entity.position;
+    const radius = radiusOf(bot, cloud);
+    return `radius ${radius.toFixed(1)}, ${flat(here, cloud.position).toFixed(1)} blocks from its middle, ${(here.y - cloud.position.y).toFixed(1)} above it`;
 }
 
 /** Out in the open where the dragon strafes, when the bot is in its bowl or out by the pillars. */
@@ -93,6 +131,7 @@ export async function bottleBreath(bot: CompanionBot, item: ItemName, count: num
     if (!(await reachIsland(bot))) return bot.interrupt_code ? undefined : 'unreachable';
     const target = held(bot, item) + count;
     const missed = new Map<number, number>();
+    const offs = new Map<number, number>();
     const skip = new Set<number>();
     let lastCloud = Date.now();
     fillingAtClouds(bot, true);
@@ -122,6 +161,12 @@ export async function bottleBreath(bot: CompanionBot, item: ItemName, count: num
                 await toEdge(bot, cloud);
                 // Taken away by the reflex, or short of the edge: looked at again from where the bot is.
                 if (!atEdge(bot, cloud)) {
+                    const tries = dodging(bot) ? (offs.get(cloud.id) ?? 0) : (offs.get(cloud.id) ?? 0) + 1;
+                    offs.set(cloud.id, tries);
+                    if (tries >= EDGE_TRIES) {
+                        console.log(`[bottle] a cloud's edge not reached in ${tries} walks (${offEdge(bot, cloud)}): left`);
+                        skip.add(cloud.id);
+                    }
                     await wait(TICK_MS);
                     continue;
                 }
