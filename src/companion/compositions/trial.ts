@@ -4,8 +4,10 @@ import * as skills from '../../agent/library/skills.js';
 import { isHostile } from '../../utils/mcdata.js';
 import * as bricks from '../bricks/index.ts';
 import { TRIAL } from '../engine/knowledge.ts';
+import type { Done } from '../bricks/types.ts';
 import type { FailureCode, ItemName, Position } from '../types.ts';
 import { mendInCover } from './cover.ts';
+import { inLineOfSight } from './explore.ts';
 import { fight } from './fight.ts';
 import { consume, eatIfHurt } from './hand.ts';
 import { type CompanionBot, held, wait } from './shared.ts';
@@ -45,6 +47,15 @@ const EAT_BELOW = 16;
 const BACK_OUT = 14;
 const MENDED = 16;
 const MEND_MS = 30_000;
+/** Within this, a monster followed the bot out of the room; up to this many of them are struck rather than walked away from. */
+const FOLLOWED = 4;
+const FOLLOWERS_STRUCK = 2;
+/** Under this, even one that followed is walked away from: two blows of an ominous husk. */
+const LAST_STAND = 6;
+/** Within this, a monster has come up to the bot walking between two spawners: the walk stops for it, at most so many times. */
+const UPON = 3.5;
+const WALK_FIGHTS = 8;
+const WATCH_MS = 250;
 /** The states in which a trial spawner has been beaten: it gives its reward, then rests half an hour. */
 const BEATEN = new Set(['waiting_for_reward_ejection', 'ejecting_reward', 'cooldown']);
 
@@ -147,11 +158,43 @@ async function pickUpNear(bot: CompanionBot, at: Position): Promise<void> {
  * walk that neither dug nor built reached two vaults of twenty and no spawner from the bottom of one (a wall of tuff between).
  */
 async function reach(bot: CompanionBot, at: Position, within: number): Promise<boolean> {
-    const round = await bricks.goTo(bot, { cell: at, within }, bricks.LIGHT_FOOTED);
+    const round = await walk(bot, { cell: at, within }, bricks.LIGHT_FOOTED);
     if (round.ok || bot.interrupt_code) return round.ok;
     if (bot.entity.position.distanceTo(centre(at)) <= within + 1) return true;
     skills.log(bot, `No way round to x:${at.x} y:${at.y} z:${at.z}: through the walls.`);
-    return (await bricks.goTo(bot, { cell: at, within }, bricks.DETERMINED)).ok;
+    return (await walk(bot, { cell: at, within }, bricks.DETERMINED)).ok;
+}
+
+/** What has come up to the bot on its way, in its sight. */
+const upon = (bot: CompanionBot): Entity[] =>
+    Object.values(bot.entities).filter(entity => entity !== bot.entity && isHostile(entity) && entity.position.distanceTo(bot.entity.position) <= UPON && inLineOfSight(bot, entity.position, entity.height || 1));
+
+/**
+ * A walk inside the chambers, cut short by what comes up to the bot on the way, which is struck there before the walk goes on;
+ * hurt by it, the bot backs out to eat first. What the spawners sent is the trial's and none of the defense's: walking to a
+ * vault through a room its waves still filled, a bot was struck down by the zombies there without a blow back.
+ */
+async function walk(bot: CompanionBot, to: bricks.Destination, gait: bricks.Gait): Promise<Done> {
+    let walked: Done = { ok: false, why: 'no_way', detail: 'never set off' };
+    for (let met = 0; met <= WALK_FIGHTS && !bot.interrupt_code; met++) {
+        let cut = false;
+        const watch = setInterval(() => {
+            if (!cut && upon(bot).length > 0) {
+                cut = true;
+                bot.pathfinder.setGoal(null);
+            }
+        }, WATCH_MS);
+        try {
+            walked = await bricks.goTo(bot, to, gait);
+        } finally {
+            clearInterval(watch);
+        }
+        if (!cut || bot.interrupt_code) return walked;
+        const here = bot.entity.position.floored();
+        await fight(bot, FOLLOWED + 2, entity => bot.health >= LAST_STAND && isHostile(entity) && inLineOfSight(bot, entity.position, entity.height || 1));
+        if (bot.health < SPENT) await backOut(bot, { x: here.x, y: here.y, z: here.z });
+    }
+    return walked;
 }
 
 /**
@@ -166,6 +209,7 @@ async function beat(bot: CompanionBot, at: Position): Promise<'beaten' | 'asleep
     if (!went && bot.entity.position.distanceTo(centre(at)) > STRAYED) return 'out_of_reach';
     const started = Date.now();
     let woke = false;
+    const unreached = new Map<number, number>();
     while (Date.now() - started < SPAWNER_MS && !bot.interrupt_code) {
         const spawner = spawnerAt(bot, at);
         if (!spawner) return 'asleep';
@@ -186,7 +230,7 @@ async function beat(bot: CompanionBot, at: Position): Promise<'beaten' | 'asleep
         // The fight lets go as soon as the bot is hurt enough to back out: seen through, it went on from one stray to the next
         // down to the last heart, the bot's health only looked at once the room was empty.
         const sent = sentBy(at);
-        const outcome = await fight(bot, ROOM, entity => bot.health >= SPENT && sent(entity));
+        const outcome = await fight(bot, ROOM, entity => bot.health >= SPENT && sent(entity), { unreached });
         // Between two waves: a meal, as hunger comes, for the engine leaves the fight to eat by itself.
         if (outcome.killed === 0) {
             await eatIfHurt(bot, EAT_BELOW);
@@ -202,15 +246,33 @@ async function beat(bot: CompanionBot, at: Position): Promise<'beaten' | 'asleep
  */
 async function backOut(bot: CompanionBot, at: Position): Promise<void> {
     skills.log(bot, `Health down to ${Math.round(bot.health)}: backing out of the room to eat.`);
-    // Behind a wall from what shoots, when one is near; else away from them all.
-    if (await mendInCover(bot)) return;
-    const near = Object.values(bot.entities).filter(sentBy(at));
-    // Light-footed: backing out at full tilt, a bot dropped ten blocks into the pit under a spawner, where the strays finished it.
-    await bricks.goTo(bot, near.length > 0 ? { awayFromEntities: near, distance: BACK_OUT } : { awayFrom: at, distance: BACK_OUT }, bricks.LIGHT_FOOTED);
     const until = Date.now() + MEND_MS;
+    // No way away from here (a ledge, a corner of the shaft): the bot mends where it stands rather than ask for the way again and
+    // again, which it did three times in four seconds.
+    let cornered = false;
     while (bot.health < MENDED && Date.now() < until && !bot.interrupt_code) {
-        await eatIfHurt(bot, MENDED);
-        await wait(500);
+        // Behind a wall from what shoots, when one is near; else away from them all.
+        if (!(await mendInCover(bot))) {
+            const near = Object.values(bot.entities).filter(sentBy(at));
+            // Light-footed: backing out at full tilt, a bot dropped ten blocks into the pit under a spawner, where the strays finished it.
+            if (!cornered) cornered = !(await bricks.goTo(bot, near.length > 0 ? { awayFromEntities: near, distance: BACK_OUT } : { awayFrom: at, distance: BACK_OUT }, bricks.LIGHT_FOOTED)).ok;
+            await eatIfHurt(bot, MENDED);
+            await wait(500);
+        }
+        // What followed round the wall is struck, as a player in the corridor turns on the one zombie at their heels, then goes
+        // back to eating: left at the first one that came round, a bot ended its trial at ten health, and the strays it left
+        // behind killed it all the same. A crowd at its heels is walked away from instead.
+        const beside = Object.values(bot.entities).filter(entity => entity !== bot.entity && isHostile(entity) && entity.position.distanceTo(bot.entity.position) <= FOLLOWED && inLineOfSight(bot, entity.position, entity.height || 1));
+        if (beside.length === 0) continue;
+        if (beside.length > FOLLOWERS_STRUCK && !cornered) {
+            cornered = !(await bricks.goTo(bot, { awayFromEntities: beside, distance: BACK_OUT }, bricks.LIGHT_FOOTED)).ok;
+            continue;
+        }
+        await fight(bot, FOLLOWED + 1, entity => bot.health >= LAST_STAND && beside.includes(entity));
+        if (bot.health < LAST_STAND && !cornered) {
+            cornered = !(await bricks.goTo(bot, { awayFromEntities: beside.filter(entity => entity.isValid), distance: BACK_OUT }, bricks.LIGHT_FOOTED)).ok;
+            await eatIfHurt(bot, MENDED);
+        }
     }
 }
 

@@ -271,6 +271,16 @@ export async function consume(bot: CompanionBot, item: ItemName): Promise<void> 
     skills.log(bot, eaten.ok ? `Ate ${item}.` : `Could not eat ${item}: ${eaten.why} ${eaten.detail}`);
 }
 
+/** Under this health a golden apple carried is eaten in a fight: half the bar, where a skeleton's volley or two of a crowd's blows end it. */
+const GOLDEN_BELOW = 10;
+/** The common apple first: the enchanted one is a rare find, kept for when the common one is gone. */
+const GOLDEN_APPLES: readonly ItemName[] = ['golden_apple', 'enchanted_golden_apple'];
+
+const regenerating = (bot: CompanionBot): boolean => {
+    const id = bot.registry.effectsByName?.Regeneration?.id;
+    return id !== undefined && bot.entity.effects?.[id] !== undefined;
+};
+
 /** Things to eat that do harm: never eaten in a fight. */
 const HARMFUL = /^(rotten_flesh|spider_eye|poisonous_potato|pufferfish|chorus_fruit|suspicious_stew)$/;
 
@@ -279,12 +289,22 @@ const HARMFUL = /^(rotten_flesh|spider_eye|poisonous_potato|pufferfish|chorus_fr
  * only heals the bot while it is well fed.
  */
 export async function eatIfHurt(bot: CompanionBot, below: number): Promise<void> {
+    // Low in a fight, a golden apple carried goes first, whatever the hunger, as a player eats one: its regeneration and its
+    // absorption heal in seconds what a meal heals in half a minute, and only once the food bar has room for it. Not over a
+    // regeneration still running: a second one adds nothing to it.
+    if (bot.health < Math.min(below, GOLDEN_BELOW) && !regenerating(bot)) {
+        const apple = GOLDEN_APPLES.find(name => held(bot, name) > 0);
+        if (apple) {
+            await consume(bot, apple);
+            return;
+        }
+    }
     if (bot.health >= below && bot.food >= 18) return;
     if (bot.food >= 20) return;
     const foods = bot.registry.foodsByName as Record<string, { foodPoints: number } | undefined>;
     const best = bot.inventory
         .items()
-        .filter(stack => foods[stack.name] !== undefined && !HARMFUL.test(stack.name))
+        .filter(stack => foods[stack.name] !== undefined && !HARMFUL.test(stack.name) && !GOLDEN_APPLES.includes(stack.name))
         .sort((a, b) => (foods[b.name]?.foodPoints ?? 0) - (foods[a.name]?.foodPoints ?? 0))[0];
     if (best) await consume(bot, best.name);
 }

@@ -2,6 +2,7 @@ import type { Item } from 'prismarine-item';
 import type { Entity } from 'prismarine-entity';
 import { Vec3 } from 'vec3';
 import * as skills from '../../agent/library/skills.js';
+import { isHostile } from '../../utils/mcdata.js';
 import * as bricks from '../bricks/index.ts';
 import { menaceKind, menaceOf } from '../threats.ts';
 import { canShoot, flightClear, inSight, shoot } from './archery.ts';
@@ -144,6 +145,10 @@ const COLUMN_TRIES = 60;
 /** Columns whose top was not got to, and until when they are left out: the hunt came back to the same one again and again. */
 const unreached = new WeakMap<CompanionBot, Map<string, number>>();
 const UNREACHED_MS = 10 * 60_000;
+/** How long a creature a fight could not get to is left out of the fights called after it, when the caller keeps count. */
+const UNREACHED_ENEMY_MS = 30_000;
+/** Under this health, with monsters about, what the dead dropped is not walked to: half the bar, two volleys of a stray. */
+const LOOT_HURT = 10;
 
 /** The cells round a column's foot that are ground too. */
 const WIDE = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
@@ -417,9 +422,15 @@ export interface Fought {
  * `loot`: the creatures are killed for what they drop (a hunt): struck with the blade with the most looting when one is
  * carried, and not shot when they come to the blade anyway, since looting is the blade's and an arrow's kill drops less.
  */
-export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: Entity) => boolean, options: { readonly loot?: boolean } = {}): Promise<Fought> {
+export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: Entity) => boolean, options: { readonly loot?: boolean; readonly unreached?: Map<number, number> } = {}): Promise<Fought> {
     const looting = options.loot ? lootingBlade(bot) : null;
-    const skipped = new Set<number>();
+    // What a fight before this one could not get to is left out a while: a fight called again and again (the waves of a trial
+    // spawner) walked at a blaze five blocks under the floor every fourteen seconds for six minutes.
+    const skipped = new Set<number>([...(options.unreached ?? [])].filter(([, until]) => until > Date.now()).map(([id]) => id));
+    const unreachable = (id: number) => {
+        skipped.add(id);
+        options.unreached?.set(id, Date.now() + UNREACHED_ENEMY_MS);
+    };
     const misses = new Map<number, number>();
     const stood = new Set<number>();
     // Every one taken on, and where those that died fell: an arrow in flight kills after the bot has turned to the next.
@@ -457,7 +468,7 @@ export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: 
                     if (columned.has(bot) && waits < MISSES) continue;
                     const { blows: dealt, reached } = await strike(bot, enemy, isEnemy, looting, options.loot === true);
                     blows += dealt;
-                    if (!reached) skipped.add(enemy.id);
+                    if (!reached) unreachable(enemy.id);
                     continue;
                 }
                 const loosed = Date.now();
@@ -479,7 +490,7 @@ export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: 
                     else {
                         const { blows: dealt, reached } = await strike(bot, enemy, isEnemy, looting, options.loot === true);
                         blows += dealt;
-                        if (!reached) skipped.add(enemy.id);
+                        if (!reached) unreachable(enemy.id);
                     }
                 }
                 continue;
@@ -491,14 +502,17 @@ export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: 
             }
             const { blows: dealt, reached } = await strike(bot, enemy, isEnemy, looting, options.loot === true);
             blows += dealt;
-            if (!reached) skipped.add(enemy.id);
+            if (!reached) unreachable(enemy.id);
         }
     } finally {
         bot.removeListener('entityGone', gone);
     }
     // Down the column a shell was shot from, before the walk to its loot.
     if (!bot.interrupt_code) await offColumn(bot);
-    const picked = fallen.length > 0 && !bot.interrupt_code ? await loot(bot, fallen) : 0;
+    // Hurt with monsters still about, the drops are left where they fell: a bot at five health walked after a slime's under the
+    // arrows of three strays, and was shot dead on the way.
+    const pressedHurt = bot.health < LOOT_HURT && Object.values(bot.entities).some(entity => entity !== bot.entity && isHostile(entity) && entity.position.distanceTo(bot.entity.position) <= range);
+    const picked = fallen.length > 0 && !bot.interrupt_code && !pressedHurt ? await loot(bot, fallen) : 0;
     skills.log(bot, blows + arrows === 0 ? 'No enemies nearby to fight.' : `Fought ${engaged.size}, killed ${fallen.length}: ${blows} blow(s), ${arrows} arrow(s)${picked > 0 ? `, picked up ${picked} drop(s)` : ''}.`);
     return { killed: fallen.length, picked };
 }
