@@ -483,6 +483,14 @@ export const belongings: Rule = {
         if (!block || !BELONGINGS.test(block.name) || ownOf(bot).has(keyOf(block.position))) return null;
         return `that ${block.name} is not mine to break`;
     },
+    // Told to the path-finder too: a walk through the walls of trial chambers went for a dispenser of their traps, refused three
+    // times over. A door it opens is no break, and costs nothing here.
+    movements(bot, movements) {
+        const costs = movements.exclusionAreasBreak as unknown as StepCost[];
+        if (!Array.isArray(costs) || keptBelongings.has(movements)) return;
+        keptBelongings.add(movements);
+        costs.push(block => (block?.name && BELONGINGS.test(block.name) && block.position && !ownOf(bot).has(keyOf(block.position as Vec3)) ? NEVER : 0));
+    },
     after(bot, act) {
         // What the bot puts down is its own, to take back later; what it breaks is nobody's any more.
         // Once it is there (see `whenPut`): a placement the game refused is no block of the bot's.
@@ -851,6 +859,7 @@ export const unripe: Rule = {
 };
 
 const keptGrowing = new WeakSet<object>();
+const keptBelongings = new WeakSet<object>();
 
 /** Why a block is left to grow, null when it may be broken. */
 function growing(bot: BrickBot, block: Block): string | null {

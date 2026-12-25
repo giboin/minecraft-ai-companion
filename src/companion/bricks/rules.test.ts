@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import minecraftData from 'minecraft-data';
 import { Vec3 } from 'vec3';
 import { installHands, permitted, Refused, refusals } from './hands.ts';
-import { breachesOf, walkPropsOf, breakingOut, building, BURROW, CLEARING, DESCENT, enforceCaution, HAZARD, keepOwnBlocks, PORTAL, SPAWNER } from './rules.ts';
+import { belongings, breachesOf, walkPropsOf, breakingOut, building, BURROW, CLEARING, DESCENT, enforceCaution, HAZARD, keepOwnBlocks, PORTAL, SPAWNER } from './rules.ts';
 import type { BrickBot } from './types.ts';
 
 enforceCaution();
@@ -229,6 +229,16 @@ test('work: a walk goes round what the bot built, and breaks what a walk of its 
     const asWalk = new Function('place', 'return place("cobblestone", [3, 63, 2], [0, 1, 0]);\n//# sourceURL=node_modules/mineflayer-pathfinder/index.js') as (put: typeof place) => Promise<string | null>;
     assert.equal(await asWalk(place), null);
     assert.equal(cost(3, 64, 2), 0);
+});
+
+test("belongings: a walk through the walls goes round a dispenser that is nobody's to break", () => {
+    const { bot, at } = world({ '2,63,2': 'dispenser', '9,63,9': 'stone' });
+    // The rule alone: others price the rock of this world for their own reasons.
+    const movements = { blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>(), exclusionAreasStep: [], exclusionAreasPlace: [], exclusionAreasBreak: [] as ((block: unknown) => number)[] };
+    belongings.movements?.(bot, movements as never);
+    const cost = (x: number, y: number, z: number) => movements.exclusionAreasBreak.reduce((sum, rule) => sum + rule(at(x, y, z)), 0);
+    assert.ok(cost(2, 63, 2) >= 1000);
+    assert.equal(cost(9, 63, 9), 0);
 });
 
 test('work: the rock of a pattern\'s site is dear to a walk, what the build digs is not', () => {
