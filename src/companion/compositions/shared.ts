@@ -8,7 +8,7 @@ import type { BrickBot } from '../bricks/types.ts';
 import { rulesInForce } from '../bricks/hands.ts';
 import { cutsWayBackAt, fieldWater, letsLiquidIn, stepBesideAt, sweepsWrongly as sweptWrongly } from '../bricks/rules.ts';
 export { torchWall } from '../bricks/blocks.ts';
-import { enchantmentsOf } from '../bricks/items.ts';
+import { enchantmentsOf, kindOf } from '../bricks/items.ts';
 import type { BlockName, ItemName, Position } from '../types.ts';
 
 export type CompanionBot = BrickBot;
@@ -409,8 +409,9 @@ export function containersNear(bot: CompanionBot, point: Vec3 | null, radius: nu
         .map(({ block, at }) => ({ block, at }));
 }
 
+/** How many of an item the bags hold: by the game's name, or by the companion's (a potion by what it holds, an explorer map by where it leads). */
 export function held(bot: CompanionBot, item: ItemName): number {
-    return bot.inventory.items().reduce((sum, stack) => sum + (stack.name === item ? stack.count : 0), 0);
+    return bot.inventory.items().reduce((sum, stack) => sum + (stack.name === item || kindOf(stack) === item ? stack.count : 0), 0);
 }
 
 /** True when a face of the block touches something walkable-through: it can be reached without tunnelling. */

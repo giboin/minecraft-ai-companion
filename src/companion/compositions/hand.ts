@@ -184,6 +184,10 @@ export async function useOnEntity(bot: CompanionBot, tool: ItemName, kind: MobNa
     skills.log(bot, `Used ${tool} on ${tried.size} ${kind}, got ${held(bot, item) - start} ${item}.`);
 }
 
+/** How long what a trade bought may take to reach the bags, and how often they are looked at meanwhile (ms). */
+const TRADE_SETTLE = 1500;
+const TRADE_POLL = 100;
+
 /**
  * Pay villagers of a kind (`villager`, or a trade: `cleric`) `give` for `get`, one after the other (the nearest first), until `count`
  * more of `get` is held; with `bearing`, only for an item bearing these enchantments (a librarian's book of mending). Each has its
@@ -208,7 +212,11 @@ export async function trade(bot: CompanionBot, kind: MobName, give: ItemName, ge
             why.push('one out of reach');
             continue;
         }
-        const paid = await bricks.trade(bot, target, give, get, count - (held(bot, get) - start), bearing);
+        const before = held(bot, get);
+        const paid = await bricks.trade(bot, target, give, get, count - (before - start), bearing);
+        // What was bought reaches the bags a moment after the click: counted at once, it was none, and the next seller in sight
+        // was paid again for the same thing.
+        for (let waited = 0; paid.ok && held(bot, get) === before && waited < TRADE_SETTLE; waited += TRADE_POLL) await bricks.wait(bot, TRADE_POLL);
         if (paid.ok || paid.why !== 'no_offer') offered = true;
         if (!paid.ok && paid.why === 'too_low') asked = Math.min(asked ?? Infinity, Number(paid.detail));
         if (!paid.ok) why.push(paid.why === 'too_low' ? `${paid.detail} ${give} asked` : `${paid.why} ${paid.detail}`.trim());
