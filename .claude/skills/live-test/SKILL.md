@@ -75,6 +75,7 @@ lane n (1 to 9) everything two tests would otherwise share, out of n alone, with
 
 ```sh
 node scripts/lane.ts start 2 [--port <game port>] [--model <id>]   # port found by lsof when one java listens
+node scripts/lane.ts start 2 --log-prompts     # every prompt of its bot and the answer, in bots/andy2/logs: what the model was really told
 node scripts/lane.ts zone 2                    # the bot to its own ground, before the first try
 node scripts/ask.ts --lane 2 "<message>"       # name and MindServer of the lane
 node scripts/scout.ts --lane 2 bot             # its bot, its scout, the game port the lane started on
