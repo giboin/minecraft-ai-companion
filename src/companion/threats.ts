@@ -26,6 +26,12 @@ export interface Menace {
     readonly tall?: boolean;
     /** Not to be stood next to, but an arrow reaches it: one who carries a bow shoots it from afar rather than run from it. */
     readonly shot?: true;
+    /**
+     * Not to be stood next to, but one with a shield and a blade strikes it as a player does: each blow knocks it back out of
+     * its blast, and once it swells the shield turned to it takes the whole blast. Run from, it follows (a creeper kept a bot in
+     * diamond running for fifty blocks), and its blast comes in the back.
+     */
+    readonly parried?: true;
     /** An arrow does not touch it (it slips away, or turns it aside): a bow is no use against it. */
     readonly arrowproof?: true;
     /**
@@ -132,7 +138,7 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     pillager: { manner: 'ranged', weight: 1.5, raider: true },
     blaze: { manner: 'ranged', weight: 2, fiery: true },
     phantom: { manner: 'ranged', weight: 1.5 },
-    creeper: { manner: 'keep_away', weight: 3, shot: true },
+    creeper: { manner: 'keep_away', weight: 3, shot: true, parried: true },
     witch: { manner: 'keep_away', weight: 2, shot: true, raider: true },
     // A hundred health and twelve a blow, tossing what it hits: no fight for a blade (an iron sword and iron armor died to two
     // blows of one in a raid), nor for a few arrows. It charges: kept twelve blocks off.

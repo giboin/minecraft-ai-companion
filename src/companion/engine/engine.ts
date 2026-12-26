@@ -960,6 +960,15 @@ export class Engine {
             if (response.ashore && skills.ashore) {
                 const landed = await this.gesture(run, () => skills.ashore!(), true);
                 if (!landed) return 'cancelled';
+                // Land still within the throw of one of them (none further from the water was near): behind a wall to eat, when there
+                // is one and something to eat. Never the run of a retreat: away from them, it went into their sea (seen, and drowned).
+                const feet = this.deps.world.position();
+                const thrown = this.deps.world.threats(HORIZON).some(threat => menaceOf(threat.kind).waterbound && menaceOf(threat.kind).manner === 'ranged' && Math.hypot(threat.position.x - feet.x, threat.position.y - feet.y, threat.position.z - feet.z) <= (menaceOf(threat.kind).reach ?? 0) + 2);
+                if (!landed.code && thrown && skills.mendInCover) {
+                    const covered = await this.gesture(run, () => skills.mendInCover!(), true);
+                    if (!covered) return 'cancelled';
+                    if (!covered.code) return 'acted';
+                }
                 if (!landed.code) {
                     if (response.mendTo !== undefined) this.standingBack = { since: Date.now(), to: response.mendTo };
                     // More of them than the bot takes on, they stay in their water: back down to it, a bot mended on the bank went

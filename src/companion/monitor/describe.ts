@@ -66,6 +66,8 @@ export function describeRecord(event: MonitorRecord): string | null {
         }
         case 'plan':
             return `plan (${event.steps} steps): ${event.outline.slice(0, 200)}`;
+        case 'after_death':
+            return `after the death: ${event.decision === 'go_on' ? 'the work goes on as it was' : event.decision === 'stop' ? 'the work is stopped and put aside' : `first ${event.tasks.join(', ')}, then the work`}`;
         case 'language_failed':
             return `LANGUAGE ${event.code} not spoken: ${event.error}`;
         case 'llm_failed':

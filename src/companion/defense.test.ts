@@ -36,6 +36,19 @@ test('armed and in good health, one or two ordinary monsters are fought', () => 
     assert.deepEqual(decide({ threats: [at('zombie', 3)] }), { do: 'fight', within: 8, why: 'zombie within reach, armed' });
 });
 
+test('hurt, a fight it wins before it is down is fought: the zombie at its heels would strike its back all the way', () => {
+    // In diamond with a diamond sword, a zombie goes down in three blows that cost the bot less than one heart.
+    const diamond = { armor: 20, weapon: 7, shield: true };
+    assert.equal(decide({ ...diamond, health: 5, threats: [at('zombie', 2)] }).do, 'fight');
+    assert.equal(decide({ ...diamond, health: 5, threats: [at('zombie', 2)], undiggable: true }).do, 'fight');
+    // Not two, nor bare of armor, nor so low that one more blow than reckoned is the end.
+    assert.notEqual(decide({ ...diamond, health: 5, threats: [at('zombie', 4), at('zombie', 5)] }).do, 'fight');
+    assert.notEqual(decide({ health: 7, weapon: 6, threats: [at('zombie', 2)], undiggable: true }).do, 'fight');
+    assert.notEqual(decide({ ...diamond, health: 3, threats: [at('zombie', 4)] }).do, 'fight');
+    // What shoots, or lingers after its blow, is no duel.
+    assert.notEqual(decide({ ...diamond, health: 5, threats: [at('skeleton', 6)] }).do, 'fight');
+});
+
 test('bare-handed, or with a tool for a weapon, the bot digs in', () => {
     assert.deepEqual(decide({ weapon: 1, threats: [at('zombie', 3)] }), { do: 'shelter', why: 'zombie around and no weapon' });
     assert.equal(decide({ weapon: 3, threats: [at('zombie', 3)] }).do, 'shelter');
@@ -67,11 +80,19 @@ test('hurt, any monster in the neighbourhood sends it to ground, armed or not', 
     assert.deepEqual(decide({ health: 5, threats: [at('zombie', 15)] }), { do: 'nothing' });
 });
 
-test('what blows up is kept at a distance, whatever the bot carries', () => {
+test('what blows up is kept at a distance, unless a shield meets its blast', () => {
     assert.deepEqual(decide({ threats: [at('creeper', 4)] }), { do: 'retreat', distance: 12, why: 'a creeper is 4 blocks away' });
     assert.equal(decide({ health: 4, weapon: 1, threats: [at('creeper', 6), at('zombie', 2)] }).do, 'retreat');
     // Further off, it is one more thing to weigh: too much for a sword alone.
     assert.equal(decide({ threats: [at('creeper', 9)] }).do, 'shelter');
+    // With a shield and a blade, in health, a creeper is struck as a player strikes it: run from, it follows, and blows up behind.
+    assert.equal(decide({ shield: true, threats: [at('creeper', 4)] }).do, 'fight');
+    assert.equal(decide({ shield: true, armor: 20, weapon: 7, threats: [at('creeper', 4), at('zombie', 5)] }).do, 'fight');
+    // Not hurt, nor bare-handed, nor among more than it takes on, nor a witch, whose poison no shield stops.
+    assert.equal(decide({ shield: true, health: 6, threats: [at('creeper', 4)] }).do, 'retreat');
+    assert.equal(decide({ shield: true, weapon: 1, threats: [at('creeper', 4)] }).do, 'retreat');
+    assert.equal(decide({ shield: true, threats: [at('creeper', 4), at('zombie', 5), at('zombie', 6)] }).do, 'retreat');
+    assert.equal(decide({ shield: true, threats: [at('witch', 4)] }).do, 'retreat');
 });
 
 test('with a bow, what is not to be stood next to is shot from afar, and still run from when it comes close', () => {

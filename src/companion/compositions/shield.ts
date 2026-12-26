@@ -91,7 +91,7 @@ export async function handsFree<T>(bot: CompanionBot, gesture: () => Promise<T>)
  * Is this creeper about to blow up? It swells as it closes in (`swell_dir`), or it was lit (`is_ignited`, flint
  * and steel): the game says so in its metadata, at the places its data gives those names.
  */
-function swelling(bot: CompanionBot, creeper: Entity): boolean {
+export function swelling(bot: CompanionBot, creeper: Entity): boolean {
     const keys = (bot.registry.entitiesByName.creeper as { metadataKeys?: readonly string[] } | undefined)?.metadataKeys ?? [];
     const metadata = (creeper.metadata as unknown[] | undefined) ?? [];
     const swell = metadata[keys.indexOf('swell_dir')];

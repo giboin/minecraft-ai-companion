@@ -11,7 +11,7 @@ import { breakingFall } from './fall.ts';
 import { climbDown, climbTo, scaffoldCarried } from './pillar.ts';
 import { reachTo, STRIKE_REACH } from './shelter.ts';
 import { appleIfLow } from './hand.ts';
-import { handsFree, lowerShield, raiseShield } from './shield.ts';
+import { handsFree, hasShield, lowerShield, raiseShield, swelling } from './shield.ts';
 import { type CompanionBot, bestBlade, goals, hurtSince, leap, lootingBlade, lootingOf, metadataOf, sweepsWrongly, wait } from './shared.ts';
 
 // The fight the engine asks for when it decides to stand (defense.ts): the monsters within a range, the
@@ -298,6 +298,9 @@ const thrower = (bot: CompanionBot, enemy: Entity): boolean => {
 /** Never walked up to: what is not to be stood next to (a creeper), and what the reflexes of the body deal with (a ghast, the dragon). */
 const keptOff = (enemy: Entity): boolean => ['keep_away', 'deflect'].includes(menaceOf(enemy.name ?? '').manner);
 
+/** Not to be stood next to, but struck all the same by one with a shield in the off-hand: it meets the blast (`parried`). */
+const parriable = (bot: CompanionBot, enemy: Entity): boolean => menaceOf(enemy.name ?? '').parried === true && hasShield(bot);
+
 /** Should this one be shot rather than struck, from where the bot stands? */
 function toShoot(bot: CompanionBot, enemy: Entity, from = SHOOT_FROM): boolean {
     const menace = menaceOf(enemy.name ?? '');
@@ -370,7 +373,10 @@ async function strike(bot: CompanionBot, enemy: Entity, isEnemy: (entity: Entity
             if (shut(bot, enemy)) closedSince ??= Date.now();
             else closedSince = null;
             const lidded = closedSince !== null && Date.now() - closedSince < LID_WAIT_MS;
-            if (reach <= STRIKE_REACH && Date.now() - lastBlow >= swing && !lidded) {
+            // One that swells is not struck: the shield stays turned to it for its blast (the reflex of `watchMissiles`), where a blow
+            // would lower it the moment the blast comes.
+            const blowingUp = enemy.name === 'creeper' && swelling(bot, enemy);
+            if (reach <= STRIKE_REACH && Date.now() - lastBlow >= swing && !lidded && !blowingUp) {
                 // A calm one beside it (an enderman by the dragon): struck from a jump, where the sword does not sweep.
                 const struck = sweepsWrongly(bot, enemy, blade) ? await handsFree(bot, () => leap(bot, () => bricks.attack(bot, enemy))) : await handsFree(bot, () => bricks.attack(bot, enemy));
                 lastBlow = Date.now();
@@ -490,7 +496,7 @@ export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: 
                 const missed = hit ? 0 : (misses.get(enemy.id) ?? 0) + 1;
                 misses.set(enemy.id, missed);
                 if (!shot.ok || missed >= MISSES) {
-                    if (keptOff(enemy)) skipped.add(enemy.id);
+                    if (keptOff(enemy) && !parriable(bot, enemy)) skipped.add(enemy.id);
                     else {
                         const { blows: dealt, reached } = await strike(bot, enemy, isEnemy, looting, options.loot === true);
                         blows += dealt;
@@ -500,7 +506,7 @@ export async function fight(bot: CompanionBot, range: number, isEnemy: (entity: 
                 continue;
             }
             // What blows up or poisons is never walked up to: without a bow it is left to the engine's retreat.
-            if (keptOff(enemy)) {
+            if (keptOff(enemy) && !parriable(bot, enemy)) {
                 skipped.add(enemy.id);
                 continue;
             }

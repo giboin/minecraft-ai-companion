@@ -410,7 +410,7 @@ export class Agent {
             void this.companion?.onDeath(
                 { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) },
                 `You died at x: ${x.toFixed(0)}, y: ${y.toFixed(0)}, z: ${z.toFixed(0)} in the ${dimension} with the final message: '${message}'. ` +
-                    'You have respawned and what you carried was dropped where you died. Any task in progress starts again afterwards.',
+                    'You have respawned and what you carried was dropped where you died.',
             );
         });
         events.on('idle', () => {

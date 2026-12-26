@@ -72,15 +72,69 @@ function nearest(bot: CompanionBot, fits: (cell: Vec3) => boolean, score: (cell:
     return best?.cell ?? null;
 }
 
+/** A drowned swims to the edge of its water and throws from there, ten blocks: the land kept to is this far from any water. */
+const INLAND = 13;
+/** How far below the feet the water of a beach, or of the sea round an iceberg, is looked for. */
+const SEA_DEPTH = 14;
+
+/**
+ * How far each cell round `here` is from the nearest water, in blocks (none nearer than this counts as `INLAND`): across, the
+ * water is spread from, one step to each of the eight columns around at a time, which never makes it further than it is; up,
+ * the height over the top of the water, which a throw has to cover too (on an iceberg, the top is the one place out of reach).
+ */
+function waterDistances(bot: CompanionBot, here: Vec3, range: number): (cell: Vec3) => number {
+    const side = 2 * range + 1;
+    const distance = new Int16Array(side * side).fill(INLAND);
+    const queue: number[] = [];
+    let top = -Infinity;
+    for (let dx = -range; dx <= range; dx++) {
+        for (let dz = -range; dz <= range; dz++) {
+            for (let dy = EDGE_RISE; dy >= -SEA_DEPTH; dy--) {
+                if (!watery(at(bot, here.x + dx, here.y + dy, here.z + dz))) continue;
+                const index = (dx + range) * side + (dz + range);
+                distance[index] = 0;
+                queue.push(index);
+                top = Math.max(top, here.y + dy);
+                break;
+            }
+        }
+    }
+    for (let head = 0; head < queue.length; head++) {
+        const index = queue[head]!;
+        const step = distance[index]! + 1;
+        if (step >= INLAND) continue;
+        const x = Math.floor(index / side);
+        const z = index % side;
+        for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
+            const nx = x + ox;
+            const nz = z + oz;
+            if (nx < 0 || nz < 0 || nx >= side || nz >= side) continue;
+            const next = nx * side + nz;
+            if (distance[next]! <= step) continue;
+            distance[next] = step;
+            queue.push(next);
+        }
+    }
+    return cell => {
+        const dx = cell.x - here.x + range;
+        const dz = cell.z - here.z + range;
+        const across = dx < 0 || dz < 0 || dx >= side || dz >= side ? INLAND : distance[dx * side + dz]!;
+        return Math.min(INLAND, Math.hypot(across, Math.max(0, cell.y - top)));
+    };
+}
+
 /**
  * Dry land out of reach of `from`: one that has the bot for its target goes on throwing at it on the bank (the game only asks
- * that its target be in the water to take it up, not to keep it), so a step out of the water is not enough: the bank as far
- * from them as their throw and a little more, the nearest such, or the furthest from them there is.
+ * that its target be in the water to take it up, not to keep it), and it swims after it along the shore, so a step out of the
+ * water is not enough, nor a bank as far from where they are now as their throw: land that far from the water itself, the
+ * nearest such, or the furthest from it there is. Seen: put on a bank fourteen blocks from a drowned with a trident, a bot
+ * bare of armor was followed along the shore and killed there, three times over.
  */
 export function dryLand(bot: CompanionBot, from: readonly Vec3[] = []): Vec3 | null {
     const here = bot.entity.position;
+    const inland = waterDistances(bot, here.floored(), ASHORE_RANGE + INLAND);
     const clear = (cell: Vec3) => Math.min(Infinity, ...from.map(spot => spot.distanceTo(cell.offset(0.5, 0, 0.5))));
-    return nearest(bot, cell => dry(bot, cell), cell => cell.offset(0.5, 0, 0.5).distanceTo(here) + Math.max(0, OUT_OF_THROW - clear(cell)) * 4, ASHORE_RANGE);
+    return nearest(bot, cell => dry(bot, cell), cell => cell.offset(0.5, 0, 0.5).distanceTo(here) + Math.max(0, INLAND - inland(cell)) * 4 + Math.max(0, OUT_OF_THROW - clear(cell)) * 4, ASHORE_RANGE);
 }
 
 /** Out of the water, onto dry land out of reach of `from`. False when there is none near, or it could not be reached. */

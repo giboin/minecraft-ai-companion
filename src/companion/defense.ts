@@ -171,6 +171,31 @@ const pierces = (threat: { readonly kind: string }): boolean => menaceOf(threat.
 const ORDINARY_HIT = 3;
 /** Within this, a monster is one of those striking the bot in the same moment. */
 const PRESSING = 3;
+/** The health of an ordinary monster, a zombie's: one of weight w stands up to about w times as many blows. */
+const ORDINARY_HEALTH = 20;
+/** What is kept in hand at the end of a fight taken on hurt: a stray arrow, a blow more than reckoned. */
+const DUEL_MARGIN = 2;
+
+/** One blow of a kind as the armor leaves it, an ordinary monster's for what hits no harder (`blowOf` gives those nothing). */
+function strikeOf(kind: string, armor: number): number {
+    const { hits, throughArmor } = menaceOf(kind);
+    if (hits !== undefined) return blowOf(kind, armor);
+    return throughArmor ? ORDINARY_HIT : ORDINARY_HIT * (1 - Math.min(20, Math.max(armor / 5, armor - ORDINARY_HIT / 2)) / 25);
+}
+
+/**
+ * Hurt, with what comes at it on foot and keeps pace, a fight the bot wins before it is down: the blows it takes while it
+ * strikes them all down, every one of them striking all along (more than they do), leave it standing. A player at six health in
+ * diamond turns on the zombie at its heels and kills it in three blows; a bot that ran from one dug a stair up out of trial
+ * chambers with the zombie striking its back for fifteen seconds, from five health to none.
+ */
+function winsDuel(situation: Situation, threats: readonly Threat[]): boolean {
+    if (situation.weapon < ARMED || threats.length === 0) return false;
+    if (!threats.every(threat => menaceOfThreat(threat).manner === 'melee' && !pierces(threat) && !menaceOfThreat(threat).lingers)) return false;
+    const blows = threats.reduce((sum, threat) => sum + Math.ceil((menaceOfThreat(threat).weight * ORDINARY_HEALTH) / situation.weapon), 0);
+    const taken = blows * threats.reduce((sum, threat) => sum + strikeOf(threat.kind, situation.armor), 0);
+    return situation.health - taken >= DUEL_MARGIN;
+}
 
 /**
  * Two rounds of the blows of all that strike the bot at once, as the armor worn leaves them: what a crowd takes in a second or
@@ -180,11 +205,7 @@ const PRESSING = 3;
 function volleyOf(situation: Situation, threats: readonly Threat[]): number {
     const pressing = threats.filter(threat => threat.distance <= PRESSING && menaceOfThreat(threat).manner !== 'keep_away' && menaceOfThreat(threat).manner !== 'deflect');
     if (pressing.length < 2) return 0;
-    const blow = (kind: string) => {
-        const { hits, throughArmor } = menaceOf(kind);
-        return hits !== undefined ? blowOf(kind, situation.armor) : throughArmor ? ORDINARY_HIT : ORDINARY_HIT * (1 - Math.min(20, Math.max(situation.armor / 5, situation.armor - ORDINARY_HIT / 2)) / 25);
-    };
-    return 2 * pressing.reduce((sum, threat) => sum + blow(threat.kind), 0);
+    return 2 * pressing.reduce((sum, threat) => sum + strikeOf(threat.kind, situation.armor), 0);
 }
 
 /**
@@ -227,6 +248,12 @@ export function respond(situation: Situation): Response {
     // Hurt, whatever it ran from, the bot mends out of reach before going back: at two health, one that ran from a witch went
     // back to its player among the vexes, and died there.
     if (explosive && menaceOfThreat(explosive).outruns) return hide(situation, `a ${explosive.kind} is ${Math.round(explosive.distance)} blocks away, faster than I run`);
+    // Behind a shield, with a blade and in health, what is parried is struck: the shield meets its blast if it swells.
+    if (explosive && menaceOfThreat(explosive).parried && situation.shield && situation.weapon >= ARMED && situation.health >= HURT && !situation.submerged) {
+        const others = coming.filter(threat => threat !== explosive && menaceOfThreat(threat).manner !== 'deflect');
+        const load = others.reduce((sum, threat) => sum + menaceOfThreat(threat).weight, menaceOfThreat(explosive).weight);
+        if (load <= capacityOf(situation)) return { do: 'fight', within: Math.max(FIGHT_REACH, Math.ceil(explosive.distance) + 1), why: `a ${explosive.kind} is ${Math.round(explosive.distance)} blocks away: struck behind the shield` };
+    }
     if (explosive) return { do: 'retreat', distance: keptAt(explosive) + 5, why: `a ${explosive.kind} is ${Math.round(explosive.distance)} blocks away`, ...(situation.health < HURT ? { mendTo: MENDED } : {}) };
 
     // What burns the bot is not charged in the open: a player behind a block waits for the blaze to come round. Fire resistance
@@ -273,6 +300,9 @@ export function respond(situation: Situation): Response {
         const volley = volleyOf(situation, near);
         const crowded = volley > leavesAt(hardest.kind, situation.armor);
         const why = situation.health < HURT ? `health is down to ${situation.health} with a ${near[0]?.kind} around` : crowded ? `health is ${situation.health}, and the monsters at my side take ${Math.round(volley)} in two rounds` : `health is ${situation.health}, two blows of the ${hardest.kind} ${Math.round(hardest.distance)} blocks away`;
+        // What keeps pace and goes down before the bot does is struck: run from, it strikes the bot's back all the way.
+        const fought = near.filter(threat => menaceOfThreat(threat).manner !== 'deflect');
+        if (fought.length === near.length && winsDuel(situation, fought)) return { do: 'fight', within: Math.max(FIGHT_REACH, ...fought.map(threat => Math.ceil(threat.distance) + 1)), why: `${why}, but it goes down before I do: strike` };
         // Hurt by a crowd at its side, the bot neither digs (they strike through the seconds it takes) nor strikes on (one down
         // is a blow less of several): it gets away from them, as a player backs out of a room the spawners filled.
         const hidden = crowded && beside && pierces(hardest) === false ? { do: 'retreat' as const, distance: BLAST + 9, why: `${why}: away from them` } : orStrike(hide(situation, why, near.filter(shoots), coming.filter(pierces)));

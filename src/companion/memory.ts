@@ -84,6 +84,11 @@ interface Stored {
     rules: AccessRule[];
     /** When the bot died lately, in milliseconds: two deaths close together stop everything, a restart in between or not. */
     deaths: number[];
+    /**
+     * The work the bot was at when it died, held until the turn about the death decides what becomes of it (go on, get ready
+     * first, or stop); null when no such turn is owed. Here and not in the loop: a restart in between still owes that turn.
+     */
+    afterDeath: Task[] | null;
     /** The long searches the player was told about: one is only sent once they have answered. */
     searches: SearchOffer[];
     /** The tasks that ended and that the player has not been told about yet. */
@@ -111,6 +116,7 @@ const empty = (): Stored => ({
     ender: {},
     rules: [],
     deaths: [],
+    afterDeath: null,
     searches: [],
     unreported: [],
     aside: [],
@@ -433,6 +439,16 @@ export class Memory implements Places, Rooms, Containers, Builds {
         this.write();
     }
 
+    /** The work held after a death, waiting for the turn that decides about it; null when none is. */
+    afterDeath(): readonly Task[] | null {
+        return this.data.afterDeath;
+    }
+
+    saveAfterDeath(tasks: readonly Task[] | null): void {
+        this.data.afterDeath = tasks ? [...tasks] : null;
+        this.write();
+    }
+
     /** True when the player was told of this search, whether they answered or not. */
     searchTold(item: string): boolean {
         return this.data.searches.some(offer => offer.item === item);
@@ -499,6 +515,7 @@ export class Memory implements Places, Rooms, Containers, Builds {
         this.data.searches = [];
         this.data.unreported = [];
         this.data.aside = [];
+        this.data.afterDeath = null;
         this.write();
     }
 

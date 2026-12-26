@@ -10,6 +10,7 @@ import { data, FakeGame } from './fake_game.ts';
 import { ENGLISH, type Languages, namesFrom } from './names.ts';
 import { Memory } from './memory.ts';
 import type { Turn } from './schema.ts';
+import type { Task } from './types.ts';
 import type { Excerpt, Wiki } from './wiki.ts';
 
 const turn = (partial: Partial<Turn>): Turn => ({ queue: 'keep', tasks: [], stance: 'keep', remember: [], reply: '', ...partial });
@@ -344,6 +345,54 @@ test('after a death the bot goes back to where it died, and the player hears abo
     assert.deepEqual(game.here, grave);
     assert.ok(history.turns.some(t => t.content.includes('on your way back to pick your things up')));
     assert.ok(history.turns.some(t => t.content.startsWith('TASK DONE: go back for what was dropped')));
+});
+
+test('after a death the work waits for a turn that decides about it: go on, get ready first, or stop', async () => {
+    const wood: Task = { type: 'obtain', items: ['oak_log'], count: 2, id: 7 };
+    const dying = async (decision: Turn) => {
+        const path = join(mkdtempSync(join(tmpdir(), 'companion-')), 'companion.json');
+        new Memory(path).saveExecutorState({ queue: [wood], stance: { kind: 'free' } });
+        const bot = setup(10_000, [], undefined, undefined, { path, resume: true });
+        bot.game.visible.add('oak_log');
+        bot.model.script = [decision, turn({ reply: 'Done.' }), turn({ reply: 'Done.' }), turn({ reply: 'Done.' })];
+        await bot.companion.onDeath({ x: 40, y: 30, z: -12 }, 'You died.');
+        await until(() => bot.events.some(event => event.type === 'after_death'), 'the decision');
+        const told = bot.model.calls[0]!.turns.map(t => t.content).join('\n');
+        assert.match(told, /waits for your decision: #7 /);
+        // A turn of its own, with every task the player could ask for: not the report's, which only hands things over.
+        assert.equal((bot.model.schemas[0] as { properties: { tasks: { maxItems?: number } } }).properties.tasks.maxItems, undefined);
+        return bot;
+    };
+    // Nothing said: it goes on as it was, once it is decided and not before.
+    const goOn = await dying(turn({ reply: 'Back to the wood.' }));
+    assert.ok(goOn.events.some(event => event.type === 'after_death' && event.decision === 'go_on'));
+    await until(() => goOn.events.some(event => event.type === 'task_started' && event.task.id === 7), 'the work taken up');
+    assert.equal(goOn.memory.afterDeath(), null);
+    // Got ready first: what it sent comes before the work, sent again or not.
+    const ready = await dying(turn({ queue: 'append', tasks: [{ type: 'obtain', item: 'stick', count: 4 }, { type: 'obtain', item: 'oak_log', count: 2 }], reply: 'Sticks first.' }));
+    // What started before the death (the work, cut short by it) does not count.
+    const since = () => ready.events.slice(ready.events.findIndex(event => event.type === 'after_death')).flatMap(event => (event.type === 'task_started' ? [event.task] : []));
+    await until(() => since().length >= 2, 'both tasks');
+    assert.deepEqual(since().map(task => (task.type === 'obtain' ? task.items[0] : task.type)), ['stick', 'oak_log']);
+    assert.equal(since()[1]!.id, 7);
+    // Stopped: put aside, for the player to have it resumed.
+    const stopped = await dying(turn({ queue: 'replace', reply: 'I stop here.' }));
+    assert.ok(stopped.events.some(event => event.type === 'after_death' && event.decision === 'stop'));
+    assert.deepEqual(stopped.memory.aside().map(entry => entry.task.id), [7]);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(!stopped.events.slice(stopped.events.findIndex(event => event.type === 'after_death')).some(event => event.type === 'task_started'));
+});
+
+test('a player who speaks before the turn about a death has their word about the whole work', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'companion-')), 'companion.json');
+    new Memory(path).saveExecutorState({ queue: [{ type: 'obtain', items: ['oak_log'], count: 2, id: 7 }], stance: { kind: 'free' } });
+    const { companion, memory } = setup(10_000, [], undefined, undefined, { path, resume: true });
+    // The model is slow: the player speaks first.
+    await companion.onDeath({ x: 40, y: 30, z: -12 }, 'You died.');
+    assert.equal(memory.afterDeath()?.length, 1);
+    await companion.onPlayerMessage('louis', 'hello');
+    assert.equal(memory.afterDeath(), null);
+    assert.equal(companion.currentTask()?.id ?? memory.executorState().queue[0]?.id, 7);
 });
 
 test('dying on the way back to its things, the bot leaves them there', () => {

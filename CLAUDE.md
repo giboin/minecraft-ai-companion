@@ -125,7 +125,10 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   when it appears): a hit is the hurt the server sends (`hurtSince` in `compositions/shared.ts`), a boss's health its bar
   (`bossHealth`), and what a farm left of a mob the blows it stood up to. The shield is shared (`shield.ts`): the fight, the reflex
   against what flies and the one against a swelling creeper each ask for it by name, and the hands lower it to draw or strike.
-  With a bow, a creeper or a witch (`shot` in `threats.ts`) is shot from afar instead of making the bot dig in; an
+  With a bow, a creeper or a witch (`shot` in `threats.ts`) is shot from afar instead of making the bot dig in; with a shield and a
+  blade, a creeper (`parried`) is struck, never while it swells: the shield turned to it takes the blast (measured: twice, in diamond,
+  no health lost), where a run from it was followed for fifty blocks. Hurt, a fight the bot wins before it is down (`winsDuel` in
+  `defense.ts`: the blows it takes while it strikes them all down) is fought rather than run from with the monster at its back; an
   enderman or a breeze is `arrowproof`. What shoots and with what is the `launchers` table of `knowledge.ts`. Something
   that comes within arm's reach during a draw cuts it short for the blade. The loot is picked up where each one fell (and
   under it). A hunt for a monster's drop (a blaze's rod, `scarce.ts`) fights it the same way. What a kill only drops by luck (a wither
@@ -136,6 +139,8 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
 - **A far search heads for the habitat, then spirals.** `scarce.ts` gives each rarity a `habitat` (biome words, or a structure the seed
   knows): the engine's own reading of its `where` sentence, which the wiki cannot be (the engine never reads it). `headForHabitat`
   (engine) goes there first: with the seed, the nearest such biome (of the dimension the bot is in) or structure whatever the distance (`Seed.biome`, `seed.ts`), else
+  the structure an explorer map carried shows (`WorldView.charted`: a `filled_map` named by where it leads in `charts.ts`, its mark read off the stack's
+  components as a player reads it off the map; bought from a cartographer, `trial_explorer_map` and the others, a line of `knowledge.ts`), else
   a biome of the loaded chunks (`WorldView.biomeNear`). The player is told how far it is (`heading` event) and the search still has to be
   agreed to. Nothing found: the blind spiral, as before. Layers of ores are not habitats: they are `underground` in `knowledge.ts`.
   What lives in a structure is looked for in it: the blocks it is built of (`builtOf`) seen from 128 blocks are walked up to, ground
@@ -144,7 +149,10 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   (`summoner` in `threats.ts`, the evoker) is struck before anything nearer, and a golden apple carried is eaten between blows when
   low. Measured: in diamond with four golden apples, an evoker killed and its totem taken in under five minutes twice; killed once by
   the vindicators, once by a creeper's blast taken in the back (now met behind the shield, the walk stopped). Back to life far from its things,
-  the bot gives up an expedition (`expedition` in `companion.ts`) rather than set off bare.
+  the bot gives up an expedition (`expedition` in `companion.ts`) rather than set off bare. After any death the trip back for
+  the things goes at once, and the rest of the work waits (`afterDeath` in `Memory`) for a turn of the model of its own: go on as it
+  was, get ready first (its tasks before the work), or stop (the work put aside, for `resume`); the player speaking first, or the turn
+  failing, puts the work back as it stood.
 - **The dragon is fought by `compositions/dragon.ts`.** The crystals first, shot from their pillar's foot: an arrow lobbed on the high arc
   (`archery.ts`, `crest`) clears the pillar's edge and the bars of a cage, and the flight is simulated block by block before it is let go.
   Then the dragon, aimed low at its body (arrows only hit its parts), with arrows kept for the end; on its perch its head (part `id + 1`)

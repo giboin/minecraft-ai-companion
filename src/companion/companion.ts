@@ -84,7 +84,7 @@ export interface CompanionOptions {
 export type ObserverEvent =
     | ExecutorEvent
     /** `took`: milliseconds the model spent writing the turn, the reading of the message apart (see `decision`). */
-    | { readonly type: 'turn'; readonly trigger: 'player' | 'report'; readonly turn: Turn; readonly took: number }
+    | { readonly type: 'turn'; readonly trigger: 'player' | 'report' | 'death'; readonly turn: Turn; readonly took: number }
     | { readonly type: 'rejected'; readonly errors: readonly string[] }
     /** What a player's message was read as before the turn was written; `unclear` when the turn was held to nothing. */
     | { readonly type: 'decision'; readonly reading: string; readonly confidence: number; readonly probabilities: Readonly<Record<string, number>>; readonly took: number }
@@ -102,6 +102,8 @@ export type ObserverEvent =
     | { readonly type: 'said'; readonly text: string; readonly fact?: string; readonly took?: number; readonly canned?: string }
     /** The language asked for could not be spoken: the game has none such, or its names could not be had. */
     | { readonly type: 'language_failed'; readonly code: string; readonly error: string }
+    /** What the turn about a death decided of the work it held. */
+    | { readonly type: 'after_death'; readonly decision: 'go_on' | 'prepare' | 'stop'; readonly tasks: readonly string[] }
     /** The LLM call threw (server down, timeout, answer that is not JSON). */
     | { readonly type: 'llm_failed'; readonly error: string }
     /** Nothing left to do or to say: no LLM call pending, queue empty, everything reported. */
@@ -112,7 +114,7 @@ export type ObserverEvent =
  * message was read as, kept across those retries: the message has not changed. `reference`: what
  * the wiki told of it, null when nothing was looked up, kept for the same reason.
  */
-type Trigger = { readonly kind: 'player' | 'report'; readonly retries: number; readonly read?: MessageRead; readonly reference?: string | null };
+type Trigger = { readonly kind: 'player' | 'report' | 'death'; readonly retries: number; readonly read?: MessageRead; readonly reference?: string | null };
 
 /** Resources worth mentioning to the model when they are in sight. */
 const NOTABLE_BLOCKS: readonly (readonly [label: string, blocks: readonly string[]])[] = [
@@ -328,7 +330,8 @@ export class Companion {
             // started the companion is done setting it up. Told by the model, as any report: the player
             // asked for those tasks in their own words, and a restart is no reason to answer in canned ones.
             setImmediate(() => {
-                if (this.unreported.length > 0 && this.executor.state().queue.length === 0) this.request('report');
+                if (this.options.memory.afterDeath()) this.request('death');
+                else if (this.unreported.length > 0 && this.executor.state().queue.length === 0) this.request('report');
             });
         } else {
             this.options.memory.startAfresh();
@@ -374,6 +377,7 @@ export class Companion {
     // ---- inputs ------------------------------------------------------------------
 
     async onPlayerMessage(player: string, text: string): Promise<void> {
+        await this.releaseAfterDeath();
         if (text.trim().startsWith('!')) {
             await this.debugCommand(player, text.trim());
             return;
@@ -430,20 +434,41 @@ export class Companion {
         const far = throughPortal ? false : cameTo !== diedIn || Math.hypot(here.x - at.x, here.z - at.z) > MAX_RECOVERY_DISTANCE;
         const worthIt = this.carriedBeforeDeath > 0 && !far;
         this.carriedBeforeDeath = 0;
-        if (!worthIt && !again) {
-            await this.executor.submit('replace', far ? relocated(queue, here) : queue);
-            const dropped = far && queue.some(expedition);
-            await this.onGameEvent(
-                dropped
-                    ? `${description} You came back to life far from where you died, with nothing: what you were looking for out there is given up. Tell the player, and send no task until they say what to do.`
-                    : `${description} What you dropped is not worth the trip back: you carry on without it.`,
-            );
+        // The trip back for the things goes at once (they vanish after five minutes); the rest of the work waits for a turn
+        // that decides about it, as a player who just died thinks before setting off again.
+        const after = !worthIt && !again ? (far ? relocated(queue, here) : queue) : queueAfterDeath(queue, at, throughPortal ? diedIn : undefined);
+        const going = after[0]?.type === 'recover' ? [after[0]] : [];
+        const held = after.slice(going.length);
+        const dropped = far && queue.some(expedition);
+        const trip = again
+            ? 'You died again on the way back to your things: you leave them there.'
+            : going.length > 0
+              ? 'You are already on your way back to pick your things up.'
+              : dropped
+                ? 'You came back to life far from where you died, with nothing: what you were looking for out there is given up.'
+                : 'What you dropped is not worth the trip back.';
+        await this.executor.submit('replace', going);
+        if (held.length === 0) {
+            await this.onGameEvent(`${description} ${trip} ${dropped ? 'Tell the player, and send no task until they say what to do.' : 'Send no task.'}`);
             return;
         }
-        await this.executor.submit('replace', queueAfterDeath(queue, at, throughPortal ? diedIn : undefined));
-        await this.onGameEvent(
-            `${description} ${again ? 'You died again on the way back to your things: you leave them there.' : 'You are already on your way back to pick your things up, and what you were doing goes on afterwards by itself: send no task.'}`,
+        this.options.memory.saveAfterDeath(held);
+        await this.options.history.add(
+            'system',
+            `${description} ${trip}${going.length > 0 ? ' That trip needs no task of yours.' : ''} What you were doing waits for your decision: ${held.map(numberedTask).join('; ')}. Decide as a player would who just died there, from what killed you and what you carry now: go on as it was (no task, "queue": "keep"); get ready first (the tasks that answer what killed you or what you lost, "queue": "append": they are done before that work, which goes on after them); or stop it (no task, "queue": "replace": it is put aside, and the player can have you resume it). Tell the player in a few words what happened and what you do now.`,
         );
+        this.request('death');
+    }
+
+    /**
+     * The work held after a death goes back in the queue as it stood, behind what is there: the turn about the death failed,
+     * or the player spoke first, and their word is about the whole of it.
+     */
+    private async releaseAfterDeath(): Promise<void> {
+        const held = this.options.memory.afterDeath();
+        if (!held) return;
+        this.options.memory.saveAfterDeath(null);
+        if (held.length > 0) await this.executor.submit('append', held);
     }
 
     /** Something happened to the bot that deserves a word (death, restart). */
@@ -515,7 +540,7 @@ export class Companion {
 
     private request(kind: Trigger['kind'], retries = 0, read?: MessageRead, reference?: string | null): void {
         // A player message outranks a pending report: both are in the history, one answer covers them.
-        if (!this.wanted || kind === 'player' || retries > 0) this.wanted = { kind, retries, ...(read ? { read } : {}), ...(reference !== undefined ? { reference } : {}) };
+        if (!this.wanted || kind === 'player' || retries > 0 || (kind === 'death' && this.wanted.kind === 'report')) this.wanted = { kind, retries, ...(read ? { read } : {}), ...(reference !== undefined ? { reference } : {}) };
         this.quiet = false;
         if (kind === 'player') this.thinking?.abort();
         if (kind === 'report' && !this.reportTimer) {
@@ -561,6 +586,7 @@ export class Companion {
                     if (err instanceof AbortedError || controller.signal.aborted) continue;
                     console.error('Companion: the LLM call failed:', err);
                     this.options.observe?.({ type: 'llm_failed', error: err instanceof Error ? (err.stack ?? err.message) : String(err) });
+                    if (trigger.kind === 'death') await this.releaseAfterDeath();
                     if (this.unreported.length > 0) this.sayCannedReports();
                 }
             }
@@ -859,7 +885,7 @@ export class Companion {
             seed: this.options.seed ?? null,
             containers: memory,
             placeAt: place => memory.get(place),
-            numbered: [...this.executor.state().queue, ...memory.aside().map(entry => entry.task)],
+            numbered: [...this.executor.state().queue, ...(memory.afterDeath() ?? []), ...memory.aside().map(entry => entry.task)],
             built: memory.builtStructures(),
             ...(typed ? {} : { searches: { agreed: item => memory.searchAgreed(item), offered: item => memory.offerSearch(item), told: item => memory.searchTold(item) }, risks: { told: mob => memory.riskAgreed(mob) } }),
             ...(patterns ? { patterns } : {}),
@@ -876,6 +902,7 @@ export class Companion {
             // words rather than the refusal, which is written for the model, unless it still sent
             // tasks: its reply then announces what will not happen.
             if (trigger.retries >= 2) {
+                if (trigger.kind === 'death') await this.releaseAfterDeath();
                 this.options.observe?.({ type: 'rejected', errors: validation.errors });
                 await history.add(name, compactTurn({ ...turn, tasks: [] }));
                 this.say(turn.tasks.length === 0 && turn.reply.trim() ? turn.reply.trim() : this.progress.line('refused', {}));
@@ -942,6 +969,11 @@ export class Companion {
         const settled = this.settle(tasks);
         if (settled.length < tasks.length && settled.length === 0 && queueMode === 'replace') queueMode = 'keep';
         tasks = settled;
+        if (trigger.kind === 'death') {
+            await this.decideAfterDeath(queueMode, tasks);
+            await history.save();
+            return;
+        }
         if (queueMode !== 'replace') {
             // Small models tend to repeat the running tasks when asked how it is going.
             const queued = new Set(this.executor.state().queue.map(bare));
@@ -956,6 +988,24 @@ export class Companion {
             await this.queue(queueMode === 'replace' ? 'replace' : 'append', tasks, trigger.kind === 'player');
         }
         await history.save();
+    }
+
+    /**
+     * What the turn about a death decided of the work it held: the trip back for the things, already under way, is left alone;
+     * the tasks of the turn go before the work, which goes on after them, unless the turn stopped it ("replace"): it is then put
+     * aside, for the player to have it resumed.
+     */
+    private async decideAfterDeath(mode: Turn['queue'], tasks: readonly Task[]): Promise<void> {
+        const { memory } = this.options;
+        const held = memory.afterDeath() ?? [];
+        memory.saveAfterDeath(null);
+        // A small model often sends again the work it was shown: it is the work, not something to do before it.
+        const waiting = new Set([...this.executor.state().queue, ...held].map(bare));
+        const before = tasks.filter(task => !waiting.has(bare(task)));
+        if (mode === 'replace') memory.putAside(held.map(task => ({ task })));
+        const queued = mode === 'replace' ? before : [...before, ...held];
+        this.options.observe?.({ type: 'after_death', decision: mode === 'replace' ? 'stop' : before.length > 0 ? 'prepare' : 'go_on', tasks: before.map(describeTask) });
+        if (queued.length > 0) await this.queue('append', queued, false);
     }
 
     /** Applies at once what a turn says about going to bed with the players, and gives back the other tasks. */
