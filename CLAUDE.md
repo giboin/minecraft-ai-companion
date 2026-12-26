@@ -138,6 +138,13 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   (engine) goes there first: with the seed, the nearest such biome (of the dimension the bot is in) or structure whatever the distance (`Seed.biome`, `seed.ts`), else
   a biome of the loaded chunks (`WorldView.biomeNear`). The player is told how far it is (`heading` event) and the search still has to be
   agreed to. Nothing found: the blind spiral, as before. Layers of ores are not habitats: they are `underground` in `knowledge.ts`.
+  What lives in a structure is looked for in it: the blocks it is built of (`builtOf`) seen from 128 blocks are walked up to, ground
+  looked over skipped, wing after wing (`intoStructureSeen`, `explore.ts`). So are a mansion's evokers found for a totem (its quest:
+  the walk to the mansion sent with the search of its rooms, `questHalfSent` in `validate.ts`); in a fight, what calls up others
+  (`summoner` in `threats.ts`, the evoker) is struck before anything nearer, and a golden apple carried is eaten between blows when
+  low. Measured: in diamond with four golden apples, an evoker killed and its totem taken in under five minutes twice; killed once by
+  the vindicators, once by a creeper's blast taken in the back (now met behind the shield, the walk stopped). Back to life far from its things,
+  the bot gives up an expedition (`expedition` in `companion.ts`) rather than set off bare.
 - **The dragon is fought by `compositions/dragon.ts`.** The crystals first, shot from their pillar's foot: an arrow lobbed on the high arc
   (`archery.ts`, `crest`) clears the pillar's edge and the bars of a cage, and the flight is simulated block by block before it is let go.
   Then the dragon, aimed low at its body (arrows only hit its parts), with arrows kept for the end; on its perch its head (part `id + 1`)
