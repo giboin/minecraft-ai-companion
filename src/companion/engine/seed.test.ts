@@ -256,6 +256,20 @@ test('without the seed, a search heads for a biome the loaded land shows, and on
     assert.ok(loaded.game.calls.includes('goToColumn'));
 });
 
+test('without the seed, an explorer map carried leads a search for breezes to its trial chambers, and down to them', async () => {
+    const { game, events, executor } = setup(null);
+    game.inv = { iron_sword: 1, trial_explorer_map: 1 };
+    game.charts = { trial_chambers: { x: 640, z: -320 } };
+    await executor.submit('replace', [searchFor(['breeze_rod']) as never]);
+    await executor.settled();
+    const heading = events.find(event => event.type === 'heading');
+    assert.ok(heading && heading.type === 'heading', JSON.stringify(events.map(event => event.type)));
+    assert.equal(heading.source, 'map');
+    assert.equal(heading.what, 'trial_chambers');
+    assert.ok(Math.hypot(game.here.x - 640, game.here.z + 320) <= 20, `walked to the map's mark, stands at ${JSON.stringify(game.here)}`);
+    assert.ok(game.here.y <= -20, `dug down to the chambers, stands at ${game.here.y}`);
+});
+
 test('in the Nether, a search for ender pearls heads for a warped forest; in this world, for no biome', async () => {
     const nether = setup(null);
     nether.game.dimension = 'the_nether';

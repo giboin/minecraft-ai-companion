@@ -1,3 +1,4 @@
+import { EXPLORER_MAP_NAMES, EXPLORER_MAPS, MAP_BOUGHT_WITH, mapTo } from './charts.ts';
 import { armorPieces, type Family, familyNamed, resolveItem } from './items.ts';
 import { dryRun } from './engine/dry_run.ts';
 import { cropNamed, cropOfBlock, CROPS, grownAs } from './crops.ts';
@@ -725,6 +726,11 @@ function unobtainable(item: ItemName, lacking: ItemName, context: ValidationCont
         const makes = pattern.steps.some(step => isScript(step) && 'has' in step.ensures && step.ensures.has === item);
         if (makes) return `${start} with "obtain", but the pattern "${pattern.name}" gets it: use {"type":"do","pattern":"${pattern.name}",...} instead.`;
     }
+    // The game's own name of a map: the ones a cartographer sells go by where they lead (charts.ts).
+    if (item === 'filled_map') {
+        const maps = EXPLORER_MAP_NAMES.map(map => `${map} (to a ${EXPLORER_MAPS[map].structure}, sold by a cartographer of ${EXPLORER_MAPS[map].level} level)`).join(', ');
+        return `${start}: a filled_map of my own is drawn as I walk, and the maps villagers sell are named by where they lead: ${maps}. Ask for the one the player means by that name.`;
+    }
     // A block of the ground that never ends up in the bags as such: mining it gives something else.
     const gives = data.isBlock(item) ? data.itemNames().filter(other => other !== item && data.blockSources(other).some(source => source.block === item)) : [];
     if (gives.length > 0) {
@@ -734,7 +740,8 @@ function unobtainable(item: ItemName, lacking: ItemName, context: ValidationCont
     const seller = knowledgeOf(data).entityUses.find(use => use.inSight && (use.gives[lacking] ?? 0) > 0);
     if (seller) {
         const of = lacking === item ? 'it' : `"${lacking}", which it needs`;
-        return `${start} here: a ${seller.on} villager sells ${of}, for about ${seller.takes.emerald ?? '?'} emeralds, and I see none around. Send no task: tell the player, who may take me to a village or bring me beside one.`;
+        const besides = Object.entries(seller.takes).filter(([paid]) => paid !== 'emerald').map(([paid, many]) => ` and ${many} ${paid}`).join('');
+        return `${start} here: a ${seller.on} villager sells ${of}, for about ${seller.takes.emerald ?? '?'} emeralds${besides}, and I see none around. Send no task: tell the player, who may take me to a village or bring me beside one.`;
     }
     // What a boss or a creature of a far structure gives (a shulker's shell, the wither's star): a quest, told as one.
     const quest = questFor(item) ?? questFor(lacking);
@@ -769,6 +776,8 @@ function onAQuest(item: ItemName, quest: Quest, context: ValidationContext, coun
     // as steps to send, a small model sent one at once, before the player had said a word (a shulker box answered with a walk to
     // the End, refused in turn, then "I cannot"); left out, the yes was answered with a structure of its own guessing.
     const located = context.seed?.kinds() ?? [];
+    // Without the seed, an explorer map carried shows where its structure lies: the walk there follows it (headForHabitat).
+    const charted = (structure: string) => !located.includes(structure) && context.world.charted(structure) !== null;
     // A step of gathering that what the bot carries already covers (the skulls handed over) is said done, and not offered again.
     const inventory = context.world.inventory();
     const { dimension } = context.world.whereabouts();
@@ -824,9 +833,13 @@ function onAQuest(item: ItemName, quest: Quest, context: ValidationContext, coun
     const why = long === null ? `It is dangerous for me alone (${quest.danger})` : `It is long (${long}) and dangerous for me alone (${quest.danger})`;
     const told = long === null ? 'that it is dangerous for me alone' : 'that it is long and dangerous for me alone';
     // A structure the seed does not place is a search for next to nothing: the player hears it before saying yes, and how to do better.
-    const blind = left.find(step => step.blind !== undefined && step.structure !== undefined && !located.includes(step.structure))?.blind;
-    const odds = blind === undefined ? '' : ` And ${blind}: say so plainly, and that they can turn the seed tools on in the interface (seed_tools, and the seed of the world in world_seed) for me to know where it lies.`;
-    return `Getting ${what} is a quest, not a gathering: ${quest.item} comes from the ${quest.from}. It takes: ${steps}. ${why}. Send no task at all in this turn: answer in words. Tell the player in a few words what the quest takes and ${told}${odds ? ' (and my poor chances)' : ''}, and ask whether they come along or would rather get the ${quest.item} themselves and give it to me.${odds}${later}${before}`;
+    const blind = left.find(step => step.blind !== undefined && step.structure !== undefined && !located.includes(step.structure) && !charted(step.structure))?.blind;
+    // What a cartographer sells leads there as well as the seed does: the player hears of it, or that the map carried shows the way.
+    const unplaced = left.find(step => step.structure !== undefined && !located.includes(step.structure))?.structure;
+    const chart = unplaced === undefined ? undefined : mapTo(unplaced);
+    const map = chart === undefined || unplaced === undefined ? '' : charted(unplaced) ? ` The ${chart} I carry shows where the ${unplaced} lies, and I will follow it: say so.` : ` A ${chart} would show me where the ${unplaced} lies: a cartographer villager of ${EXPLORER_MAPS[chart].level} level sells one for ${EXPLORER_MAPS[chart].emeralds} emeralds and a ${MAP_BOUGHT_WITH}; say so${blind === undefined ? '' : ', beside the seed tools'}.`;
+    const odds = blind === undefined ? map : ` And ${blind}: say so plainly, and that they can turn the seed tools on in the interface (seed_tools, and the seed of the world in world_seed) for me to know where it lies.${map}`;
+    return `Getting ${what} is a quest, not a gathering: ${quest.item} comes from the ${quest.from}. It takes: ${steps}. ${why}. Send no task at all in this turn: answer in words. Tell the player in a few words what the quest takes and ${told}${blind !== undefined ? ' (and my poor chances)' : ''}, and ask whether they come along or would rather get the ${quest.item} themselves and give it to me.${odds}${later}${before}`;
 }
 
 /**

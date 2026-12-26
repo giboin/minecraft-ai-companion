@@ -4,6 +4,8 @@
 // `potion_of_fire_resistance`, `splash_potion_of_long_swiftness`. Everything above the hands (the plan, the tasks, the
 // player) only knows those names; the hands find the stack a name means (`kindOfStack`).
 
+import { explorerMapOf } from './charts.ts';
+
 /** The potions of the game's registry, in its order (26.1): a potion's number in its components is its place here. */
 export const POTION_REGISTRY: readonly string[] = [
     'water', 'mundane', 'thick', 'awkward',
@@ -63,16 +65,16 @@ export const potionLook = (name: string): { readonly bottle: string; readonly ti
 
 interface StackLike {
     readonly name: string;
-    readonly components?: readonly { readonly type: string; readonly data?: { readonly potionId?: number } }[];
+    readonly components?: readonly { readonly type: string; readonly data?: unknown }[];
 }
 
 /**
- * What a stack is, by the companion's names: a potion by what it holds, anything else by its item's name. A potion that
- * holds nothing the registry above names (a custom one, a newer version's) keeps its item's name.
+ * What a stack is, by the companion's names: a potion by what it holds, an explorer map by where it leads (charts.ts), anything
+ * else by its item's name. A potion that holds nothing the registry above names (a custom one, a newer version's) keeps its item's name.
  */
 export function kindOfStack(stack: StackLike): string {
-    if (!(stack.name in FORMS)) return stack.name;
-    const id = stack.components?.find(component => component.type === 'potion_contents')?.data?.potionId;
+    if (!(stack.name in FORMS)) return explorerMapOf(stack) ?? stack.name;
+    const id = (stack.components?.find(component => component.type === 'potion_contents')?.data as { readonly potionId?: number } | undefined)?.potionId;
     const potion = id === undefined ? undefined : POTION_REGISTRY[id];
     return potion === undefined ? stack.name : potionName(stack.name as Form, potion);
 }

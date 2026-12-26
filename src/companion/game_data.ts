@@ -1,4 +1,5 @@
 import minecraftData from 'minecraft-data';
+import { EXPLORER_MAP_NAMES, isExplorerMapName } from './charts.ts';
 import { isPotionName, POTION_NAMES } from './potions.ts';
 import { own, type BlockSource, type GameData, type ItemName, type MobSource, type Recipe } from './types.ts';
 
@@ -147,15 +148,17 @@ export function createGameData(version: string): GameData {
         }
     }
 
-    // A potion is named by what it holds (potions.ts): those names are items for whoever asks, the game's own `potion` too.
-    const names = [...data.itemsArray.map(item => item.name), ...POTION_NAMES];
+    // A potion is named by what it holds (potions.ts), an explorer map by where it leads (charts.ts): those names are items for
+    // whoever asks, the game's own `potion` and `filled_map` too.
+    const names = [...data.itemsArray.map(item => item.name), ...POTION_NAMES, ...EXPLORER_MAP_NAMES];
+    const named = (name: string) => isPotionName(name) || isExplorerMapName(name);
     const none: readonly never[] = [];
 
     return {
         // The tables of minecraft-data are objects, and the name asked about may be the model's: see `own`.
-        hasItem: name => own(data.itemsByName, name) !== undefined || isPotionName(name),
+        hasItem: name => own(data.itemsByName, name) !== undefined || named(name),
         itemNames: () => names,
-        stackSize: item => own(data.itemsByName, item)?.stackSize ?? (isPotionName(item) ? 1 : 64),
+        stackSize: item => own(data.itemsByName, item)?.stackSize ?? (named(item) ? 1 : 64),
         isBlock: item => own(data.blocksByName, item) !== undefined,
         isWalkThrough: block => own(data.blocksByName, block)?.boundingBox === 'empty',
         recipes: item => recipesByItem.get(item) ?? none,

@@ -28,6 +28,8 @@ export const DEFAULT_LINES = {
     /** Said when the bot could not go to bed with the others: {why} is the reason. */
     sleepless: 'I cannot go to bed: {why}.',
     heading: 'The nearest {place} is about {away} blocks {way}: a long way, but that is where to look, so I am going.',
+    /** The same walk, to what an explorer map the bot carries shows. */
+    charted: 'My map shows {place} about {away} blocks {way}: a long way, but that is where to look, so I am going.',
     summoning: 'I am building the {mob} right here: stand well back, it blows up as it wakes.',
     done: 'Done: {task}.',
     blocked: 'I could not finish ({task}): {reason}.',
@@ -67,6 +69,7 @@ const FACTS: Readonly<Record<SpokenKey, string>> = {
     bedtime: '{player} went to bed: you go to bed too, since the night only passes once every player sleeps.',
     sleepless: 'You cannot go to bed: {why}.',
     heading: 'The nearest {place} is about {away} blocks {way}: a long way, but that is where to look, so you are going there.',
+    charted: 'The explorer map you carry shows {place} about {away} blocks {way}: a long way, but that is where to look, so you are going there.',
     leftOut: 'You will go without {steps}: there is no way to get it from here for now.',
     summoning: 'You are building the {mob} right here, out of its blocks, to fight it: as it wakes it blows up everything within a dozen blocks, so the player has to stand well back until it is up.',
     uncertain: 'The spot you found is only an estimate: {why}.',
@@ -342,7 +345,7 @@ export function activityAfter(activity: Activity | null, event: ExecutorEvent, n
         case 'summoning':
             return { ...activity, doing: `building the ${readable(event.mob)} to fight it` };
         case 'heading':
-            return { ...activity, doing: `walking to the nearest ${readable(event.what)}, to search there` };
+            return { ...activity, doing: `walking to the ${event.source === 'map' ? '' : 'nearest '}${readable(event.what)}${event.source === 'map' ? ' its explorer map shows' : ''}, to search there` };
         case 'bedtime':
             return { ...activity, held: 'gone to bed with the players' };
         case 'sleepless':
@@ -489,7 +492,7 @@ export class Progress {
             case 'heading':
                 // Said whatever was said a moment ago: it is the warning that this is a long way.
                 this.touch();
-                this.say(this.spoken('heading', { place: readable(event.what), away: String(event.away), way: `to the ${event.way}` }, { place: this.names().of(event.what) }));
+                this.say(this.spoken(event.source === 'map' ? 'charted' : 'heading', { place: readable(event.what), away: String(event.away), way: `to the ${event.way}` }, { place: this.names().of(event.what) }));
                 return;
             case 'digging':
             case 'building':

@@ -1710,10 +1710,15 @@ export class Engine {
         const here = world.position();
         const { dimension, biome } = world.whereabouts();
         if (inBiome(biome, habitat.biomes ?? [])) return 'none';
-        let found: { what: string; x: number; z: number; source: 'seed' | 'chunks' } | null = null;
+        let found: { what: string; x: number; z: number; source: 'seed' | 'chunks' | 'map' } | null = null;
         if (seed && habitat.structure) {
             const spot = seed.locate(habitat.structure, here, LOCATE_RADIUS, dimension);
             if (spot && spot.dimension === dimension) found = { what: spot.kind, x: spot.x, z: spot.z, source: 'seed' };
+        }
+        // Without the seed, an explorer map carried shows where one lies, as it does a player: the overworld's structures only.
+        if (!found && habitat.structure && dimension === 'overworld') {
+            const spot = world.charted(habitat.structure);
+            if (spot) found = { what: habitat.structure, x: spot.x, z: spot.z, source: 'map' };
         }
         if (!found && habitat.biomes) {
             const spot = seed?.biome(habitat.biomes, here, BIOME_RADIUS, dimension);

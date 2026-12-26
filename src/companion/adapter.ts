@@ -8,6 +8,7 @@ import { isAngry, watchAnger } from './bricks/anger.ts';
 import { runBrick } from './bricks/console.ts';
 import * as bricks from './bricks/index.ts';
 import { airToSpare, CLEARING, enforceCaution, HAZARD, installHands, lightAround, permitted } from './bricks/index.ts';
+import { chartedBy } from './charts.ts';
 import { cropKind } from './crops.ts';
 import { menaceKind, menaceOf } from './threats.ts';
 import { pointsAt } from './engine/model.ts';
@@ -650,6 +651,13 @@ export function createWorldView(agent: AgentHandle): WorldView {
             return { dimension, biome: biome && biome.length > 0 ? biome : null };
         },
         biomeNear: words => gestures.biomeNear(bot, words),
+        charted: structure => {
+            for (const stack of bot.inventory.items()) {
+                const spot = chartedBy(stack as never);
+                if (spot?.structure === structure) return { x: spot.x, z: spot.z };
+            }
+            return null;
+        },
         vitals: () => ({
             health: Math.round(bot.health),
             food: Math.round(bot.food),

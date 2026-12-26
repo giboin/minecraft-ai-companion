@@ -466,7 +466,7 @@ export type ExecutorEvent =
     /** A far search heads for where what it looks for lives, before it looks: `what` is the biome or structure, `source` how it was found. */
     /** The bot is about to build a creature out of blocks (the wither) and wake it: whoever is near has to stand back. */
     | { readonly type: 'summoning'; readonly mob: string; readonly at: Position }
-    | { readonly type: 'heading'; readonly what: string; readonly x: number; readonly z: number; readonly away: number; readonly way: string; readonly source: 'seed' | 'chunks' | 'eyes' }
+    | { readonly type: 'heading'; readonly what: string; readonly x: number; readonly z: number; readonly away: number; readonly way: string; readonly source: 'seed' | 'chunks' | 'eyes' | 'map' }
     /** A chest the player pointed at was opened: what it holds now, for the player to be told. */
     | { readonly type: 'chest_opened'; readonly block: string; readonly items: Readonly<Record<string, number>> }
     | { readonly type: 'task_started'; readonly task: Task }
@@ -853,6 +853,11 @@ export interface WorldView {
      * The game tells a biome far beyond the distance at which a block is seen: it is what a search heads for.
      */
     biomeNear(words: readonly string[]): Position | null;
+    /**
+     * Where a structure (by the seed tools' names: `trial_chambers`) lies by an explorer map the bot carries, read off the map's
+     * mark as a player reads it; null when no map it carries leads to one.
+     */
+    charted(structure: string): { readonly x: number; readonly z: number } | null;
 }
 
 export interface Vitals {

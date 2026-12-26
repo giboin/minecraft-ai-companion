@@ -466,3 +466,28 @@ test('a totem asked for at the door of a mansion: finding it is no step any more
     assert.doesNotMatch(said, /find a woodland mansion/);
     assert.match(said, /It takes: 1\) walk its rooms and kill an evoker/);
 });
+
+test('without the seed, a quest to trial chambers tells of the cartographer\'s map, or of the one carried', () => {
+    const game = new FakeGame();
+    game.inv = { iron_sword: 1 };
+    const told = validateTurn(turn({ type: 'obtain', item: 'heavy_core', count: 1 }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
+    assert.match(told.ok ? '' : told.errors.join(' '), /A trial_explorer_map would show me where the trial_chambers lies: a cartographer villager of journeyman level sells one for 12 emeralds and a compass/);
+    game.inv.trial_explorer_map = 1;
+    game.charts = { trial_chambers: { x: 900, z: 40 } };
+    const carried = validateTurn(turn({ type: 'obtain', item: 'heavy_core', count: 1 }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
+    assert.match(carried.ok ? '' : carried.errors.join(' '), /The trial_explorer_map I carry shows where the trial_chambers lies/);
+});
+
+test('a cartographer in sight sells the explorer map for emeralds and a compass', () => {
+    const game = new FakeGame();
+    game.inv = { emerald: 12, compass: 1 };
+    game.mobs.add('cartographer');
+    const { result } = dryRun({ kind: 'has', items: ['trial_explorer_map'], count: 1 }, game, data, false);
+    assert.ok(result.ok, JSON.stringify(result));
+});
+
+test('a filled_map asked for is pointed at the explorer maps by their names', () => {
+    const game = new FakeGame();
+    const told = validateTurn(turn({ type: 'obtain', item: 'filled_map', count: 1 }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
+    assert.match(told.ok ? '' : told.errors.join(' '), /trial_explorer_map \(to a trial_chambers, sold by a cartographer of journeyman level\)/);
+});

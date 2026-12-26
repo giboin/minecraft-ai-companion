@@ -10,6 +10,7 @@ import type { Facing } from './room.ts';
 import { itemsOf, mayTake, withOpened, withPlaced } from './chests.ts';
 import type { ContainerHooks } from './compositions/guard_store.ts';
 import type { AccessRule, BlockName, ContainerRecord, EnchantChoice, EyeSight, ContainerSeen, Containers, ItemName, Position, SkillOutcome, Skills, Stump, SummonShape, WorldView } from './types.ts';
+import { mapTo } from './charts.ts';
 import { BREWING_FUEL, BREWING_STAND, BREWS } from './potions.ts';
 
 // The oldest version of the game the bot plays (game_versions.json): what it is tested on.
@@ -1098,6 +1099,12 @@ export class FakeGame implements Skills, WorldView {
     biomes: { readonly name: string; readonly at: Position }[] = [];
     biomeNear(words: readonly string[]): Position | null {
         return this.biomes.find(spot => inBiome(spot.name, words))?.at ?? null;
+    }
+    /** Where the explorer maps a test hands the bot lead to, by structure: read only while the map is carried. */
+    charts: Record<string, { readonly x: number; readonly z: number }> = {};
+    charted(structure: string): { readonly x: number; readonly z: number } | null {
+        const map = mapTo(structure);
+        return map && (this.inv[map] ?? 0) > 0 ? (this.charts[structure] ?? null) : null;
     }
     vitals() {
         return { health: this.health, food: this.hunger, air: this.air, night: this.night };

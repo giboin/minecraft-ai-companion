@@ -83,6 +83,17 @@ export function professionOf(bot: { registry?: { entitiesByName?: Record<string,
     return typeof data?.villagerProfession === 'number' ? PROFESSIONS[data.villagerProfession] : undefined;
 }
 
+/** A villager's levels, by their names in the game's trade screen: level 1 is a novice. */
+const LEVELS = ['novice', 'apprentice', 'journeyman', 'expert', 'master'];
+
+/** How far a villager has come in its trade ("novice" to "master"), which brings its offers; undefined for anything else. */
+export function levelOf(bot: { registry?: { entitiesByName?: Record<string, { metadataKeys?: readonly string[] }> } }, entity: { name?: string; metadata?: unknown[] }): string | undefined {
+    if (entity.name !== 'villager') return undefined;
+    const index = bot.registry?.entitiesByName?.villager?.metadataKeys?.indexOf('villager_data') ?? -1;
+    const data = index >= 0 ? (entity.metadata?.[index] as { level?: unknown } | undefined) : undefined;
+    return typeof data?.level === 'number' ? LEVELS[data.level - 1] : undefined;
+}
+
 /** The frames that hang an item on a wall: an entity of the game, the item a part of its metadata. */
 export const FRAMES: readonly string[] = ['item_frame', 'glow_item_frame'];
 type Registry = { registry?: { entitiesByName?: Record<string, { metadataKeys?: readonly string[] }>; items?: Record<number, { name: string }> } };

@@ -39,4 +39,5 @@ export const BLANK_WORLD: WorldView = {
     lightAt: () => 15,
     whereabouts: () => ({ dimension: 'overworld', biome: null }),
     biomeNear: () => null,
+    charted: () => null,
 };

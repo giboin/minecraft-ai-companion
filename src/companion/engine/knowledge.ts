@@ -1,6 +1,7 @@
 // What the engine knows of the game, read once from the game data.
 import { CROPS, kindOf, leavesOf } from '../crops.ts';
 import { LIVESTOCK } from '../livestock.ts';
+import { EXPLORER_MAP_NAMES, EXPLORER_MAPS, MAP_BOUGHT_WITH, MAP_SELLER } from '../charts.ts';
 import { BREWS } from '../potions.ts';
 import { SCARCE } from '../scarce.ts';
 import type { GameData } from '../types.ts';
@@ -591,6 +592,11 @@ function build(data: GameData): Knowledge {
     // enchantment and its level (twice as much for one no table gives, like mending): this is a middle one, and the
     // gesture tells the plan what the librarian asked when it is more than was carried.
     bought.push({ tools: ['emerald'], on: 'librarian', takes: { emerald: 20, book: 1 }, gives: { enchanted_book: 1 }, trade: true, inSight: true, bearing: true });
+    // A cartographer's explorer map (charts.ts): emeralds and a compass, for a map whose mark shows where its structure lies.
+    // Only a cartographer of the map's level has the offer, and the brick says so when the one in front of the bot has none.
+    for (const map of EXPLORER_MAP_NAMES) {
+        bought.push({ tools: ['emerald'], on: MAP_SELLER, takes: { emerald: EXPLORER_MAPS[map].emeralds, [MAP_BOUGHT_WITH]: 1 }, gives: { [map]: 1 }, trade: true, inSight: true });
+    }
     // A gold ingot tossed to an adult piglin, which throws back a draw of the game's table (`gameplay/piglin_bartering`):
     // weight, then the least and the most of one draw. The potions, the soul speed book and boots are left out: they are
     // told apart by what they bear, which an average cannot promise. Pearls come out at about one for fifteen ingots.

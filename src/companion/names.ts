@@ -8,6 +8,7 @@
 // asset index, and "raw iron" is already what an English player reads, near enough.
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { EXPLORER_MAP_NAMES, EXPLORER_MAPS } from './charts.ts';
 
 export interface Names {
     /** The game's code of the language: `fr_fr`, `en_us`. */
@@ -44,9 +45,18 @@ const PREFERRED: Readonly<Record<string, string>> = { en: 'en_us', pt: 'pt_br', 
 /** The game's prefixes of the names of things, the likeliest first: an id that is an item and a block reads the same both ways. */
 const PREFIXES = ['item', 'block', 'entity', 'biome', 'event', 'effect', 'enchantment'];
 
+/**
+ * The things the companion names that are no id of the game's, each with the key of its name in the language files: an explorer
+ * map is a `filled_map` the game names by where it leads (charts.ts). Without them the model, told of a "Carte de chambres des
+ * épreuves", wrote `filled_map`, which nothing obtains.
+ */
+const NAMED_APART: Readonly<Record<string, string>> = Object.fromEntries(EXPLORER_MAP_NAMES.map(map => [map, EXPLORER_MAPS[map].title]));
+
 /** Names from one of the game's language files. `creatures`: the ids of the creatures, which a sentence names as words. */
 export function namesFrom(locale: string, table: Readonly<Record<string, string>>, creatures: readonly string[]): Names {
     const of = (id: string): string => {
+        const apart = NAMED_APART[id];
+        if (apart && table[apart]) return table[apart];
         for (const prefix of PREFIXES) {
             const name = table[`${prefix}.minecraft.${id}`];
             if (name) return name;
@@ -67,6 +77,10 @@ export function namesFrom(locale: string, table: Readonly<Record<string, string>
         const lower = name.toLowerCase();
         if (!id || !ASKED.includes(id[1]!) || lower.length < SHORTEST || lower === readable(id[2]!) || asked.has(lower)) continue;
         asked.set(lower, id[2]!);
+    }
+    for (const [id, key] of Object.entries(NAMED_APART)) {
+        const lower = table[key]?.toLowerCase();
+        if (lower && !asked.has(lower)) asked.set(lower, id);
     }
     const escaped = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const spoken = [...asked.keys()].sort((a, b) => b.length - a.length);

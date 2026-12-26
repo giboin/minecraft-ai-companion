@@ -2,7 +2,8 @@
 import type { Entity } from 'prismarine-entity';
 import type { Vec3 } from 'vec3';
 import { refusals } from './hands.ts';
-import { enchantmentsOf } from './items.ts';
+import { levelOf, professionOf } from './senses.ts';
+import { enchantmentsOf, kindOf } from './items.ts';
 import { type BrickBot, type Done, done, failed, REACH, sleep } from './types.ts';
 
 const tooFar = (bot: BrickBot, entity: Entity) => bot.entity.position.distanceTo(entity.position) > REACH;
@@ -74,13 +75,15 @@ export async function trade(bot: BrickBot, villager: Entity, give: string, get: 
         await bot.lookAt(villager.position.offset(0, villager.height * 0.6, 0), true);
         window = await bot.openVillager(villager);
         const named = (stack: Parameters<typeof enchantmentsOf>[1]) => enchantmentsOf(bot.registry, stack);
-        const kind = window.trades.filter(offer => offer.inputItem1.name === give && offer.outputItem.name === get);
+        const kind = window.trades.filter(offer => offer.inputItem1.name === give && kindOf(offer.outputItem) === get);
         const index = window.trades.findIndex(offer => kind.includes(offer) && bearing.every(name => named(offer.outputItem).some(on => on.name === name)));
         const offer = window.trades[index];
         if (!offer) {
             // What it has of the kind instead (the books it offers), for the player to hear.
             const instead = bearing.length > 0 ? kind.map(other => named(other.outputItem).map(on => `${on.name} ${on.level}`).join(' and ')).filter(Boolean) : [];
-            return failed('no_offer', `${give} for ${get}${bearing.length > 0 ? ` bearing ${bearing.join(' and ')}` : ''}${instead.length > 0 ? ` (it offers ${instead.join('; ')})` : ''}`);
+            // And how far it has come in its trade: an offer comes with a level (a cartographer's trial explorer map, with a journeyman).
+            const level = levelOf(bot, villager);
+            return failed('no_offer', `${give} for ${get}${bearing.length > 0 ? ` bearing ${bearing.join(' and ')}` : ''}${instead.length > 0 ? ` (it offers ${instead.join('; ')})` : ''}${level ? ` (this one is a ${level} ${professionOf(bot, villager) ?? 'villager'})` : ''}`);
         }
         const left = (offer.maximumNbTradeUses ?? 0) - (offer.nbTradeUses ?? 0);
         if (offer.tradeDisabled || left <= 0) return failed('no_offer', `${give} for ${get}: sold out`);
