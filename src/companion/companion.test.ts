@@ -429,6 +429,13 @@ test('after a death far from a build, the build is laid out again from where the
     assert.deepEqual(near, build);
 });
 
+test('after a death far from where the bot comes back to life, a far search and a walk to a structure are given up', () => {
+    const search = { type: 'search', items: ['totem_of_undying'], count: 1 } as const;
+    const locate = { type: 'locate', what: 'woodland_mansion', go: true, y: null } as const;
+    const found = { type: 'locate', what: 'village', go: false, y: null } as const;
+    assert.deepEqual(relocated([locate, search, found] as never, { x: 0, y: 70, z: 0 }), [found]);
+});
+
 test('what grows around is said, the fruit beside a stem as the ripe crop, saplings left to the trees', async () => {
     const { game, model, companion } = setup();
     game.visible.add('wheat').add('pumpkin_stem').add('pumpkin').add('oak_sapling');

@@ -1386,8 +1386,10 @@ function resolveRequest(request: PlainRequest, context: ValidationContext): Task
             }
             const why = whyBeyond(rare, world.whereabouts().dimension);
             if (why !== undefined) return outOfReach(first, rare, why, lootingNote(rare.item, request.count ?? 1, context), context);
-            // Never on the bot's own initiative: the player has to have been told, and to have answered.
-            if (context.searches && !context.searches.agreed(rare.item)) {
+            // Never on the bot's own initiative: the player has to have been told, and to have answered. A quest agreed to is its
+            // search agreed to: the quest told what it takes, the long search among it.
+            const quested = questFor(rare.item);
+            if (context.searches && !context.searches.agreed(rare.item) && !(quested && context.searches.agreed(`quest:${quested.item}`))) {
                 context.searches.offered(rare.item);
                 return `The player has not agreed to a search yet. ${rare.item} only comes from ${rare.where}: finding it means a long search, which I am not good at yet, and it can take a long time and find nothing.${lootingNote(rare.item, request.count ?? 1, context)} Send no task. Tell the player so and ask whether to go looking anyway; send "search" only once they have answered yes.`;
             }
@@ -1585,6 +1587,30 @@ function killBesideItsLoot(request: TaskRequest, turn: Turn, context: Validation
     return loot ? `Leave this "kill" out: the "obtain" of ${loot} builds the ${mob}, lets it kill and fights it by itself. Send only the "obtain".` : null;
 }
 
+/**
+ * The walk to a quest's structure sent alone, the quest agreed to: what is done there (the next step's task) goes with it, or the bot
+ * stands at the door. Seen: a mansion walked to on the player's yes, and at the report the model said "we go in" and sent nothing.
+ */
+function questHalfSent(request: TaskRequest, turn: Turn, context: ValidationContext): string | null {
+    // Without the seed the locate is refused anyway, with the quest's tasks to send instead.
+    if (request.type !== 'locate' || !request.go || !context.seed) return null;
+    const named = request.what.trim().toLowerCase().replace(/[\s-]+/g, '_');
+    const sent = (task: string) => {
+        const wanted = JSON.parse(task) as { type: string; item?: string };
+        return turn.tasks.some(other => other.type === wanted.type && 'item' in other && typeof other.item === 'string' && other.item.trim().toLowerCase().replace(/[\s-]+/g, '_') === wanted.item);
+    };
+    for (const quest of QUESTS) {
+        if (!context.searches?.agreed(`quest:${quest.item}`)) continue;
+        const at = quest.steps.findIndex(step => step.structure !== undefined && (step.structure === named || step.structure.endsWith(`_${named}`) || step.structure.startsWith(`${named}_`)));
+        const then = quest.steps[at + 1];
+        if (at < 0 || !then?.task || then.orElse) continue;
+        const next = then.task.replace('{count}', '1');
+        if (sent(next)) continue;
+        return `The player agreed to the quest for ${quest.item}: the walk to the ${quest.steps[at]!.structure} is only its first step. Send its tasks together, in this order: {"type":"locate","what":"${quest.steps[at]!.structure}","go":true,"y":null}, ${next}.`;
+    }
+    return null;
+}
+
 function summonedByHand(request: TaskRequest, turn: Turn, context: ValidationContext): string | null {
     if (request.type !== 'build') return null;
     const named = (name: string) => name.trim().toLowerCase().replace(/^minecraft:/, '').replace(/[\s-]+/g, '_');
@@ -1636,7 +1662,7 @@ export function validateTurn(turn: Turn, context: ValidationContext): Validation
             errors.push(`"site":"exact" at "${request.at}" would tear down what an earlier task of this turn builds there. Leave "site" null: the ${request.pattern} goes on clear ground nearby.`);
             continue;
         }
-        const byHand = summonedByHand(request, turn, context) ?? killBesideItsLoot(request, turn, context);
+        const byHand = summonedByHand(request, turn, context) ?? killBesideItsLoot(request, turn, context) ?? questHalfSent(request, turn, context);
         if (byHand) {
             errors.push(byHand);
             continue;

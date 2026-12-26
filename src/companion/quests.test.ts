@@ -127,7 +127,11 @@ test('a mansion located for a totem tells the quest first, and is located once t
     const asked = validateTurn(turn({ type: 'locate', what: 'woodland_mansion', go: true, y: null }), context);
     assert.match(asked.ok ? '' : asked.errors.join(' '), /totem_of_undying.*\(I can do this step\).*"type":"locate","what":"woodland_mansion"/);
     told.forEach(item => agreed.add(item));
-    assert.ok(validateTurn(turn({ type: 'locate', what: 'woodland_mansion', go: true, y: null }), context).ok);
+    // The walk alone would leave the bot at the door: the search of its rooms goes with it.
+    const alone = validateTurn(turn({ type: 'locate', what: 'woodland_mansion', go: true, y: null }), context);
+    assert.match(alone.ok ? '' : alone.errors.join(' '), /only its first step\. Send its tasks together/);
+    const both = validateTurn(turn({ type: 'locate', what: 'woodland_mansion', go: true, y: null }, { type: 'search', item: 'totem_of_undying', count: 1 }), context);
+    assert.deepEqual(both.ok && both.tasks.map(task => task.type), ['locate', 'search'], both.ok ? '' : both.errors.join(' '));
 });
 
 test("breeze rods are a quest to trial chambers, whose search is offered for the count asked, and sent once agreed to", () => {
@@ -197,6 +201,15 @@ test('a totem asked for with an ominous bottle among villagers: the raid is told
     await executor.settled();
     assert.deepEqual(game.calls.filter(call => /raid/.test(call)), ['raid'], game.calls.join(' / '));
     assert.equal(game.inv.totem_of_undying, 1);
+});
+
+test('the quest for a totem agreed to, with no bottle: the mansion is searched for its evokers', () => {
+    const game = new FakeGame();
+    game.inv = { iron_sword: 1 };
+    game.mobs.add('villager');
+    const searches = { agreed: (item: string) => item === 'quest:totem_of_undying', offered: () => {} };
+    const result = validateTurn(turn({ type: 'obtain', item: 'totem_of_undying', count: 1 }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches });
+    assert.deepEqual(result.ok && result.tasks, [{ type: 'search', items: ['totem_of_undying'], count: 1 }]);
 });
 
 test('a totem asked for far from any village: the quest offers the search of a mansion, then the yes walks its rooms for an evoker', async () => {
@@ -429,4 +442,13 @@ test('roses lying about while their wither is awake are left to its fight, and p
     game.mobs.delete('wither');
     const gone = dryRun({ kind: 'has', items: ['wither_rose'], count: 2 }, game, data, false).result;
     assert.deepEqual(gone.ok && gone.actions.map(action => action.op), ['gather']);
+});
+
+test('the quest for a totem agreed to: the walk to the mansion sent alone is refused, with the search that goes with it', () => {
+    const game = new FakeGame();
+    game.inv = { iron_sword: 1 };
+    const searches = { agreed: (item: string) => item === 'quest:totem_of_undying', offered: () => {} };
+    const seed = { kinds: () => ['woodland_mansion'], locate: () => null } as never;
+    const result = validateTurn(turn({ type: 'locate', what: 'woodland_mansion', go: true, y: null }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches, seed });
+    assert.match(result.ok ? '' : result.errors.join(' '), /only its first step\. Send its tasks together, in this order: \{"type":"locate","what":"woodland_mansion","go":true,"y":null\}, \{"type":"search","item":"totem_of_undying","count":1\}\.$/);
 });

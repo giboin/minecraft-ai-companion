@@ -197,9 +197,16 @@ export function recentDeaths(times: readonly number[], now: number): number[] {
  * After a death far from where a build was laid out, the build starts again from where the bot
  * came back to life: what it carried is lost, and so is the point of going back there.
  */
+/**
+ * An expedition: a far search, a walk to a structure. It does not go on from where the bot came back to life, bare, far from what it
+ * dropped: a player goes back and gets ready again. Seen: a bot killed at a mansion set off for another, 3700 blocks away, with
+ * nothing in hand, and a creeper killed it on the way.
+ */
+export const expedition = (task: Task): boolean => task.type === 'search' || (task.type === 'locate' && task.go);
+
 export function relocated(queue: readonly Task[], here: Position): Task[] {
     const far = (at: Position) => Math.hypot(at.x - here.x, at.z - here.z) > MAX_RECOVERY_DISTANCE;
-    return queue.map(task => {
+    return queue.filter(task => !expedition(task)).map(task => {
         if (task.type !== 'build' || !task.site?.frame || !far(task.site.frame.origin)) return task;
         return { ...task, cells: null, site: { ...task.site, frame: null } };
     });
@@ -425,7 +432,12 @@ export class Companion {
         this.carriedBeforeDeath = 0;
         if (!worthIt && !again) {
             await this.executor.submit('replace', far ? relocated(queue, here) : queue);
-            await this.onGameEvent(`${description} What you dropped is not worth the trip back: you carry on without it.`);
+            const dropped = far && queue.some(expedition);
+            await this.onGameEvent(
+                dropped
+                    ? `${description} You came back to life far from where you died, with nothing: what you were looking for out there is given up. Tell the player, and send no task until they say what to do.`
+                    : `${description} What you dropped is not worth the trip back: you carry on without it.`,
+            );
             return;
         }
         await this.executor.submit('replace', queueAfterDeath(queue, at, throughPortal ? diedIn : undefined));

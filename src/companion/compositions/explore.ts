@@ -243,6 +243,8 @@ async function backToWhereSeen(bot: CompanionBot, searchFor: readonly string[], 
 
 /** Within this of the walls of a structure seen, the bot is at it: what lives there is looked for from here, or further in. */
 const AT_THE_WALLS = 12;
+/** A building stands over the trees: seen from further than a block on the ground (a mansion, from the edge of its forest). */
+const BUILDING_SIGHT = 128;
 
 /**
  * What lives in a structure (a mansion's evokers, a fortress's blazes) is looked for in it, as a player who sees the building
@@ -254,7 +256,7 @@ async function intoStructureSeen(bot: CompanionBot, searchFor: readonly string[]
     const built = [...new Set(searchFor.flatMap(sought => scarceKind(sought)?.habitat?.builtOf ?? []))].filter(block => !NOTABLE.includes(block) && bot.registry.blocksByName[block] !== undefined);
     if (built.length === 0) return false;
     const here = bot.entity.position;
-    const walls = [...nearestOfEach(bot, built, SCAN_RANGE).values()].filter(at => !lookedOver(bot, searchFor, at, true)).sort((a, b) => a.distanceTo(here) - b.distanceTo(here));
+    const walls = [...nearestOfEach(bot, built, BUILDING_SIGHT).values()].filter(at => !lookedOver(bot, searchFor, at, true)).sort((a, b) => a.distanceTo(here) - b.distanceTo(here));
     const nearest = walls[0];
     if (!nearest || nearest.distanceTo(here) <= AT_THE_WALLS) return false;
     skills.log(bot, `Going up to the ${bot.blockAt(nearest)?.name ?? 'building'} I see: ${searchFor.join(' or ')} live there.`);
