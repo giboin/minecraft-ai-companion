@@ -774,7 +774,12 @@ function onAQuest(item: ItemName, quest: Quest, context: ValidationContext, coun
     const { dimension } = context.world.whereabouts();
     const at = context.world.position();
     const outer = dimension === END_PORTAL.to && Math.hypot(at.x, at.z) >= END_VOID.island;
+    // The structure the creature lives in, in sight (a mansion's planks, the tuff of trial chambers): finding it is behind. Told
+    // "find a woodland mansion, thousands of blocks away" at its door, the player heard the bot was lost.
+    const dwelling = SCARCE.find(entry => entry.kind === quest.from)?.habitat;
+    const atDwelling = dwelling?.structure !== undefined && dwelling.builtOf !== undefined && context.world.nearestBlock(dwelling.builtOf) !== null;
     const done = (step: QuestStep) => {
+        if (atDwelling && step.structure === dwelling?.structure && step.task === undefined) return true;
         if (step.behind === 'the_end' && dimension === END_PORTAL.to) return true;
         if (step.behind === 'outer_end' && outer) return true;
         const obtain = step.task ? /"type":"obtain","item":"([a-z_]+)","count":(\d+)/.exec(step.task) : null;

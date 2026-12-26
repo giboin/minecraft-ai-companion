@@ -452,3 +452,13 @@ test('the quest for a totem agreed to: the walk to the mansion sent alone is ref
     const result = validateTurn(turn({ type: 'locate', what: 'woodland_mansion', go: true, y: null }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches, seed });
     assert.match(result.ok ? '' : result.errors.join(' '), /only its first step\. Send its tasks together, in this order: \{"type":"locate","what":"woodland_mansion","go":true,"y":null\}, \{"type":"search","item":"totem_of_undying","count":1\}\.$/);
 });
+
+test('a totem asked for at the door of a mansion: finding it is no step any more, the search of its rooms is', () => {
+    const game = new FakeGame();
+    game.inv = { iron_sword: 1 };
+    game.visible.add('dark_oak_planks');
+    const told = validateTurn(turn({ type: 'locate', what: 'woodland_mansion', go: true, y: null }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
+    const said = told.ok ? '' : told.errors.join(' ');
+    assert.doesNotMatch(said, /find a woodland mansion/);
+    assert.match(said, /It takes: 1\) walk its rooms and kill an evoker/);
+});
