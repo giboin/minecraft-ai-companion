@@ -598,7 +598,7 @@ index 0b8b9de..7a71845 100644
      }
  
 diff --git a/node_modules/mineflayer-pathfinder/lib/movements.js b/node_modules/mineflayer-pathfinder/lib/movements.js
-index a7e3505..dfd6e3f 100644
+index a7e3505..a38761f 100644
 --- a/node_modules/mineflayer-pathfinder/lib/movements.js
 +++ b/node_modules/mineflayer-pathfinder/lib/movements.js
 @@ -15,6 +15,29 @@ const diagonalDirections = [
@@ -705,10 +705,14 @@ index a7e3505..dfd6e3f 100644
      b.replaceable = this.replaceables.has(b.type) && !b.physical
      b.liquid = this.liquids.has(b.type)
      b.height = pos.y + dy
-@@ -284,6 +328,18 @@ class Movements {
+@@ -284,6 +328,22 @@ class Movements {
      cost += this.exclusionStep(block) // Is excluded so can't move or break
      cost += this.getNumEntitiesAt(block.position, 0, 0, 0) * this.entityCost
      if (block.safe) return cost
++
++    // A door is crossed only by a straight step, which sees to its panel (getMoveForward): a jump, a drop or a diagonal through
++    // its cell went through the panel as through air. Nor is it broken: a player opens it.
++    if (this.isDoor(block)) return 100
 +
 +    // process door cost
 +    if ((this.canOpenDoors && block.openable)
@@ -724,7 +728,7 @@ index a7e3505..dfd6e3f 100644
      if (!this.safeToBreak(block)) return 100 // Can't break, so can't move
      toBreak.push(block.position)
  
-@@ -303,6 +359,10 @@ class Movements {
+@@ -303,6 +363,10 @@ class Movements {
      const blockH = this.getBlock(node, dir.x, 2, dir.z)
      const blockB = this.getBlock(node, dir.x, 1, dir.z)
      const blockC = this.getBlock(node, dir.x, 0, dir.z)
@@ -735,7 +739,7 @@ index a7e3505..dfd6e3f 100644
  
      let cost = 2 // move cost (move+jump)
      const toBreak = []
-@@ -346,7 +406,10 @@ class Movements {
+@@ -346,7 +410,10 @@ class Movements {
      }
  
      const block0 = this.getBlock(node, 0, -1, 0)
@@ -747,18 +751,75 @@ index a7e3505..dfd6e3f 100644
  
      cost += this.safeOrBreak(blockA, toBreak)
      if (cost > 100) return
-@@ -387,8 +450,8 @@ class Movements {
-     cost += this.safeOrBreak(blockB, toBreak)
-     if (cost > 100) return
+@@ -358,6 +425,31 @@ class Movements {
+     neighbors.push(new Move(blockB.position.x, blockB.position.y, blockB.position.z, node.remainingBlocks - toPlace.length, cost, toBreak, toPlace))
+   }
  
--    // Open fence gates
++  // A door is a panel three pixels thick along one edge of its cell (the game's DoorBlock.getShape): which edge goes by where it
++  // faces, whether it is open and on which side its hinge is. The body crosses the cell's other edges freely, and that one only once
++  // the door is turned. Seen: in trial chambers a bot stood in a copper door's cell for minutes, the panel on the edge it walked to,
++  // the search never turning a door it stood in; and turning every closed door on the way swings the panel across a way that
++  // only ran beside it.
++  isDoor (block) {
++    return /_door$/.test(block.name) && !/trapdoor$/.test(block.name)
++  }
++
++  doorEdge (block) {
++    const facing = block._properties?.facing ?? block.getProperties?.().facing
++    const open = (block._properties?.open ?? block.getProperties?.().open) === true
++    const right = (block._properties?.hinge ?? block.getProperties?.().hinge) === 'right'
++    const shapes = { east: right ? 'north' : 'south', south: right ? 'east' : 'west', west: right ? 'south' : 'north', north: right ? 'west' : 'east' }
++    const shape = open ? shapes[facing] : facing
++    const opposite = { east: 'west', west: 'east', north: 'south', south: 'north' }
++    return opposite[shape]
++  }
++
++  // Whether the panel of a door stands on this edge of its cell (the edge given as a step of x or z).
++  doorOn (block, dx, dz) {
++    const edge = this.doorEdge(block)
++    return (edge === 'east' && dx > 0) || (edge === 'west' && dx < 0) || (edge === 'south' && dz > 0) || (edge === 'north' && dz < 0)
++  }
++
+   getMoveForward (node, dir, neighbors) {
+     const blockB = this.getBlock(node, dir.x, 1, dir.z)
+     const blockC = this.getBlock(node, dir.x, 0, dir.z)
+@@ -384,11 +476,32 @@ class Movements {
+       cost += this.placeCost // additional cost for placing a block
+     }
+ 
+-    cost += this.safeOrBreak(blockB, toBreak)
+-    if (cost > 100) return
++    // Out of a door's cell, through the edge its panel stands on: the door is turned first, or it is a wall (an iron door).
++    const here = this.getBlock(node, 0, 0, 0)
++    if (this.isDoor(here) && this.doorOn(here, dir.x, dir.z)) {
++      if (!this.canOpenDoors || !here.openable) return
++      toPlace.push({ x: node.x, y: node.y, z: node.z, dx: 0, dy: 0, dz: 0, useOne: true })
++    }
++
++    // Into a door's cell: turned only when its panel stands on the edge walked through, else walked into as it is.
++    if (this.isDoor(blockC)) {
++      if (this.doorOn(blockC, -dir.x, -dir.z)) {
++        if (!this.canOpenDoors || !blockC.openable) return
++        toPlace.push({ x: node.x + dir.x, y: node.y, z: node.z + dir.z, dx: 0, dy: 0, dz: 0, useOne: true })
++      }
++      if (!this.isDoor(blockB)) {
++        cost += this.safeOrBreak(blockB, toBreak)
++        if (cost > 100) return
++      }
++    } else {
++      cost += this.safeOrBreak(blockB, toBreak)
++      if (cost > 100) return
++    }
+ 
+     // Open fence gates
 -    if (this.canOpenDoors && blockC.openable && blockC.shapes && blockC.shapes.length !== 0) {
-+    // Open fence gates and doors
-+    if (this.canOpenDoors && blockC.openable && !blockC._properties.open) {
++    if (this.isDoor(blockC)) {
++      // Dealt with above.
++    } else if (this.canOpenDoors && blockC.openable && !blockC._properties.open) {
        toPlace.push({ x: node.x + dir.x, y: node.y, z: node.z + dir.z, dx: 0, dy: 0, dz: 0, useOne: true }) // Indicate that a block should be used on this block not placed
      } else {
        cost += this.safeOrBreak(blockC, toBreak)
-@@ -405,7 +468,8 @@ class Movements {
+@@ -405,7 +518,8 @@ class Movements {
      const toBreak = []
  
      const blockC = this.getBlock(node, dir.x, 0, dir.z) // Landing block or standing on block when jumping up by 1
@@ -768,7 +829,7 @@ index a7e3505..dfd6e3f 100644
  
      const block0 = this.getBlock(node, 0, -1, 0)
  
-@@ -441,7 +505,13 @@ class Movements {
+@@ -441,7 +555,13 @@ class Movements {
      cost += this.safeOrBreak(this.getBlock(node, dir.x, y + 1, dir.z), toBreak)
      if (cost > 100) return
  
@@ -783,7 +844,7 @@ index a7e3505..dfd6e3f 100644
  
      const blockD = this.getBlock(node, dir.x, -1, dir.z)
      if (y === 1) { // Case jump up by 1
-@@ -485,6 +555,8 @@ class Movements {
+@@ -485,6 +605,8 @@ class Movements {
      const blockLand = this.getLandingBlock(node, dir)
      if (!blockLand) return
      if (!this.infiniteLiquidDropdownDistance && ((node.y - blockLand.position.y) > this.maxDropDown)) return // Don't drop down into water
@@ -792,7 +853,7 @@ index a7e3505..dfd6e3f 100644
  
      cost += this.safeOrBreak(blockB, toBreak)
      if (cost > 100) return
-@@ -509,6 +581,8 @@ class Movements {
+@@ -509,6 +631,8 @@ class Movements {
  
      const blockLand = this.getLandingBlock(node, { x: 0, z: 0 })
      if (!blockLand) return
@@ -801,7 +862,7 @@ index a7e3505..dfd6e3f 100644
  
      cost += this.safeOrBreak(block0, toBreak)
      if (cost > 100) return
-@@ -554,6 +628,77 @@ class Movements {
+@@ -554,6 +678,77 @@ class Movements {
      neighbors.push(new Move(node.x, node.y + 1, node.z, node.remainingBlocks - toPlace.length, cost, toBreak, toPlace))
    }
  
@@ -879,7 +940,20 @@ index a7e3505..dfd6e3f 100644
    // Jump up, down or forward over a 1 block gap
    getMoveParkourForward (node, dir, neighbors) {
      const block0 = this.getBlock(node, 0, -1, 0)
-@@ -655,9 +800,38 @@ class Movements {
+@@ -636,6 +831,12 @@ class Movements {
+   getNeighbors (node) {
+     const neighbors = []
+ 
++    // Out of a door's cell, only by a straight step, which sees to its panel.
++    if (this.isDoor(this.getBlock(node, 0, 0, 0))) {
++      for (const i in cardinalDirections) this.getMoveForward(node, cardinalDirections[i], neighbors)
++      return neighbors
++    }
++
+     // Simple moves in 4 cardinal points
+     for (const i in cardinalDirections) {
+       const dir = cardinalDirections[i]
+@@ -655,9 +856,38 @@ class Movements {
  
      this.getMoveDown(node, neighbors)
      this.getMoveUp(node, neighbors)
