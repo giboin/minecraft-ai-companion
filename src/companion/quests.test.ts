@@ -126,6 +126,8 @@ test('a mansion located for a totem tells the quest first, and is located once t
     const context = { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, seed, searches: { agreed: (item: string) => agreed.has(item), offered: (item: string) => void told.add(item) } };
     const asked = validateTurn(turn({ type: 'locate', what: 'woodland_mansion', go: true, y: null }), context);
     assert.match(asked.ok ? '' : asked.errors.join(' '), /totem_of_undying.*\(I can do this step\).*"type":"locate","what":"woodland_mansion"/);
+    // The seed places the mansion: no word of a blind search's poor odds.
+    assert.doesNotMatch(asked.ok ? '' : asked.errors.join(' '), /most likely find none/);
     told.forEach(item => agreed.add(item));
     // The walk alone would leave the bot at the door: the search of its rooms goes with it.
     const alone = validateTurn(turn({ type: 'locate', what: 'woodland_mansion', go: true, y: null }), context);
@@ -217,6 +219,8 @@ test('a totem asked for far from any village: the quest offers the search of a m
     game.inv = { iron_sword: 1 };
     const told = validateTurn(turn({ type: 'obtain', item: 'totem_of_undying', count: 1 }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
     assert.match(told.ok ? '' : told.errors.join(' '), /woodland mansion.*tasks for them are: \{"type":"search","item":"totem_of_undying","count":1\}\.$/);
+    // Without the seed, the search is a wander round the nearest dark forest: the player hears its odds, and of the seed tools.
+    assert.match(told.ok ? '' : told.errors.join(' '), /my poor chances.*most likely find none.*seed_tools/);
     const searches = { agreed: (item: string) => item === 'quest:totem_of_undying' || item === 'totem_of_undying', offered: () => {} };
     const sent = validateTurn(turn({ type: 'search', item: 'totem_of_undying', count: 1 }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches });
     assert.deepEqual(sent.ok && sent.tasks, [{ type: 'search', items: ['totem_of_undying'], count: 1 }]);

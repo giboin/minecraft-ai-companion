@@ -27,6 +27,11 @@ export interface QuestStep {
      */
     readonly foundByNext?: true;
     /**
+     * What finding the structure is when the seed does not tell where it lies, said to the player before they agree: without the
+     * seed, a totem's search went for the nearest patch of dark forest and wandered about it, a long way out for next to no chance.
+     */
+    readonly blind?: string;
+    /**
      * Where a bot is once the step is behind it: in the End (`the_end`), or out on its outer islands (`outer_end`), the dragon
      * dead and a gateway crossed. A bot in the End offered to go to the End.
      */
@@ -79,7 +84,11 @@ export const QUESTS: readonly Quest[] = [
         item: 'totem_of_undying',
         from: 'evoker',
         steps: [
-            { says: 'find a woodland mansion, in a dark forest often thousands of blocks away', structure: 'woodland_mansion' },
+            {
+                says: 'find a woodland mansion, in a dark forest often thousands of blocks away',
+                structure: 'woodland_mansion',
+                blind: 'without the seed tools I do not know where one is: I would head for the nearest dark forest I see and wander about it, and mansions are so rare that I will most likely find none',
+            },
             // The search heads for the mansion by the seed, or for a dark forest; there, it walks the rooms for its evokers.
             { says: 'walk its rooms and kill an evoker (each drops one totem_of_undying)', task: '{"type":"search","item":"totem_of_undying","count":{count}}' },
             {

@@ -823,7 +823,10 @@ function onAQuest(item: ItemName, quest: Quest, context: ValidationContext, coun
     const long = there && quest.longThere !== undefined ? quest.longThere : quest.long;
     const why = long === null ? `It is dangerous for me alone (${quest.danger})` : `It is long (${long}) and dangerous for me alone (${quest.danger})`;
     const told = long === null ? 'that it is dangerous for me alone' : 'that it is long and dangerous for me alone';
-    return `Getting ${what} is a quest, not a gathering: ${quest.item} comes from the ${quest.from}. It takes: ${steps}. ${why}. Send no task at all in this turn: answer in words. Tell the player in a few words what the quest takes and ${told}, and ask whether they come along or would rather get the ${quest.item} themselves and give it to me.${later}${before}`;
+    // A structure the seed does not place is a search for next to nothing: the player hears it before saying yes, and how to do better.
+    const blind = left.find(step => step.blind !== undefined && step.structure !== undefined && !located.includes(step.structure))?.blind;
+    const odds = blind === undefined ? '' : ` And ${blind}: say so plainly, and that they can turn the seed tools on in the interface (seed_tools, and the seed of the world in world_seed) for me to know where it lies.`;
+    return `Getting ${what} is a quest, not a gathering: ${quest.item} comes from the ${quest.from}. It takes: ${steps}. ${why}. Send no task at all in this turn: answer in words. Tell the player in a few words what the quest takes and ${told}${odds ? ' (and my poor chances)' : ''}, and ask whether they come along or would rather get the ${quest.item} themselves and give it to me.${odds}${later}${before}`;
 }
 
 /**
