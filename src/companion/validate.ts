@@ -16,9 +16,9 @@ import { isChoice, isScript, type Pattern, rangeOf } from './patterns/schema.ts'
 import { chooseSite, CLEAR_LIMIT, terrainCells } from './site.ts';
 import { coversOf, liquidBeside, openGroundProblem, roomProblem, underGround } from './room.ts';
 import { type Box, BUILD_LIMITS, type Shape, shapeCells, shapeProblem, toWorld } from './shapes.ts';
-import { type PlaceFound, placeKey, XP_FARM } from './places.ts';
+import { meansDeathSpot, type PlaceFound, placeKey, XP_FARM } from './places.ts';
 import type { TaskRequest, Turn } from './schema.ts';
-import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type BuiltRecord, type DigLocation, type GameData, type ItemName, type Containers, type Position, type Seed, type Stance, type SummonShape, type Task, type Whereabouts, type WorldView } from './types.ts';
+import { INSIDE, OUTSIDE, type BlockName, type BuildLocation, type BuiltRecord, type DigLocation, type GameData, type ItemName, type Containers, type DeathSpot, type Position, type Seed, type Stance, type SummonShape, type Task, type Whereabouts, type WorldView } from './types.ts';
 import { describeTask } from './progress.ts';
 import { KILL_SECONDS, slowPart } from './engine/actions.ts';
 import { isProblem, type Problem } from './problems.ts';
@@ -60,6 +60,8 @@ export interface ValidationContext {
     readonly numbered?: readonly Task[];
     /** What the bot built and remembers the plan of: what "check" looks over. Left out, nothing. */
     readonly built?: readonly BuiltRecord[];
+    /** Where the bot last died: what a goto to "death" goes back to. Left out or null, it never died. */
+    readonly lastDeath?: DeathSpot | null;
 }
 
 export type Validation =
@@ -1164,6 +1166,17 @@ function resolveRequest(request: PlainRequest, context: ValidationContext): Task
         case 'come':
             return player ? { type: 'come', player } : 'come needs a player to go to, and nobody is talking to me.';
         case 'goto': {
+            // Back where the bot died: the walk that picks up what still lies there (gone after five minutes, the walk is all there is).
+            if (meansDeathSpot(request.place) && !resolvePlace(request.place, context).ok) {
+                const death = context.lastDeath;
+                if (!death) return 'I have not died, as far as I remember: there is no spot where I died to go back to. Send no task and say so.';
+                if (death.dimension !== context.world.whereabouts().dimension) {
+                    const { result } = dryRun({ kind: 'in', dimension: death.dimension }, context.world, context.data, false, context.containers, context.places, context.seed);
+                    if (!result.ok) return `I died in ${death.dimension.replace(/^the_/, 'the ')}, and I know of no way there from here. Send no task: tell the player.`;
+                    return { type: 'recover', at: death.at, dimension: death.dimension };
+                }
+                return { type: 'recover', at: death.at };
+            }
             const world = WORLDS.get(placeKey(request.place));
             if (world !== undefined) {
                 const name = world.replaceAll('_', ' ');

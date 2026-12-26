@@ -152,7 +152,8 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   the bot gives up an expedition (`expedition` in `companion.ts`) rather than set off bare. After any death the trip back for
   the things goes at once, and the rest of the work waits (`afterDeath` in `Memory`) for a turn of the model of its own: go on as it
   was, get ready first (its tasks before the work), or stop (the work put aside, for `resume`); the player speaking first, or the turn
-  failing, puts the work back as it stood.
+  failing, puts the work back as it stood. Where it last died is kept (`lastDeath` in `Memory`): a `goto` to "death" (`meansDeathSpot`
+  in `places.ts`) is the walk back there, whose report says what it picked up, or that nothing was left.
 - **The dragon is fought by `compositions/dragon.ts`.** The crystals first, shot from their pillar's foot: an arrow lobbed on the high arc
   (`archery.ts`, `crest`) clears the pillar's edge and the bars of a cage, and the flight is simulated block by block before it is let go.
   Then the dragon, aimed low at its body (arrows only hit its parts), with arrows kept for the end; on its perch its head (part `id + 1`)

@@ -1020,3 +1020,10 @@ export interface Places {
     /** Where the landmarks of a kind are, in a world (the portals known, to go through one). */
     known?(kind: string, dimension: string): readonly Position[];
 }
+
+/** Where the bot died, in which world, and when (milliseconds): what "go back where you died" goes back to. */
+export interface DeathSpot {
+    readonly at: Position;
+    readonly dimension: string;
+    readonly since: number;
+}

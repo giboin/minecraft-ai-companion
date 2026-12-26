@@ -70,6 +70,22 @@ const PLACE_WORDS: readonly { readonly words: readonly string[]; readonly kinds:
     { words: ['pen', 'enclos', 'paddock', 'corral'], kinds: ['pen'] },
     { words: ['xp', 'experience', 'exp', 'grinder'], kinds: [XP_FARM] },
 ];
+/**
+ * The words for where the bot last died: not a landmark (nothing stands there, and it is no site to list), but a spot a player
+ * sends a friend back to ("go back where you died", "retourne où tu es mort").
+ */
+const DEATH_WORDS = new Set(['death', 'died', 'die', 'dead', 'grave', 'tomb', 'corpse', 'mort', 'morte', 'mourir', 'tombe', 'cadavre', 'deces']);
+
+/** Does this name mean the spot where the bot last died? */
+export function meansDeathSpot(name: string): boolean {
+    return name
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .split(/[^a-z]+/)
+        .some(word => DEATH_WORDS.has(word));
+}
+
 /** Words that say nothing about which place is meant. */
 const FILLER_WORDS = new Set(['the', 'my', 'our', 'your', 'a', 'to', 'at', 'la', 'le', 'les', 'l', 'ma', 'mon', 'mes', 'notre', 'nos', 'ta', 'ton', 'de', 'du', 'des', 'd', 'old', 'new']);
 

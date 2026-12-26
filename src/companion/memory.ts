@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname } from 'node:path';
 import { findPlace, type PlaceFound, placeKey, placesView, SAME_LANDMARK, type Site, siteAt, siteByKey, siteLabel, sitesOf, XP_FARM } from './places.ts';
 import { ENDER, itemsOf, mayTake as mayTakeFrom, withOpened, withPlaced } from './chests.ts';
-import type { AccessRule, Builds, BuiltRecord, ContainerRecord, ContainerSeen, Containers, ExecutorState, Landmark, MachineStep, Places, Position, RoomRecord, Rooms, Task, TaskReport, Whereabouts } from './types.ts';
+import type { AccessRule, Builds, BuiltRecord, ContainerRecord, ContainerSeen, Containers, DeathSpot, ExecutorState, Landmark, MachineStep, Places, Position, RoomRecord, Rooms, Task, TaskReport, Whereabouts } from './types.ts';
 
 export const MAX_FACTS = 30;
 export const CONSOLIDATED_FACTS = 15;
@@ -89,6 +89,8 @@ interface Stored {
      * first, or stop); null when no such turn is owed. Here and not in the loop: a restart in between still owes that turn.
      */
     afterDeath: Task[] | null;
+    /** Where the bot last died, in which world and when: a place the player or the model may send it back to. */
+    lastDeath: DeathSpot | null;
     /** The long searches the player was told about: one is only sent once they have answered. */
     searches: SearchOffer[];
     /** The tasks that ended and that the player has not been told about yet. */
@@ -117,6 +119,7 @@ const empty = (): Stored => ({
     rules: [],
     deaths: [],
     afterDeath: null,
+    lastDeath: null,
     searches: [],
     unreported: [],
     aside: [],
@@ -436,6 +439,16 @@ export class Memory implements Places, Rooms, Containers, Builds {
 
     saveDeaths(times: readonly number[]): void {
         this.data.deaths = times.slice(-MAX_DEATHS);
+        this.write();
+    }
+
+    /** Where the bot last died; null before its first death. Kept by a normal launch: it is a spot of the world. */
+    lastDeath(): DeathSpot | null {
+        return this.data.lastDeath;
+    }
+
+    saveLastDeath(spot: DeathSpot): void {
+        this.data.lastDeath = spot;
         this.write();
     }
 

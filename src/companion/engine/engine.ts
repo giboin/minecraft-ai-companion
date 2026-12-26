@@ -1593,16 +1593,23 @@ export class Engine {
             case 'combine':
                 if (task.done) return Promise.resolve('done');
                 return this.pursue({ kind: 'combined', key: this.entry(), item: task.item, with: task.with, ...(task.enchantments ? { enchantments: task.enchantments } : {}) }, run, { subject: task.item });
-            case 'recover':
+            case 'recover': {
                 // In another world (the End, its portal by the bed the bot came back to life in): through the portal first.
                 // One try: a place that killed the bot once is not worth insisting on.
+                const before = { ...world.inventory() };
                 return (task.dimension && world.whereabouts().dimension !== task.dimension ? this.pursue({ kind: 'in', dimension: task.dimension }, run, { subject: 'your things', patience: 1 }) : Promise.resolve<Verdict>('done'))
                     .then(through => (through === 'done' ? this.pursue({ kind: 'near', to: { pos: task.at }, within: 2 }, run, { subject: 'your things', patience: 1 }) : through))
                     .then(async verdict => {
                     // Standing there is enough: what lies on the ground is picked up by itself.
-                    if (verdict === 'done') await this.sleep(PICKUP_MS);
+                    if (verdict !== 'done') return verdict;
+                    await this.sleep(PICKUP_MS);
+                    // What was there, told as it is: sent back later, the things were gone, and the model said it had them all.
+                    const now = world.inventory();
+                    const picked = Object.entries(now).flatMap(([item, count]) => (count > (before[item] ?? 0) ? [`${count - (before[item] ?? 0)} ${item.replaceAll('_', ' ')}`] : []));
+                    this.made.push(picked.length > 0 ? `picked up ${picked.join(', ')}` : 'nothing was left lying there');
                     return verdict;
                 });
+            }
             case 'dig':
                 return this.dig(task, run);
             case 'build':

@@ -398,6 +398,8 @@ export class Companion {
         // A circuit breaker: the second death in a few minutes is not bad luck, it is the bot doing
         // again what just killed it. Everything is dropped, and the player is told what would help.
         this.executor.died();
+        // Read while the bot still lies there: a spot the player may send it back to, whatever is decided below.
+        this.options.memory.saveLastDeath({ at, dimension: this.options.world.whereabouts().dimension, since: Date.now() });
         // Counted in the memory: the process often starts again between two deaths, and the second is no less the second.
         const deaths = recentDeaths(this.options.memory.deaths(), Date.now());
         this.options.memory.saveDeaths(deaths);
@@ -447,15 +449,17 @@ export class Companion {
               : dropped
                 ? 'You came back to life far from where you died, with nothing: what you were looking for out there is given up.'
                 : 'What you dropped is not worth the trip back.';
+        // Not gone back for: the player may want it all the same, and the model says how.
+        const back = going.length === 0 ? ' Should the player want you to go back there anyway, {"type":"goto","place":"death"} does.' : '';
         await this.executor.submit('replace', going);
         if (held.length === 0) {
-            await this.onGameEvent(`${description} ${trip} ${dropped ? 'Tell the player, and send no task until they say what to do.' : 'Send no task.'}`);
+            await this.onGameEvent(`${description} ${trip}${back} ${dropped ? 'Tell the player, and send no task until they say what to do.' : 'Send no task of your own.'}`);
             return;
         }
         this.options.memory.saveAfterDeath(held);
         await this.options.history.add(
             'system',
-            `${description} ${trip}${going.length > 0 ? ' That trip needs no task of yours.' : ''} What you were doing waits for your decision: ${held.map(numberedTask).join('; ')}. Decide as a player would who just died there, from what killed you and what you carry now: go on as it was (no task, "queue": "keep"); get ready first (the tasks that answer what killed you or what you lost, "queue": "append": they are done before that work, which goes on after them); or stop it (no task, "queue": "replace": it is put aside, and the player can have you resume it). Tell the player in a few words what happened and what you do now.`,
+            `${description} ${trip}${going.length > 0 ? ' That trip needs no task of yours.' : back} What you were doing waits for your decision: ${held.map(numberedTask).join('; ')}. Decide as a player would who just died there, from what killed you and what you carry now: go on as it was (no task, "queue": "keep"); get ready first (the tasks that answer what killed you or what you lost, "queue": "append": they are done before that work, which goes on after them); or stop it (no task, "queue": "replace": it is put aside, and the player can have you resume it). Tell the player in a few words what happened and what you do now.`,
         );
         this.request('death');
     }
@@ -887,6 +891,7 @@ export class Companion {
             placeAt: place => memory.get(place),
             numbered: [...this.executor.state().queue, ...(memory.afterDeath() ?? []), ...memory.aside().map(entry => entry.task)],
             built: memory.builtStructures(),
+            lastDeath: memory.lastDeath(),
             ...(typed ? {} : { searches: { agreed: item => memory.searchAgreed(item), offered: item => memory.offerSearch(item), told: item => memory.searchTold(item) }, risks: { told: mob => memory.riskAgreed(mob) } }),
             ...(patterns ? { patterns } : {}),
         });
