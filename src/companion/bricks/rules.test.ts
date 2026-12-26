@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import minecraftData from 'minecraft-data';
 import { Vec3 } from 'vec3';
 import { installHands, permitted, Refused, refusals } from './hands.ts';
-import { belongings, breachesOf, walkPropsOf, breakingOut, building, BURROW, CLEARING, DESCENT, enforceCaution, HAZARD, keepOwnBlocks, PORTAL, SPAWNER } from './rules.ts';
+import { belongings, icecap, breachesOf, walkPropsOf, breakingOut, building, BURROW, CLEARING, DESCENT, enforceCaution, HAZARD, keepOwnBlocks, PORTAL, SPAWNER } from './rules.ts';
 import type { BrickBot } from './types.ts';
 
 enforceCaution();
@@ -239,6 +239,17 @@ test("belongings: a walk through the walls goes round a dispenser that is nobody
     const cost = (x: number, y: number, z: number) => movements.exclusionAreasBreak.reduce((sum, rule) => sum + rule(at(x, y, z)), 0);
     assert.ok(cost(2, 63, 2) >= 1000);
     assert.equal(cost(9, 63, 9), 0);
+});
+
+test('icecap: water under ice is dear to a walk, open water is not, and a body out of breath goes either way', () => {
+    const { bot, at } = world({ '2,63,2': 'water', '2,64,2': 'water', '2,65,2': 'ice', '5,63,5': 'water', '5,64,5': 'water' });
+    const movements = { blocksToAvoid: new Set<number>(), blocksCantBreak: new Set<number>(), exclusionAreasStep: [] as ((block: unknown) => number)[], exclusionAreasPlace: [], exclusionAreasBreak: [] };
+    icecap.movements?.(bot, movements as never);
+    const cost = (x: number, y: number, z: number) => movements.exclusionAreasStep.reduce((sum, rule) => sum + rule(at(x, y, z)), 0);
+    assert.ok(cost(2, 63, 2) > 0);
+    assert.equal(cost(5, 63, 5), 0);
+    breakingOut.add(movements);
+    assert.equal(cost(2, 63, 2), 0);
 });
 
 test('work: the rock of a pattern\'s site is dear to a walk, what the build digs is not', () => {

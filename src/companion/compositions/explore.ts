@@ -10,7 +10,8 @@ import { forgetNotable, forgetSeen, lastSeen, lookedOver, NOTABLE, noteLookedOve
 const ENTRANCE_REACH = 256;
 import { HUNT_RANGE, nearestMob } from './hunt.ts';
 import { ferry } from './sail.ts';
-import { wakeTrialSpawner } from './spawner.ts';
+import { trialSpawners, wakeTrialSpawner } from './spawner.ts';
+import { tunnel } from './tunnel.ts';
 import { menaceKind, menaceOf } from '../threats.ts';
 
 // ---- explore ---------------------------------------------------------------------
@@ -180,6 +181,14 @@ export function restartSpiral(bot: CompanionBot): void {
 const REMEMBERED_RANGE = 160;
 /** How far a notable block seen before (an anvil in a village passed through) is walked back to: rarer than water, it is worth the trip. */
 const NOTABLE_RANGE = 512;
+/** Legs of the walk back to a spot, each from where the last one's path ended, and the least ground one has to gain. */
+const MAX_LEGS_BACK = 6;
+const MIN_LEG_GAIN = 4;
+/** Close enough to a spot walked back to to tell whether what was noted there is still there. */
+const ARRIVED_BACK = 8;
+/** Walks back to a block of note that fell short, before it is given up. */
+const MAX_MISSES = 2;
+const misses = new WeakMap<CompanionBot, Map<string, number>>();
 
 /**
  * Walk back to the nearest spot where one of the blocks was used, not too far. True when one of them is in sight once there;
@@ -198,14 +207,37 @@ async function backToWhereSeen(bot: CompanionBot, searchFor: readonly string[], 
     const spot = spots[0] ?? (notable && { ...notable, far: here.distanceTo(new Vec3Class(notable.at.x, notable.at.y, notable.at.z)) });
     if (!spot || spot.far <= 4) return false;
     skills.log(bot, notable ? `Going back to the ${spot.kind} I saw.` : `Going back to where I found ${spot.kind.split(':')[0]}.`);
-    // A way it knows to be there: dug or built if need be, as any walk with a purpose.
-    await bricks.goTo(bot, { cell: spot.at, within: 4 });
-    if (bot.interrupt_code) return false;
+    // A way it knows to be there: dug or built if need be, as any walk with a purpose. A long one ends where the path-finder's
+    // search did, short of it (on the surface over trial chambers, 85 blocks above their spawner): walked on from there while it
+    // gains ground.
+    const target = new Vec3Class(spot.at.x, spot.at.y, spot.at.z);
+    let left = here.distanceTo(target);
+    for (let leg = 0; leg < MAX_LEGS_BACK; leg++) {
+        await bricks.goTo(bot, { cell: spot.at, within: 4 });
+        if (bot.interrupt_code) return false;
+        let now = bot.entity.position.distanceTo(target);
+        if (now <= ARRIVED_BACK) break;
+        // The path-finder digs no well under its own feet: over a spawner of trial chambers far below, it went no further than
+        // the surface. A staircase is dug down toward it instead, as a miner goes down for ore, and the walk goes on from its foot.
+        if (now > left - MIN_LEG_GAIN && target.y < bot.entity.position.y - ARRIVED_BACK) {
+            await tunnel(bot, [spot.kind], target.y, spot.at);
+            if (bot.interrupt_code) return false;
+            now = bot.entity.position.distanceTo(target);
+        }
+        if (now > left - MIN_LEG_GAIN) break;
+        left = now;
+    }
     const sighted = found();
     // Gone, or there but no use to this search (out of sight in the rock): not walked back to again. Still there, it is
-    // noted again the next time its chunk loads.
-    if (!sighted && notable) forgetNotable(bot, notable.kind, notable.at);
-    else if (!sighted) forgetSeen(bot, spot.kind);
+    // noted again the next time its chunk loads. Not reached, it says nothing of the block: kept.
+    const reached = bot.entity.position.distanceTo(target) <= ARRIVED_BACK;
+    // Twice not reached, it is out of this bot's way: the spiral goes on elsewhere rather than to it at every hop.
+    const key = `${spot.at.x},${spot.at.y},${spot.at.z}`;
+    const missed = misses.get(bot) ?? new Map<string, number>();
+    misses.set(bot, missed);
+    if (notable && !reached) missed.set(key, (missed.get(key) ?? 0) + 1);
+    if (!sighted && notable && (reached || (missed.get(key) ?? 0) >= MAX_MISSES)) forgetNotable(bot, notable.kind, notable.at);
+    else if (!sighted && !notable) forgetSeen(bot, spot.kind);
     return sighted !== undefined;
 }
 
@@ -250,6 +282,10 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
             return 'spent';
         }
         if (woken === 'went') return undefined;
+        // None in the loaded world: one noted before (the spawner of chambers whose chunk loaded on a walk, sightings.ts) is gone
+        // back to, dug down to if need be, as for a block. Without the seed, that is how a breeze's chambers are found.
+        const homes = searchFor.flatMap(sought => scarceKind(sought)?.habitat?.builtOf ?? []).filter(block => NOTABLE.includes(block));
+        if (homes.length > 0 && (await backToWhereSeen(bot, homes, () => (trialSpawners(bot, searchFor).length > 0 ? 'trial_spawner' : undefined)))) return undefined;
         if (await intoStructureSeen(bot, searchFor, found)) return undefined;
     }
     // The nether is all underground by the look of it, and the way is along its caves: nothing to climb out of (its

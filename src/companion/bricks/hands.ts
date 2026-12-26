@@ -467,6 +467,20 @@ export function installHands(bot: BrickBot): void {
                 pacingSince = Date.now();
             };
             bot.on('diggingCompleted', dugOne);
+            // So is the block being dug, for as long as the game says it takes: coal ore dug by hand takes fifteen seconds, more
+            // than standing still is given, and a bot that had lost its pickaxe gave its walk up in the middle of every such dig.
+            // Past that time a dig left hanging is no work.
+            let digging: { at: string; since: number; takes: number } | null = null;
+            const workingAt = (now: number): boolean => {
+                const target = bot.targetDigBlock;
+                if (!target) {
+                    digging = null;
+                    return false;
+                }
+                const at = target.position.toString();
+                if (digging?.at !== at) digging = { at, since: now, takes: bot.digTime(target) };
+                return now - digging.since < digging.takes + DIG_MARGIN_MS;
+            };
             // Away from a fixed cell is no such thing: marking time there is a walk that goes nowhere. Nor is following
             // something lying on the ground: an item that fell where nobody stands was followed for minutes, standing still.
             type Followed = { entity?: { name?: string } };
@@ -478,6 +492,7 @@ export function installHands(bot: BrickBot): void {
                 ? null
                 : setInterval(() => {
                       const at = bot.entity.position;
+                      if (workingAt(Date.now())) dugOne();
                       const nearer = goalAt !== null && at.distanceTo(goalAt) < nearest - 1;
                       if (nearer) nearest = at.distanceTo(goalAt!);
                       if (nearer || at.distanceTo(area) >= PACING_RADIUS) {
@@ -524,6 +539,8 @@ export function installHands(bot: BrickBot): void {
 /** Less than this far in that long is standing still (Mindcraft's unstuck reflex waits 20 s within 2 blocks). */
 const STILL_RADIUS = 2;
 const STILL_MS = 12_000;
+/** A dig under way counts as work a little past the time the game gives it: the server answers late. */
+const DIG_MARGIN_MS = 2000;
 /** Moving, but never this far from where it was and never nearer the goal, this long: pacing. */
 const PACING_RADIUS = 6;
 const PACING_MS = 30_000;

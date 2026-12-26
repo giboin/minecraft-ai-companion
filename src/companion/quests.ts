@@ -21,6 +21,12 @@ export interface QuestStep {
     /** A structure the seed tools find, for a "locate" offered when they know it. */
     readonly structure?: string;
     /**
+     * Without the seed, the next step's task finds the structure by itself, on a far search (trial chambers: their spawners are
+     * noted as their chunks load, and dug down to). Told only "find trial chambers" with nothing to send for it, a model would say
+     * the quest cannot start.
+     */
+    readonly foundByNext?: true;
+    /**
      * Where a bot is once the step is behind it: in the End (`the_end`), or out on its outer islands (`outer_end`), the dragon
      * dead and a gateway crossed. A bot in the End offered to go to the End.
      */
@@ -132,7 +138,7 @@ export const QUESTS: readonly Quest[] = [
         item: 'breeze_rod',
         from: 'breeze',
         steps: [
-            { says: 'find trial chambers, deep underground', structure: 'trial_chambers' },
+            { says: 'find trial chambers, deep underground', structure: 'trial_chambers', foundByNext: true },
             // The search heads for the chambers by the seed, digs down to them, and walks up to each ready spawner of breezes.
             { says: 'wake each trial_spawner that makes a breeze and kill them (each drops one or two breeze_rod)', task: '{"type":"search","item":"breeze_rod","count":{count}}' },
         ],
@@ -143,7 +149,7 @@ export const QUESTS: readonly Quest[] = [
         item: 'heavy_core',
         from: 'ominous_vault',
         steps: [
-            { says: 'find trial chambers, deep underground', structure: 'trial_chambers' },
+            { says: 'find trial chambers, deep underground', structure: 'trial_chambers', foundByNext: true },
             // In the chambers, the bot drinks the bottle (unless the player's omen made the spawners ominous already), fights each
             // spawner's waves beside the player, and opens the ominous vaults with its own keys: each player has a share of every vault.
             {

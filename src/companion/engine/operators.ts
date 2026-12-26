@@ -64,8 +64,6 @@ type Of<K extends Action['op']> = Extract<Action, { op: K }>;
 function soughtOnFoot(kind: string, s: State, know: Knowledge): boolean {
     // A portal room lies deep under a stronghold: the seed says where (delve), no walk about comes upon it.
     if (kind === END_PORTAL.frame) return false;
-    // Trial chambers lie deep underground, hidden: a walk on the surface never comes upon one (the seed's locate goes there).
-    if (kind === TRIAL.spawner) return false;
     // The blocks of a world made of few: a creature (an enderman, an elytra in its frame) is no block of its ground.
     if (know.mobs[kind] === undefined && !foundIn(s.dimension, kind)) return false;
     const rare = scarceKind(kind);
@@ -792,8 +790,9 @@ const TRIAL_BLADE = RAID_BLADE;
 /**
  * Trial chambers made ominous (knowledge `trialed`): an ominous bottle drunk, their spawners woken and beaten wave after wave for
  * their ominous keys, and the ominous vaults opened with them, one in a dozen or so with a heavy core. Only where the chambers
- * are in sight: they lie hidden underground, and the way there is the seed's (a `locate`). The omen already on (the bot's, or
- * a spawner made ominous by the player's) wants no bottle: a player's omen makes every spawner by them ominous, for both.
+ * are in sight: they lie hidden underground, and the way there is a far search for their spawners (`explore`, scarce.ts).
+ * The omen already on (the bot's, or a spawner made ominous by the player's) wants no bottle: a player's omen makes every
+ * spawner by them ominous, for both.
  */
 const trial: Operator<Of<'trial'>> = {
     propose(need, s, know) {

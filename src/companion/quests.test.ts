@@ -262,6 +262,18 @@ test('a heavy core away from the chambers: the way there is told, not a walk on 
     assert.ok(!result.ok);
 });
 
+test('a heavy core far from the chambers, no seed: the yes sends the obtain, which looks for their spawners far and wide', () => {
+    const game = new FakeGame();
+    game.inv = { ominous_bottle: 1, iron_sword: 1 };
+    const told = validateTurn(turn({ type: 'obtain', item: 'heavy_core', count: 1 }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches: { agreed: () => false, offered: () => {} } });
+    assert.match(told.ok ? '' : told.errors.join(' '), /heavy_core comes from the ominous_vault.*find trial chambers, deep underground \(I can do this step: the next step's task looks for it\)/);
+    const searches = { agreed: (item: string) => item === 'quest:heavy_core', offered: () => {} };
+    const result = validateTurn(turn({ type: 'obtain', item: 'heavy_core', count: 1 }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches });
+    assert.deepEqual(result.ok && result.tasks, [{ type: 'search', items: ['heavy_core'], count: 1 }]);
+    const { result: plan } = dryRun({ kind: 'has', items: ['heavy_core'], count: 1 }, game, data, true);
+    assert.deepEqual(plan.ok && plan.actions.map(action => action.op), ['explore', 'trial']);
+});
+
 test("the player's omen on, ominous spawners about: keys are fought for without a bottle", () => {
     const game = new FakeGame();
     game.inv = { iron_sword: 1 };

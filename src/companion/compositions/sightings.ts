@@ -220,11 +220,16 @@ export function keepSightings(bot: CompanionBot, path: string | null): void {
         }
     }
     sightings.set(bot, { ...held, path });
-    bot.on('chunkColumnLoad', (corner: { x: number; z: number }) => {
+    const note = (cx: number, cz: number) => {
         try {
-            noteColumn(bot, corner.x >> 4, corner.z >> 4);
+            noteColumn(bot, cx, cz);
         } catch (err) {
             console.error('[sightings] a column could not be read:', err);
         }
-    });
+    };
+    bot.on('chunkColumnLoad', (corner: { x: number; z: number }) => note(corner.x >> 4, corner.z >> 4));
+    // And the columns loaded already, as the bot joined: the ones it stands on come first. Left out, the spawners of trial
+    // chambers right under where it came in were never noted, and a search for them walked off in a spiral.
+    const loaded = (bot.world as unknown as { getColumns?: () => { chunkX: string; chunkZ: string }[] }).getColumns?.() ?? [];
+    for (const { chunkX, chunkZ } of loaded) note(Number(chunkX), Number(chunkZ));
 }

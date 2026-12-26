@@ -1349,6 +1349,11 @@ export async function goToSurface(bot) {
         if (!block || block.name === 'air' || block.name === 'cave_air') {
             continue;
         }
+        // The crown of a tree is no ground: out of a tunnel under a spruce, the snow on its top was taken for the surface and a
+        // pillar put up beside the trunk to it, over a minute. Nor is what is walked through (ferns, grass, a snow layer).
+        if (block.name.endsWith('_leaves') || block.name.endsWith('_log') || block.name === 'snow' || block.name === 'vine' || (block.boundingBox === 'empty' && block.name !== 'water' && block.name !== 'lava')) {
+            continue;
+        }
         await goToPosition(bot, block.position.x, block.position.y + 1, block.position.z, 0); // this will probably work most of the time but a custom mining and towering up implementation could be added if needed
         log(bot, `Going to the surface at y=${y+1}.`);``
         return true;

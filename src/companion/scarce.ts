@@ -166,6 +166,10 @@ export const SCARCE: readonly Scarce[] = [
     // Made by the trial spawners of trial chambers only, a few a waking: a spawner wakes as a player comes near, and once its
     // breezes are beaten it rests for half an hour (compositions/explore.ts walks up to one that is ready).
     { kind: 'breeze', item: 'breeze_rod', mob: true, health: 30, where: 'the trial spawners of trial chambers, deep underground', habitat: TRIAL_CHAMBERS },
+    // The spawner itself, which ominous chambers are fought at (a heavy core): no walk on the surface comes upon one, but the ground
+    // under it loads with its chunk, and the bot notes it then (compositions/sightings.ts) and digs down to it, as a player who saw
+    // tuff and copper at the side of a cave goes down there. The seed, when known, says where without the walk.
+    { kind: 'trial_spawner', item: 'trial_spawner', where: 'trial chambers, deep underground', habitat: TRIAL_CHAMBERS },
     // Stands in the rooms of a woodland mansion, two or so a mansion, among vindicators: it calls up fangs from the ground and vexes
     // that fly through walls. It always drops a totem of undying. A raid's last wave brings one too (`raided`, knowledge.ts).
     { kind: 'evoker', item: 'totem_of_undying', mob: true, health: 24, where: 'the rooms of a woodland mansion, in a dark forest often thousands of blocks away', habitat: MANSION },

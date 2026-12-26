@@ -6,6 +6,7 @@ import { dropChance, indexOf } from './knowledge.ts';
 import { type Action, type Condition, count, holds, type Knowledge, neighbours, type Pos, type State } from './model.ts';
 import { LEFT_BY_SOMEONE, operatorOf } from './operators.ts';
 import { relevantKinds } from './perception.ts';
+import { scarceKind } from '../scarce.ts';
 
 /** Two actions with the same key are the same attempt, whatever the quantities. */
 export function actionKey(action: Action): string {
@@ -334,6 +335,9 @@ export function searchFor(
     // Only what is found by walking about: an ore glimpsed in a cliff, or the cobblestone of the
     // bot's own stairs, would cut every hop short with nothing the next plan can walk to.
     const walkedTo = (kind: string) => know.underground[kind] === undefined && !LEFT_BY_SOMEONE.has(kind);
-    const others = (mobs ? [...sameDrop, ...food] : relevant.blocks.filter(walkedTo)).filter(kind => state.visible[kind] === undefined);
+    // A rarity's block (the spawner of trial chambers) is looked for alone: a log glimpsed on the way, wanted for some blade the
+    // plan makes later, cut the hops of the far search short, and sent its walk back to where wood was cut instead.
+    const rare = !mobs && named.some(kind => scarceKind(kind) !== undefined);
+    const others = (mobs ? [...sameDrop, ...food] : rare ? [] : relevant.blocks.filter(walkedTo)).filter(kind => state.visible[kind] === undefined);
     return { kinds: [...new Set([...named, ...others])], what: mobs ? 'mobs' : 'blocks', level: null };
 }

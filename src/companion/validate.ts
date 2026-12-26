@@ -403,6 +403,9 @@ function standsInTheWay(item: ItemName, obstacle: Obstacle, context: ValidationC
         if (obstacle.kind === 'beyond') return outOfReach(what, rare, obstacle.why, lootingNote(rare.item, count, context), context);
         context.searches?.offered(rare.item);
         // What a far structure's creature gives (a breeze's rod) is a quest before it is a search: long and dangerous alone.
+        // Or a quest whose place is what is out of sight (a heavy core, trial chambers): the thing asked for is the quest's.
+        const own = questFor(item);
+        if (own) return onAQuest(item, own, context, count);
         const quest = questFor(rare.item);
         if (quest) return onAQuest(what, quest, context, count);
         return `Getting ${what} means a long search: ${rare.item} only comes from ${rare.where}, and none is in sight. I am not good at long searches yet: it can take a long time and find nothing.${lootingNote(rare.item, count, context)} Send no task. Tell the player so and ask whether to go looking anyway; only if they then say yes, send {"type":"search","item":"${rare.item}","count":...}.`;
@@ -799,7 +802,9 @@ function onAQuest(item: ItemName, quest: Quest, context: ValidationContext, coun
     // search of a mansion: both tasks were sent on the yes).
     const reached = quest.steps.findIndex(step => !done(step) && here(step));
     const left = quest.steps.filter((step, index) => !done(step) && !(index < reached));
-    const mark = (step: QuestStep) => (task(step) === undefined ? '' : here(step) ? ' (I can do this step right here, now)' : ' (I can do this step)');
+    const next = (step: QuestStep) => quest.steps[quest.steps.indexOf(step) + 1];
+    const byNext = (step: QuestStep) => step.foundByNext === true && task(step) === undefined && next(step) !== undefined && task(next(step)!) !== undefined;
+    const mark = (step: QuestStep) => (byNext(step) ? " (I can do this step: the next step's task looks for it)" : task(step) === undefined ? '' : here(step) ? ' (I can do this step right here, now)' : ' (I can do this step)');
     const steps = left.map((step, index) => `${index + 1}) ${step.says}${mark(step)}`).join('; ') + (carried.length > 0 ? ` (I already carry the ${carried.join(' and the ')} it takes)` : '');
     const tasks = left.flatMap(step => task(step) ?? []);
     const later = tasks.length > 0 ? ` Offer to start with the steps I can do. Only in a later turn, once the player has answered yes, the tasks for them are: ${tasks.join(', ')}.` : '';
@@ -1066,6 +1071,9 @@ function resolveRequest(request: PlainRequest, context: ValidationContext): Task
             // Dry run: is there any way at all to produce this? It says nothing about
             // whether the resource exists nearby, only the executor finds that out.
             const { result } = dryRun(has(resolved.items, count), world, data, false, context.containers);
+            // A quest agreed to is a far search agreed to: what it is done at, out of sight (trial chambers without the seed), is
+            // looked for far and wide. Sent as an "obtain", the engine ended it at once, blocked as scarce.
+            if (!result.ok && context.searches?.agreed(`quest:${first}`) && dryRun(has(resolved.items, count), world, data, true, context.containers).result.ok) return { type: 'search', items: resolved.items, count };
             if (!result.ok) {
                 const obstacle = obstacleTo(result.stuck, world, knowledgeOf(data));
                 if (obstacle) return standsInTheWay(first, obstacle, context, false, count);

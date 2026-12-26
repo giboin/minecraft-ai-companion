@@ -1302,6 +1302,38 @@ export const afloat: Rule = {
     },
 };
 
+/** What freezes over water: a lid between it and the air. */
+const ICE = new Set(['ice', 'packed_ice', 'blue_ice', 'frosted_ice']);
+/** How far up through water a cell is looked at for the ice over it. */
+const ICE_DEPTH = 6;
+/** Each stroke under ice, against a step: dear enough that a way round the lake is taken, not out of reach. */
+const UNDER_ICE = 25;
+const keepingUnderIce = new WeakSet<StepCost>();
+
+/**
+ * Water under ice is not swum. There is no air up there to come back to, and the ice is dug slowly from the water: a walk to a
+ * spawner of trial chambers swam under a frozen lake, and the bot drowned under its ice making for the shore. A body out of
+ * breath making for the air takes whatever way there is (`breakingOut`).
+ */
+export const icecap: Rule = {
+    name: 'icecap',
+    movements(bot, movements) {
+        const steps = stepCosts(movements);
+        if (!Array.isArray(steps) || steps.some(step => keepingUnderIce.has(step))) return;
+        const underIce = byCell((at: Vec3) => {
+            if (nameAt(bot, at) !== 'water') return false;
+            for (let up = 1; up <= ICE_DEPTH; up++) {
+                const name = nameAt(bot, at.offset(0, up, 0));
+                if (name !== 'water') return name !== null && ICE.has(name);
+            }
+            return false;
+        });
+        const cost: StepCost = block => (block?.position && !breakingOut.has(movements) && underIce(block.position) ? UNDER_ICE : 0);
+        keepingUnderIce.add(cost);
+        steps.push(cost);
+    },
+};
+
 /** The walks that may break what holds water back: out of the water to breathe (the `DROWNING` gait). */
 export const breakingOut = new WeakSet<object>();
 
@@ -1531,7 +1563,7 @@ export const work: Rule = {
     },
 };
 
-export const CAUTION: readonly Rule[] = [reach, footing, chasm, flood, caveIn, settle, belongings, spawners, enclosure, village, shutBehind, body, kindling, unripe, field, allies, sweep, breeders, displays, hazard, elsewhere, wayBack, carefulWalk, portals, thrift, afloat, trample, wary, torch, replant, cursed, traps, hush, work, wings];
+export const CAUTION: readonly Rule[] = [reach, footing, chasm, flood, caveIn, settle, belongings, spawners, enclosure, village, shutBehind, body, kindling, unripe, field, allies, sweep, breeders, displays, hazard, elsewhere, wayBack, carefulWalk, portals, thrift, afloat, icecap, trample, wary, torch, replant, cursed, traps, hush, work, wings];
 
 let enforced = false;
 
