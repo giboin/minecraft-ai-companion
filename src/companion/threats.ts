@@ -56,6 +56,12 @@ export interface Menace {
     readonly outruns?: true;
     /** It comes with a raid on a village: while one is on, the bot goes for it wherever it is in the village, as a player does. */
     readonly raider?: true;
+    /**
+     * It calls up others (an evoker: vexes, and fangs out of the ground): in sight, it is struck before anything nearer, since what
+     * it calls keeps coming while it lives. Fought nearest first, a bot in diamond struck zombies and vexes while an evoker's fangs,
+     * which armour does nothing against, killed it in twelve seconds.
+     */
+    readonly summoner?: true;
     /** How far what shoots reaches: a flight from it goes beyond, else it only gives it a back to shoot at. */
     readonly reach?: number;
     /**
@@ -152,7 +158,7 @@ export const MENACES: Readonly<Record<string, Menace>> = {
     elder_guardian: { manner: 'ranged', weight: 5, reach: 14, hits: 12, throughArmor: true },
     // Its fangs rise from the ground under whoever it looks at, from afar, and its vexes go through walls: running is no use,
     // and it is gone for, as a player does (it has the health of a zombie).
-    evoker: { manner: 'ranged', weight: 3, throughWalls: true, raider: true },
+    evoker: { manner: 'ranged', weight: 3, throughWalls: true, raider: true, summoner: true },
     vex: { manner: 'melee', weight: 1.5, throughWalls: true, raider: true },
     illusioner: { manner: 'ranged', weight: 2.5, raider: true },
     breeze: { manner: 'ranged', weight: 2.5, arrowproof: true },

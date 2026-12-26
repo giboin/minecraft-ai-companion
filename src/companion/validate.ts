@@ -777,7 +777,7 @@ function onAQuest(item: ItemName, quest: Quest, context: ValidationContext, coun
         const obtain = step.task ? /"type":"obtain","item":"([a-z_]+)","count":(\d+)/.exec(step.task) : null;
         return obtain !== null && (inventory[obtain[1]!] ?? 0) >= Number(obtain[2]);
     };
-    const task = (step: QuestStep) => (done(step) ? undefined : (step.task?.replace('{count}', String(count)) ?? (step.structure && located.includes(step.structure) ? `{"type":"locate","what":"${step.structure}","go":true,"y":null}` : undefined)));
+    const task = (step: QuestStep) => (done(step) || (step.orElse && !here(step)) ? undefined : (step.task?.replace('{count}', String(count)) ?? (step.structure && located.includes(step.structure) ? `{"type":"locate","what":"${step.structure}","go":true,"y":null}` : undefined)));
     // Left out of the steps told: listed as done, a small model still told the player of the Nether trip for skulls it carried, and
     // answered the yes with a portal.
     const carried = quest.steps.filter(done).flatMap(step => /"item":"([a-z_]+)"/.exec(step.task ?? '')?.[1] ?? []);
@@ -793,10 +793,12 @@ function onAQuest(item: ItemName, quest: Quest, context: ValidationContext, coun
         }
         return startsHere;
     };
-    // Where that step starts right here, the structure it is done in is where the bot stands: the way there is no step any more
-    // (in trial chambers, a heavy core asked for was answered with a locate of the chambers).
+    // Where that step starts right here, the plan from here gets the thing, and every step before it is no step any more: the
+    // structure it is done in is where the bot stands (in trial chambers, a heavy core asked for was answered with a locate of the
+    // chambers), and another way to it is no way the player needs to hear of (a totem, the raid at hand, offered beside a far
+    // search of a mansion: both tasks were sent on the yes).
     const reached = quest.steps.findIndex(step => !done(step) && here(step));
-    const left = quest.steps.filter((step, index) => !done(step) && !(index < reached && step.structure !== undefined && step.task === undefined));
+    const left = quest.steps.filter((step, index) => !done(step) && !(index < reached));
     const mark = (step: QuestStep) => (task(step) === undefined ? '' : here(step) ? ' (I can do this step right here, now)' : ' (I can do this step)');
     const steps = left.map((step, index) => `${index + 1}) ${step.says}${mark(step)}`).join('; ') + (carried.length > 0 ? ` (I already carry the ${carried.join(' and the ')} it takes)` : '');
     const tasks = left.flatMap(step => task(step) ?? []);
@@ -804,7 +806,7 @@ function onAQuest(item: ItemName, quest: Quest, context: ValidationContext, coun
     // Another quest the player was told of and has answered since: a yes to it, misread by a small model as some other quest's
     // step (a trident's drowned taken for an ocean monument, a sponge's), is pointed back to the tasks offered for it.
     const answered = QUESTS.filter(other => other !== quest && context.searches?.agreed(`quest:${other.item}`) && other.steps.some(step => step.task !== undefined));
-    const theirs = answered.map(other => `${other.item}: ${other.steps.flatMap(step => step.task?.replace('{count}', '1') ?? []).join(', ')}`).join('; ');
+    const theirs = answered.map(other => `${other.item}: ${other.steps.flatMap(step => (step.orElse ? [] : (step.task?.replace('{count}', '1') ?? []))).join(', ')}`).join('; ');
     const before = answered.length > 0 ? ` But first: the player was told of another quest before and has answered since (${theirs}). If their words agree to that one, send its task instead of all this.` : '';
     // The way there behind, what made it long may be behind too (the twelve eyes of a trip to the End, the bot in the End).
     const there = quest.steps.some(step => step.behind !== undefined && done(step));
@@ -1226,7 +1228,7 @@ function resolveRequest(request: PlainRequest, context: ValidationContext): Task
             }
             // The quest agreed to and no seed to find the structure by: its tasks are what the yes is answered with. Told the quest
             // again, a small model answered the player's yes with the same locate, and the yes was lost.
-            const agreedTasks = quest && !seed && context.searches?.agreed(`quest:${quest.item}`) ? quest.steps.flatMap(step => step.task?.replace('{count}', '1') ?? []) : [];
+            const agreedTasks = quest && !seed && context.searches?.agreed(`quest:${quest.item}`) ? quest.steps.flatMap(step => (step.orElse ? [] : (step.task?.replace('{count}', '1') ?? []))) : [];
             if (quest && agreedTasks.length > 0) {
                 return `"locate" finds structures from the seed, and the seed tools are off. The player agreed to the quest for ${quest.item}: send its tasks instead: ${agreedTasks.join(', ')}.`;
             }

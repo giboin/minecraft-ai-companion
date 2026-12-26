@@ -10,6 +10,7 @@ import { dodging } from './breath.ts';
 import { breakingFall } from './fall.ts';
 import { climbDown, climbTo, scaffoldCarried } from './pillar.ts';
 import { reachTo, STRIKE_REACH } from './shelter.ts';
+import { appleIfLow } from './hand.ts';
 import { handsFree, lowerShield, raiseShield } from './shield.ts';
 import { type CompanionBot, bestBlade, goals, hurtSince, leap, lootingBlade, lootingOf, metadataOf, sweepsWrongly, wait } from './shared.ts';
 
@@ -65,15 +66,16 @@ const eyes = (bot: CompanionBot) => bot.entity.position.offset(0, 1.62, 0);
  */
 function nearestEnemy(bot: CompanionBot, range: number, isEnemy: (entity: Entity) => boolean, skipped: ReadonlySet<number>, engaged: ReadonlySet<number>): Entity | null {
     const here = bot.entity.position;
+    // What calls up the others (an evoker), in sight, is gone for first and as far as one already taken on: the rest keep coming
+    // while it lives.
+    const summoner = (entity: Entity) => menaceOf(menaceKind(bricks.kindsOf(bot, entity))).summoner === true && inSight(bot, entity);
     const within = (entity: Entity) => {
         const distance = entity.position.distanceTo(here);
-        return distance <= range || (engaged.has(entity.id) && distance <= PURSUIT && (canShoot(bot) ? inSight(bot, entity) : true));
+        return distance <= range || ((engaged.has(entity.id) || summoner(entity)) && distance <= PURSUIT && (canShoot(bot) ? inSight(bot, entity) : true));
     };
-    return (
-        Object.values(bot.entities)
-            .filter(entity => entity !== bot.entity && !skipped.has(entity.id) && isEnemy(entity) && within(entity))
-            .sort((a, b) => a.position.distanceTo(here) - b.position.distanceTo(here))[0] ?? null
-    );
+    const enemies = Object.values(bot.entities).filter(entity => entity !== bot.entity && !skipped.has(entity.id) && isEnemy(entity) && within(entity));
+    const first = enemies.filter(summoner);
+    return (first.length > 0 ? first : enemies).sort((a, b) => a.position.distanceTo(here) - b.position.distanceTo(here))[0] ?? null;
 }
 
 /** Shut in its shell (a shulker whose `peek` is 0): an arrow glances off it, a blow does a fifth of its harm. */
@@ -350,6 +352,8 @@ async function strike(bot: CompanionBot, enemy: Entity, isEnemy: (entity: Entity
             // A reflex of the body that took the legs (a dodge of the dragon's breath) dropped the chase: taken up again once it is
             // over, or the bot stands where the dodge left it while the enemy hits it.
             if (!bot.pathfinder.goal && !dodging(bot)) follow();
+            // Low, a golden apple carried is eaten between two blows; the blade is taken back below.
+            if (await appleIfLow(bot)) continue;
             const reach = reachTo(eyes(bot), enemy);
             if (reach < closest - 0.5) [closest, progress] = [reach, Date.now()];
             if (reach > STRIKE_REACH && Date.now() - progress > STALL_MS) return { blows, reached: false };

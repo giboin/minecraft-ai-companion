@@ -199,13 +199,19 @@ test('a totem asked for with an ominous bottle among villagers: the raid is told
     assert.equal(game.inv.totem_of_undying, 1);
 });
 
-test('the quest for a totem agreed to, with no bottle or no village: what it lacks is said, not the quest again', () => {
+test('a totem asked for far from any village: the quest offers the search of a mansion, then the yes walks its rooms for an evoker', async () => {
     const game = new FakeGame();
     game.inv = { iron_sword: 1 };
-    game.mobs.add('villager');
-    const searches = { agreed: (item: string) => item === 'quest:totem_of_undying', offered: () => {} };
-    const result = validateTurn(turn({ type: 'obtain', item: 'totem_of_undying', count: 1 }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches });
-    assert.ok(!result.ok && /agreed to the quest for totem_of_undying, but I cannot start it from here: it needs ominous_bottle/.test(result.errors.join(' ')), result.ok ? '' : result.errors.join(' '));
+    const told = validateTurn(turn({ type: 'obtain', item: 'totem_of_undying', count: 1 }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
+    assert.match(told.ok ? '' : told.errors.join(' '), /woodland mansion.*tasks for them are: \{"type":"search","item":"totem_of_undying","count":1\}\.$/);
+    const searches = { agreed: (item: string) => item === 'quest:totem_of_undying' || item === 'totem_of_undying', offered: () => {} };
+    const sent = validateTurn(turn({ type: 'search', item: 'totem_of_undying', count: 1 }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false, searches });
+    assert.deepEqual(sent.ok && sent.tasks, [{ type: 'search', items: ['totem_of_undying'], count: 1 }]);
+    // At the mansion (its planks in sight) with an evoker in a room: it is fought, and the totem it drops picked up.
+    game.visible.add('dark_oak_planks');
+    game.mobs.add('evoker');
+    const { result } = dryRun({ kind: 'has', items: ['totem_of_undying'], count: 1 }, game, data, false);
+    assert.ok(result.ok && result.actions.some(action => action.op === 'hunt'), JSON.stringify(result));
 });
 
 test('a raid on already, its bottle drunk, is fought for the totem without another', () => {

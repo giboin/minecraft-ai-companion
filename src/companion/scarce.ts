@@ -139,6 +139,11 @@ const FORTRESS: Habitat = { structure: 'nether_fortress', builtOf: FORTRESS_BLOC
 // or a vault in sight says the bot is in them.
 const TRIAL_CHAMBERS: Habitat = { structure: 'trial_chambers', below: -20, builtOf: ['trial_spawner', 'vault', 'tuff_bricks', 'chiseled_tuff_bricks', 'polished_tuff'] };
 
+// A woodland mansion stands in a dark forest, often thousands of blocks away, built of dark oak planks and birch: neither is
+// laid down by the world elsewhere in a dark forest, so either in sight says the bot is at it, and its evokers are looked for
+// room by room.
+const MANSION: Habitat = { structure: 'woodland_mansion', biomes: ['dark_forest'], builtOf: ['dark_oak_planks', 'birch_planks', 'dark_oak_stairs', 'cobblestone_stairs'] };
+
 export const SCARCE: readonly Scarce[] = [
     { kind: 'carrots:ripe', item: 'carrot', where: 'the fields of a village', habitat: VILLAGE },
     { kind: 'potatoes:ripe', item: 'potato', where: 'the fields of a village', habitat: VILLAGE },
@@ -161,6 +166,9 @@ export const SCARCE: readonly Scarce[] = [
     // Made by the trial spawners of trial chambers only, a few a waking: a spawner wakes as a player comes near, and once its
     // breezes are beaten it rests for half an hour (compositions/explore.ts walks up to one that is ready).
     { kind: 'breeze', item: 'breeze_rod', mob: true, health: 30, where: 'the trial spawners of trial chambers, deep underground', habitat: TRIAL_CHAMBERS },
+    // Stands in the rooms of a woodland mansion, two or so a mansion, among vindicators: it calls up fangs from the ground and vexes
+    // that fly through walls. It always drops a totem of undying. A raid's last wave brings one too (`raided`, knowledge.ts).
+    { kind: 'evoker', item: 'totem_of_undying', mob: true, health: 24, where: 'the rooms of a woodland mansion, in a dark forest often thousands of blocks away', habitat: MANSION },
     // Walks the halls of a fortress of the Nether, a stone sword in hand, and withers what it strikes. Its skull drops by
     // luck alone (RARE_DROPS, knowledge.ts): it is farmed a kill at a time, in the fortress.
     { kind: 'wither_skeleton', item: 'wither_skeleton_skull', mob: true, health: 20, where: 'a fortress in the Nether', world: 'the_nether', habitat: FORTRESS },

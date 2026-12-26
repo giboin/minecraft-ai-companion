@@ -13,6 +13,11 @@ export interface QuestStep {
     readonly says: string;
     /** The task that does it, as the model writes it, when the bot can do this step by itself; `{count}` is the count asked for. */
     readonly task?: string;
+    /**
+     * Another way to the thing than the steps before it (a raid for a totem, beside the mansion): its task is offered only when the
+     * plan starts it right where the bot stands. Offered otherwise, the yes sent both ways at once, the second a search again.
+     */
+    readonly orElse?: true;
     /** A structure the seed tools find, for a "locate" offered when they know it. */
     readonly structure?: string;
     /**
@@ -69,8 +74,10 @@ export const QUESTS: readonly Quest[] = [
         from: 'evoker',
         steps: [
             { says: 'find a woodland mansion, in a dark forest often thousands of blocks away', structure: 'woodland_mansion' },
-            { says: 'walk its rooms and kill an evoker (each drops one totem_of_undying)' },
+            // The search heads for the mansion by the seed, or for a dark forest; there, it walks the rooms for its evokers.
+            { says: 'walk its rooms and kill an evoker (each drops one totem_of_undying)', task: '{"type":"search","item":"totem_of_undying","count":{count}}' },
             {
+                orElse: true,
                 says: 'or else, in a village, drink an ominous_bottle (a pillager captain drops one) and fight the raid it brings to its end: an evoker comes in its last wave, on normal difficulty',
                 task: '{"type":"obtain","item":"totem_of_undying","count":{count}}',
             },

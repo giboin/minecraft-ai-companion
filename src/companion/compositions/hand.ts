@@ -281,6 +281,19 @@ const regenerating = (bot: CompanionBot): boolean => {
     return id !== undefined && bot.entity.effects?.[id] !== undefined;
 };
 
+/**
+ * A golden apple eaten when low, whatever the hunger, between two blows of any fight: true when one was. Eaten only where a fight
+ * stood back to mend, a bot struck in a mansion by an evoker's fangs (magic: armour takes nothing off) went from sixteen health
+ * to none with four apples in its bags.
+ */
+export async function appleIfLow(bot: CompanionBot): Promise<boolean> {
+    if (bot.health >= GOLDEN_BELOW || regenerating(bot)) return false;
+    const apple = GOLDEN_APPLES.find(name => held(bot, name) > 0);
+    if (!apple) return false;
+    await consume(bot, apple);
+    return true;
+}
+
 /** Things to eat that do harm: never eaten in a fight. */
 const HARMFUL = /^(rotten_flesh|spider_eye|poisonous_potato|pufferfish|chorus_fruit|suspicious_stew)$/;
 

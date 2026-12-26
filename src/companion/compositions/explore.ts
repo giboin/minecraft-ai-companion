@@ -3,8 +3,8 @@ import * as bricks from '../bricks/index.ts';
 import * as skills from '../../agent/library/skills.js';
 import { BIOME_HEIGHTS, inBiome, scarceKind } from '../scarce.ts';
 import type { FailureCode, Position } from '../types.ts';
-import { type CompanionBot, dimensionOf, NEIGHBOURS, SCAN_RANGE, blockInRange, entrances, goals, isLiquid, isUnderground, workable } from './shared.ts';
-import { forgetNotable, forgetSeen, lastSeen, lookedOver, noteLookedOver, rememberedNear } from './sightings.ts';
+import { type CompanionBot, dimensionOf, NEIGHBOURS, SCAN_RANGE, blockInRange, entrances, goals, isLiquid, isUnderground, nearestOfEach, workable } from './shared.ts';
+import { forgetNotable, forgetSeen, lastSeen, lookedOver, NOTABLE, noteLookedOver, rememberedNear } from './sightings.ts';
 
 /** How far off the top of the staircase dug down may be and still be the way back up. */
 const ENTRANCE_REACH = 256;
@@ -209,6 +209,29 @@ async function backToWhereSeen(bot: CompanionBot, searchFor: readonly string[], 
     return sighted !== undefined;
 }
 
+/** Within this of the walls of a structure seen, the bot is at it: what lives there is looked for from here, or further in. */
+const AT_THE_WALLS = 12;
+
+/**
+ * What lives in a structure (a mansion's evokers, a fortress's blazes) is looked for in it, as a player who sees the building
+ * walks up to it: its blocks in sight (`builtOf` of the habitat) on ground this search has not looked over, the bot goes up to the
+ * nearest, before any hop of the spiral. Ground looked over is skipped, so that one search after another walks it further in, wing
+ * after wing. Seen: a bot in the dark forest, a mansion sixty blocks off, spiralled away from it into a cave.
+ */
+async function intoStructureSeen(bot: CompanionBot, searchFor: readonly string[], found: () => string | undefined): Promise<boolean> {
+    const built = [...new Set(searchFor.flatMap(sought => scarceKind(sought)?.habitat?.builtOf ?? []))].filter(block => !NOTABLE.includes(block) && bot.registry.blocksByName[block] !== undefined);
+    if (built.length === 0) return false;
+    const here = bot.entity.position;
+    const walls = [...nearestOfEach(bot, built, SCAN_RANGE).values()].filter(at => !lookedOver(bot, searchFor, at, true)).sort((a, b) => a.distanceTo(here) - b.distanceTo(here));
+    const nearest = walls[0];
+    if (!nearest || nearest.distanceTo(here) <= AT_THE_WALLS) return false;
+    skills.log(bot, `Going up to the ${bot.blockAt(nearest)?.name ?? 'building'} I see: ${searchFor.join(' or ')} live there.`);
+    await bricks.goTo(bot, { cell: { x: nearest.x, y: nearest.y, z: nearest.z }, within: 4 });
+    if (bot.interrupt_code) return true;
+    if (!found()) noteLookedOver(bot, searchFor);
+    return true;
+}
+
 /**
  * One hop of an outward spiral, cut short as soon as one of the blocks or animals is in range. 'spent' when what is sought
  * only comes out of trial spawners and every one of them around was beaten: nothing comes of them for a while.
@@ -227,6 +250,7 @@ export async function explore(bot: CompanionBot, searchFor: readonly string[], k
             return 'spent';
         }
         if (woken === 'went') return undefined;
+        if (await intoStructureSeen(bot, searchFor, found)) return undefined;
     }
     // The nether is all underground by the look of it, and the way is along its caves: nothing to climb out of (its
     // roof is bedrock, and a staircase dug up to it ends in the void above the world).
