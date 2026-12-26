@@ -4,7 +4,7 @@
 // every player it hears, and another bot is a player) and the ground. Lane n gives each of them its own value,
 // from n alone, and never edits settings.js.
 //
-//   node scripts/lane.ts start <n> [--port <game port>] [--model <id>] [--seed <world seed>] [--with <player>...]
+//   node scripts/lane.ts start <n> [--port <game port>] [--model <id>] [--seed <world seed>] [--with <player>...] [--log-prompts]
 //   node scripts/lane.ts zone <n>        the bot to ground of its own, 2000·n blocks east of 0 0
 //   node scripts/lane.ts clean <n>       stops the lane and deletes its memory.json, companion.json, seen.json and built.json
 //   node scripts/lane.ts stop <n>        stops this lane's processes, and no others
@@ -18,6 +18,7 @@
 // each turn of one breaks the prompt cache of the other.
 // --port: the game's port, found with lsof when only one java process listens.
 // --seed turns the seed tools on for this lane alone, with that seed (as /seed shows it): settings.js is left as it is.
+// --log-prompts writes every prompt of the lane's bot and its answer to bots/andy<n>/logs (log_all_prompts, for this lane alone).
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -117,7 +118,7 @@ async function start(n: number): Promise<void> {
             MINDSERVER_PORT: String(it.mindserver),
             PROFILES: JSON.stringify([profilePath]),
             // The seed tools for this lane alone: written in settings.js, they were on for the other session's bot at its next start.
-            SETTINGS_JSON: JSON.stringify({ only_chat_with: listeners, init_message: '', ...(seed ? { seed_tools: true, world_seed: seed } : {}) }),
+            SETTINGS_JSON: JSON.stringify({ only_chat_with: listeners, init_message: '', ...(seed ? { seed_tools: true, world_seed: seed } : {}), ...(process.argv.includes('--log-prompts') ? { log_all_prompts: true } : {}) }),
         },
     });
     child.unref();
