@@ -1,5 +1,7 @@
 import { airborne } from '../bricks/fly.ts';
+import { placeNow } from '../bricks/hands.ts';
 import { Vec3 } from 'vec3';
+import { SCAFFOLD } from './pillar.ts';
 import { type CompanionBot, dimensionOf } from './shared.ts';
 
 // A fall that would hurt is broken with water, as players do: the bucket in hand on the way down, looking at the ground, poured
@@ -35,6 +37,8 @@ interface Falling {
     floor: number | null;
     /** The column steered to, its ground taking the water when the one under the body does not. */
     steer: Vec3 | null;
+    /** The wall put down to pour against, taken back with the water. */
+    wall: Vec3 | null;
 }
 
 const falls = new WeakMap<CompanionBot, Falling>();
@@ -139,6 +143,62 @@ export function pourAt(bot: CompanionBot, at: Vec3, floor: number): { aim: Vec3;
 }
 
 /**
+ * A wall to put down beside where the feet come down, when nothing round them takes the water (a roof of stairs as far as the body
+ * can be steered): a block on the ground of a column the body is not over, and the water poured against its side, round the feet.
+ * `against` is the ground the block goes on.
+ */
+export function wallToPut(bot: CompanionBot, at: Vec3, floor: number): { against: Vec3; aim: Vec3; water: Vec3 } | null {
+    const columns = underFoot(at);
+    const over = new Set(columns.map(column => `${column.x},${column.z}`));
+    for (const column of columns) {
+        const feet = new Vec3(column.x, floor, column.z);
+        const room = bot.blockAt(feet) as Shaped | null;
+        if (!room || room.boundingBox === 'block') continue;
+        for (const side of HORIZONTAL) {
+            const cell = feet.plus(side);
+            if (over.has(`${cell.x},${cell.z}`)) continue;
+            const free = bot.blockAt(cell) as Shaped | null;
+            if (!free || !/^(cave_|void_)?air$/.test(free.name)) continue;
+            const ground = bot.blockAt(cell.offset(0, -1, 0)) as Shaped | null;
+            if (!ground || ground.boundingBox !== 'block') continue;
+            return { against: cell.offset(0, -1, 0), aim: feet.offset(0.5 + side.x * 0.5, 0.5, 0.5 + side.z * 0.5), water: feet };
+        }
+    }
+    return null;
+}
+
+const HOTBAR = 36;
+const hotbarBlock = (bot: CompanionBot) =>
+    bot.inventory.items().find(stack => SCAFFOLD.includes(stack.name) && stack.slot >= HOTBAR && stack.slot < HOTBAR + 9 && stack.slot !== HOTBAR + bot.quickBarSlot);
+
+/**
+ * A block put beside the bucket in the bar on the way down, for a wall: then it is a key away, and the wall and the water go in the
+ * same tick. From the bags, the move takes clicks of the inventory there is no time for once the ground is in reach.
+ */
+async function stageBlock(bot: CompanionBot): Promise<void> {
+    if (hotbarBlock(bot)) return;
+    const stack = bot.inventory.items().find(item => SCAFFOLD.includes(item.name));
+    if (!stack) return;
+    const held = HOTBAR + bot.quickBarSlot;
+    let target = -1;
+    for (let slot = HOTBAR; slot < HOTBAR + 9 && target < 0; slot++) if (slot !== held && !bot.inventory.slots[slot]) target = slot;
+    if (target < 0) target = held === HOTBAR + 8 ? HOTBAR + 7 : HOTBAR + 8;
+    await bot.moveSlotItem(stack.slot, target);
+}
+
+/** The wall put down at once, the bucket back in hand: whether it went. */
+function putWall(bot: CompanionBot, against: Vec3): boolean {
+    const stack = hotbarBlock(bot);
+    const ground = bot.blockAt(against);
+    if (!stack || !ground) return false;
+    const bucket = bot.quickBarSlot;
+    bot.setQuickBarSlot(stack.slot - HOTBAR);
+    const refused = placeNow(bot, ground, new Vec3(0, 1, 0));
+    bot.setQuickBarSlot(bucket);
+    return refused === null;
+}
+
+/**
  * The middle of the column nearby whose ground takes the water, when the one under the body does not: the body is steered there on
  * the way down, as a player aims a fall at the block they can pour on. One on the same level first, then the nearest.
  */
@@ -209,7 +269,7 @@ export const breakingFall = (bot: CompanionBot): boolean => {
 };
 
 /** The water poured below taken back into the empty bucket, as a player does once down. */
-export async function takeBack(bot: CompanionBot, poured: Vec3): Promise<void> {
+export async function takeBack(bot: CompanionBot, poured: Vec3, wall: Vec3 | null = null): Promise<void> {
     const cell = sourceNear(bot, poured) ?? poured;
     takingBackNow.add(bot);
     try {
@@ -233,6 +293,12 @@ export async function takeBack(bot: CompanionBot, poured: Vec3): Promise<void> {
             await bot.waitForTicks(4);
         }
         console.log(`[fall] the water at ${cell} ${source(bot, cell) ? 'left: the bucket did not take it' : 'taken back'}`);
+        // The wall it was poured against goes too, as a player breaks the block they put down to save themselves.
+        const block = wall ? bot.blockAt(wall) : null;
+        if (block && SCAFFOLD.includes(block.name)) {
+            await bot.dig(block);
+            console.log(`[fall] the wall at ${wall} taken back`);
+        }
     } catch (err) {
         console.log(`[fall] the water at ${cell} left: ${(err as Error).message}`);
     } finally {
@@ -247,7 +313,7 @@ export const breaksFalls = (bot: CompanionBot): boolean => dimensionOf(bot) !== 
 export function watchFalls(bot: CompanionBot): void {
     if (falls.has(bot)) return;
     guardEdges(bot);
-    const state: Falling = { top: null, ready: false, poured: null, landed: 0, sent: null, floor: null, steer: null };
+    const state: Falling = { top: null, ready: false, poured: null, landed: 0, sent: null, floor: null, steer: null, wall: null };
     const letGo = () => {
         if (!state.steer) return;
         state.steer = null;
@@ -274,7 +340,15 @@ export function watchFalls(bot: CompanionBot): void {
         if (state.ready && !state.poured && state.floor !== null && sentAt && sent !== null && sent - state.floor <= POUR_WITHIN && bot.heldItem?.name === 'water_bucket') {
             letGo();
             const ground = body.position.floored();
-            const pour = pourAt(bot, body.position, state.floor);
+            let pour = pourAt(bot, body.position, state.floor);
+            if (!pour) {
+                const put = wallToPut(bot, body.position, state.floor);
+                if (put && putWall(bot, put.against)) {
+                    pour = put;
+                    state.wall = put.against.offset(0, 1, 0);
+                    console.log(`[fall] a wall put down at ${state.wall} to pour against`);
+                }
+            }
             state.poured = pour?.water ?? new Vec3(ground.x, state.floor, ground.z);
             if (pour) {
                 // From the eyes where the server has them, a tick higher: from the body's own, the click went over a wall's
@@ -293,8 +367,10 @@ export function watchFalls(bot: CompanionBot): void {
             letGo();
             if (state.poured && ++state.landed >= SETTLE_TICKS) {
                 const cell = state.poured;
+                const wall = state.wall;
                 state.poured = null;
-                void takeBack(bot, cell);
+                state.wall = null;
+                void takeBack(bot, cell, wall);
             }
             return;
         }
@@ -313,7 +389,10 @@ export function watchFalls(bot: CompanionBot): void {
             console.log(`[fall] falling ${Math.round(state.top - floor)} blocks: the water bucket in hand`);
             bot.pathfinder?.setGoal(null);
             bot.clearControlStates();
-            void bot.equip(bucket, 'hand').catch(() => undefined);
+            void bot
+                .equip(bucket, 'hand')
+                .then(() => stageBlock(bot))
+                .catch(() => undefined);
             void bot.lookNow(body.yaw, -Math.PI / 2);
         }
         const to = steerTo(bot, body.position, floor);

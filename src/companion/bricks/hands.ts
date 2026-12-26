@@ -226,6 +226,20 @@ async function landed(bot: BrickBot): Promise<void> {
     for (const started = Date.now(); body.onGround === false && !body.isInWater && Date.now() - started < LANDING_MS; ) await new Promise(resolve => setTimeout(resolve, 50));
 }
 
+/**
+ * A block put down at once, against the face of `against`, the packet sent before this returns: for a reflex that has to put it
+ * down and use another item in the same tick (the wall a falling body pours its water against). The rules are asked as for any
+ * act; refused, nothing is sent and the refusal is returned. Nothing waits for the follow-up of the acts before: there is no time.
+ */
+export function placeNow(bot: BrickBot, against: Block, face: Vec3): Refused | null {
+    const refused = refusal(bot, { kind: 'place', against, face });
+    if (refused) return refused;
+    const place = (bot as unknown as { _genericPlace?: (block: Block, face: Vec3, options: object) => Promise<unknown> })._genericPlace;
+    if (!place) return new Refused('hands', { kind: 'place', against, face }, 'this bot cannot put a block down at once');
+    void place.call(bot, against, face, { forceLook: 'ignore' }).catch(() => undefined);
+    return null;
+}
+
 export function installHands(bot: BrickBot): void {
     if (installed.has(bot)) return;
     installed.add(bot);

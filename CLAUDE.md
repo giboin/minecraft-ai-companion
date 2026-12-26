@@ -157,7 +157,7 @@ client is the desktop app of `mindmine/` (Flutter, its own project: its own `.cl
   as soon as it closes in. A column whose fall would leave the bot dying is a risk put to the player (TASK BLOCKED `risky`): climbed only
   once they agree (`risky` of a `kill`, refused by `validate.ts` until the risk was told), asked once the other crystals are shot. A column
   whose foot the dragon flew through is come down all the same when the fall is survivable or the bucket breaks it (`pillar.ts`). Knocked off anywhere, a carried water bucket
-  is poured under the feet by a reflex of the body (`compositions/fall.ts`): on a block that keeps it round the feet, a stair or a fence taking it inside itself, under them (then the side of a wall where the feet come down, or the body steered on the way down to a block beside). Without a bow, snowballs or eggs are thrown at the crystals
+  is poured under the feet by a reflex of the body (`compositions/fall.ts`): on a block that keeps it round the feet, a stair or a fence taking it inside itself, under them (then the side of a wall where the feet come down, or the body steered on the way down to a block beside, else a wall of its own blocks put down beside the feet in the same tick as the water, `placeNow` in `hands.ts`, and broken again once the water is taken back). Without a bow, snowballs or eggs are thrown at the crystals
   (`THROWN` in `archery.ts`). On the perch, a bed is set off under the head where its blast leaves the bot standing: `bricks/blast.ts`
   reckons it as the game does, and the rule `elsewhere` lets a bed go off outside the overworld only then. Home is the exit portal.
   The egg is not mined: `toppled` in `knowledge.ts` (the egg onto a torch), done by `compositions/topple.ts`. Its breath is

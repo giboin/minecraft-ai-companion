@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Vec3 } from 'vec3';
-import { pourAt, takeBack, wetsLanding } from './fall.ts';
+import { pourAt, takeBack, wallToPut, wetsLanding } from './fall.ts';
 import type { CompanionBot } from './shared.ts';
 
 test('the water poured under a fall is taken back once the look has reached the server, and checked gone', async () => {
@@ -113,4 +113,17 @@ test('a fall onto a stair with nothing beside it to pour on aims at a wall where
 
 test('a fall onto a stair alone has nowhere to pour that wets the feet', () => {
     assert.equal(pourAt(world({ '10,73,5': stair() }), new Vec3(10.5, 76, 5.5), 74), null);
+});
+
+test('a fall onto a roof of stairs puts a wall down on a stair the body is not over, and pours against its side', () => {
+    const blocks: Record<string, object> = {};
+    for (let x = 8; x <= 12; x++) for (let z = 3; z <= 7; z++) blocks[`${x},73,${z}`] = stair();
+    const bot = world(blocks);
+    const at = new Vec3(10.5, 76, 5.5);
+    assert.equal(pourAt(bot, at, 74), null);
+    const put = wallToPut(bot, at, 74);
+    assert.ok(put);
+    assert.deepEqual(put.water, new Vec3(10, 74, 5));
+    assert.equal(put.against.y, 73);
+    assert.equal(Math.abs(put.against.x - 10) + Math.abs(put.against.z - 5), 1);
 });
