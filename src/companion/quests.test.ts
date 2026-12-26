@@ -491,3 +491,9 @@ test('a filled_map asked for is pointed at the explorer maps by their names', ()
     const told = validateTurn(turn({ type: 'obtain', item: 'filled_map', count: 1 }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
     assert.match(told.ok ? '' : told.errors.join(' '), /trial_explorer_map \(to a trial_chambers, sold by a cartographer of journeyman level\)/);
 });
+
+test('without the seed, a stronghold located for a thing asked for is sent back to its obtain', () => {
+    const game = new FakeGame();
+    const told = validateTurn(turn({ type: 'locate', what: 'stronghold', go: true, y: null }), { data, world: game, player: 'louis', knownPlaces: [], hasRoom: false });
+    assert.match(told.ok ? '' : told.errors.join(' '), /If the player asked for a thing, send \{"type":"obtain"/);
+});

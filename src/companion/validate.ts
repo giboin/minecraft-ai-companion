@@ -1272,7 +1272,11 @@ function resolveRequest(request: PlainRequest, context: ValidationContext): Task
             const bossed = [...new Set(QUESTS.filter(entry => words.includes(entry.from) || named.includes(entry.item)).map(entry => entry.item))];
             const forBoss = bossed.length > 0 ? ` If it is for ${bossed.join(' or ')}, send {"type":"obtain","item":...,"count":...} of it instead: I tell what it takes.` : '';
             const forDwellers = (dwellers.length > 0 ? ` If it is for what lives there (${dwellers.map(entry => entry.item).join(', ')}), send {"type":"obtain","item":...,"count":...} of it instead: it goes there and looks round it by itself.` : '') + forBoss;
-            if (!seed) return `The seed tools are off, so nothing can be found from the seed.${forDwellers} Otherwise send no task; tell the player they can turn them on in the interface (seed_tools, and the seed of the world in world_seed).`;
+            // Nor any thing the player asked for: its "obtain" works out what it takes, the structure where it lies included, and says it.
+            // Seen: a heavy core asked for in French ("noyau lourd" named heavy_core in the state), answered with a stronghold located,
+            // then with words on the seed tools.
+            const forThing = forDwellers === '' ? ' If the player asked for a thing, send {"type":"obtain","item":...,"count":...} of that thing instead: what it takes is worked out and told, the place where it lies included.' : '';
+            if (!seed) return `The seed tools are off, so nothing can be found from the seed.${forDwellers}${forThing} Otherwise send no task; tell the player they can turn them on in the interface (seed_tools, and the seed of the world in world_seed).`;
             const kinds = seed.kinds();
             const wanted = request.what.trim().toLowerCase().replace(/[\s-]+/g, '_');
             // "monument" is "ocean_monument": a word that ends or starts exactly one kind is that kind.
