@@ -133,8 +133,11 @@ export function watchMissiles(bot: CompanionBot): void {
             if (away.norm() > RAISE_FROM || away.norm() < OWN_ARROW || entity.velocity.dot(away) >= 0) continue;
             incoming = entity;
         }
-        // A blast is met face on: the shield only covers the front, and the bot keeps turned to it until it is over.
+        // A blast is met face on: the shield only covers the front, and the bot keeps turned to it until it is over. A walk under way
+        // is stopped: the path-finder turns the head along the way at every tick, and a bot running from a swelling creeper took
+        // its blast in the back, shield up, in diamond, from seventeen health to none.
         if (creeper) {
+            if (bot.pathfinder?.goal) bot.pathfinder.setGoal(null);
             void bot.lookAtNow(creeper.position.offset(0, 0.9, 0));
             if (!blast) {
                 blast = true;
